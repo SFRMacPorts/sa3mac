@@ -22,6 +22,9 @@ typedef struct {
 } Struct_03001060; /* size: ??? */
 
 u8 gUnknown_030010AC[4] = { 0 };
+u32 gUnknown_0300106C[4] = { 0 };
+u16 gUnknown_0300107C[4][6] = { 0 };
+u8 gUnknown_03001CC0[8][5] = { 0 };
 
 void *ewram_end = 0;
 void *iwram_end = 0;

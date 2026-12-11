@@ -77,7 +77,14 @@ def extract_gb_player_gfx(rom: bytes, assets_dir: Path = Path("extracted/assets"
         )
     else:
         pal = format_u16_array("sPalette_082B5344", pal_raw, align=4)
-    alias = 'extern const u8 Tileset_DebugAscii[0x200] __attribute__((alias("sPalette_082B5344")));'
+    alias_arr = format_u8_array("Tileset_DebugAscii", pal_raw, align=4)
+    alias = (
+        "#if defined(__APPLE__) || PORTABLE\n"
+        f"{alias_arr}\n"
+        "#else\n"
+        'extern const u8 Tileset_DebugAscii[0x200] __attribute__((alias("sPalette_082B5344")));\n'
+        "#endif"
+    )
     tiles_raw = rom[0x002B5544 : 0x002B5544 + 0x4000]
     png_path = assets_dir / "gb_player_gfx" / "gUnknown_082B5544.png"
     if extract_tiles_png_verified(tiles_raw, png_path, bpp=8, width=16, palette_gbapal=pal_raw):

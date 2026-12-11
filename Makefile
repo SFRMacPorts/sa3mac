@@ -89,15 +89,34 @@ SHA1 	  := $(shell { command -v sha1sum || command -v shasum; } 2>/dev/null) -c
 ifeq ($(PLATFORM),gba)
 CC1       := tools/agbcc/bin/agbcc$(EXE)
 CC1_OLD   := tools/agbcc/bin/old_agbcc$(EXE)
+else ifeq ($(PLATFORM),sdl)
+  ifeq ($(HOST_OS),Darwin)
+    CC1       := $(HOST_CC)
+    CC1_OLD   := $(CC1)
+  else
+    CC1       := $(PREFIX)gcc$(EXE)
+    CC1_OLD   := $(CC1)
+  endif
 else
 CC1       := $(PREFIX)gcc$(EXE)
 CC1_OLD   := $(CC1)
 endif
 
-CPP       := $(PREFIX)cpp
+ifeq ($(PLATFORM),sdl)
+  ifeq ($(HOST_OS),Darwin)
+    CPP       := $(HOST_CC) -E
+    AS        := $(HOST_CC) -c
+  else
+    CPP       := $(PREFIX)cpp
+    AS        := $(PREFIX)as
+  endif
+else
+  CPP       := $(PREFIX)cpp
+  AS        := $(PREFIX)as
+endif
+
 LD        := $(PREFIX)ld
 OBJCOPY   := $(PREFIX)objcopy
-AS 		  := $(PREFIX)as
 
 FORMAT    := clang-format-13
 
@@ -179,10 +198,10 @@ C_ASM_OBJS := $(patsubst $(C_SUBDIR)/%.s,$(C_BUILDDIR)/%.o,$(C_ASM_SRCS))
 
 ASM_SRCS := $(wildcard $(ASM_SUBDIR)/*.s)
 ASM_OBJS := $(patsubst $(ASM_SUBDIR)/%.s,$(ASM_BUILDDIR)/%.o,$(ASM_SRCS))
-endif
 
 DATA_ASM_SRCS := $(wildcard $(DATA_ASM_SUBDIR)/*.s)
 DATA_ASM_OBJS := $(patsubst $(DATA_ASM_SUBDIR)/%.s,$(DATA_ASM_BUILDDIR)/%.o,$(DATA_ASM_SRCS))
+endif
 
 EXTRACTED_SUBDIR = extracted/data
 EXTRACTED_ASSETS_DIR = extracted/assets
@@ -226,8 +245,18 @@ endif # BUILD_NAME == sa1
 else
 	CC1FLAGS += -Wstrict-overflow=1
 	ifeq ($(PLATFORM),sdl)
+		LIBPNG_CFLAGS := $(shell pkg-config --cflags libpng 2>/dev/null)
+		LIBPNG_LIBS   := $(shell pkg-config --libs libpng 2>/dev/null)
+		ifeq ($(HOST_OS),Darwin)
+			ifeq ($(strip $(LIBPNG_CFLAGS)),)
+				LIBPNG_CFLAGS := -I/opt/homebrew/opt/libpng/include
+			endif
+			ifeq ($(strip $(LIBPNG_LIBS)),)
+				LIBPNG_LIBS := -L/opt/homebrew/opt/libpng/lib -lpng16
+			endif
+		endif
 		CC1FLAGS += -Wno-parentheses-equality -Wno-unused-value
-		CPPFLAGS += -D TITLE_BAR=$(BUILD_NAME).$(PLATFORM) -D PLATFORM_GBA=0 -D PLATFORM_SDL=1 -D PLATFORM_WIN32=0 $(shell sdl2-config --cflags)
+		CPPFLAGS += -D TITLE_BAR=$(BUILD_NAME).$(PLATFORM) -D PLATFORM_GBA=0 -D PLATFORM_SDL=1 -D PLATFORM_WIN32=0 $(shell sdl2-config --cflags) $(LIBPNG_CFLAGS)
 	else ifeq ($(PLATFORM),sdl_win32)
 		CPPFLAGS += -D TITLE_BAR=$(BUILD_NAME).$(PLATFORM) -D PLATFORM_GBA=0 -D PLATFORM_SDL=1 -D PLATFORM_WIN32=0 $(SDL_MINGW_FLAGS)
 	else ifeq ($(PLATFORM),win32)
@@ -309,7 +338,11 @@ endif
 ifeq ($(PLATFORM),gba)
     LIBS := $(ROOT_DIR)/tools/agbcc/lib/libgcc.a $(ROOT_DIR)/tools/agbcc/lib/libc.a $(LIBABGSYSCALL_LIBS)
 else ifeq ($(PLATFORM),sdl)
-    LIBS := $(shell sdl2-config --cflags --libs) -lm
+    ifeq ($(OS), Darwin)
+        LIBS := $(shell sdl2-config --cflags --libs) $(LIBPNG_LIBS) -lm -Wl,-export_dynamic
+    else
+        LIBS := $(shell sdl2-config --cflags --libs) $(LIBPNG_LIBS) -lm -rdynamic -ldl
+    endif
 else ifeq ($(PLATFORM),sdl_win32)
     LIBS := -mwin32 -lkernel32 -lwinmm -lmingw32 -lxinput $(SDL_MINGW_LIBS)
 else ifeq ($(PLATFORM), win32)
@@ -470,7 +503,15 @@ data/mb_chao_garden_japan.gba.lz: data/mb_chao_garden_japan.gba
 
 %.bin: %.aif ; $(AIF) $< $@
 
-$(ELF): $(OBJS) libagbsyscall
+ifeq ($(PLATFORM),gba)
+ELF_DEPS := $(OBJS) libagbsyscall
+else ifeq ($(PLATFORM),win32)
+ELF_DEPS := $(OBJS) libagbsyscall
+else
+ELF_DEPS := $(OBJS)
+endif
+
+$(ELF): $(ELF_DEPS)
 ifeq ($(PLATFORM),gba)
 	@echo "$(LD) -T $(LDSCRIPT) $(MAP_FLAG) $(MAP) <objects> <lib> -o $@"
 	@$(CPP) -P $(CPPFLAGS) $(LDSCRIPT) > $(OBJ_DIR)/$(LDSCRIPT)
@@ -545,7 +586,9 @@ $(DATA_ASM_BUILDDIR)/%.d: $(DATA_ASM_SUBDIR)/%.s
     
 ifneq ($(NODEP),1)
 -include $(addprefix $(OBJ_DIR)/,$(C_SRCS:.c=.d))
+ifeq ($(PLATFORM),gba)
 -include $(addprefix $(OBJ_DIR)/,$(DATA_ASM_SRCS:.s=.d))
+endif
 -include $(addprefix $(OBJ_DIR)/,$(EXTRACTED_C_SRCS:.c=.d))
 endif
 
