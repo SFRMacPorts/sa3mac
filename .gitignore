@@ -115,3 +115,4 @@ mods/*.zip
 # macOS packaging outputs
 dist/
 *.dmg
+PLAN.md
