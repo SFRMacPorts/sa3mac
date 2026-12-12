@@ -455,11 +455,20 @@ def _extract_tilemap_file(
                     all_ptr_offs.add(p - ROM_BASE)
             if sz > 0x24:
                 orig_chunks.append((off + 0x24, off + sz, f"sData_{name}", True))
-        elif kind == "MapHeader":
-            _, _, _, _, _, tiles, tsz, pal, _, pl, mp, mm = struct.unpack_from(
-                "<HHHBBIIIHHII", rom, off
-            )
-            for p in (tiles, pal, mp, mm):
+        elif kind in ("MapHeader", "Tilemap"):
+            if kind == "MapHeader":
+                _, _, ats, afc, _, tiles, tsz, pal, _, pl, mp, mm = struct.unpack_from(
+                    "<HHHBBIIIHHII", rom, off
+                )
+                ptrs = (tiles, pal, mp, mm)
+                hdr_sz = 0x24
+            else:
+                _, _, ats, afc, _, tiles, tsz, pal, _, pl, mp = struct.unpack_from(
+                    "<HHHBBIIIHHI", rom, off
+                )
+                ptrs = (tiles, pal, mp)
+                hdr_sz = 0x1C
+            for p in ptrs:
                 if p:
                     all_ptr_offs.add(p - ROM_BASE)
             if pal and pl:
@@ -468,30 +477,27 @@ def _extract_tilemap_file(
             if tiles and tsz > 0 and tsz % 32 == 0:
                 toff = tiles - ROM_BASE
                 pal_16 = rom[pal - ROM_BASE : pal - ROM_BASE + 32] if (pal and pl >= 16) else None
+                if afc > 1 and ats > 0 and ats % 32 == 0:
+                    anim_sz = (afc - 1) * ats
+                    candidates.setdefault(
+                        (toff, toff + tsz + anim_sz),
+                        ("tiles_anim", f"{name}_tiles", (pal_16, tsz, ats)),
+                    )
                 candidates.setdefault((toff, toff + tsz), ("tiles", f"{name}_tiles", pal_16))
-            if sz > 0x24:
-                orig_chunks.append((off + 0x24, off + sz, f"sData_{name}", True))
-        else:
-            _, _, _, _, _, tiles, tsz, pal, _, pl, mp = struct.unpack_from(
-                "<HHHBBIIIHHI", rom, off
-            )
-            for p in (tiles, pal, mp):
-                if p:
-                    all_ptr_offs.add(p - ROM_BASE)
-            if pal and pl:
-                poff = pal - ROM_BASE
-                candidates.setdefault((poff, poff + pl * 2), ("pal", f"{name}_pal", None))
-            if tiles and tsz > 0 and tsz % 32 == 0:
-                toff = tiles - ROM_BASE
-                pal_16 = rom[pal - ROM_BASE : pal - ROM_BASE + 32] if (pal and pl >= 16) else None
-                candidates.setdefault((toff, toff + tsz), ("tiles", f"{name}_tiles", pal_16))
-            if sz > 0x1C:
-                orig_chunks.append((off + 0x1C, off + sz, f"sData_{name}", True))
+            if sz > hdr_sz:
+                orig_chunks.append((off + hdr_sz, off + sz, f"sData_{name}", True))
 
     pal_dir = assets_dir / target_name / "palettes"
     tiles_dir = assets_dir / target_name / "tiles"
     sorted_ptrs = sorted(all_ptr_offs)
-    sorted_cands = sorted(candidates.items(), key=lambda kv: (kv[0][0], kv[0][1]))
+    sorted_cands = sorted(candidates.items(), key=lambda kv: (kv[0][0], -kv[0][1]))
+
+    def _verify_tiles(raw: bytes, png_path: Path, pal_data: Optional[bytes], width: Optional[int] = None) -> bool:
+        if extract_tiles_png_verified(raw, png_path, bpp=4, width=width, palette_gbapal=pal_data):
+            return True
+        if pal_data is not None:
+            return extract_tiles_png_verified(raw, png_path, bpp=4, width=width, palette_gbapal=None)
+        return False
 
     chunks: List[Tuple[int, int, str, bool]] = []
     chunk_subchunks: Dict[Tuple[int, int], List[Tuple[int, int, str, bool, Optional[List[str]]]]] = {}
@@ -500,7 +506,7 @@ def _extract_tilemap_file(
         verified_spans: List[Tuple[int, int, List[str]]] = []
         if cs % 4 == 0:
             prev_e = cs
-            for (s, e), (ckind, label, pal_16) in sorted_cands:
+            for (s, e), (ckind, label, extra) in sorted_cands:
                 if s < cs or e > ce or s < prev_e:
                     continue
                 if s % 4 != 0 or e % 4 != 0:
@@ -513,16 +519,25 @@ def _extract_tilemap_file(
                 if ckind == "pal":
                     asset_paths = _verify_tilemap_pal(rom[s:e], pal_dir, label, s)
                 elif ckind == "tiles":
-                    png_path = tiles_dir / f"{label}_{s:06X}.png"
-                    ok = extract_tiles_png_verified(
-                        rom[s:e], png_path, bpp=4, palette_gbapal=pal_16
-                    )
-                    if not ok and pal_16 is not None:
-                        ok = extract_tiles_png_verified(
-                            rom[s:e], png_path, bpp=4, palette_gbapal=None
-                        )
-                    if ok:
+                    if _verify_tiles(rom[s:e], tiles_dir / f"{label}_{s:06X}.png", extra):
                         asset_paths = [(tiles_dir / f"{label}_{s:06X}.4bpp").as_posix()]
+                elif ckind == "tiles_anim":
+                    pal_data, tsz, ats = extra
+                    anim_start = s + tsz
+                    anim_label = label[:-6] if label.endswith("_tiles") else label
+                    if (
+                        _verify_tiles(rom[s:anim_start], tiles_dir / f"{label}_{s:06X}.png", pal_data)
+                        and _verify_tiles(
+                            rom[anim_start:e],
+                            tiles_dir / f"{anim_label}_anim_{anim_start:06X}.png",
+                            pal_data,
+                            width=ats // 32,
+                        )
+                    ):
+                        asset_paths = [
+                            (tiles_dir / f"{label}_{s:06X}.4bpp").as_posix(),
+                            (tiles_dir / f"{anim_label}_anim_{anim_start:06X}.4bpp").as_posix(),
+                        ]
                 if asset_paths is not None:
                     verified_spans.append((s, e, asset_paths))
                     prev_e = e

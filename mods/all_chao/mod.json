@@ -1,0 +1,9 @@
+{
+  "id": "all_chao",
+  "name": "All Chao",
+  "version": "1.0.0",
+  "author": "sa3mac",
+  "api_version": 1,
+  "description": "Unlocks all Chao automatically on your next new game.",
+  "patches_file": "patches.json"
+}

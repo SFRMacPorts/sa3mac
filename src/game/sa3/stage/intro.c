@@ -13,6 +13,9 @@
 #include "game/sa3/stage/stage.h"
 #include "constants/animations.h"
 #include "constants/move_states.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 
 #define ACT_EMBLEM_INIT_X (DISPLAY_WIDTH - 40)
 #define ACT_EMBLEM_INIT_Y (DISPLAY_HEIGHT - 10)
@@ -52,7 +55,11 @@ typedef struct {
     /* 0x003 */ EAnimPatternSA3 pattPlayer;
     /* 0x004 */ EAnimPatternSA3 pattPartner;
     /* 0x005 */ int_vcount unk5;
+#if PORTABLE
+    u16 unk6;
+#else
     /* 0x006 */ u8 unk6;
+#endif
     /* 0x007 */ u8 unk7[3];
     /* 0x00A */ u16 unkA;
     /* 0x00C */ u16 unkC;
@@ -239,12 +246,12 @@ void CreateStageIntro(void)
     strc->unk0 = 0;
     strc->unk1 = zone;
     strc->unk2 = (u8)(act - 3);
-    strc->unk5 = 80;
-    strc->unk6 = 80;
+    strc->unk5 = DISPLAY_CENTER_Y;
+    strc->unk6 = DISPLAY_CENTER_Y;
     strc->unkA = 0;
     strc->unkC = 0x100;
-    strc->unk10 = Q(340);
-    strc->unk14 = Q(100);
+    strc->unk10 = Q(DISPLAY_WIDTH + 100);
+    strc->unk14 = Q(DISPLAY_HEIGHT - 60);
     strc->unk18 = -Q(3);
     strc->unk1C = -Q(2);
     strc->pattPlayer = pattPlayer;
@@ -429,12 +436,12 @@ void Task_70_8057054(void)
 
     strc70->unk1 += 8;
     strc70->unk2 -= 8;
-    if (strc70->unk1 < 68) {
+    if (strc70->unk1 < (s32)DISPLAY_CENTER_Y - 12) {
         gWinRegs[WINREG_WIN1V] = WIN_RANGE(strc70->unk1, strc70->unk2);
         return;
     }
-    strc70->unk1 = 68;
-    strc70->unk2 = 92;
+    strc70->unk1 = DISPLAY_CENTER_Y - 12;
+    strc70->unk2 = DISPLAY_CENTER_Y + 12;
     gWinRegs[WINREG_WIN1V] = WIN_RANGE(strc70->unk1, strc70->unk2);
     zone = gStageData.zone;
     bg = &strc70->bg;
@@ -460,8 +467,8 @@ void Task_70_8057054(void)
 
     gDispCnt |= DISPCNT_BG0_ON;
     gBgCntRegs[0] = BGCNT_SCREENBASE(20) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(0);
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = (zone * 24) - 68;
+    gBgScrollRegs[0][0] = 120 - (s16)DISPLAY_CENTER_X;
+    gBgScrollRegs[0][1] = (zone * 24) - (DISPLAY_CENTER_Y - 12);
     DmaCopy16(3, &Palette_unknown_354[7 * PALETTE_LEN_4BPP], &gBgPalette[7 * PALETTE_LEN_4BPP],
               ((9 * PALETTE_LEN_4BPP) * sizeof(ColorRaw)));
     gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
@@ -479,7 +486,7 @@ void Task_70_8057054(void)
     s->animSpeed = 0x10;
     s->palId = 0;
     s->frameFlags = 0;
-    s->x = 168;
+    s->x = DISPLAY_CENTER_X + 48;
     s->y = DISPLAY_CENTER_Y;
     s->hitboxes[0].index = -1;
     UpdateSpriteAnimation(s);
@@ -542,7 +549,7 @@ void Task_170_805732C()
 
     s = strc170->sprites20;
     strc170->unkA++;
-    strc170->unk5 = ((strc170->unkA * 7) >> 1) + 80;
+    strc170->unk5 = DISPLAY_CENTER_Y + ((strc170->unkA * ((s32)(DISPLAY_HEIGHT - 24) - (s32)DISPLAY_CENTER_Y)) / 16);
     if (strc170->unkA > 8U) {
         if (strc170->unkC != 0) {
             strc170->unkC -= 0x10;
@@ -586,9 +593,10 @@ void Task_170_80573AC()
         return;
     }
     if (strc170->unkA != 0) {
-        s->x = 120 + (strc170->unkA * 10);
-        if (s->x >= gUnknown_080D1D58[(strc170->unk0 * 9) + strc170->unk1]) {
-            s->x = gUnknown_080D1D58[(strc170->unk0 * 9) + strc170->unk1];
+        s32 zoneNameTargetX = ((s32)DISPLAY_WIDTH - 240) + gUnknown_080D1D58[(strc170->unk0 * 9) + strc170->unk1];
+        s->x = DISPLAY_CENTER_X + (strc170->unkA * 10);
+        if (s->x >= zoneNameTargetX) {
+            s->x = zoneNameTargetX;
         }
     }
     UpdateSpriteAnimation(s);
@@ -681,7 +689,7 @@ void Task_170_80575F0()
 
     StageIntro_170 *strc170 = TASK_DATA(gCurTask);
     strc170->unkA++;
-    offsetX = (strc170->unkA * 20);
+    offsetX = (strc170->unkA * (s16)MAX(20, ((s32)DISPLAY_WIDTH + 11) / 12));
     if (strc170->unkA == 0xC) {
         if ((gStageData.zone == ZONE_EXTRA) && (gStageData.unkBA == 0) && (CURRENT_GAME_MODE != GAME_MODE_MP_STORY_COOP)) {
             strc170->notifText = (NotificationText *)EwramMalloc(sizeof(NotificationText));
@@ -888,9 +896,9 @@ void StageIntro_ShowZoneName(u16 arg0, u16 arg1, u8 arg2)
     strc84->zone = arg0;
     strc84->unkA = 0;
     strc84->unkC = 0;
-    strc84->unk10 = 0xA0;
-    strc84->unk14 = Q(168);
-    strc84->unk18 = Q(80);
+    strc84->unk10 = DISPLAY_HEIGHT;
+    strc84->unk14 = Q(DISPLAY_CENTER_X + 48);
+    strc84->unk18 = Q(DISPLAY_CENTER_Y);
 
     DmaFill32(3, 0, BG_CHAR_ADDR_FROM_BGCNT(2), 0x40);
 
@@ -945,8 +953,11 @@ void Task_84_8057B70()
     UpdateSpriteAnimation(s);
 
     gBgCntRegs[0] = 0x140B;
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = (temp_r6 * 24) - 68;
+#if PORTABLE
+    gIntroBg0Override = TRUE;
+#endif
+    gBgScrollRegs[0][0] = 120 - (s16)DISPLAY_CENTER_X;
+    gBgScrollRegs[0][1] = (temp_r6 * 24) - (DISPLAY_CENTER_Y - 12);
     bg = &strc84->bg;
     bg->graphics.dest = BG_CHAR_ADDR(2);
     bg->graphics.anim = 0;
@@ -1028,12 +1039,12 @@ void Task_84_8057DEC()
 
     strc84->unkC += 8;
     strc84->unk10 -= 8;
-    if (strc84->unkC < 68) {
+    if (strc84->unkC < (s32)DISPLAY_CENTER_Y - 12) {
         gWinRegs[2] = WIN_RANGE(strc84->unkC, strc84->unk10);
         return;
     }
-    strc84->unkC = 68;
-    strc84->unk10 = 92;
+    strc84->unkC = DISPLAY_CENTER_Y - 12;
+    strc84->unk10 = DISPLAY_CENTER_Y + 12;
     gWinRegs[2] = WIN_RANGE(strc84->unkC, strc84->unk10);
 
     // TODO: These are probably macros, because of gFlags getting set
@@ -1124,7 +1135,11 @@ void Task_170_8057FE8()
     u16 temp_r2;
 
     strc170->unkA++;
-    strc170->unk6 = 80 - (strc170->unkA * 9);
+    {
+        s32 shrinkStep = ((s32)DISPLAY_CENTER_Y - 12 + 7) / 8;
+        s32 curHeight = (s32)DISPLAY_CENTER_Y - (strc170->unkA * shrinkStep);
+        strc170->unk6 = (curHeight > 12) ? curHeight : 12;
+    }
 
     if (strc170->unkA == 8) {
         strc170->unk6 = 0xC;
@@ -1147,7 +1162,7 @@ void Task_170_8058038()
 
     sub_8057848();
     sub_80578EC(1, 1);
-    s->x = 120 - (strc170->unkA * 10);
+    s->x = DISPLAY_CENTER_X - (s16)(((s32)strc170->unkA * (s32)DISPLAY_CENTER_X) / 12);
     s->y = (s16)strc170->unk5;
     UpdateSpriteAnimation(s);
     DisplaySprite(s);
@@ -1165,13 +1180,18 @@ void Task_170_8058094()
     }
     sub_8057848();
     sub_80578EC(1, 1);
-    s->x = 120;
+    s->x = DISPLAY_CENTER_X;
     s->y = (s16)strc170->unk5;
     UpdateSpriteAnimation(s);
     DisplaySprite(s);
 }
 
-void TaskDestructor_84_80580EC(Task *t) { }
+void TaskDestructor_84_80580EC(Task *t)
+{
+#if PORTABLE
+    gIntroBg0Override = FALSE;
+#endif
+}
 
 void Task_84_80580F0()
 {
@@ -1191,12 +1211,12 @@ void Task_84_805812C()
     DisplaySprite(&strc84->s);
     strc84->unkC += 8;
     strc84->unk10 -= 8;
-    if (strc84->unkC < 80) {
+    if (strc84->unkC < (s32)DISPLAY_CENTER_Y) {
         gWinRegs[3] = WIN_RANGE(strc84->unkC, strc84->unk10);
         return;
     }
-    strc84->unkC = 80;
-    strc84->unk10 = 80;
+    strc84->unkC = DISPLAY_CENTER_Y;
+    strc84->unk10 = DISPLAY_CENTER_Y;
     gWinRegs[3] = WIN_RANGE(strc84->unkC, strc84->unk10);
     gCurTask->main = (void (*)())Task_84_8057D64;
 }

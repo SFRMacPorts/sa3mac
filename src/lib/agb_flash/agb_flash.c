@@ -1,6 +1,13 @@
+#if PORTABLE
+#include <string.h>
+#endif
 #include "global.h"
 #include "lib/agb_flash/flash_internal.h"
 #include "lib/agb_flash/agb_flash.h"
+
+#if PORTABLE
+extern void Platform_StoreSaveFile(void);
+#endif
 
 /* TODO: Revert these back to how they were originally!
          We're using a hack in sym_iwram.txt right now,
@@ -103,12 +110,50 @@ u16 ReadFlashId(void)
     return flashId;
 }
 
+#if PORTABLE
+#define PORTABLE_FLASH_SECTOR_SIZE 4096u
+#define PORTABLE_FLASH_SECTORS     16u
+
+u16 ProgramFlashSector_Portable(u16 sectorNum, void *src)
+{
+    if (sectorNum >= PORTABLE_FLASH_SECTORS || src == NULL) {
+        return 1;
+    }
+    memcpy(FLASH_BASE + ((size_t)sectorNum * PORTABLE_FLASH_SECTOR_SIZE), src, PORTABLE_FLASH_SECTOR_SIZE);
+    Platform_StoreSaveFile();
+    return 0;
+}
+
+u16 EraseFlashChip_Portable(void)
+{
+    memset(FLASH_BASE, 0xFF, (size_t)PORTABLE_FLASH_SECTORS * PORTABLE_FLASH_SECTOR_SIZE);
+    Platform_StoreSaveFile();
+    return 0;
+}
+
+u16 EraseFlashSector_Portable(u16 sectorNum)
+{
+    if (sectorNum >= PORTABLE_FLASH_SECTORS) {
+        return 1;
+    }
+    memset(FLASH_BASE + ((size_t)sectorNum * PORTABLE_FLASH_SECTOR_SIZE), 0xFF, PORTABLE_FLASH_SECTOR_SIZE);
+    Platform_StoreSaveFile();
+    return 0;
+}
+#endif
+
 #if AGBFLASH_USE_V126
 u16 IdentifyFlash(void)
 {
 #if PORTABLE
-    return TRUE;
-#endif
+    ProgramFlashSector = ProgramFlashSector_Portable;
+    EraseFlashChip = EraseFlashChip_Portable;
+    EraseFlashSector = EraseFlashSector_Portable;
+    WaitForFlashWrite = NULL;
+    gFlashMaxTime = DefaultFlash512K.maxTime;
+    gFlash = &DefaultFlash512K.type;
+    return 0;
+#else
     u16 result;
     u16 flashId;
     const struct FlashSetupInfo *const *setupInfo;
@@ -140,6 +185,7 @@ u16 IdentifyFlash(void)
     gFlash = &(*setupInfo)->type;
 
     return result;
+#endif
 }
 #endif
 
@@ -245,6 +291,14 @@ void ReadFlash_Core(u8 *src, u8 *dest, u32 size)
 
 void ReadFlash(u16 sectorNum, u32 offset, void *dest, u32 size)
 {
+#if PORTABLE
+    size_t byteOffset = ((size_t)sectorNum * PORTABLE_FLASH_SECTOR_SIZE) + offset;
+    if (dest == NULL || byteOffset + size > sizeof(FLASH_BASE)) {
+        return;
+    }
+    memcpy(dest, FLASH_BASE + byteOffset, size);
+    return;
+#else
     u8 *src;
     u16 i;
     u16 readFlash_Core_Buffer[0x40];
@@ -281,6 +335,7 @@ void ReadFlash(u16 sectorNum, u32 offset, void *dest, u32 size)
 #endif
 
     readFlash_Core(src, dest, size);
+#endif
 }
 
 u32 VerifyFlashSector_Core(u8 *src, u8 *tgt, u32 size)
@@ -295,6 +350,13 @@ u32 VerifyFlashSector_Core(u8 *src, u8 *tgt, u32 size)
 
 u32 VerifyFlashSector(u16 sectorNum, u8 *src)
 {
+#if PORTABLE
+    size_t byteOffset = (size_t)sectorNum * PORTABLE_FLASH_SECTOR_SIZE;
+    if (src == NULL || sectorNum >= PORTABLE_FLASH_SECTORS || byteOffset + PORTABLE_FLASH_SECTOR_SIZE > sizeof(FLASH_BASE)) {
+        return 1;
+    }
+    return (memcmp(src, FLASH_BASE + byteOffset, PORTABLE_FLASH_SECTOR_SIZE) == 0) ? 0 : 1;
+#else
     u16 i;
     u16 verifyFlashSector_Core_Buffer[0x80];
     u16 *funcSrc;
@@ -334,10 +396,19 @@ u32 VerifyFlashSector(u16 sectorNum, u8 *src)
 #endif
 
     return verifyFlashSector_Core(src, tgt, size); // return 0 if verified.
+#endif
 }
 
 u32 VerifyFlashSectorNBytes(u16 sectorNum, u8 *src, u32 n)
 {
+#if PORTABLE
+    size_t byteOffset = (size_t)sectorNum * PORTABLE_FLASH_SECTOR_SIZE;
+    if (src == NULL || sectorNum >= PORTABLE_FLASH_SECTORS || n > PORTABLE_FLASH_SECTOR_SIZE
+        || byteOffset + n > sizeof(FLASH_BASE)) {
+        return 1;
+    }
+    return (memcmp(src, FLASH_BASE + byteOffset, n) == 0) ? 0 : 1;
+#else
     u16 i;
     u16 verifyFlashSector_Core_Buffer[0x80];
     u16 *funcSrc;
@@ -374,6 +445,7 @@ u32 VerifyFlashSectorNBytes(u16 sectorNum, u8 *src, u32 n)
 #endif
 
     return verifyFlashSector_Core(src, tgt, n);
+#endif
 }
 
 u32 ProgramFlashSectorAndVerify(u16 sectorNum, u8 *src)
@@ -397,6 +469,17 @@ u32 ProgramFlashSectorAndVerify(u16 sectorNum, u8 *src)
 
 u32 ProgramFlashSectorAndVerifyNBytes(u16 sectorNum, void *dataSrc, u32 n)
 {
+#if PORTABLE
+    size_t byteOffset = (size_t)sectorNum * PORTABLE_FLASH_SECTOR_SIZE;
+    if (dataSrc == NULL || sectorNum >= PORTABLE_FLASH_SECTORS || n > PORTABLE_FLASH_SECTOR_SIZE
+        || byteOffset + PORTABLE_FLASH_SECTOR_SIZE > sizeof(FLASH_BASE)) {
+        return 1;
+    }
+    memset(FLASH_BASE + byteOffset, 0xFF, PORTABLE_FLASH_SECTOR_SIZE);
+    memcpy(FLASH_BASE + byteOffset, dataSrc, n);
+    Platform_StoreSaveFile();
+    return 0;
+#else
     u8 i;
     u32 result;
 
@@ -411,4 +494,5 @@ u32 ProgramFlashSectorAndVerifyNBytes(u16 sectorNum, void *dataSrc, u32 n)
     }
 
     return result;
+#endif
 }

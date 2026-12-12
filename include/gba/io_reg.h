@@ -114,8 +114,8 @@ extern unsigned char REG_BASE[IO_SIZE];
 #define REG_OFFSET_FIFO_A      REG_OFFSET_SOUND + 0x40
 #define REG_OFFSET_FIFO_B      REG_OFFSET_SOUND + 0x44
 
-#define REG_OFFSET_DMA         REG_OFFSET_SOUND + 0x50
 #if !USE_NEW_DMA
+#define REG_OFFSET_DMA         REG_OFFSET_SOUND + 0x50
 #define REG_OFFSET_DMA0SAD     REG_OFFSET_DMA
 #define REG_OFFSET_DMA0DAD     0xb4
 #define REG_OFFSET_DMA0CNT     0xb8
@@ -139,6 +139,7 @@ extern unsigned char REG_BASE[IO_SIZE];
 #else
 // To fit this into the same memory footprint on 64bit,
 // We need to put the control registers behind the pointers to avoid padding.
+#define REG_OFFSET_DMA         (((REG_OFFSET_SOUND + 0x50) + 7) & ~7)
 #define REG_OFFSET_DMA0SAD     REG_OFFSET_DMA
 #define REG_OFFSET_DMA1SAD     (REG_OFFSET_DMA0SAD + sizeof(uintptr_t))
 #define REG_OFFSET_DMA2SAD     (REG_OFFSET_DMA1SAD + sizeof(uintptr_t))
@@ -162,21 +163,25 @@ extern unsigned char REG_BASE[IO_SIZE];
 #define REG_OFFSET_DMA3CNT_H   (REG_OFFSET_DMA3CNT_L + sizeof(uint16_t))
 #endif
 
+#if !USE_NEW_DMA
 #define REG_OFFSET_TMCNT       0x100
-#define REG_OFFSET_TMCNT_L     0x100
-#define REG_OFFSET_TMCNT_H     0x102
-#define REG_OFFSET_TM0CNT      0x100
-#define REG_OFFSET_TM0CNT_L    0x100
-#define REG_OFFSET_TM0CNT_H    0x102
-#define REG_OFFSET_TM1CNT      0x104
-#define REG_OFFSET_TM1CNT_L    0x104
-#define REG_OFFSET_TM1CNT_H    0x106
-#define REG_OFFSET_TM2CNT      0x108
-#define REG_OFFSET_TM2CNT_L    0x108
-#define REG_OFFSET_TM2CNT_H    0x10a
-#define REG_OFFSET_TM3CNT      0x10c
-#define REG_OFFSET_TM3CNT_L    0x10c
-#define REG_OFFSET_TM3CNT_H    0x10e
+#else
+#define REG_OFFSET_TMCNT       (REG_OFFSET_DMA3CNT + 4)
+#endif
+#define REG_OFFSET_TMCNT_L     (REG_OFFSET_TMCNT + 0x0)
+#define REG_OFFSET_TMCNT_H     (REG_OFFSET_TMCNT + 0x2)
+#define REG_OFFSET_TM0CNT      (REG_OFFSET_TMCNT + 0x0)
+#define REG_OFFSET_TM0CNT_L    (REG_OFFSET_TMCNT + 0x0)
+#define REG_OFFSET_TM0CNT_H    (REG_OFFSET_TMCNT + 0x2)
+#define REG_OFFSET_TM1CNT      (REG_OFFSET_TMCNT + 0x4)
+#define REG_OFFSET_TM1CNT_L    (REG_OFFSET_TMCNT + 0x4)
+#define REG_OFFSET_TM1CNT_H    (REG_OFFSET_TMCNT + 0x6)
+#define REG_OFFSET_TM2CNT      (REG_OFFSET_TMCNT + 0x8)
+#define REG_OFFSET_TM2CNT_L    (REG_OFFSET_TMCNT + 0x8)
+#define REG_OFFSET_TM2CNT_H    (REG_OFFSET_TMCNT + 0xa)
+#define REG_OFFSET_TM3CNT      (REG_OFFSET_TMCNT + 0xc)
+#define REG_OFFSET_TM3CNT_L    (REG_OFFSET_TMCNT + 0xc)
+#define REG_OFFSET_TM3CNT_H    (REG_OFFSET_TMCNT + 0xe)
 
 #define REG_OFFSET_SIOCNT      0x128
 #define REG_OFFSET_SIODATA8    0x12a

@@ -1,0 +1,11 @@
+{
+  "id": "sa3mac.example_mod",
+  "name": "Example Mod",
+  "version": "1.0.0",
+  "author": "sa3mac",
+  "description": "Reference mod demonstrating asset overrides, JSON patches, and native dylib hooks.",
+  "api_version": 1,
+  "assets_dir": "assets",
+  "native_lib": "libexample_mod.dylib",
+  "patches_file": "patches.json"
+}

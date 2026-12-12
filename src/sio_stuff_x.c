@@ -2203,8 +2203,8 @@ void sub_8028160(Task_F4_Data *data)
     bg->flags = 1;
     DrawBackground(bg);
 
-    gWinRegs[WINREG_WIN0H] = 0xB8D0;
-    gWinRegs[WINREG_WIN0V] = 0x898;
+    gWinRegs[WINREG_WIN0H] = WIN_RANGE(0xB8, 0xD0);
+    gWinRegs[WINREG_WIN0V] = WIN_RANGE(0x08, 0x98);
     gWinRegs[WINREG_WININ] = 0;
     gWinRegs[WINREG_WINOUT] = 0x13;
 
@@ -2398,8 +2398,8 @@ void sa2__sub_8081E90(Task_F4_Data *arg0)
         val = 0x90;
     }
     *(u16 *)PLTT = 0;
-    gWinRegs[WINREG_WIN0H] = 0xB8D0;
-    gWinRegs[WINREG_WIN0V] = (0x98 - val) | 0x800;
+    gWinRegs[WINREG_WIN0H] = WIN_RANGE(0xB8, 0xD0);
+    gWinRegs[WINREG_WIN0V] = WIN_RANGE(0x08, 0x98 - val);
 }
 
 void sub_8028688(void)

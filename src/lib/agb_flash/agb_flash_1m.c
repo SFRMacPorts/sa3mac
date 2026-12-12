@@ -17,6 +17,15 @@ const struct FlashSetupInfo *const sSetupInfos[] = {
 
 u16 IdentifyFlash(void)
 {
+#if PORTABLE
+    ProgramFlashSector = ProgramFlashSector_Portable;
+    EraseFlashChip = EraseFlashChip_Portable;
+    EraseFlashSector = EraseFlashSector_Portable;
+    WaitForFlashWrite = NULL;
+    gFlashMaxTime = SST39VF512.maxTime;
+    gFlash = &SST39VF512.type;
+    return 0;
+#else
     u16 result;
     u16 flashId;
     const struct FlashSetupInfo *const *setupInfo;
@@ -48,6 +57,7 @@ u16 IdentifyFlash(void)
     gFlash = &(*setupInfo)->type;
 
     return result;
+#endif
 }
 
 u16 WaitForFlashWrite_Common(u8 phase, u8 *addr, u8 lastData)

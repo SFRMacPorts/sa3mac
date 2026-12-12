@@ -19,6 +19,9 @@
 #include "constants/move_states.h"
 #include "constants/songs.h"
 #include "constants/zones.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 
 #define NUM_DEFEATABLE_ENEMIES 8
 #define SIZEOF_BAR_FRAME       (MAX_TILES(ANIM_BONUS_UI_BAR) * TILE_SIZE_4BPP)
@@ -392,6 +395,45 @@ void sub_803C6F4(s16 param0)
     gHBlankCopyTarget = (void *)&REG_BG0VOFS;
     gHBlankCopySize = 2;
 
+#if PORTABLE
+    {
+        s16 nativeOffsets[BG_NATIVE_HEIGHT];
+        int uiOffY = 0;
+        s16 *dst = (s16 *)gBgOffsetsHBlankPrimary;
+
+        for (i = 0; i < BG_NATIVE_HEIGHT; i++) {
+            nativeOffsets[i] = -i;
+        }
+
+        c72 = 72;
+        ptr = &nativeOffsets[c72 - r3];
+        for (i = 0; i < 6; i++) {
+            *ptr++ = r3 - 64;
+        }
+
+        for (i = c72 - r3; i < c72 + r3; i++) {
+            *ptr++ = (i % 4u) - (i - 32);
+        }
+
+        ptr = &nativeOffsets[c72 + r3];
+        for (i = 0; i < 6; i++) {
+            *ptr++ = -24 - r3;
+        }
+
+        if (sp00 != 0) {
+            ptr = &nativeOffsets[94 - sl];
+            for (i = 0; i < sl; i++) {
+                *ptr++ = sl - 80;
+            }
+        }
+
+        VideoConfig_GetUiOverlayOffset(NULL, &uiOffY);
+        for (i = 0; i < (s32)DISPLAY_HEIGHT; i++) {
+            s32 srcY = i - uiOffY;
+            dst[i] = (srcY >= 0 && srcY < BG_NATIVE_HEIGHT) ? nativeOffsets[srcY] : 0;
+        }
+    }
+#else
     ptr = (s16 *)gBgOffsetsHBlankPrimary;
 #ifdef BUG_FIX
     if (ptr)
@@ -466,6 +508,7 @@ void sub_803C6F4(s16 param0)
         }
 #endif
     }
+#endif
 }
 
 void Task_803C898(void)

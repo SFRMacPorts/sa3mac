@@ -189,7 +189,7 @@ typedef struct {
     // 0x08 = 0.5x, 0x10 = 1.0x, 0x20 = 2.0x ...
     /* 0x1C */ u8 animSpeed;
 
-    /* 0x1D */ u8 oamBaseIndex;
+    /* 0x1D */ oam_index_t oamBaseIndex;
     /* 0x1E */ u8 numSubFrames;
     /* 0x1F */ u8 palId; // (0 - 15)
     /* 0x20 */ Hitbox hitboxes[1];
@@ -210,7 +210,7 @@ typedef struct {
     /* 0x1A */ u8 variant;
     /* 0x1B */ u8 prevVariant;
     /* 0x1C */ u8 animSpeed;
-    /* 0x1D */ u8 oamBaseIndex;
+    /* 0x1D */ oam_index_t oamBaseIndex;
     /* 0x1E */ u8 numSubFrames;
     /* 0x1F */ u8 palId;
     /* 0x20 */ Hitbox hitboxes[2];
@@ -231,7 +231,7 @@ typedef struct {
     /* 0x1A */ u8 variant;
     /* 0x1B */ u8 prevVariant;
     /* 0x1C */ u8 animSpeed;
-    /* 0x1D */ u8 oamBaseIndex;
+    /* 0x1D */ oam_index_t oamBaseIndex;
     /* 0x1E */ u8 numSubFrames;
     /* 0x1F */ u8 palId;
     /* 0x20 */ Hitbox hitboxes[3];
@@ -252,7 +252,7 @@ typedef struct {
     /* 0x1A */ u8 variant;
     /* 0x1B */ u8 prevVariant;
     /* 0x1C */ u8 animSpeed;
-    /* 0x1D */ u8 oamBaseIndex;
+    /* 0x1D */ oam_index_t oamBaseIndex;
     /* 0x1E */ u8 numSubFrames;
     /* 0x1F */ u8 palId;
     /* 0x20 */ Hitbox hitboxes[5];
@@ -310,6 +310,9 @@ typedef struct {
     /* 0x00 */ AnimId anim;
     /* 0x02 */ u8 variant;
     /* 0x04 */ u16 numTiles;
+#if PORTABLE
+    /* 0x06 */ u16 unk6;
+#endif
 } TileInfo3;
 
 extern const u8 gOamShapesSizes[12][2];

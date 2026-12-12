@@ -8,6 +8,7 @@
 #include "game/shared/stage/screen_shake.h"
 #include "game/shared/stage/music_manager.h"
 #include "game/shared/stage/player.h"
+#include "game/shared/stage/player_callbacks.h"
 #include "game/sa3/bosses/gemerl.h"
 #include "game/sa3/bosses/eggman_escape.h"
 #include "game/sa3/stage/stage.h"
@@ -256,10 +257,13 @@ void sub_806D388()
                 VramFree(boss->vram38);
                 boss->vram38 = NULL;
             }
-            sp0[0] = I(boss->unk0);
-            sp0[1] = gCamera.maxY - 50;
-            sp0[2] = I(boss->unk0);
-            sp0[3] = gCamera.maxY - 37;
+            {
+                s32 floorY = (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) ? gCameraMaxCoords[gStageData.currentLevel][1] : gCamera.maxY;
+                sp0[0] = I(boss->unk0);
+                sp0[1] = floorY - 50;
+                sp0[2] = I(boss->unk0);
+                sp0[3] = floorY - 37;
+            }
             sub_8078E34(sp0, EnablePlayerMovement);
             boss->unk34 = 1;
             break;
@@ -851,7 +855,7 @@ void sub_806DED8(EggFoot *arg0)
                 sub_8079758(7, (arg0->unk0 + dirX) >> 8, gCamera.y + (sinVal = ((sinVal >>= 14) + 80)), 0x200, angle, 0x1E, 0,
                             arg0->vram3C);
 #else
-                sinVal = (sinVal >> 14) + 80;
+                sinVal = (sinVal >> 14) + DISPLAY_CENTER_Y;
                 sub_8079758(7, (arg0->unk0 + dirX) >> 8, gCamera.y + sinVal, 0x200, angle, 0x1E, 0, arg0->vram3C);
 #endif
             }

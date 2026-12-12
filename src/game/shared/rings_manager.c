@@ -419,8 +419,8 @@ void Task_RingsMgrStage(void)
                                         } else {
                                             meRing++;
 
-                                            if ((drawCount == 0) || s->oamBaseIndex == 0xFF) {
-                                                s->oamBaseIndex = 0xFF;
+                                            if ((drawCount == 0) || s->oamBaseIndex == OAM_INDEX_NONE) {
+                                                s->oamBaseIndex = OAM_INDEX_NONE;
                                                 s->x = rx - gCamera.x;
                                                 s->y = ry - gCamera.y;
                                                 DisplaySprite(s);
@@ -432,12 +432,19 @@ void Task_RingsMgrStage(void)
                                                     return;
 
                                                 DmaCopy16(3, oamDat, oamAllocated, sizeof(OamDataShort));
+#if PORTABLE
+                                                OamCopyExtTile(oamAllocated, oamDat);
+#endif
 
 #if !EXTENDED_OAM
                                                 oamAllocated->all.attr1 &= 0xFE00;
                                                 oamAllocated->all.attr0 &= 0xFF00;
                                                 oamAllocated->all.attr0 += ((ry - gCamera.y) - dimensions->offsetY) & 0xFF;
                                                 oamAllocated->all.attr1 += ((rx - gCamera.x) - dimensions->offsetX) & 0x1FF;
+#if PORTABLE
+                                                OamSetExtXY(oamAllocated, (rx - gCamera.x) - dimensions->offsetX,
+                                                            (ry - gCamera.y) - dimensions->offsetY);
+#endif
 #else
                                                 oamAllocated->split.x = ((rx - gCamera.x) - dimensions->offsetX);
                                                 oamAllocated->split.y = ((ry - gCamera.y) - dimensions->offsetY);
@@ -536,8 +543,8 @@ void Task_RingsMgrStage(void)
                     } else {
                         meRing++;
 
-                        if ((drawCount == 0) || s->oamBaseIndex == 0xFF) {
-                            s->oamBaseIndex = 0xFF;
+                        if ((drawCount == 0) || s->oamBaseIndex == OAM_INDEX_NONE) {
+                            s->oamBaseIndex = OAM_INDEX_NONE;
                             s->x = rx - gCamera.x;
                             s->y = ry - gCamera.y;
                             DisplaySprite(s);
@@ -549,12 +556,19 @@ void Task_RingsMgrStage(void)
                                 return;
 
                             DmaCopy16(3, oamDat, oamAllocated, sizeof(OamDataShort));
+#if PORTABLE
+                            OamCopyExtTile(oamAllocated, oamDat);
+#endif
 
 #if !EXTENDED_OAM
                             oamAllocated->all.attr1 &= 0xFE00;
                             oamAllocated->all.attr0 &= 0xFF00;
                             oamAllocated->all.attr0 += ((ry - gCamera.y) - dimensions->offsetY) & 0xFF;
                             oamAllocated->all.attr1 += ((rx - gCamera.x) - dimensions->offsetX) & 0x1FF;
+#if PORTABLE
+                            OamSetExtXY(oamAllocated, (rx - gCamera.x) - dimensions->offsetX,
+                                        (ry - gCamera.y) - dimensions->offsetY);
+#endif
 #else
                             oamAllocated->split.x = ((rx - gCamera.x) - dimensions->offsetX);
                             oamAllocated->split.y = ((ry - gCamera.y) - dimensions->offsetY);
@@ -724,8 +738,8 @@ void Task_RingsMgrExtraZone(void)
                     } else {
                         meRing++;
 
-                        if ((drawCount == 0) || s->oamBaseIndex == 0xFF) {
-                            s->oamBaseIndex = 0xFF;
+                        if ((drawCount == 0) || s->oamBaseIndex == OAM_INDEX_NONE) {
+                            s->oamBaseIndex = OAM_INDEX_NONE;
                             s->x = rx - gCamera.x;
                             s->y = ry - gCamera.y;
                             DisplaySprite(s);
@@ -737,12 +751,19 @@ void Task_RingsMgrExtraZone(void)
                                 return;
 
                             DmaCopy16(3, oamDat, oamAllocated, sizeof(OamDataShort));
+#if PORTABLE
+                            OamCopyExtTile(oamAllocated, oamDat);
+#endif
 
 #if !EXTENDED_OAM
                             oamAllocated->all.attr1 &= 0xFE00;
                             oamAllocated->all.attr0 &= 0xFF00;
                             oamAllocated->all.attr0 += ((ry - gCamera.y) - dimensions->offsetY) & 0xFF;
                             oamAllocated->all.attr1 += ((rx - gCamera.x) - dimensions->offsetX) & 0x1FF;
+#if PORTABLE
+                            OamSetExtXY(oamAllocated, (rx - gCamera.x) - dimensions->offsetX,
+                                        (ry - gCamera.y) - dimensions->offsetY);
+#endif
 #else
                             oamAllocated->split.x = ((rx - gCamera.x) - dimensions->offsetX);
                             oamAllocated->split.y = ((ry - gCamera.y) - dimensions->offsetY);

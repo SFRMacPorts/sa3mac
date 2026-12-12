@@ -2977,7 +2977,7 @@ void Task_809EC84()
         min = WIN_RANGE(120, 0);
         strc->unk1C = Q(120);
         strc->unk14 = Q(24);
-        gWinRegs[WINREG_WIN0V] = min + (120 + 24);
+        gWinRegs[WINREG_WIN0V] = WIN_RANGE(120, 120 + 24);
 
         sub_809F550(strc);
         sub_809F7B8(strc);

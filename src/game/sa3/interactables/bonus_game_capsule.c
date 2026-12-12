@@ -26,6 +26,9 @@ u32 sub_8020950(Sprite *s, s32 worldX, s32 worldY, Player *p, u32 param4);
 #include "game/shared/stage/terrain_collision.h"
 #include "game/sa3/stage/stage.h"
 #include "game/screen_fade.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 
 #include "constants/animations.h"
 #include "constants/anim_sizes.h"
@@ -590,24 +593,34 @@ void Task_BonusCapsuleMain(void)
             r6 = r5 - (r2 * 10);
 
             if (r2 != 0) {
+                int uiOffX = 0;
+                int uiOffY = 0;
+#if PORTABLE
+                VideoConfig_GetUiOverlayOffset(&uiOffX, &uiOffY);
+#endif
                 s = &cap->sprTimer[r2];
 
-                s->x = arr[gStageData.language][0][0];
-                s->y = arr[gStageData.language][0][1] + r4;
+                s->x = arr[gStageData.language][0][0] + uiOffX;
+                s->y = arr[gStageData.language][0][1] + r4 + uiOffY;
                 s->frameFlags = 0;
                 UpdateSpriteAnimation(s);
                 DisplaySprite(s);
 
                 s = &cap->sprTimer[r6];
-                s->x = arr[gStageData.language][1][0];
-                s->y = arr[gStageData.language][1][1] + r4;
+                s->x = arr[gStageData.language][1][0] + uiOffX;
+                s->y = arr[gStageData.language][1][1] + r4 + uiOffY;
                 s->frameFlags = 0;
                 UpdateSpriteAnimation(s);
                 DisplaySprite(s);
             } else {
+                int uiOffX = 0;
+                int uiOffY = 0;
+#if PORTABLE
+                VideoConfig_GetUiOverlayOffset(&uiOffX, &uiOffY);
+#endif
                 s = &cap->sprTimer[r6];
-                s->x = arr[gStageData.language][0][0] + 6;
-                s->y = arr[gStageData.language][0][1] + r4;
+                s->x = arr[gStageData.language][0][0] + 6 + uiOffX;
+                s->y = arr[gStageData.language][0][1] + r4 + uiOffY;
                 s->frameFlags = 0;
                 UpdateSpriteAnimation(s);
                 DisplaySprite(s);
@@ -668,6 +681,63 @@ void sub_803A3B4(s16 param0)
     gHBlankCopyTarget = (void *)&REG_BG0VOFS;
     gHBlankCopySize = 2;
 
+#if PORTABLE
+    {
+        s16 nativeOffsets[BG_NATIVE_HEIGHT];
+        int uiOffY = 0;
+        s16 *dst = (s16 *)gBgOffsetsHBlankPrimary;
+
+        for (i = 0; i < BG_NATIVE_HEIGHT; i++) {
+            nativeOffsets[i] = -i;
+        }
+
+        offsets = &nativeOffsets[40 - r5];
+        for (i = 0; i < 4; i++) {
+            *offsets++ = r5 - 24;
+        }
+        for (i = (40 - r5); i < (r5 + 36); i++) {
+            *offsets++ = (i % 4u) - (i - 16);
+        }
+
+        offsets = &nativeOffsets[r5 + 36];
+        for (i = 0; i < 4; i++) {
+            *offsets++ = 23 - r5;
+        }
+
+        if (ip != 0) {
+            offsets = &nativeOffsets[108 - r8];
+            for (i = 0; i < 4; i++) {
+                *offsets++ = r8 - 35;
+            }
+            for (i = (108 - r8); i < (r8 + 104); i++) {
+                *offsets++ = (i % 4u) - (i - 72);
+            }
+
+            offsets = &nativeOffsets[r8 + 104];
+            for (i = 0; i < 4; i++) {
+                *offsets++ = 35 - r8;
+            }
+
+            if (ip != 1) {
+                offsets = &nativeOffsets[58 - sb];
+                for (i = (58 - sb); i < 58; i++) {
+                    *offsets++ = sb - 32;
+                }
+
+                offsets = &nativeOffsets[138 - sl];
+                for (i = (138 - sl); i < 138; i++) {
+                    *offsets++ = sl - 60;
+                }
+            }
+        }
+
+        VideoConfig_GetUiOverlayOffset(NULL, &uiOffY);
+        for (i = 0; i < (s32)DISPLAY_HEIGHT; i++) {
+            s32 srcY = i - uiOffY;
+            dst[i] = (srcY >= 0 && srcY < BG_NATIVE_HEIGHT) ? nativeOffsets[srcY] : 0;
+        }
+    }
+#else
     offsets = (s16 *)gBgOffsetsHBlankPrimary;
 
     for (i = 0; i < DISPLAY_HEIGHT; i++) {
@@ -727,6 +797,7 @@ void sub_803A3B4(s16 param0)
             }
         }
     }
+#endif
 }
 
 void Task_803A5D4(void)

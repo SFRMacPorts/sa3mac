@@ -4,6 +4,9 @@
 
 #include "platform/platform.h"
 #include "platform/shared/audio/cgb_audio.h"
+#if PORTABLE
+#include "platform/shared/mod_loader.h"
+#endif
 
 static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSource *chan, struct WaveData *wav, float *pcmBuffer,
                                  u16 samplesPerFrame, float sampleRateReciprocal);
@@ -103,6 +106,9 @@ static void SampleMixer(struct SoundMixerState *mixer, u32 scanlineLimit, u16 sa
 
     for (int i = 0; i < numChans; i++, chan++) {
         struct WaveData *wav = chan->wav;
+#if PORTABLE
+        wav = ModAsset_ResolveWaveData(wav);
+#endif
 
         if (scanlineLimit != 0) {
             u16 vcount = REG_VCOUNT;

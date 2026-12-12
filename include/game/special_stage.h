@@ -61,10 +61,7 @@ typedef struct {
     /* 0x03C */ u8 filler3C[0x40];
     /* 0x07C */ ScreenFade fade7C;
     /* 0x088 */ Sprite sprite88;
-    /* 0x0B0 */ Vec2_32 unkB0[8]; // TODO: type AND size unknown!!!
-    /* 0x4BC */ u8 fillerF0[0x4BC];
-    /* 0x5AC */ s32 unk5AC;
-    /* 0x5B0 */ u8 filler5B0[0x300];
+    /* 0x0B0 */ Vec2_32 unkB0[256];
     /* 0x8B0 */ s32 unk8B0;
     /* 0x8B4 */ s32 unk8B4;
     /* 0x8B8 */ s32 unk8B8;
@@ -247,6 +244,9 @@ typedef struct {
     s16 unk8;
     s16 unkA;
     s8 unkC;
+#if PORTABLE
+    u8 unkD[3];
+#endif
 } Strc_8E2EF8C;
 
 // Basically identical to Strc_8E2EF8C, just a couple more bytes (post 0x0C)

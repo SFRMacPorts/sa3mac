@@ -64,6 +64,7 @@ typedef struct {
     /* 0x164 */ Sprite sprEggman;
     /* 0x18C */ Sprite sprRail;
     /* 0x1B4 */ Sprite sprRailPiece;
+    Task *platformListHead;
 } EggChaserBoss; /* 0x1DC */
 
 typedef struct {
@@ -79,6 +80,8 @@ typedef struct {
     /* 0x13 */ u8 filler14[4];
     /* 0x18 */ Sprite s;
     /* 0x40 */ Player *players[2];
+    Task *nextPlatform;
+    Task *prevPlatform;
 } EggChaserBossPlatform; /* 0x48 */
 
 void Task_EggChaserBossInit(void);
@@ -173,6 +176,7 @@ Task *CreateEggChaserBoss(u8 *bossPhase, s32 worldX, s32 worldY)
     boss->players[1] = &gPlayers[gPlayers[PLAYER_1].charFlags.partnerIndex];
 
     boss->taskCheese = (Task *)gStageData.taskCheese;
+    boss->platformListHead = NULL;
 
     boss->vramPlatformTiles = VramMalloc(246);
     vram = boss->vramPlatformTiles + 12 * TILE_SIZE_4BPP;
@@ -438,6 +442,7 @@ void Task_Chaser_8071E94(void)
         sub_80735C4(boss);
     }
     if (boss->unk12 == 0) {
+        boss->unk1B = 0;
         if (CURRENT_GAME_MODE == GAME_MODE_MP_STORY_COOP) {
             if (gStageData.playerIndex != 0) {
                 gCurTask->main = Task_Chaser_8073420;
@@ -465,9 +470,9 @@ void Task_Chaser_8071E94(void)
             }
         }
     }
+    sub_8073570(boss);
     sub_8072558(boss);
     sub_8073608(boss);
-    sub_8073570(boss);
     sub_80728B4(boss);
 }
 
@@ -633,26 +638,26 @@ void Task_Chaser_80724E4(void)
 
 void sub_8072558(EggChaserBoss *boss)
 {
-    Player *temp_r1;
-    Player *temp_r1_2;
-    s32 temp_r0;
     Cheese *cheese;
 
     boss->unk1B = 0;
     if (boss->qWorldY <= Q(0x361)) {
+        s32 i;
         boss->unk1B = 1;
         boss->players[0]->qWorldY += Q(0x200);
         boss->players[1]->qWorldY += Q(0x200);
         boss->qWorldY += Q(0x200);
-        boss->unk24 = (u16)boss->unk24 + 0x200;
-        if (boss->taskCheese != NULL) {
+        boss->unk24 += 0x200;
+        boss->unk44 += Q(0x200);
+        for (i = 0; i < 8; i++) {
+            boss->unk48[i].y += Q(0x200);
+        }
+        if (gStageData.taskCheese != NULL) {
             cheese = TASK_DATA(gStageData.taskCheese);
             cheese->qWorldY += Q(512);
         }
         gCamera.y += 0x200;
-        temp_r0 = (s32)boss->qWorldY >> 8;
-        gCamera.minY = temp_r0 - 0xB4;
-        gCamera.maxY = temp_r0 + 20;
+        sub_8073608(boss);
 
         sub_802B6D0(0, 0x200);
     }
@@ -1046,11 +1051,44 @@ void sub_8072DA4(EggChaserBoss *boss)
     }
 }
 
+static void TaskDestructor_ChaserPlatform(Task *pt)
+{
+    EggChaserBossPlatform *platform = TASK_DATA(pt);
+    EggChaserBoss *boss = platform->boss;
+
+    if (boss != NULL) {
+        if (platform->prevPlatform != NULL) {
+            EggChaserBossPlatform *prevData = TASK_DATA(platform->prevPlatform);
+            prevData->nextPlatform = platform->nextPlatform;
+        } else if (boss->platformListHead == pt) {
+            boss->platformListHead = platform->nextPlatform;
+        }
+
+        if (platform->nextPlatform != NULL) {
+            EggChaserBossPlatform *nextData = TASK_DATA(platform->nextPlatform);
+            nextData->prevPlatform = platform->prevPlatform;
+        }
+
+        platform->boss = NULL;
+    }
+}
+
 void CreateChaserPlatform(s32 x, s32 y, EggChaserBoss *boss)
 {
-    EggChaserBossPlatform *platform = TASK_DATA(TaskCreate(Task_48_8072EF0, sizeof(EggChaserBossPlatform), 0x2000U, 0U, NULL));
+    Task *pt = TaskCreate(Task_48_8072EF0, sizeof(EggChaserBossPlatform), 0x2000U, 0U, TaskDestructor_ChaserPlatform);
+    if (pt == &gEmptyTask) {
+        return;
+    }
+    EggChaserBossPlatform *platform = TASK_DATA(pt);
     Sprite *s = &platform->s;
     platform->boss = boss;
+    platform->prevPlatform = NULL;
+    platform->nextPlatform = boss->platformListHead;
+    if (boss->platformListHead != NULL) {
+        EggChaserBossPlatform *headData = TASK_DATA(boss->platformListHead);
+        headData->prevPlatform = pt;
+    }
+    boss->platformListHead = pt;
     platform->qWorldX = Q(x);
     platform->qWorldY = Q(y);
     platform->unkC = 0;
@@ -1108,9 +1146,12 @@ void Task_48_8072EF0(void)
         }
         var_r6 += 1;
     } while ((u32)var_r6 <= 1U);
-    if ((u32)(((I(platform->qWorldY) - gCamera.y) << 0x10) + 0xA00000) > 0x01680000U) {
-        TaskDestroy(gCurTask);
-        return;
+    {
+        s32 screenY = I(platform->qWorldY) - gCamera.y;
+        if ((screenY < -160) || (screenY > (s32)DISPLAY_HEIGHT + 40)) {
+            TaskDestroy(gCurTask);
+            return;
+        }
     }
     if (((platform->unk10 == 0) && (platform->unk11 != 0)) || (temp_r0->unk12 == 0)) {
         ResolvePlayerSpriteCollision(temp_r2, platform->players[0]);
@@ -1166,9 +1207,12 @@ void Task_48_8073040(void)
             }
         }
     }
-    if ((u32)(((I(platform->qWorldY) - gCamera.y) << 0x10) + 0xA00000) > 0x01680000U) {
-        TaskDestroy(gCurTask);
-        return;
+    {
+        s32 screenY = I(platform->qWorldY) - gCamera.y;
+        if ((screenY < -160) || (screenY > (s32)DISPLAY_HEIGHT + 40)) {
+            TaskDestroy(gCurTask);
+            return;
+        }
     }
     sub_8073258(platform);
 }
@@ -1187,7 +1231,7 @@ void Task_48_80731DC(void)
     platform->unk12 -= 1;
 
     screenY = I(platform->qWorldY) - gCamera.y;
-    if ((screenY < -160) || screenY > 200) {
+    if ((screenY < -160) || (screenY > (s32)DISPLAY_HEIGHT + 40)) {
         TaskDestroy(gCurTask);
         return;
     }
@@ -1315,6 +1359,14 @@ void TaskDestructor_EggChaserBoss(Task *t)
 {
     EggChaserBoss *boss = TASK_DATA(t);
 
+    while (boss->platformListHead != NULL) {
+        TaskDestroy(boss->platformListHead);
+    }
+
+    if (gStageData.taskBoss == t) {
+        gStageData.taskBoss = NULL;
+    }
+
     if (boss->vramPlatformTiles != NULL) {
         VramFree(boss->vramPlatformTiles);
         boss->vramPlatformTiles = NULL;
@@ -1353,7 +1405,7 @@ void sub_80734EC(Player *p)
 
 void sub_8073570(EggChaserBoss *boss)
 {
-    if (boss->unk24 > (s32)gCamera.y) {
+    while (boss->unk24 > (s32)gCamera.y - 48) {
         CreateChaserPlatform(sEggChaserBossPlatformPositions[boss->unk1A][0], boss->unk24, boss);
         boss->unk24 += sEggChaserBossPlatformPositions[boss->unk1A][1];
 
@@ -1373,14 +1425,67 @@ void sub_80735C4(EggChaserBoss *boss)
 
 void sub_8073608(EggChaserBoss *boss)
 {
-    s32 temp_r2;
-    s32 var_r0;
+    s32 bossY = I(boss->qWorldY);
+    s32 baseSpan = (bossY > 0x513) ? 180 : 200;
+    s32 span = MAX(baseSpan, (s32)DISPLAY_HEIGHT + 20);
+    s32 maxLevelY = gCameraMaxCoords[gStageData.currentLevel][1];
+    s32 maxY = bossY + 20;
+    s32 minY;
 
-    temp_r2 = (s32)boss->qWorldY >> 8;
-    if (temp_r2 > 0x513) {
-        gCamera.minY = temp_r2 - 160;
-    } else {
-        gCamera.minY = temp_r2 - 180;
+    if (maxY > maxLevelY) {
+        maxY = maxLevelY;
     }
-    gCamera.maxY = I(boss->qWorldY) + 20;
+    minY = maxY - span;
+    if (minY < 0) {
+        minY = 0;
+        maxY = MIN(maxLevelY, span);
+    }
+    gCamera.minY = minY;
+    gCamera.maxY = maxY;
 }
+
+#if PORTABLE
+bool8 Test_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8], s32 *outPlatCount, s32 *outMinPlatY, s32 *outMaxPlatY,
+                            u8 *outUnk1B, bool8 *outInCombat)
+{
+    if (gStageData.taskBoss == NULL) {
+        return FALSE;
+    }
+    EggChaserBoss *boss = TASK_DATA(gStageData.taskBoss);
+    if (outBossY)
+        *outBossY = I(boss->qWorldY);
+    if (outMaceY)
+        *outMaceY = I(boss->unk44);
+    if (outChainY) {
+        for (int k = 0; k < 8; k++) {
+            outChainY[k] = I(boss->unk48[k].y);
+        }
+    }
+    if (outUnk1B)
+        *outUnk1B = boss->unk1B;
+    if (outInCombat)
+        *outInCombat = (gStageData.taskBoss->main == Task_Chaser_8071E94 || gStageData.taskBoss->main == Task_Chaser_80720E4) ? TRUE
+                                                                                                                               : FALSE;
+    s32 cnt = 0;
+    s32 minY = 0x7FFFFFFF;
+    s32 maxY = -0x7FFFFFFF;
+    Task *pt = boss->platformListHead;
+    while (pt != NULL && cnt < 64) {
+        EggChaserBossPlatform *p = TASK_DATA(pt);
+        s32 py = I(p->qWorldY);
+        if (py < minY)
+            minY = py;
+        if (py > maxY)
+            maxY = py;
+        cnt++;
+        pt = p->nextPlatform;
+    }
+    if (outPlatCount)
+        *outPlatCount = cnt;
+    if (outMinPlatY)
+        *outMinPlatY = minY;
+    if (outMaxPlatY)
+        *outMaxPlatY = maxY;
+    return TRUE;
+}
+#endif

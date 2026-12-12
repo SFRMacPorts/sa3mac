@@ -9,6 +9,9 @@
 #include "game/sa3/stage/stage.h"
 #include "constants/animations.h"
 #include "constants/songs.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 
 #define UI_SP_KEY_COUNT_X (36)
 #define UI_SP_KEY_COUNT_Y (40)
@@ -416,6 +419,9 @@ void sub_8021A64(void)
     u8 lives;
 
     StageUi *strc = TASK_DATA(gCurTask);
+#if PORTABLE
+    Platform_BeginHudPass();
+#endif
     baseY = strc->base.unk0;
     if (((gStageData.act > 2U) && ((u32)gStageData.zone <= 6U)) || (gStageData.zone == 7) || (gStageData.zone == 8)) {
         StageData *sd = &gStageData;
@@ -565,15 +571,23 @@ void sub_8021A64(void)
         }
 
         if (strc->base.extensionType == EXT_1) {
+#if PORTABLE
+            s32 chaoXOffset = ((s32)DISPLAY_WIDTH - 240) / 2;
+#else
+            s32 chaoXOffset = 0;
+#endif
             temp_r4_2 = &strc->sprite2D4;
+            temp_r4_2->x = chaoXOffset + 160;
             UpdateSpriteAnimation(temp_r4_2);
             DisplaySprite(temp_r4_2);
             temp_r4_3 = &strc->sprite2FC;
+            temp_r4_3->x = chaoXOffset + 180;
             UpdateSpriteAnimation(temp_r4_3);
             DisplaySprite(temp_r4_3);
 
             if (GetBit(LOADED_SAVE->collectedEmeralds, gStageData.zone)) {
                 temp_r4_4 = &strc->sprite324;
+                temp_r4_4->x = chaoXOffset + 208;
                 UpdateSpriteAnimation(temp_r4_4);
                 DisplaySprite(temp_r4_4);
             }
@@ -617,6 +631,9 @@ void sub_8021A64(void)
         UpdateSpriteAnimation(s);
         DisplaySprite(s);
     }
+#if PORTABLE
+    Platform_EndHudPass();
+#endif
 }
 
 Task *sub_8021EE8(void)
@@ -857,6 +874,10 @@ void sub_8022234(void)
     const Strc_80D1874 *temp_r0_5;
     StageUi2 *strc = TASK_DATA(gCurTask);
 
+#if PORTABLE
+    Platform_BeginHudPass();
+#endif
+
     baseY = strc->base.unk0;
     timer = gStageData.levelTimer;
     sp0_1 = Div(timer, 60);
@@ -874,9 +895,9 @@ void sub_8022234(void)
         m4aSongNumStart(SE_139);
     }
     s = &strc->base.sprites4[gUnknown_080CF936[temp_r5][0] - 10];
-    s->x = 0x90;
+    s->x = UI_TIMER_FRAMES_TENS_X;
     {
-        s32 y = 18;
+        s32 y = UI_TIMER_FRAMES_TENS_Y;
         var_sb = y - baseY;
     }
     s->y = var_sb;
@@ -885,38 +906,38 @@ void sub_8022234(void)
     DisplaySprite(s);
     s->palId = 0;
     s = &strc->base.sprites4[gUnknown_080CF936[temp_r5][1] - 10];
-    s->x = 0x98;
+    s->x = UI_TIMER_FRAMES_ONES_X;
     s->y = var_sb;
     UpdateSpriteAnimation(s);
     s->palId = spC;
     DisplaySprite(s);
     s->palId = 0;
     s = &strc->base.sprites4[11];
-    s->x = 0x89;
-    s->y = 17 - baseY;
+    s->x = UI_TIMER_AIR_QUOTES_X;
+    s->y = UI_TIMER_AIR_QUOTES_Y - baseY;
     UpdateSpriteAnimation(s);
     DisplaySprite(s);
     s = &strc->base.sprites4[gUnknown_080CF8BC[sp0_1][0]];
-    s->x = 0x7A;
+    s->x = UI_TIMER_SECONDS_TENS_X;
     s->y = var_sb;
     UpdateSpriteAnimation(s);
     s->palId = spC;
     DisplaySprite(s);
     s->palId = 0;
     s = &strc->base.sprites4[gUnknown_080CF8BC[sp0_1][1]];
-    s->x = 0x82;
+    s->x = UI_TIMER_SECONDS_ONES_X;
     s->y = var_sb;
     UpdateSpriteAnimation(s);
     s->palId = spC;
     DisplaySprite(s);
     s->palId = 0;
     s = &strc->base.sprites4[10];
-    s->x = 0x75;
-    s->y = 17 - baseY;
+    s->x = UI_TIMER_APSTROPHE_X;
+    s->y = UI_TIMER_APSTROPHE_Y - baseY;
     UpdateSpriteAnimation(s);
     DisplaySprite(s);
     s = &strc->base.sprites4[sp0_0];
-    s->x = 0x6E;
+    s->x = UI_TIMER_MINUTES_X;
     s->y = var_sb;
     UpdateSpriteAnimation(s);
     s->palId = spC;
@@ -983,17 +1004,20 @@ void sub_8022234(void)
             } else {
                 var_r1 = (temp_r6_3->qWorldY >> 8) - sp10_1;
             }
-            var_r0 = Div(var_r1 * 224, var_r8);
+            {
+                s32 barSpan = (s32)DISPLAY_WIDTH - 16;
+                var_r0 = Div(var_r1 * barSpan, var_r8);
 
-            if (var_r0 >= 0) {
-                if (var_r0 > 224) {
-                    var_r0 = 224;
+                if (var_r0 >= 0) {
+                    if (var_r0 > barSpan) {
+                        var_r0 = barSpan;
+                    }
+                } else {
+                    var_r0 = 0;
                 }
-            } else {
-                var_r0 = 0;
             }
             s->x = var_r0 + 8;
-            s->y = baseY + 0x8D;
+            s->y = baseY + (s16)DISPLAY_HEIGHT - 19;
             s->palId = 0;
             UpdateSpriteAnimation(s);
             DisplaySprite(s);
@@ -1019,15 +1043,18 @@ void sub_8022234(void)
 
     s = &strc->sprite308;
     s->x = 8 - (u16)baseY * 2;
-    s->y = 154;
+    s->y = DISPLAY_HEIGHT - 6;
     UpdateSpriteAnimation(s);
     DisplaySprite(s);
 
     s = &strc->sprite330;
-    s->x = (u16)baseY * 2 + 232;
-    s->y = 150;
+    s->x = (u16)baseY * 2 + (DISPLAY_WIDTH - 8);
+    s->y = DISPLAY_HEIGHT - 10;
     UpdateSpriteAnimation(s);
     DisplaySprite(s);
+#if PORTABLE
+    Platform_EndHudPass();
+#endif
 }
 
 void sub_8022664(s16 pid, Sprite *s)
@@ -1055,14 +1082,14 @@ void sub_8022664(s16 pid, Sprite *s)
 
     if (dx < 16) {
         dx = 0x10;
-    } else if ((s32)dx > 0xE0) {
-        dx = 0xE0;
+    } else if ((s32)dx > (s32)DISPLAY_WIDTH - 16) {
+        dx = DISPLAY_WIDTH - 16;
     }
 
     if ((s32)dy <= 0x17) {
         dy = 0x18;
-    } else if ((s32)dy > 0x80) {
-        dy = 0x80;
+    } else if ((s32)dy > (s32)DISPLAY_HEIGHT - 32) {
+        dy = DISPLAY_HEIGHT - 32;
     }
     strc->tf.x = dx;
     strc->tf.y = dy;

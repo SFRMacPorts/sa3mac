@@ -888,12 +888,34 @@ const StagePreInitFunc gSpriteTileInits_PreStageEntry[] = {
 #endif
 
 #ifndef COLLECT_RINGS_ROM
+#if PORTABLE
+static void TaskDestructor_EntitiesManager(struct Task *t)
+{
+    EntitiesManager *em = TASK_DATA(t);
+    if (em->interactables != NULL) {
+        EwramFree(em->interactables);
+        em->interactables = NULL;
+    }
+    if (em->items != NULL) {
+        EwramFree(em->items);
+        em->items = NULL;
+    }
+    if (em->enemies != NULL) {
+        EwramFree(em->enemies);
+        em->enemies = NULL;
+    }
+    if (gStageData.taskEntitiesManager == t) {
+        gStageData.taskEntitiesManager = NULL;
+    }
+}
+#endif
+
 void CreateStageEntitiesManager(void)
 {
     void *decompBuf;
     struct Task *t;
     EntitiesManager *em;
-#if (GAME <= GAME_SA2)
+#if (GAME <= GAME_SA2) || PORTABLE
     if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
         t = TaskCreate(Task_EntitiesManagerInit, sizeof(EntitiesManager), 0x2000, 0, TaskDestructor_EntitiesManager);
     } else
@@ -941,6 +963,10 @@ void CreateStageEntitiesManager(void)
 
     em->prevCamX = gCamera.x;
     em->prevCamY = gCamera.y;
+#if PORTABLE
+    em->prevDisplayWidth = DISPLAY_WIDTH;
+    em->prevDisplayHeight = DISPLAY_HEIGHT;
+#endif
     em->SA2_LABEL(unk14) = 1;
     ENT_MGR_TASK = t;
 }
@@ -954,6 +980,12 @@ void Task_EntitiesManagerInit(void)
         EntitiesStruct es;
 
         if (em->SA2_LABEL(unk14) == 0) {
+#if PORTABLE
+            if (DISPLAY_WIDTH > em->prevDisplayWidth || DISPLAY_HEIGHT > em->prevDisplayHeight) {
+                SpawnMapEntities();
+                return;
+            }
+#endif
             if (ABS(gCamera.x - em->prevCamX) > 248) {
                 SpawnMapEntities();
                 return;
@@ -1084,6 +1116,10 @@ void Task_EntitiesManagerInit(void)
             }
             em->prevCamX = gCamera.x;
             em->prevCamY = gCamera.y;
+#if PORTABLE
+            em->prevDisplayWidth = DISPLAY_WIDTH;
+            em->prevDisplayHeight = DISPLAY_HEIGHT;
+#endif
         }
     }
 }
@@ -1152,6 +1188,10 @@ void SpawnMapEntities()
         }
         em->prevCamX = gCamera.x;
         em->prevCamY = gCamera.y;
+#if PORTABLE
+        em->prevDisplayWidth = DISPLAY_WIDTH;
+        em->prevDisplayHeight = DISPLAY_HEIGHT;
+#endif
         em->SA2_LABEL(unk14) = 0;
         gCurTask->main = Task_EntitiesManagerInit;
     }
@@ -1231,6 +1271,8 @@ void InitEntityBlock_Enemies(u16 param0, EntitiesStruct *es)
                     && (gStageData.act == ACT_1 || gStageData.act == ACT_2 || gStageData.act == ACT_3)
                     && (gStageData.difficulty == DIFFICULTY_EASY) && (gUnknown_080CF104[gStageData.zone] == es->me2->index)) {
                     SET_MAP_ENTITY_INITIALIZED(es->me2);
+                    es->me2++;
+                    es->entityIdInRegion++;
                     continue;
                 } else {
                     gSpriteInits_Enemies[es->me2->index](es->me2, es->currentRegionX, es->currentRegionY, es->entityIdInRegion);
@@ -1338,17 +1380,19 @@ void DestroyStageEntitiesManager(void)
             EwramFree(em->interactables);
             EwramFree(em->items);
             EwramFree(em->enemies);
-#if defined(BUG_FIX)
+#if defined(BUG_FIX) || PORTABLE
             em->interactables = NULL;
             em->items = NULL;
             em->enemies = NULL;
             TaskDestroy(gStageData.taskEntitiesManager);
             gStageData.taskEntitiesManager = NULL;
 
+#if defined(BUG_FIX)
             //            TasksDestroyAll();
             PAUSE_BACKGROUNDS_QUEUE();
             gBgSpritesCount = 0;
             PAUSE_GRAPHICS_QUEUE();
+#endif
 #endif
         } else {
             gStageData.taskEntitiesManager = NULL;

@@ -13,6 +13,9 @@
 #include "game/sa3/stage/stage.h"
 #include "game/sa3/title_screen.h"
 #include "game/shared/stage/tilemap_table.h"
+#if PORTABLE
+#include "platform/shared/mod_loader.h"
+#endif
 
 void sub_80001EC(void);
 void Task_8000284(void);
@@ -57,7 +60,11 @@ void sub_80001EC(void)
     gTask_03001CFC = NULL;
     maxTileSlots = &gVramHeapMaxTileSlots;
     vram = OBJ_VRAM0 + (620 * TILE_SIZE_4BPP);
+#if PORTABLE
+    tileSlots = OBJ_VRAM_EXT_TILES - 620;
+#else
     tileSlots = 1616 / VRAM_TILE_SLOTS_PER_SEGMENT;
+#endif
     *maxTileSlots = tileSlots;
     gVramHeapStartAddr = vram;
     sub_8001DDC(0);
@@ -67,9 +74,23 @@ void sub_80001EC(void)
         TaskCreate(Task_8000284, 0U, 0x100U, 0U, NULL);
     } else if (sub_8001E94()) {
         sub_8001E84();
+#if PORTABLE
+        if (ModLoader_ApplySavePatchesOnBoot(LOADED_SAVE)) {
+            sub_8001FD4();
+        }
+#endif
         TaskCreate(Task_8000284, 0U, 0x100U, 0U, NULL);
     } else {
+#if PORTABLE
+        if (ModLoader_ApplySavePatchesOnBoot(LOADED_SAVE)) {
+            sub_8001FD4();
+            TaskCreate(Task_8000284, 0U, 0x100U, 0U, NULL);
+        } else {
+            LaunchLanguageOptions();
+        }
+#else
         LaunchLanguageOptions();
+#endif
     }
 }
 
@@ -91,7 +112,7 @@ void Task_8000284(void)
     if (!(REG_KEYINPUT & SELECT_BUTTON)) {
         CreateAnimationEd();
     } else {
-        CreateTitleScreen(TFM_FADEIN);
+        CreateGameIntroState(1);
     }
 #else
     CreateGameIntroState(1);

@@ -1109,7 +1109,7 @@ void sub_807CA38(HyperEggRobo *boss)
             }
             if (boss->unk8 == 0xA) {
                 if (boss->unkE == 0) {
-                    if ((s32)(((s32)boss->players[0]->qWorldX >> 8) - gCamera.x) <= 0x77) {
+                    if ((s32)(((s32)boss->players[0]->qWorldX >> 8) - gCamera.x) <= (s32)(DISPLAY_CENTER_X - 1)) {
                         boss->unk2 = 0;
                     } else {
                         boss->unk2 = 1;
@@ -1460,7 +1460,8 @@ s32 sub_807D37C(HyperEggRobo *boss, HyberEggRoboStrc194 *strc194)
     }
 block_7:
     if (var_r5 == 0) {
-        if (((s32)(s16)temp_r0 > 0xB3) || (temp_r1 = (s16)temp_r7, ((s32)temp_r1 <= -0x14)) || ((s32)temp_r1 > 0x103)) {
+        if (((s32)(s16)temp_r0 > (s32)DISPLAY_HEIGHT + 19) || (temp_r1 = (s16)temp_r7, ((s32)temp_r1 <= -0x14))
+            || ((s32)temp_r1 > (s32)DISPLAY_WIDTH + 19)) {
             strc194->unk18 = 0;
             var_r5 = 3;
         }
@@ -3154,7 +3155,7 @@ void Task_358_807F568(void)
             boss->unk8 -= 1;
             if (boss->unk8 == 0) {
                 gDispCnt |= 0x2000;
-                gWinRegs[WINREG_WIN0H] = 0x7778;
+                gWinRegs[WINREG_WIN0H] = WIN_RANGE(DISPLAY_CENTER_X - 1, DISPLAY_CENTER_X);
                 gWinRegs[2] = WIN_RANGE(0, DISPLAY_HEIGHT);
                 gWinRegs[4] = 0x3C;
                 gWinRegs[5] = 0x1C;
@@ -3178,22 +3179,22 @@ void Task_358_807F568(void)
             }
 
             r0 = (SIN(boss->unkA) / 0x200);
-            var_r4_2 = 120 - r0;
+            var_r4_2 = DISPLAY_CENTER_X - r0;
             if (var_r4_2 < 0) {
                 var_r4_2 = 0;
             }
 
-            var_r3 = 120 + r0;
-            if (var_r3 > 240) {
-                var_r3 = 240;
+            var_r3 = DISPLAY_CENTER_X + r0;
+            if (var_r3 > DISPLAY_WIDTH) {
+                var_r3 = DISPLAY_WIDTH;
             }
 
             gWinRegs[WINREG_WIN0H] = WIN_RANGE(var_r4_2, var_r3);
         } break;
 
         case 2035:
-            var_r4_2 = 0x58;
-            var_r3 = 0x98;
+            var_r4_2 = DISPLAY_CENTER_X - 32;
+            var_r3 = DISPLAY_CENTER_X + 32;
             if (--boss->unk8 == 0) {
                 boss->unkA = 0;
                 boss->unkC = 0x7F8;
@@ -3202,8 +3203,8 @@ void Task_358_807F568(void)
                     boss->unkA = 2;
                     boss->unkE ^= 1;
                     if (boss->unkE == 0) {
-                        var_r4_2 = 0x60;
-                        var_r3 = 0x90;
+                        var_r4_2 = DISPLAY_CENTER_X - 24;
+                        var_r3 = DISPLAY_CENTER_X + 24;
                     }
                 }
             }
@@ -3211,6 +3212,7 @@ void Task_358_807F568(void)
             break;
         case 2040: {
             s32 r0;
+            s32 halfSpan;
             boss->unkA += 8;
             if (boss->unkA >= 0x100) {
                 boss->unk8 = 4;
@@ -3218,15 +3220,16 @@ void Task_358_807F568(void)
                 boss->unkC = 0x802;
             }
 
-            r0 = ((SIN(boss->unkA) * 88) / 0x4000);
-            var_r4_2 = 88 - r0;
+            halfSpan = MAX(0, (s32)DISPLAY_CENTER_X - 32);
+            r0 = ((SIN(boss->unkA) * halfSpan) / 0x4000);
+            var_r4_2 = (DISPLAY_CENTER_X - 32) - r0;
             if (var_r4_2 < 0) {
                 var_r4_2 = 0;
             }
 
-            var_r3 = 152 + r0;
-            if (var_r3 > 240) {
-                var_r3 = 240;
+            var_r3 = (DISPLAY_CENTER_X + 32) + r0;
+            if (var_r3 > DISPLAY_WIDTH) {
+                var_r3 = DISPLAY_WIDTH;
             }
 
             gWinRegs[WINREG_WIN0H] = WIN_RANGE(var_r4_2, var_r3);
@@ -3614,7 +3617,7 @@ void sub_1C0_808007C(AltarEmeraldCutsceneSuperSonic *emeraldsCut)
             emeraldsCut->unk14 |= 0x10;
             if (I(player->qWorldX) >= (gCamera.x + DISPLAY_CENTER_X)) {
                 sub_807FB7C(0x64U);
-                player->qWorldX = (gCamera.x + 0x78) << 8;
+                player->qWorldX = Q(gCamera.x + DISPLAY_CENTER_X);
                 emeraldsCut->unk10 = 0x3CU;
                 emeraldsCut->unk12 = 530;
                 m4aSongNumStart(0x73U);
@@ -3844,7 +3847,7 @@ void sub_1C0_8080548(AltarEmeraldCutsceneSuperSonic *arg0)
             arg0->unk2 = 0;
             arg0->unk8 = 0x7800;
             arg0->unk4 = arg0->unk8 * 4;
-            arg0->unk1C[0].unk8 = Q(gCamera.x + 120);
+            arg0->unk1C[0].unk8 = Q(gCamera.x + DISPLAY_CENTER_X);
             arg0->unk1C[0].unkC = Q(gCamera.y + 104);
             for (var_r5 = 0, var_r7 = 0; var_r5 < ARRAY_COUNT(arg0->unk1C); var_r5++) {
                 var_r0_2 = (COS(var_r7) * arg0->unk4) / 0x4000;
@@ -3912,10 +3915,10 @@ Task *CreateAltarEmeraldPostBossCutscene(u8 arg0)
     for (var_r4 = 0; var_r4 < ARRAY_COUNT(sceneEggman->unk14); var_r4++) {
         if (var_r4 != 2) {
             sceneEggman->unk14[var_r4].qWorld.x = Q(gCamera.x + DISPLAY_CENTER_X);
-            sceneEggman->unk14[var_r4].qWorld.y = Q(gCamera.y + 180);
+            sceneEggman->unk14[var_r4].qWorld.y = Q(gCamera.y + DISPLAY_HEIGHT + 20);
         } else {
-            sceneEggman->unk14[var_r4].qWorld.x = Q(gCamera.x + 140);
-            sceneEggman->unk14[var_r4].qWorld.y = Q(gCamera.y + 212);
+            sceneEggman->unk14[var_r4].qWorld.x = Q(gCamera.x + DISPLAY_CENTER_X + 20);
+            sceneEggman->unk14[var_r4].qWorld.y = Q(gCamera.y + DISPLAY_HEIGHT + 52);
         }
         sceneEggman->unk14[var_r4].unk8 = 0;
         sceneEggman->unk14[var_r4].unkC = 0;

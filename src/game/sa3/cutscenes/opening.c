@@ -1,4 +1,7 @@
 #include "global.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 #include "core.h"
 #include "flags.h"
 #include "lib/m4a/m4a.h"
@@ -195,6 +198,10 @@ extern const TileInfo2 sTileInfoOpeningCharacterNameTags[NUM_CHARACTERS];
 
 void CreateGameIntroState(s16 state)
 {
+#if PORTABLE
+    VideoConfig_SetInGameplayStage(FALSE);
+    VideoConfig_SetForceNativeViewport(TRUE);
+#endif
     Opening170 *strc170 = TASK_DATA(TaskCreate(Task_170_GameIntroInit, sizeof(Opening170), 0x1000U, 0U, TaskDestructor_GameIntro));
 
     if (state == 1 || state == 2) {
@@ -435,12 +442,21 @@ void Task_170_GameIntroInit(void)
     gDispCnt = DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_2;
     sub_80A217C(strc170);
     sub_80A22E0(strc170);
+#if PORTABLE
+    strc170->ewramData12C = EwramMalloc(MAX_DISPLAY_HEIGHT * sizeof(DmaIoData));
+
+    affineRegs = strc170->ewramData12C;
+    for (var_r5 = 0; var_r5 < MAX_DISPLAY_HEIGHT; var_r5++, affineRegs++) {
+        CpuCopy16(&affineSrc, affineRegs, sizeof(*affineRegs));
+    }
+#else
     strc170->ewramData12C = EwramMalloc(DISPLAY_HEIGHT * sizeof(DmaIoData));
 
     affineRegs = strc170->ewramData12C;
     for (var_r5 = 0; var_r5 < DISPLAY_HEIGHT; var_r5++, affineRegs++) {
         CpuCopy16(&affineSrc, affineRegs, sizeof(*affineRegs));
     }
+#endif
     strc170->ewramData130 = EwramMalloc(256 * sizeof(*strc170->ewramData130));
 
     for (var_r5 = 0; var_r5 < 256; var_r5++) {
@@ -771,6 +787,9 @@ void TaskDestructor_GameIntro(Task *t)
     EwramFree(strc170->ewramData12C);
     EwramFree(strc170->ewramData130);
     gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
+#if PORTABLE
+    VideoConfig_SetForceNativeViewport(FALSE);
+#endif
 }
 
 void Task_170_80A2D34(void)
@@ -1309,7 +1328,11 @@ void CreateOpeningStrc94_A(u8 param0)
     s32 sp4;
 
     gDispCnt = 0x1040;
+#if PORTABLE
+    strc94_A = TASK_DATA(TaskCreate(Task_94_A_80A39FC, sizeof(Opening94_A), 0x100U, 0U, TaskDestructor_94_A_80A3F10));
+#else
     strc94_A = TASK_DATA(TaskCreate(Task_94_A_80A39FC, 0x94U, 0x100U, 0U, TaskDestructor_94_A_80A3F10));
+#endif
     strc94_A->unk0 = param0;
     strc94_A->unk10 = 0x3000;
     strc94_A->unk8 = 0x4000;

@@ -209,31 +209,31 @@ void Task_Gemerl_80663F0()
             Player *p = &gPlayers[i];
             switch (gStageData.zone) {
                 case ZONE_1: {
-                    if (!IS_BETWEEN(I(p->qWorldX), 1184, DISPLAY_WIDTH)) {
+                    if (!IS_BETWEEN(I(p->qWorldX), 1184, MAX(240, DISPLAY_WIDTH))) {
                         return;
                     }
                 } break;
 
                 case ZONE_2: {
-                    if (!(IS_BETWEEN_2(I(p->qWorldX), I(p->qWorldY), 6856, 1602, DISPLAY_WIDTH, 139))) {
+                    if (!(IS_BETWEEN_2(I(p->qWorldX), I(p->qWorldY), 6856, 1602, MAX(240, DISPLAY_WIDTH), 139))) {
                         return;
                     }
                 } break;
 
                 case ZONE_4: {
-                    if (!(IS_BETWEEN_2(I(p->qWorldX), I(p->qWorldY), 7528, 640, DISPLAY_WIDTH, 131))) {
+                    if (!(IS_BETWEEN_2(I(p->qWorldX), I(p->qWorldY), 7528, 640, MAX(240, DISPLAY_WIDTH), 131))) {
                         return;
                     }
                 } break;
 
                 case ZONE_6: {
-                    if (!IS_BETWEEN_2(I(p->qWorldX), I(p->qWorldY), 11944, 349, DISPLAY_WIDTH, 152)) {
+                    if (!IS_BETWEEN_2(I(p->qWorldX), I(p->qWorldY), 11944, 349, MAX(240, DISPLAY_WIDTH), 152)) {
                         return;
                     }
                 } break;
 
                 case ZONE_FINAL: {
-                    if (!IS_BETWEEN(I(p->qWorldX), 1104, DISPLAY_WIDTH)) {
+                    if (!IS_BETWEEN(I(p->qWorldX), 1104, MAX(240, DISPLAY_WIDTH))) {
                         return;
                     }
                 } break;
@@ -799,29 +799,33 @@ bool32 Gemerl_State_35(Gemerl *gemerl)
         }
     }
 
-    qPrevSomeX = gemerl->qSomeX;
-    temp_r2 = I(gemerl->qSomeX) - gCamera.minX;
-    if (s->frameFlags & 0x400) {
-        temp_r2 -= 40;
-        if (temp_r2 > (tmp * gemerl->unk2F)) {
-            var_sb = 1;
-            var_r0 = gCamera.minX + 40;
-            gemerl->qSomeX = Q((tmp * gemerl->unk2F) + var_r0);
+    {
+        s32 arenaW = MAX(240, (s32)gCamera.maxX - (s32)gCamera.minX);
+        s32 step = (arenaW == 240) ? 28 : MAX(28, (arenaW - 80) / MAX(1, (s32)sp0->unk8));
+        qPrevSomeX = gemerl->qSomeX;
+        if (gemerl->unk2F < sp0->unk8 && gemerl->unk2F < ARRAY_COUNT(gemerl->unk24)) {
+            if (s->frameFlags & 0x400) {
+                s32 relX = I(gemerl->qSomeX) - gCamera.minX - 40;
+                if (relX > (step * gemerl->unk2F)) {
+                    var_sb = 1;
+                    gemerl->qSomeX = Q(gCamera.minX + 40 + (step * gemerl->unk2F));
+                }
+            } else {
+                s32 targetX = (gCamera.maxX - 40) - (step * gemerl->unk2F);
+                if (I(gemerl->qSomeX) < targetX) {
+                    var_sb = 1;
+                    gemerl->qSomeX = Q(targetX);
+                }
+            }
         }
-    } else {
-        if (temp_r2 < 200 - (tmp * gemerl->unk2F)) {
-            var_sb = 1;
-            var_r0 = gCamera.minX + 200;
-            gemerl->qSomeX = Q(var_r0 - (tmp * gemerl->unk2F));
-        }
-    }
 
-    if (var_sb != 0) {
-        gemerl->unk24[gemerl->unk2F] = 1;
-        sub_807A574(gemerl, (1 & gemerl->unk30) + 6, gemerl->unk2F, gemerl->unk30);
-        gemerl->unk2F += 1;
-        gemerl->qSomeX = qPrevSomeX;
-        if ((gemerl->unk2F == sp0->unk8) && (var_sl != 0)) {
+        if (var_sb != 0) {
+            gemerl->unk24[gemerl->unk2F] = 1;
+            sub_807A574(gemerl, (1 & gemerl->unk30) + 6, gemerl->unk2F, gemerl->unk30);
+            gemerl->unk2F += 1;
+            gemerl->qSomeX = qPrevSomeX;
+        }
+        if ((gemerl->unk2F >= sp0->unk8) && (var_sl != 0)) {
             gemerl->unk14 >>= 1;
             gemerl->unk31 = 1;
             tf->rotation = 0;

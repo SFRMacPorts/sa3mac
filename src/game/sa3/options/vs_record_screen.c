@@ -580,7 +580,7 @@ void sub_809738C(void)
     sub_8097C28(vsRecScreen);
     sub_8097958(vsRecScreen, 0);
 
-    gWinRegs[WINREG_WIN0V] = vsRecScreen->qUnk134 + WIN_RANGE(0, (vsRecScreen->qUnk134 >> 8)) + WIN_RANGE(0, (vsRecScreen->unk1E >> 8));
+    gWinRegs[WINREG_WIN0V] = WIN_RANGE(I(vsRecScreen->qUnk134), I(vsRecScreen->qUnk134) + I(vsRecScreen->unk1E));
     if (var_r5 == 2) {
         gCurTask->main = sub_8097474;
     }
@@ -599,7 +599,7 @@ void sub_8097408(void)
         var_r6 = 1;
     }
     sub_8097C28(vsRecScreen);
-    gWinRegs[WINREG_WIN0V] = vsRecScreen->qUnk134 + (vsRecScreen->qUnk134 >> 8) + ((u16)vsRecScreen->unk1E >> 8);
+    gWinRegs[WINREG_WIN0V] = WIN_RANGE(I(vsRecScreen->qUnk134), I(vsRecScreen->qUnk134) + ((u16)vsRecScreen->unk1E >> 8));
     if (var_r6 != 0) {
         gWinRegs[WINREG_WININ] = 0x3332;
         gCurTask->main = sub_80972EC;
@@ -753,9 +753,9 @@ void sub_8097710(OptionsVsRecordScreen *vsRecScreen)
     var_r5 = vsRecScreen->qUnk134 >> 8;
     var_ip = var_r5 + temp_r1;
     sp0 = var_ip + 0xE8;
-    winReg = WIN_RANGE(0, (vsRecScreen->qUnk130 >> 8));
+    winReg = (u16)(vsRecScreen->qUnk130 >> 8);
     gHBlankCopyTarget = (void *)&REG_WIN0H;
-    gHBlankCopySize = 2;
+    gHBlankCopySize = sizeof(winreg_t);
     var_r7 = gBgOffsetsHBlankPrimary;
     for (line = 0; line < DISPLAY_HEIGHT; line++) {
         if (line >= 30 && line < 34) {
@@ -771,7 +771,7 @@ void sub_8097710(OptionsVsRecordScreen *vsRecScreen)
             min = winReg + 30;
             max = winReg + (u8)-2;
         }
-        *var_r7 = (min << 8) + max;
+        *var_r7 = WIN_RANGE(min & 0xFF, max & 0xFF);
         var_r7++;
     }
 }

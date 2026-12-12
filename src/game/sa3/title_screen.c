@@ -1,4 +1,7 @@
 #include "global.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 #include "core.h"
 #include "flags.h"
 #include "lib/m4a/m4a.h"
@@ -55,6 +58,10 @@ void CreateTitleScreen(u8 fadeMode)
 {
     Task *t;
     TitleScreenSA3 *title;
+
+#if PORTABLE
+    VideoConfig_SetInGameplayStage(FALSE);
+#endif
 
     gDispCnt = DISPCNT_MODE_1 | DISPCNT_OBJ_1D_MAP | DISPCNT_OBJ_ON;
 

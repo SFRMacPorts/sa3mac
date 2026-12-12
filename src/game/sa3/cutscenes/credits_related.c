@@ -1162,7 +1162,7 @@ void Task_248_80A4EDC(void)
         gWinRegs[WINREG_WIN0H] = WIN_RANGE(138, 95);
         gWinRegs[WINREG_WIN0V] = WIN_RANGE(0, 159);
         gWinRegs[WINREG_WIN1H] = WIN_RANGE(95, 139);
-        gWinRegs[WINREG_WIN1V] = 0xD1A0;
+        gWinRegs[WINREG_WIN1V] = WIN_RANGE(0xD1, 0xA0);
         gWinRegs[WINREG_WININ] = 0x1E3F;
         gWinRegs[WINREG_WINOUT] |= 0x1F;
         gBldRegs.bldCnt = 0x3FBF;
@@ -1287,10 +1287,10 @@ void Task_248_80A51B4(void)
             gWinRegs[1] = 0;
             gWinRegs[3] = 0;
         } else {
-            gWinRegs[0] = 0x8A5F;
-            gWinRegs[2] = 0x9F;
-            gWinRegs[1] = 0x5F8B;
-            gWinRegs[3] = 0xD1A0;
+            gWinRegs[0] = WIN_RANGE(0x8A, 0x5F);
+            gWinRegs[2] = WIN_RANGE(0, 0x9F);
+            gWinRegs[1] = WIN_RANGE(0x5F, 0x8B);
+            gWinRegs[3] = WIN_RANGE(0xD1, 0xA0);
         }
         gWinRegs[4] = 0x1E3F;
         gWinRegs[5] |= 0x1F;

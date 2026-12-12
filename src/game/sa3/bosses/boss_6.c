@@ -49,6 +49,8 @@ typedef struct {
     /* 0x0E8 */ Sprite sprEggman;
     /* 0x0E8 */ Sprite sprEggman2;
     /* 0x160 */ SpriteTransform tf160;
+    Task *platformListHead;
+    Task *ballListHead;
 } EggPinball; /* 0x16C */
 
 typedef struct {
@@ -66,6 +68,8 @@ typedef struct {
     /* 0x1B */ u8 unk1B;
     /* 0x1C */ Sprite s;
     /* 0x44 */ Player *players[2];
+    Task *nextBall;
+    Task *prevBall;
 } EggPinballBall; /* 0x4C */
 
 typedef struct {
@@ -83,6 +87,8 @@ typedef struct {
     /* 0x1C */ u16 unk24;
     /* 0x1C */ u16 unk26;
     /* 0x28 */ Sprite s;
+    Task *nextPlatform;
+    Task *prevPlatform;
 } EggPinballPlatform; /* 0x50 */
 
 Task *CreateEggPinball(u8 *bossPhase, s32 worldX, s32 worldY);
@@ -171,6 +177,8 @@ Task *CreateEggPinball(u8 *bossPhase, s32 worldX, s32 worldY)
     boss->players[1] = &gPlayers[gPlayers->charFlags.partnerIndex];
     boss->unk3C = 0;
     boss->unk40 = 0;
+    boss->platformListHead = NULL;
+    boss->ballListHead = NULL;
 
     for (var_r2 = 0; var_r2 < ARRAY_COUNT(boss->unk10); var_r2++) {
         boss->unk10[var_r2] = boss->unkC;
@@ -296,8 +304,8 @@ void Task_Boss_807391C(void)
 #else
     struct Camera *cam = &gCamera;
 #endif
-    var_r0 = cam->minX + 0x30;
-    if ((temp_r3 <= var_r0) || (var_r0 = cam->maxX - 0x30, (temp_r3 >= var_r0))) {
+    var_r0 = 1368 + 0x30;
+    if ((temp_r3 <= var_r0) || (var_r0 = 1608 - 0x30, (temp_r3 >= var_r0))) {
         p->qWorldX = var_r0 << 8;
         p->qSpeedAirX = 0;
     }
@@ -320,8 +328,8 @@ void Task_Boss_80739AC(void)
 
     p = &gPlayers[gStageData.playerIndex];
     temp_r1 = I(p->qWorldX);
-    var_r0 = gCamera.minX + 0x30;
-    if ((temp_r1 <= var_r0) || (var_r0 = gCamera.maxX - 0x30, (temp_r1 >= var_r0))) {
+    var_r0 = 1368 + 0x30;
+    if ((temp_r1 <= var_r0) || (var_r0 = 1608 - 0x30, (temp_r1 >= var_r0))) {
         p->qWorldX = var_r0 << 8;
         p->qSpeedAirX = 0;
     }
@@ -347,8 +355,8 @@ void Task_Boss_8073A40(void)
     p = GET_SP_PLAYER_V1(PLAYER_1);
     temp_r5 = GET_SP_PLAYER_V1(PLAYER_2);
     temp_r1 = (s32)p->qWorldX >> 8;
-    var_r0 = gCamera.minX + 0x30;
-    if ((temp_r1 <= var_r0) || (var_r0 = gCamera.maxX - 0x30, (temp_r1 >= var_r0))) {
+    var_r0 = 1368 + 0x30;
+    if ((temp_r1 <= var_r0) || (var_r0 = 1608 - 0x30, (temp_r1 >= var_r0))) {
         p->qWorldX = var_r0 << 8;
         p->qSpeedAirX = 0;
     }
@@ -367,15 +375,23 @@ void Task_Boss_8073ACC(void)
 
     temp_r4 = &gPlayers[gStageData.playerIndex];
     temp_r1 = (s32)temp_r4->qWorldX >> 8;
-    var_r0 = gCamera.minX + 0x30;
-    if ((temp_r1 <= var_r0) || (var_r0 = gCamera.maxX - 0x30, (temp_r1 >= var_r0))) {
+    var_r0 = 1368 + 0x30;
+    if ((temp_r1 <= var_r0) || (var_r0 = 1608 - 0x30, (temp_r1 >= var_r0))) {
         temp_r4->qWorldX = var_r0 << 8;
         temp_r4->qSpeedAirX = 0;
     }
     sub_8074148(boss);
     if (temp_r4->qWorldY > 0xF000) {
-        gCamera.minY = 0xB8;
-        gCamera.maxY = gCamera.minY + DISPLAY_HEIGHT;
+        gCamera.maxY = 0x158;
+        if (DISPLAY_HEIGHT <= 160) {
+            gCamera.minY = 0xB8;
+        } else if (DISPLAY_HEIGHT <= 0x158) {
+            gCamera.minY = 0x158 - DISPLAY_HEIGHT;
+        } else {
+            s32 maxLevelY = gCameraMaxCoords[gStageData.currentLevel][1];
+            gCamera.minY = 0;
+            gCamera.maxY = MIN(maxLevelY, (s32)DISPLAY_HEIGHT);
+        }
         gCamera.minX -= 0x10;
         gCamera.maxX += 0x10;
         boss->unk64 = 0x158;
@@ -706,19 +722,49 @@ void sub_8074148(EggPinball *boss)
     DisplaySprite(temp_r7);
 }
 
+static void TaskDestructor_EggPinballBall(Task *t)
+{
+    EggPinballBall *ball = TASK_DATA(t);
+    EggPinball *boss = ball->boss;
+    if (boss != NULL) {
+        if (ball->prevBall != NULL) {
+            EggPinballBall *prevData = TASK_DATA(ball->prevBall);
+            prevData->nextBall = ball->nextBall;
+        } else if (boss->ballListHead == t) {
+            boss->ballListHead = ball->nextBall;
+        }
+        if (ball->nextBall != NULL) {
+            EggPinballBall *nextData = TASK_DATA(ball->nextBall);
+            nextData->prevBall = ball->prevBall;
+        }
+        ball->boss = NULL;
+    }
+}
+
 void CreateEggPinballBall(EggPinball *boss)
 {
     u16 temp_r4;
     s32 temp_r5;
     s32 temp_r7;
     s32 temp_r5_2;
-    EggPinballBall *ball = TASK_DATA(TaskCreate(Task_Ball_807442C, sizeof(EggPinballBall), 0x2000U, 0U, NULL));
+    Task *t = TaskCreate(Task_Ball_807442C, sizeof(EggPinballBall), 0x2000U, 0U, TaskDestructor_EggPinballBall);
+    if (t == &gEmptyTask) {
+        return;
+    }
+    EggPinballBall *ball = TASK_DATA(t);
     Sprite *s = &ball->s;
     u16 a = (boss->unk5A - Q(1)) & 0x3FF;
     temp_r5 = SIN(a);
     temp_r7 = COS(a);
     temp_r5_2 = 65 - boss->unk3D;
     ball->boss = boss;
+    ball->prevBall = NULL;
+    ball->nextBall = boss->ballListHead;
+    if (boss->ballListHead != NULL) {
+        EggPinballBall *headData = TASK_DATA(boss->ballListHead);
+        headData->prevBall = t;
+    }
+    boss->ballListHead = t;
     ball->unk4 = boss->qWorldX + boss->unkC.x + (temp_r7 >> 1);
     ball->unk8 = boss->qWorldY + boss->unkC.y + (temp_r5 >> 1);
     ball->unkC = I(temp_r5_2 * temp_r7);
@@ -929,9 +975,19 @@ void sub_807467C(EggPinballBall *ball, Player *inPlayer)
 void CreateEggPinballOuterPlatform(s32 posX, s32 posY, EggPinball *boss, u8 param3)
 {
     Task *t = TaskCreate(Task_Platform_OuterPlat, sizeof(EggPinballPlatform), 0x2000U, 0U, TaskDestructor_EggPinballOuterPlatform);
+    if (t == &gEmptyTask) {
+        return;
+    }
     EggPinballPlatform *platform = TASK_DATA(t);
     Sprite *s = &platform->s;
     platform->boss = boss;
+    platform->prevPlatform = NULL;
+    platform->nextPlatform = boss->platformListHead;
+    if (boss->platformListHead != NULL) {
+        EggPinballPlatform *headData = TASK_DATA(boss->platformListHead);
+        headData->prevPlatform = t;
+    }
+    boss->platformListHead = t;
     platform->unkC = Q(posX);
     platform->unk10 = Q(posY);
     *(Vec2_32 *)&platform->unk4 = *(Vec2_32 *)&platform->unkC;
@@ -1152,13 +1208,34 @@ void TaskDestructor_EggPinball(Task *t)
 {
     EggPinball *boss = TASK_DATA(t);
 
-    if (boss->spr70.tiles != NULL) {
-        VramFree(boss->spr70.tiles);
+    while (boss->platformListHead != NULL) {
+        TaskDestroy(boss->platformListHead);
+    }
+    while (boss->ballListHead != NULL) {
+        TaskDestroy(boss->ballListHead);
     }
 
-    VramFree(boss->vram4C);
-    VramFree(boss->vram50);
-    VramFree(boss->vram54);
+    if (gStageData.taskBoss == t) {
+        gStageData.taskBoss = NULL;
+    }
+
+    if (boss->spr70.tiles != NULL) {
+        VramFree(boss->spr70.tiles);
+        boss->spr70.tiles = NULL;
+    }
+
+    if (boss->vram4C != NULL) {
+        VramFree(boss->vram4C);
+        boss->vram4C = NULL;
+    }
+    if (boss->vram50 != NULL) {
+        VramFree(boss->vram50);
+        boss->vram50 = NULL;
+    }
+    if (boss->vram54 != NULL) {
+        VramFree(boss->vram54);
+        boss->vram54 = NULL;
+    }
 }
 
 void sub_8074CF0(EggPinball *boss)
@@ -1192,7 +1269,24 @@ void sub_8074D44(EggPinball *boss, Player *inPlayer)
 void TaskDestructor_EggPinballOuterPlatform(Task *t)
 {
     EggPinballPlatform *platform = TASK_DATA(t);
-    VramFree(platform->s.tiles);
+    EggPinball *boss = platform->boss;
+    if (boss != NULL) {
+        if (platform->prevPlatform != NULL) {
+            EggPinballPlatform *prevData = TASK_DATA(platform->prevPlatform);
+            prevData->nextPlatform = platform->nextPlatform;
+        } else if (boss->platformListHead == t) {
+            boss->platformListHead = platform->nextPlatform;
+        }
+        if (platform->nextPlatform != NULL) {
+            EggPinballPlatform *nextData = TASK_DATA(platform->nextPlatform);
+            nextData->prevPlatform = platform->prevPlatform;
+        }
+        platform->boss = NULL;
+    }
+    if (platform->s.tiles != NULL) {
+        VramFree(platform->s.tiles);
+        platform->s.tiles = NULL;
+    }
 }
 
 static void PlatformRender(EggPinballPlatform *platform)

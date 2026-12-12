@@ -11,6 +11,9 @@
 #include "game/sa3/stage/stage.h"
 #include "constants/characters.h"
 #include "constants/zones.h"
+#if PORTABLE
+#include "platform/shared/mod_loader.h"
+#endif
 
 void ValidateSave(SaveGame *save);
 void ValidateSaveSector(SaveSectorData *sector, u32 playerId);
@@ -129,6 +132,10 @@ void ClearSave(SaveGame *save, u32 playerId)
     save->difficulty = DIFFICULTY_NORMAL;
     save->disableTimeLimit = FALSE;
     save->language = 1;
+
+#if PORTABLE
+    ModLoader_ApplySavePatchesOnNewGame(save);
+#endif
 
     ValidateSave(save);
 }

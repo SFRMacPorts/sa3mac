@@ -235,7 +235,11 @@ bool32 sub_807AA80(GemerlAttacks *strc10C)
 
     memcpy(sp0, gUnknown_080D5B88, sizeof(sp0));
     strc10C->tf60.rotation = 0x200;
-    strc10C->unk4 = sp0[strc10C->unk25] + Q(gCamera.x);
+    {
+        s32 arenaW = MAX(240, (s32)gCamera.maxX - (s32)gCamera.minX);
+        s32 xOff = (s32)(((s64)sp0[strc10C->unk25] * arenaW) / 240);
+        strc10C->unk4 = xOff + Q(gCamera.minX);
+    }
     strc10C->unk16 += ((COS(angle) * strc10C->unk14) >> 14);
     strc10C->unk18 += ((SIN(angle) * strc10C->unk14) >> 14);
     strc10C->unk8 += strc10C->unk18;
@@ -374,7 +378,7 @@ bool32 sub_807AD88(GemerlAttacks *strc10C)
 
 static inline s32 sub_807AE3C_CalcMinY(GemerlAttacks *strc10C)
 {
-    s32 y = gCamera.maxY - DISPLAY_HEIGHT;
+    s32 y = MAX(gCamera.minY, gCamera.maxY - (s32)DISPLAY_HEIGHT);
     return Q(y + strc10C->unk26 * 20);
 }
 
@@ -458,7 +462,7 @@ bool32 sub_807B064(GemerlAttacks *strc10C)
     s32 temp_r1_2;
     const GemerlFuncs *entry = &gUnknown_080D5B00[strc10C->stateIndex];
 
-    temp_r1 = (gCamera.maxY - 0x96) << 8;
+    temp_r1 = Q(MAX(gCamera.minY + 10, gCamera.maxY - MIN(150, (s32)DISPLAY_HEIGHT - 10)));
     if (strc10C->unk8 > temp_r1) {
         s32 unk4;
         strc10C->unk16 = 0;

@@ -1,4 +1,7 @@
 #include "global.h"
+#if PORTABLE
+#include "platform/shared/mod_loader.h"
+#endif
 #include "core.h"
 #include "flags.h"
 #include "trig.h"
@@ -530,6 +533,9 @@ void Task_80045EC(void)
 
     sub_80142CC(p);
     sub_80144B4(p);
+#if PORTABLE
+    ModLoader_FireOnPlayerUpdate(p);
+#endif
     switch (p->charFlags.someIndex - 1) {
         case 0:
             sub_8004B14();
@@ -758,6 +764,7 @@ void sub_8004B14(void)
     PlayerUnkC4 *strc = TASK_DATA(gCurTask);
 
     p = &gPlayers[strc->playerId];
+
     if (gStageData.unk4 != 9) {
         if (p->moveState & MOVESTATE_IGNORE_INPUT) {
             p->keyInput = 0;
@@ -1789,9 +1796,37 @@ void Player_8005E80(Player *p)
     p->sprColliding = NULL;
     p->qCamOffsetY = -0x320;
     if (p->charFlags.someIndex == 2) {
+#if PORTABLE
+        Player *mainPlayer = &gPlayers[p->charFlags.partnerIndex];
+        s32 targetX = I(mainPlayer->qWorldX) - 40;
+        s32 minX = gCamera.x + 16;
+        s32 targetY;
+        s32 footY;
+        s32 deltaL;
+        s32 deltaR;
+        s32 floorDelta;
+
+        sub_8012FA0(p);
+        p->moveState &= ~MOVESTATE_IN_AIR;
+        if (targetX < minX) {
+            targetX = minX;
+        }
+        p->qWorldX = Q(targetX);
+        p->layer = mainPlayer->layer;
+        targetY = I(mainPlayer->qWorldY) + mainPlayer->spriteOffsetY - p->spriteOffsetY;
+        footY = targetY + p->spriteOffsetY;
+        deltaL = SA2_LABEL(sub_801E6D4)(footY, targetX - 2 - p->spriteOffsetX, p->layer, 8, NULL, SA2_LABEL(sub_801EE64));
+        deltaR = SA2_LABEL(sub_801E6D4)(footY, targetX + 2 + p->spriteOffsetX, p->layer, 8, NULL, SA2_LABEL(sub_801EE64));
+        floorDelta = (deltaL < deltaR) ? deltaL : deltaR;
+        if (floorDelta > -40 && floorDelta < 40) {
+            targetY += floorDelta;
+        }
+        p->qWorldY = Q(targetY);
+#else
         p->qWorldX = Q(gCamera.x + 100);
         p->qWorldY = Q(gCamera.y + 120);
         p->layer = gPlayers[p->charFlags.partnerIndex].layer;
+#endif
     }
 
     gameMode = CURRENT_GAME_MODE;
@@ -1988,6 +2023,9 @@ void sub_80063B4(Player *p, s32 arg1)
     PlayerSpriteInfo *playerSprite;
     u8 temp_r2;
 
+#if PORTABLE
+    arg1 = ModLoader_ScaleJumpImpulse(arg1);
+#endif
     temp_r2 = p->unk26 - 0x40;
     p->qSpeedAirX += I(arg1 * (COS_24_8(temp_r2 * 4)));
     p->qSpeedAirY += I(arg1 * (SIN_24_8(temp_r2 * 4)));
@@ -3188,7 +3226,7 @@ void Player_8007C28(Player *p)
             if (var_r4 < 0) {
                 var_r4 = 0;
             } else {
-                temp_r0_2 = gCameraMaxCoords[gStageData.currentLevel][0] - 0xF1;
+                temp_r0_2 = gCameraMaxCoords[gStageData.currentLevel][0] - (DISPLAY_WIDTH + 1);
                 if (var_r4 > temp_r0_2) {
                     var_r4 = temp_r0_2;
                 }
@@ -3196,7 +3234,7 @@ void Player_8007C28(Player *p)
             if (var_r2 < 0) {
                 var_r2 = 0;
             } else {
-                temp_r0_3 = gCameraMaxCoords[gStageData.currentLevel][1] - 0xA1;
+                temp_r0_3 = gCameraMaxCoords[gStageData.currentLevel][1] - (DISPLAY_HEIGHT + 1);
                 if (var_r2 > temp_r0_3) {
                     var_r2 = temp_r0_3;
                 }
@@ -4246,7 +4284,7 @@ void Player_800913C(Player *p)
 
     sub_8016E50(p);
     sub_8016D30(p);
-    if (I(p->qWorldY) - gCamera.y > 0xD0) {
+    if (I(p->qWorldY) - gCamera.y > (s32)DISPLAY_HEIGHT + 48) {
         p->qSpeedAirY = 0;
     }
 
@@ -9528,8 +9566,8 @@ void sub_800FABC(Player *p)
             var_r0 = gCamera.x + 8;
             goto block_15;
         }
-        if ((s32)temp_r0_2 > 0xE8) {
-            var_r0 = gCamera.x + 0xE8;
+        if ((s32)temp_r0_2 > (s32)DISPLAY_WIDTH - 8) {
+            var_r0 = gCamera.x + DISPLAY_WIDTH - 8;
         block_15:
             p->qWorldX = var_r0 << 8;
         }
@@ -9538,7 +9576,7 @@ void sub_800FABC(Player *p)
             p->qWorldY = Q(gCamera.y + 8);
             return;
         }
-        if ((s32)temp_r0_3 > 0xA0) {
+        if ((s32)temp_r0_3 > (s32)DISPLAY_HEIGHT) {
             p->qWorldY = Q(gCamera.y + DISPLAY_HEIGHT);
         }
     }
@@ -13365,9 +13403,7 @@ void sub_80142CC(Player *p)
         if (p->timerSpeedup != 0) {
             p->unk90 *= 2;
             p->unk94 *= 2;
-            return;
-        }
-        if ((CURRENT_GAME_MODE == GAME_MODE_MP_MULTI_PACK) && (p->timerSlowItem != 0)) {
+        } else if ((CURRENT_GAME_MODE == GAME_MODE_MP_MULTI_PACK) && (p->timerSlowItem != 0)) {
             p->unk8C >>= 2;
             p->unk88 >>= 2;
             p->unk90 >>= 1;
@@ -13379,6 +13415,9 @@ void sub_80142CC(Player *p)
         p->unk90 = 0xC;
         p->unk94 = 0x40;
     }
+#if PORTABLE
+    ModLoader_ApplySpeedPatch(p);
+#endif
 }
 
 void sub_80143E0(Player *p)

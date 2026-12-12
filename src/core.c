@@ -10,6 +10,15 @@
 #include "input_recorder.h"
 #include "lib/m4a/m4a.h"
 #include "lib/agb_flash/agb_flash.h"
+#if PORTABLE
+#include "game/sa3/stage/stage.h"
+#include "platform/shared/controls_bridge.h"
+#include "platform/shared/overlay_menu.h"
+#include "platform/shared/video_config.h"
+
+extern void GameInit(void);
+extern void LaunchTitleScreen(void);
+#endif
 
 // TODO: Better name
 #define VBLANK_FUNC_ID_NONE 0xFF
@@ -23,7 +32,7 @@ u16 gSpriteTransformScaleX ALIGNED(4) = Q(0);
 Vec2_16 gSpriteOffset ALIGNED(4) = {};
 Background *gBackgroundsCopyQueue[] ALIGNED(16) = {};
 u32 gFlags = 0;
-u8 gOamMallocOrders_StartIndex[] ALIGNED(16) = {};
+oam_index_t gOamMallocOrders_StartIndex[] ALIGNED(16) = {};
 IntrFunc gVBlankCallbacks[] = {};
 u16 gPhysicalInput = 0;
 
@@ -37,7 +46,7 @@ u8 *gUnknown_03002BF0 = 0;
 #endif
 u8 gNumHBlankIntrs = 0;
 struct BlendRegs gBldRegs ALIGNED(8) = {};
-u8 gOamFreeIndex = 0;
+oam_index_t gOamFreeIndex = 0;
 struct Task gEmptyTask ALIGNED(16) = {};
 
 #if (ENGINE >= ENGINE_3)
@@ -57,7 +66,11 @@ u32 gMultiSioStatusFlags = 0;
 bool8 gMultiSioEnabled = FALSE;
 
 struct Task *gTaskPtrs[] ALIGNED(16) = {};
+#if PORTABLE
+int_vcount gBgOffsetsBuffer[2][MAX_DISPLAY_HEIGHT][4] = {}; /* TODO: Find out how this is different from gBgOffsetsHBlankPrimary */
+#else
 int_vcount gBgOffsetsBuffer[2][DISPLAY_HEIGHT][4] = {}; /* TODO: Find out how this is different from gBgOffsetsHBlankPrimary */
+#endif
 u16 gObjPalette[] = {};
 Tilemap **gTilemapsRef = NULL;
 u32 gFrameCount = 0;
@@ -96,14 +109,14 @@ u8 sLastCalledVblankFuncId = 0;
 u8 gKeysFirstRepeatIntervals[10] ALIGNED(16) = {};
 
 u16 gReleasedKeys ALIGNED(4) = 0;
-u8 gOamMallocCopiedOrder[] ALIGNED(16) = {};
+oam_index_t gOamMallocCopiedOrder[OAM_ENTRY_COUNT] ALIGNED(16) = {};
 u32 gFlagsPreVBlank = 0;
 /* 0x03002794 */ const SpriteTables *gRefSpriteTables = NULL;
 
 #if PORTABLE
 // TODO: Once SA3 works in PORTABLE, it can just use
 // the regular gVramGraphicsCopyQueue[].
-struct GraphicsData gVramGraphicsCopyQueueBuffer[] = {};
+struct GraphicsData gVramGraphicsCopyQueueBuffer[32] = {};
 #endif // PORTABLE
 #if ((ENGINE == ENGINE_1) || (ENGINE == ENGINE_2))
 struct GraphicsData *gVramGraphicsCopyQueue[] ALIGNED(16) = {};
@@ -120,7 +133,12 @@ s16 gBgScrollRegs[][2] ALIGNED(16) = {};
 u16 gDispCnt = 0;
 u8 gKeysContinuedRepeatIntervals[10] ALIGNED(16) = {};
 union MultiSioData gMultiSioSend ALIGNED(8) = {};
+#if PORTABLE
+u16 SA2_LABEL(gUnknown_03002874) = 0;
+u16 gVCountCompare = 0;
+#else
 u8 SA2_LABEL(gUnknown_03002874) = 0;
+#endif
 
 void *gHBlankCopyTarget ALIGNED(4) = NULL;
 
@@ -141,7 +159,7 @@ u16 SA2_LABEL(gUnknown_03002A8C) ALIGNED(4) = 0;
 struct MultiBootParam gMultiBootParam ALIGNED(8) = {};
 
 u16 gPressedKeys ALIGNED(4) = 0;
-u8 gOamFirstPausedIndex ALIGNED(4) = 0;
+oam_index_t gOamFirstPausedIndex ALIGNED(4) = 0;
 u8 gBackgroundsCopyQueueCursor ALIGNED(4) = 0;
 HBlankIntrFunc gHBlankIntrs[4] ALIGNED(16) = {};
 
@@ -157,10 +175,14 @@ u8 gVramGraphicsCopyCursor ALIGNED(4) = 0;
 #if (ENGINE == ENGINE_3)
 u8 gUnknown_0300620C ALIGNED(4) = 0;
 #endif
-u8 gOamMallocOrders_EndIndex[] ALIGNED(16) = {};
+oam_index_t gOamMallocOrders_EndIndex[] ALIGNED(16) = {};
 u8 gBgSprites_Unknown1[] = {};
 OamData gOamBuffer[] ALIGNED(16) = {};
+#if PORTABLE
+u16 gVramHeapState[OBJ_VRAM_EXT_TILES / VRAM_TILE_SLOTS_PER_SEGMENT] = {};
+#else
 u16 gVramHeapState[] = {};
+#endif
 u8 gBgSpritesCount ALIGNED(4) = 0;
 u16 gSpriteTransformScaleY ALIGNED(4) = Q(0);
 s16 gSpriteTransformScaleUnknown ALIGNED(4) = Q(0);
@@ -168,6 +190,62 @@ IntrFunc gVBlankIntrs[] ALIGNED(16) = {};
 const u8 *gInputPlaybackData = NULL;
 bool8 gExecSoundMain ALIGNED(4) = FALSE;
 s32 gPseudoRandom = 0;
+
+#if PORTABLE
+oam_index_t gOamMallocNext[OAM_ENTRY_COUNT] = {};
+s16 gOamMallocExtX[OAM_ENTRY_COUNT] = {};
+s16 gOamMallocExtY[OAM_ENTRY_COUNT] = {};
+u8 gOamMallocExtFlags[OAM_ENTRY_COUNT] = {};
+u16 gOamMallocExtTileNum[OAM_ENTRY_COUNT] = {};
+
+s16 gOamBufferExtX[OAM_ENTRY_COUNT] = {};
+s16 gOamBufferExtY[OAM_ENTRY_COUNT] = {};
+u8 gOamBufferExtFlags[OAM_ENTRY_COUNT] = {};
+u16 gOamBufferExtTileNum[OAM_ENTRY_COUNT] = {};
+
+s16 gOamHwExtX[OAM_ENTRY_COUNT] = {};
+s16 gOamHwExtY[OAM_ENTRY_COUNT] = {};
+u8 gOamHwExtFlags[OAM_ENTRY_COUNT] = {};
+u16 gOamHwExtTileNum[OAM_ENTRY_COUNT] = {};
+
+void OamSetExtXY(OamData *oam, s32 x, s32 y)
+{
+    ptrdiff_t idx = oam - gOamMallocBuffer;
+    if (idx >= 0 && idx < OAM_ENTRY_COUNT) {
+        gOamMallocExtX[idx] = (s16)x;
+        gOamMallocExtY[idx] = (s16)y;
+        gOamMallocExtFlags[idx] |= OAM_EXT_FLAG_HAS_XY | (gHudOamTaggingActive ? OAM_EXT_FLAG_IS_HUD : 0);
+    }
+}
+
+void OamSetExtTileNum(OamData *oam, u32 tileNum)
+{
+    ptrdiff_t idx = oam - gOamMallocBuffer;
+    if (idx >= 0 && idx < OAM_ENTRY_COUNT) {
+        gOamMallocExtTileNum[idx] = (u16)tileNum;
+        gOamMallocExtFlags[idx] |= OAM_EXT_FLAG_HAS_TILE;
+    }
+}
+
+void OamAddTileOffset(OamData *oam, const void *tiles)
+{
+    u32 fullTile = (u32)oam->split.tileNum + (u32)GET_TILE_NUM(tiles);
+    oam->split.tileNum = fullTile & 0x3FFu;
+    OamSetExtTileNum(oam, fullTile);
+}
+
+void OamCopyExtTile(OamData *dst, const OamData *src)
+{
+    ptrdiff_t dIdx = dst - gOamMallocBuffer;
+    ptrdiff_t sIdx = src - gOamMallocBuffer;
+    if (dIdx >= 0 && dIdx < OAM_ENTRY_COUNT && sIdx >= 0 && sIdx < OAM_ENTRY_COUNT) {
+        if (gOamMallocExtFlags[sIdx] & OAM_EXT_FLAG_HAS_TILE) {
+            gOamMallocExtTileNum[dIdx] = gOamMallocExtTileNum[sIdx];
+            gOamMallocExtFlags[dIdx] |= OAM_EXT_FLAG_HAS_TILE;
+        }
+    }
+}
+#endif
 
 static void UpdateScreenDma(void);
 static void UpdateScreenCpuSet(void);
@@ -306,6 +384,9 @@ void EngineInit(void)
     DmaCopy16(3, (void *)OBJ_VRAM0, (void *)(EWRAM_START + 0x3b000), 0x5000);
 #else
     DmaFill32(3, 0, (void *)VRAM, VRAM_SIZE);
+#if PORTABLE
+    DmaFill32(3, 0, (void *)OBJ_VRAM, OBJ_VRAM_EXT_SIZE);
+#endif
 #if (ENGINE == ENGINE_3)
     DmaWait(3);
 #endif
@@ -375,6 +456,17 @@ void EngineInit(void)
     DmaFill32(3, ~0, gOamMallocOrders_EndIndex, sizeof(gOamMallocOrders_EndIndex));
 #if (ENGINE == ENGINE_3)
     DmaWait(3);
+#endif
+#if PORTABLE
+    memset(gOamMallocNext, 0xFF, sizeof(gOamMallocNext));
+    memset(gOamMallocExtFlags, 0, sizeof(gOamMallocExtFlags));
+    memset(gOamBufferExtFlags, 0, sizeof(gOamBufferExtFlags));
+    memset(gOamHwExtFlags, 0, sizeof(gOamHwExtFlags));
+    memset(gOamMallocExtTileNum, 0, sizeof(gOamMallocExtTileNum));
+    memset(gOamBufferExtTileNum, 0, sizeof(gOamBufferExtTileNum));
+    memset(gOamHwExtTileNum, 0, sizeof(gOamHwExtTileNum));
+    VideoConfig_SetForceNativeViewport(FALSE);
+    VideoConfig_SetInSpecialStage(FALSE);
 #endif
     DmaFill32(3, 0, gObjPalette, sizeof(gObjPalette));
 #if (ENGINE == ENGINE_3)
@@ -496,7 +588,11 @@ void EngineInit(void)
 #endif
 
     // VRAM_TILE_SEGMENTS / 256 max useable segments
+#if PORTABLE
+    gVramHeapMaxTileSlots = OBJ_VRAM_EXT_TILES - (512 - VRAM_HEAP_TILE_COUNT);
+#else
     gVramHeapMaxTileSlots = VRAM_TILE_SEGMENTS * VRAM_TILE_SLOTS_PER_SEGMENT;
+#endif
     gVramHeapStartAddr = OBJ_VRAM1 - (VRAM_HEAP_TILE_COUNT * TILE_SIZE_4BPP);
 
     VramResetHeapState();
@@ -563,6 +659,55 @@ void EngineMainLoop(void)
     while (TRUE)
 #endif
     {
+#if PORTABLE
+        if (Platform_ConsumeSoftResetRequest()) {
+            TasksDestroyAll();
+            PAUSE_BACKGROUNDS_QUEUE();
+            gBgSpritesCount = 0;
+            PAUSE_GRAPHICS_QUEUE();
+            OverlayMenu_Init();
+            VideoConfig_SetInGameplayStage(FALSE);
+            EngineInit();
+            GameInit();
+            continue;
+        }
+        if (Platform_ConsumeReturnToTitleRequest()) {
+            m4aMPlayAllStop();
+            TasksDestroyAll();
+            PAUSE_BACKGROUNDS_QUEUE();
+            gBgSpritesCount = 0;
+            PAUSE_GRAPHICS_QUEUE();
+            DmaStop(0);
+            DmaStop(1);
+            DmaStop(2);
+            DmaStop(3);
+            gHBlankCopyTarget = NULL;
+            gHBlankCopySize = 0;
+            gNumHBlankCallbacks = 0;
+            gNumHBlankIntrs = 0;
+            gNumVBlankCallbacks = 0;
+            gNumVBlankIntrs = 0;
+            gVCountCompare = 0;
+            gFlags &= ~(FLAGS_EXECUTE_HBLANK_COPY | FLAGS_EXECUTE_HBLANK_CALLBACKS | FLAGS_EXECUTE_VBLANK_CALLBACKS | FLAGS_PAUSE_GAME);
+            memset(gWinRegs, 0, sizeof(gWinRegs));
+            memset(&gBldRegs, 0, sizeof(gBldRegs));
+            gStageData.taskBoss = NULL;
+            gStageData.task90 = NULL;
+            gStageData.taskEntitiesManager = NULL;
+            gStageData.taskCheese = NULL;
+            gStageData.taskAfterImages = NULL;
+            gStageData.taskA0 = NULL;
+            gStageData.taskA4 = NULL;
+            gStageData.taskA8 = NULL;
+            OverlayMenu_Init();
+            OverlayMenu_SetPauseMenuActive(FALSE);
+            VideoConfig_SetInGameplayStage(FALSE);
+            VideoConfig_SetForceNativeViewport(FALSE);
+    VideoConfig_SetInSpecialStage(FALSE);
+            LaunchTitleScreen();
+            continue;
+        }
+#endif
         gExecSoundMain = FALSE;
 #if (ENGINE != ENGINE_3)
         if (!(gFlags & FLAGS_4000)) {
@@ -686,6 +831,12 @@ void UpdateScreenDma(void)
                   OAM_SIZE / 4);
         DmaCopy16(3, gOamBuffer + (OAM_ENTRY_COUNT / 4) * 3, (void *)OAM + (OAM_ENTRY_COUNT * (OAM_DATA_SIZE_AFFINE / 4) * 3),
                   OAM_SIZE / 4);
+#if PORTABLE
+        memcpy(gOamHwExtX, gOamBufferExtX, sizeof(gOamHwExtX));
+        memcpy(gOamHwExtY, gOamBufferExtY, sizeof(gOamHwExtY));
+        memcpy(gOamHwExtFlags, gOamBufferExtFlags, sizeof(gOamHwExtFlags));
+        memcpy(gOamHwExtTileNum, gOamBufferExtTileNum, sizeof(gOamHwExtTileNum));
+#endif
     }
 
     for (i = 0; i < gNumVBlankIntrs; i++) {
@@ -762,6 +913,9 @@ void ClearOamBufferDma(void)
     DmaFill16(3, 0x200, gOamBuffer + (OAM_ENTRY_COUNT / 4) * 1, OAM_SIZE / 4);
     DmaFill16(3, 0x200, gOamBuffer + (OAM_ENTRY_COUNT / 4) * 2, OAM_SIZE / 4);
     DmaFill16(3, 0x200, gOamBuffer + (OAM_ENTRY_COUNT / 4) * 3, OAM_SIZE / 4);
+#if PORTABLE
+    memset(gOamBufferExtFlags, 0, sizeof(gOamBufferExtFlags));
+#endif
 
     gNumVBlankCallbacks = 0;
     gFlags &= ~FLAGS_EXECUTE_VBLANK_CALLBACKS;
@@ -802,7 +956,11 @@ void UpdateScreenCpuSet(void)
         REG_IE |= INTR_FLAG_HBLANK;
         CpuFastFill(NULL, gHBlankIntrs, sizeof(gHBlankIntrs));
         if (gNumHBlankCallbacks != 0) {
+#if PORTABLE
+            memcpy(gHBlankIntrs, gHBlankCallbacks, (size_t)gNumHBlankCallbacks * sizeof(gHBlankCallbacks[0]));
+#else
             CpuFastSet(gHBlankCallbacks, gHBlankIntrs, gNumHBlankCallbacks);
+#endif
         }
         gNumHBlankIntrs = gNumHBlankCallbacks;
     } else {
@@ -810,19 +968,35 @@ void UpdateScreenCpuSet(void)
         gNumHBlankIntrs = 0;
     }
 
+    if (gFlags & FLAGS_EXECUTE_HBLANK_COPY) {
+        CpuCopy16(gBgOffsetsHBlankPrimary, gHBlankCopyTarget, gHBlankCopySize);
+    }
+
     if (sLastCalledVblankFuncId == VBLANK_FUNC_ID_NONE) {
         ProcessOamBuffers();
         CpuFastCopy(gOamBuffer, (void *)OAM, OAM_SIZE);
+#if PORTABLE
+        memcpy(gOamHwExtX, gOamBufferExtX, sizeof(gOamHwExtX));
+        memcpy(gOamHwExtY, gOamBufferExtY, sizeof(gOamHwExtY));
+        memcpy(gOamHwExtFlags, gOamBufferExtFlags, sizeof(gOamHwExtFlags));
+        memcpy(gOamHwExtTileNum, gOamBufferExtTileNum, sizeof(gOamHwExtTileNum));
+#endif
     }
 
     for (i = 0; i < gNumVBlankIntrs; i++) {
-        gVBlankIntrs[i]();
+        if (gVBlankIntrs[i] != NULL) {
+            gVBlankIntrs[i]();
+        }
     }
 
     if (gFlags & 0x10) {
         CpuFastFill(NULL, gVBlankIntrs, sizeof(gVBlankIntrs));
         if (gNumVBlankCallbacks != 0) {
+#if PORTABLE
+            memcpy(gVBlankIntrs, gVBlankCallbacks, (size_t)gNumVBlankCallbacks * sizeof(gVBlankCallbacks[0]));
+#else
             CpuFastSet(gVBlankCallbacks, gVBlankIntrs, gNumVBlankCallbacks);
+#endif
         }
         gNumVBlankIntrs = gNumVBlankCallbacks;
     } else {
@@ -868,7 +1042,10 @@ void VBlankIntr(void)
     if (gFlagsPreVBlank & FLAGS_40) {
         REG_DISPSTAT |= DISPSTAT_VCOUNT_INTR;
         REG_DISPSTAT &= 0xff;
-        REG_DISPSTAT |= SA2_LABEL(gUnknown_03002874) << 8;
+        REG_DISPSTAT |= (SA2_LABEL(gUnknown_03002874) & 0xff) << 8;
+#if PORTABLE
+        gVCountCompare = SA2_LABEL(gUnknown_03002874);
+#endif
         REG_DISPSTAT &= ~DISPSTAT_VCOUNT;
         REG_DISPSTAT |= DISPSTAT_VCOUNT_INTR;
         REG_IE |= INTR_FLAG_VCOUNT;
@@ -876,6 +1053,9 @@ void VBlankIntr(void)
         REG_DISPSTAT &= ~DISPSTAT_VCOUNT;
         REG_DISPSTAT &= ~DISPSTAT_VCOUNT_INTR;
         REG_IE &= ~INTR_FLAG_VCOUNT;
+#if PORTABLE
+        gVCountCompare = 0;
+#endif
     }
 
 #ifndef COLLECT_RINGS_ROM
@@ -932,6 +1112,11 @@ bool32 ProcessVramGraphicsCopyQueue(void)
 #endif
 
         if (graphics->size != 0) {
+#if PORTABLE
+            if ((void *)graphics->src == NULL || (uintptr_t)graphics->dest < 0x10000u) {
+                graphics->size = 0;
+            }
+#endif
             for (offset = 0; graphics->size > 0; offset += COPY_CHUNK_SIZE) {
                 if (graphics->size > COPY_CHUNK_SIZE) {
 #ifdef BUG_FIX
@@ -1116,6 +1301,9 @@ static void ClearOamBufferCpuSet(void)
     }
     gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
     CpuFastFill(0x200, gOamBuffer, sizeof(gOamBuffer));
+#if PORTABLE
+    memset(gOamBufferExtFlags, 0, sizeof(gOamBufferExtFlags));
+#endif
     gNumVBlankCallbacks = 0;
     gFlags &= ~FLAGS_EXECUTE_VBLANK_CALLBACKS;
 }
@@ -1137,6 +1325,9 @@ static void ClearOamBufferCpuSet(void)
     }
     gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
     CpuFastFill(0x200, gOamBuffer, sizeof(gOamBuffer));
+#if PORTABLE
+    memset(gOamBufferExtFlags, 0, sizeof(gOamBufferExtFlags));
+#endif
     gNumVBlankCallbacks = 0;
     gFlags &= ~FLAGS_EXECUTE_VBLANK_CALLBACKS;
 }

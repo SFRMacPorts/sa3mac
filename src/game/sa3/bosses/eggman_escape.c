@@ -157,7 +157,11 @@ void sub_8078E34(s32 *param0, VoidFn fn)
     u8 *var_r1;
     u8 var_r2;
     u8 var_r3;
+#if PORTABLE
+    GemerlMore_C8 *strcC8 = TASK_DATA(TaskCreate(Task_C8_807990C, sizeof(GemerlMore_C8), 0x2100U, 0U, TaskDestructor_C8_807A500));
+#else
     GemerlMore_C8 *strcC8 = TASK_DATA(TaskCreate(Task_C8_807990C, 0xC8U, 0x2100U, 0U, TaskDestructor_C8_807A500));
+#endif
     Sprite *s, *s2, *s3;
     strcC8->unk0 = 0;
     strcC8->func = fn;
@@ -903,7 +907,7 @@ void Task_C8_8079EDC(void)
         s->x = strcC8->unk4[i][0] - gCamera.x;
         s->y = strcC8->unk4[i][1] - gCamera.y;
         if (gStageData.zone == 1) {
-            if (s->x < 0x140) {
+            if (s->x < (s32)DISPLAY_WIDTH + 80) {
                 var_r8 = 0;
             }
         } else if ((s->x + gCamera.x) < gUnknown_080D5AE8[gStageData.zone]) {
@@ -1059,8 +1063,7 @@ bool32 sub_807A2AC(void)
     s32 temp_r2_2;
     s32 temp_r3;
     s32 temp_r3_2;
-    s16 sp0[4]; // = { 8, 8, 224, 144 };
-    memcpy(sp0, &gUnknown_080D5AF6, sizeof(sp0));
+    s16 sp0[4] = { 8, 8, (s16)(DISPLAY_WIDTH - 16), (s16)(DISPLAY_HEIGHT - 16) };
 
     if (CURRENT_GAME_MODE == GAME_MODE_SINGLE_PLAYER) {
         Player *player = &gPlayers[PLAYER_1];

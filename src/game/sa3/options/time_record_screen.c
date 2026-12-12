@@ -592,7 +592,7 @@ void sub_809514C(void)
     trs->unk2C = Q(24);
     temp_r1 = trs->unk34 + Q(prevUnk4) - Q(12);
     trs->unk54 = temp_r1;
-    gWinRegs[2] = (temp_r1 >> 8) + temp_r1 + 24;
+    gWinRegs[WINREG_WIN0V] = WIN_RANGE(I(temp_r1), I(temp_r1) + 24);
     gCurTask->main = Task_8095210;
 }
 
@@ -619,7 +619,7 @@ void sub_80951B0(void)
     temp_r1 += Q(20);
     trs->unk54 = temp_r1;
     trs->unk1E = 3;
-    gWinRegs[2] = (temp_r1 | (temp_r1 >> 8)) + WIN_RANGE(0, 24);
+    gWinRegs[WINREG_WIN0V] = WIN_RANGE(I(temp_r1), I(temp_r1) + 24);
     gCurTask->main = Task_8095210;
 }
 
@@ -1634,7 +1634,7 @@ s32 sub_8096590(TimeRecordScreen *trs)
     u16 var_r3;
     u16 var_r5;
     u16 line;
-    winreg_t *var_r2;
+    u16 *var_r2;
 
     line = 0;
     var_r3 = 0;
@@ -1642,13 +1642,13 @@ s32 sub_8096590(TimeRecordScreen *trs)
     gFlags |= 4;
     gHBlankCopyTarget = (void *)&REG_BG2HOFS;
     gHBlankCopySize = 2;
-    var_r2 = gBgOffsetsHBlankPrimary;
+    var_r2 = (u16 *)gBgOffsetsHBlankPrimary;
     do {
         var_r0 = I(trs->unk78[var_r5].x) - 15;
         if (var_r0 > 0xF0) {
             var_r0 = 0xF0; // Probably DISPLAY_WIDTH!
         }
-        *var_r2 = -var_r0;
+        *var_r2 = (u16)(-var_r0);
         var_r2 += 1;
         if (line > 3U) {
             var_r3 += 1;

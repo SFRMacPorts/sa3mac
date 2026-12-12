@@ -43,6 +43,9 @@ typedef u16 MetatileIndexType;
 // If the DISPLAY_HEIGHT was >255, scanline effects would break,
 // so we have to make this variable bigger.
 // (u16 should be plenty for screen coordinates, right?)
+#if PORTABLE
+typedef u16 int_vcount;
+#else
 #if !defined(DISPLAY_HEIGHT)
 #error DISPLAY_HEIGHT not defined.
 #endif
@@ -52,6 +55,7 @@ typedef u16 MetatileIndexType;
 typedef u16 int_vcount;
 #else
 typedef u8 int_vcount;
+#endif
 #endif
 
 typedef volatile u8   vu8;
@@ -69,6 +73,12 @@ typedef double f64;
 typedef u8  bool8;
 typedef u16 bool16;
 typedef u32 bool32;
+
+#if PORTABLE
+typedef u16 oam_index_t;
+#else
+typedef u8 oam_index_t;
+#endif
 
 struct BgCnt
 {

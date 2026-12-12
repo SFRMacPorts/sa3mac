@@ -94,7 +94,11 @@ void CreateEntity_Omochao(MapEntity *me, u16 regionX, u16 regionY, u8 id)
         Sprite *s2 = &omochao->s2;
 #endif
 
+#if PORTABLE
+        omochao->notifText = EwramMalloc(sizeof(NotificationText));
+#else
         omochao->notifText = EwramMalloc(0xCAC);
+#endif
 
         omochao->base.regionX = regionX;
         omochao->base.regionY = regionY;

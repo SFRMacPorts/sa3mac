@@ -1,4 +1,7 @@
 #include "global.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 #include "core.h"
 #include "flags.h"
 #include "lib/m4a/m4a.h"
@@ -127,6 +130,10 @@ extern s32 gUnknown_080D6ED4[];
 void CreateNameEntryScreen(u8 arg0)
 {
     NameEntryScreen *nes;
+
+#if PORTABLE
+    VideoConfig_SetInGameplayStage(FALSE);
+#endif
 
     gDispCnt = DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_0;
 
@@ -541,7 +548,11 @@ void Task_NameEntryScreen(void)
     sub_80938B4(nes);
     sub_8093904(nes);
 
+#if PORTABLE
+    gWinRegs[WINREG_WIN0V] = WIN_RANGE(42, 42 + ((u16)nes->unkC >> 8));
+#else
     gWinRegs[WINREG_WIN0V] = WIN_RANGE(42, 42) + nes->unkC;
+#endif
     if (gBldRegs.bldY != 0) {
         gBldRegs.bldY = (u16)((u16)nes->unk20 >> 8);
         nes->unk20 -= Q(1);
@@ -623,7 +634,11 @@ void sub_8092604(void)
     sub_80938B4(nes);
     sub_8093904(nes);
 
+#if PORTABLE
+    gWinRegs[WINREG_WIN0V] = WIN_RANGE(I(nes->unk30), I(nes->unk30) + ((u16)nes->unkC >> 8));
+#else
     gWinRegs[2] = nes->unk30 + (nes->unk30 >> 8) + ((u16)nes->unkC >> 8);
+#endif
     if (var_r5 == 2) {
         gCurTask->main = Task_8092AC8;
     }
@@ -1349,7 +1364,7 @@ void sub_80933B0(NameEntryScreen *nes)
             var_r3 = (temp_r2_2 + 30);
             var_r0 = (temp_r2_2 + 0xD3);
         }
-        *ptr = (s16)(var_r0 + (var_r3 << 8));
+        *ptr = WIN_RANGE(var_r3 & 0xFF, var_r0 & 0xFF);
         ptr += 1;
     }
 #else
@@ -1369,7 +1384,7 @@ void sub_80933B0(NameEntryScreen *nes)
             var_r3 = (temp_r2_2 + 30);
             var_r0 = (temp_r2_2 + 0xD3);
         }
-        *ptr = (s16)(var_r0 + (var_r3 << 8));
+        *ptr = WIN_RANGE(var_r3 & 0xFF, var_r0 & 0xFF);
         ptr += 1;
     }
 #endif
@@ -1547,7 +1562,11 @@ void Task_8093710(void)
     sub_80938B4(arg0);
     sub_8093904(arg0);
 
+#if PORTABLE
+    gWinRegs[WINREG_WIN0V] = WIN_RANGE(I(arg0->unk30), I(arg0->unk30) + ((u16)arg0->unkC >> 8));
+#else
     gWinRegs[2] = arg0->unk30 + (arg0->unk30 >> 8) + ((u16)arg0->unkC >> 8);
+#endif
 
     if (var_r5 != 0) {
         gCurTask->main = Task_80924DC;

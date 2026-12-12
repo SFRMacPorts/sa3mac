@@ -1,4 +1,7 @@
 #include "global.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 #include "core.h"
 #include "trig.h"
 #include "flags.h"
@@ -170,6 +173,10 @@ extern const TileInfo2 gUnknown_080D6828[];
 void CreateMainMenu(s16 highlitButton, u8 arg1)
 {
     MainMenu *menu;
+
+#if PORTABLE
+    VideoConfig_SetInGameplayStage(FALSE);
+#endif
 
     gDispCnt = DISPCNT_MODE_1 | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP;
     menu = TASK_DATA(TaskCreate(Task_3F0_MainMenuInit, sizeof(MainMenu), 0x100U, 0U, TaskDestructor_MainMenu));

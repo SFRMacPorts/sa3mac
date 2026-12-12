@@ -85,6 +85,8 @@ libagbsyscall/*.s
 !data/maps/*/*/tilemaps/*/*.bin
 *.exe
 *.dll
+*.dylib
+*.so
 *.sdl
 
 # third party deps
@@ -98,5 +100,18 @@ baserom*.gba
 __pycache__/
 *.pyc
 
-# Local planning docs
+# Local planning docs & fork policy
 docs/*.md
+FORK_POLICY.md
+LUA_MOD_PLAN.md
+
+# Local mod runtime state & generated mod archives
+/mod_cache/
+/mods_order.json
+/settings.json
+mods/.sa3mac_seeded
+mods/*.zip
+
+# macOS packaging outputs
+dist/
+*.dmg

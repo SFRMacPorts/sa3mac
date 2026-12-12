@@ -1191,8 +1191,8 @@ void sub_8069DEC(EggHammerTankIII *boss)
                     temp_r3_2 = PseudoRandom32() % 80U;
                     temp_r2 = (u32)(COS(angle) * temp_r3_2) >> 6;
                     sinVal = (u32)(SIN(angle) * temp_r3_2);
-                    sub_8079758(6U, I(boss->unk58 + temp_r2), (s16)(gCamera.y + (80 + (sinVal >> 0xE))), 0x200, angle, 0x1E, 0,
-                                boss->vram28);
+                    sub_8079758(6U, I(boss->unk58 + temp_r2), (s16)(gCamera.y + (DISPLAY_CENTER_Y + (sinVal >> 0xE))), 0x200, angle, 0x1E,
+                                0, boss->vram28);
                 }
             }
             break;

@@ -1,4 +1,7 @@
 #include "global.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 #include "core.h"
 #include "trig.h"
 #include "flags.h"
@@ -24,7 +27,7 @@ typedef enum {
 /* TODO: WarpToMap needs to be declared like this for the call in Task_80B7470() to match to match:
  * 'void WarpToMap(s32 level, s16 warpId);'
  * but level is s16 in the implementation and most other calls... */
-extern void WarpToMap(s32 level, s16 warpId);
+extern void WarpToMap(s16 level, s16 warpId);
 // declare sub_8001E58() here because of the WarpToMap issue
 bool32 sub_8001E58(void);
 
@@ -256,8 +259,62 @@ const SpStagePlayerAnimData sOnTornadoAnimList_Knuckles[22] = {
     { 0x0285, 0, 0x0040, 0x10, 0x00 }, { -1, -1, -1, 0, 0 },
 };
 
+#if PORTABLE
+static void SpStage_UpdateProjectionLayout(SpStgContext *ctx, Arg2Task0 *task0)
+{
+    s16 var_r2 = 1;
+    s16 temp_r1;
+
+    ctx->unk8D8 = DISPLAY_CENTER_X;
+    ctx->unk8DA = DISPLAY_HEIGHT - 20;
+    ctx->unk8DE = (s16)((40 * (s32)DISPLAY_HEIGHT) / 160);
+    ctx->unk8DF = (u8)((60 * (s32)DISPLAY_HEIGHT) / 160);
+    ctx->unk8E0 = (u8)((s32)((DISPLAY_HEIGHT - 1) - ctx->unk8DF) >> 1);
+    while (var_r2 < ctx->unk8E0) {
+        var_r2 *= 2;
+    }
+    ctx->unk8E0 = (u8)var_r2;
+    temp_r1 = ctx->unk8DF;
+    ctx->unk8E1 = (s8)(temp_r1 + ((s32)((DISPLAY_HEIGHT - 1) - temp_r1) >> 1));
+
+    if (task0 != NULL && task0->unkC != NULL && task0->unk8 != NULL) {
+        s32 temp_r6 = (ctx->unk8DA - ctx->unk8DE) << 16;
+        s32 *var_r5_3 = (s32 *)&ctx->unkB0[ctx->unk8DF];
+        s16 i, j;
+        s16 temp_r4;
+
+        for (i = 0; i < 256; i++) {
+            s32 v = i - ctx->unk8DE;
+            task0->unkC[i] = (v == 0) ? 0 : (temp_r6 / v);
+        }
+        for (i = 0; i < 256; i++) {
+            s32 v = i - ctx->unk8DE;
+            ((s32 *)task0->unk8)[i] = (temp_r6 == 0) ? 0 : (v / temp_r6);
+        }
+        for (j = ctx->unk8DF, temp_r4 = (s16)ctx->unk8DC; j < 256; j++) {
+            s32 temp_r2 = (s32)(task0->unkC[j] * temp_r4) >> 8;
+            s32 v0 = (-ctx->unk8D8) * temp_r2;
+            s32 v = -(ctx->unk8DA - j);
+            temp_r2 *= v;
+            *var_r5_3++ = ((-(v0 * 2)) >> 8) * temp_r4;
+            *var_r5_3++ = ((-(temp_r2 * 4)) >> 8) * temp_r4;
+        }
+    }
+}
+
+static inline s32 SpStage_GetCameraHorizonShiftY(s32 camUnk54)
+{
+    return ((120 - (camUnk54 >> 8)) * (s32)DISPLAY_HEIGHT) / (4 * 160);
+}
+#endif
+
 void sub_80B1AF4(s16 character, s16 zone, u8 collectedEmeralds)
 {
+#if PORTABLE
+    VideoConfig_SetInGameplayStage(FALSE);
+    VideoConfig_SetForceNativeViewport(FALSE);
+    VideoConfig_SetInSpecialStage(TRUE);
+#endif
     s32 *temp_r0;
     s32 temp_r0_3;
     SpStgContext *temp_r2;
@@ -301,9 +358,13 @@ void sub_80B1AF4(s16 character, s16 zone, u8 collectedEmeralds)
     temp_r2->unk8D5 = 0;
     temp_r2->unk8D6 = 0;
     temp_r2->unk8D7 = 0;
-    temp_r2->unk8D8 = 120;
-    temp_r2->unk8DA = 140;
+    temp_r2->unk8D8 = DISPLAY_CENTER_X;
+    temp_r2->unk8DA = DISPLAY_HEIGHT - 20;
     temp_r2->unk8DC = 64;
+#if PORTABLE
+    SpStage_UpdateProjectionLayout(temp_r2, NULL);
+    temp_r2->unk8C9 = collectedEmeralds;
+#else
     temp_r2->unk8DE = 40;
     temp_r2->unk8DF = 60;
     temp_r2->unk8C9 = collectedEmeralds;
@@ -317,12 +378,17 @@ void sub_80B1AF4(s16 character, s16 zone, u8 collectedEmeralds)
     temp_r2->unk8E0 = (u8)var_r2;
     temp_r1 = temp_r2->unk8DF;
     temp_r2->unk8E1 = (s8)(temp_r1 + ((s32)(0x9F - temp_r1) >> 1));
+#endif
 }
 
 void sub_80B1D30(void)
 {
     gDispCnt = 0x1C42;
+#if PORTABLE
+    gBgCntRegs[2] = 0xD086 | BGCNT_WRAP;
+#else
     gBgCntRegs[2] = 0xD086;
+#endif
     gBgCntRegs[3] = 0x1C80;
     gBldRegs.bldCnt = 0xAF;
     gBldRegs.bldY = 0x10;
@@ -349,6 +415,10 @@ void Task_8E8_80B1DA0(void)
 
     if ((gStageData.unkD == 0) || (strc->zone == 0)) {
         Sprite *s = &strc->sprite14;
+#if PORTABLE
+        s->x = DISPLAY_CENTER_X;
+        s->y = DISPLAY_CENTER_Y;
+#endif
         DisplaySprite(s);
 
         gBldRegs.bldCnt = 0xAF;
@@ -406,8 +476,14 @@ void Task_8E8_80B1EC8(void)
         temp_r2->unk8BE++;
     }
 
+#if PORTABLE
+    if (temp_r2->unk8D8 != (s16)DISPLAY_CENTER_X || temp_r2->unk8DA != (s16)(DISPLAY_HEIGHT - 20)) {
+        SpStage_UpdateProjectionLayout(temp_r2, (temp_r2->task0 != NULL) ? TASK_DATA(temp_r2->task0) : NULL);
+    }
+#else
     temp_r2->unk8DF = 0x3C;
     temp_r2->unk8DA = 0x8C;
+#endif
     temp_r2->unk8B0 = 0x02000000;
     temp_r2->unk8B4 = 0x3C0000;
 
@@ -540,7 +616,27 @@ void Task_SpStage8E8_Destroy(void)
     TaskDestroy(gCurTask);
 }
 
-void TaskDestructor_80B2224(Task *arg0) { }
+void TaskDestructor_SpStage288(Task *t);
+
+static bool8 HasOtherSpecialStageTask(const Task *ignoreTask)
+{
+    for (const struct Task *t = gTaskPtrs[0]; t != NULL && TASK_IS_NOT_NULL(t); t = TASK_NEXT(t)) {
+        if (t != ignoreTask && t->main != NULL && (t->dtor == TaskDestructor_80B2224 || t->dtor == TaskDestructor_SpStage288)) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+void TaskDestructor_80B2224(Task *arg0)
+{
+#if PORTABLE
+    if (!HasOtherSpecialStageTask(arg0)) {
+        VideoConfig_SetForceNativeViewport(FALSE);
+        VideoConfig_SetInSpecialStage(FALSE);
+    }
+#endif
+}
 
 void Task_InitSpecialStageTxtAndMusic(void)
 {
@@ -657,23 +753,28 @@ void sub_80B24AC(SpStage2A4 *strc2A4)
 {
     SpStgContext *temp_r5 = strc2A4->unk0;
     const TileInfo3 *tiles = &sTileInfo_SpStageDigits[(s8)temp_r5->unk8CE];
+#if PORTABLE
+    s16 xOff = (s16)DISPLAY_CENTER_X - 120;
+#else
+    s16 xOff = 0;
+#endif
 
-    sub_80B6BB8(&strc2A4->sprite4, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x64, 0x10, 1, tiles->variant, 0U);
+    sub_80B6BB8(&strc2A4->sprite4, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x64 + xOff, 0x10, 1, tiles->variant, 0U);
     tiles = &sTileInfo_SpStageDigits[(s8)temp_r5->unk8CF];
-    sub_80B6BB8(&strc2A4->sprite2C, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x6C, 0x10, 1, tiles->variant, 0U);
+    sub_80B6BB8(&strc2A4->sprite2C, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x6C + xOff, 0x10, 1, tiles->variant, 0U);
 
     tiles = &sTileInfo_SpStageDigits[(s8)temp_r5->unk8D0];
-    sub_80B6BB8(&strc2A4->sprite54, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x74, 0x10, 1, tiles->variant, 0U);
-    sub_80B6BB8(&strc2A4->sprite7C, 0, 8, 1124, 0x1000U, 120, 0xE, 2, 0U, 0U);
+    sub_80B6BB8(&strc2A4->sprite54, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x74 + xOff, 0x10, 1, tiles->variant, 0U);
+    sub_80B6BB8(&strc2A4->sprite7C, 0, 8, 1124, 0x1000U, 120 + xOff, 0xE, 2, 0U, 0U);
 
     tiles = &sTileInfo_SpStageDigits[(s8)temp_r5->unk8D1];
-    sub_80B6BB8(&strc2A4->spriteA4, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x7C, 0x18, 1, tiles->variant, 0U);
+    sub_80B6BB8(&strc2A4->spriteA4, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x7C + xOff, 0x18, 1, tiles->variant, 0U);
 
     tiles = &sTileInfo_SpStageDigits[(s8)temp_r5->unk8D2];
-    sub_80B6BB8(&strc2A4->spriteCC, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x84, 0x18, 1, tiles->variant, 0U);
+    sub_80B6BB8(&strc2A4->spriteCC, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x84 + xOff, 0x18, 1, tiles->variant, 0U);
 
     tiles = &sTileInfo_SpStageDigits[(s8)temp_r5->unk8D3];
-    sub_80B6BB8(&strc2A4->spriteF4, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x8C, 0x18, 1, tiles->variant, 0U);
+    sub_80B6BB8(&strc2A4->spriteF4, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x8C + xOff, 0x18, 1, tiles->variant, 0U);
 }
 
 void sub_2A4_80B2640(void)
@@ -681,6 +782,16 @@ void sub_2A4_80B2640(void)
     SpStage2A4 *strc = TASK_DATA(gCurTask);
     SpStgContext *temp_r6 = strc->unk0;
     Sprite *s;
+#if PORTABLE
+    s16 xOff = (s16)DISPLAY_CENTER_X - 120;
+    strc->sprite4.x = 0x64 + xOff;
+    strc->sprite2C.x = 0x6C + xOff;
+    strc->sprite54.x = 0x74 + xOff;
+    strc->sprite7C.x = 120 + xOff;
+    strc->spriteA4.x = 0x7C + xOff;
+    strc->spriteCC.x = 0x84 + xOff;
+    strc->spriteF4.x = 0x8C + xOff;
+#endif
 
     if (temp_r6->unk8C8 == 0) {
         UpdateRingCounterSprites();
@@ -783,8 +894,14 @@ void sub_80B28AC(SpStage2A4 *strc2A4)
     strc2A4->unk28E = (u16)strc2A4->unk28E + 0xC0;
     a = sa3__sub_80B1560(gUnknown_080DBF68, strc2A4->unk28E) >> 1;
     s = &strc2A4->sprite144;
+#if PORTABLE
+    s->x = gUnknown_080DBF94[0][1] + a + ((s16)DISPLAY_CENTER_X - 120);
+    s->y = DISPLAY_CENTER_Y;
+    if (s->x > (s16)(DISPLAY_WIDTH + 60)) {
+#else
     s->x = gUnknown_080DBF94[0][1] + a;
     if (s->x > 0x012B) {
+#endif
         sub_80B2DF4(strc2A4);
         return;
     }
@@ -902,7 +1019,12 @@ void sub_80B2B38(SpStage2A4 *strc2A4)
 
         s = &strc2A4->sprites194[i];
         if ((var_r0 != 2) || (i != 1)) {
+#if PORTABLE
+            s->x = sp00[var_sb] + gUnknown_080DBF94[var_r0 - 1][i] + ((s16)DISPLAY_CENTER_X - 120);
+            s->y = gUnknown_080DBFCC[i] + (((s32)DISPLAY_HEIGHT - 160) / 2);
+#else
             s->x = sp00[var_sb] + gUnknown_080DBF94[var_r0 - 1][i];
+#endif
             if (strc2A4->unk290[var_sb] >= 0x7340 && ((u32)(u16)(strc2A4->unk290[var_sb] + 0x7F40) > 0x2340U)) {
                 UpdateSpriteAnimation(s);
             }
@@ -942,9 +1064,15 @@ void sub_80B2D0C(SpStage2A4 *strc2A4)
     strc2A4->unk28C += 0xC0;
     x = (sa3__sub_80B1560(gUnknown_080DBF68, strc2A4->unk28C) >> 1);
     s = &strc2A4->sprite25C;
+#if PORTABLE
+    s->x = x + (u16)gUnknown_080DBF94[0][1] + ((s16)DISPLAY_CENTER_X - 120);
+    s->y = DISPLAY_CENTER_Y;
+    if (s->x > (s16)(DISPLAY_WIDTH + 60)) {
+#else
     s->x = x;
     s->x += (u16)gUnknown_080DBF94[0][1];
     if (s->x > 0x012C) {
+#endif
         sub_80B2ED4(strc2A4);
         return;
     }
@@ -1143,6 +1271,25 @@ void Task_80B3080(void)
     gHBlankCopyTarget = (void *)&REG_BG2PA;
     gBgOffsetsHBlankPrimary = strc->unk4;
     strc->unk10 += 0x55000;
+#if PORTABLE
+    {
+        u8 *bgMap = (u8 *)BG_SCREEN_ADDR(16);
+        if (bgMap[64 * 128 + 16] != 9 && bgMap[64 * 128 + 0] == 9) {
+            for (s32 r = 64; r < 128; r++) {
+                u8 *row = &bgMap[r * 128];
+                for (s32 c = 0; c < 16; c++) {
+                    row[c] = row[16 + (c & 7)];
+                }
+                for (s32 c = 88; c < 128; c++) {
+                    row[c] = row[16 + (c & 7)];
+                }
+            }
+        }
+    }
+    if (ctx->unk8D8 != (s16)DISPLAY_CENTER_X || ctx->unk8DA != (s16)(DISPLAY_HEIGHT - 20)) {
+        SpStage_UpdateProjectionLayout(ctx, strc);
+    }
+#endif
 
     // TODO: CLAMP macro to match?
     var_r6 = I(taskC->unk54);
@@ -1161,6 +1308,50 @@ void Task_80B3080(void)
         DmaIoData bgAffine;
         DmaIoData *pBgAffine = &bgAffine;
         memset(&bgAffine, 0, sizeof(bgAffine));
+#if PORTABLE
+        s16 gbaHorizon = ((s32)(120 - var_r6) >> 2) + 60;
+        temp_r0_4 = (s16)(((s32)gbaHorizon * (s32)DISPLAY_HEIGHT) / 160);
+        gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+        if (DISPLAY_WIDTH == 240 && DISPLAY_HEIGHT == 160) {
+            pBgAffine->bg2pa = 0x100;
+            pBgAffine->bg2pd = 0x100;
+            var_r4 = 90 - temp_r0_4;
+            var_r6 = 0;
+            while (var_r6 < temp_r0_4) {
+                CpuSet(&bgAffine, ioData, 8U);
+                ((DmaIoData *)ioData)->bg2y_l = (s16)(var_r4 << 8);
+                ioData = ((DmaIoData *)ioData) + 1;
+                var_r6++;
+                var_r4++;
+            }
+        } else {
+            s32 stepW = (240 << 8) / (s32)DISPLAY_WIDTH;
+            s32 stepH = ((s32)gbaHorizon << 8) / (s32)temp_r0_4;
+            s32 skyStep = (stepW < stepH) ? stepW : stepH;
+            s32 xStartQ8;
+            if (skyStep < 1) {
+                skyStep = 1;
+            }
+            xStartQ8 = (120 << 8) - ((s32)DISPLAY_CENTER_X * skyStep);
+            if (xStartQ8 < 0) {
+                xStartQ8 = 0;
+            }
+            pBgAffine->bg2pa = (s16)skyStep;
+            pBgAffine->bg2pd = (s16)skyStep;
+            var_r6 = 0;
+            while (var_r6 < temp_r0_4) {
+                s32 yTexQ8 = (90 << 8) - (((s32)temp_r0_4 - (s32)var_r6) * skyStep);
+                if (yTexQ8 < 0) {
+                    yTexQ8 = 0;
+                }
+                CpuSet(&bgAffine, ioData, 8U);
+                ((DmaIoData *)ioData)->bg2x_l = xStartQ8;
+                ((DmaIoData *)ioData)->bg2y_l = yTexQ8;
+                ioData = ((DmaIoData *)ioData) + 1;
+                var_r6++;
+            }
+        }
+#else
         pBgAffine->bg2pa = 0x100;
         pBgAffine->bg2pd = 0x100;
         temp_r0_4 = ((s32)(120 - var_r6) >> 2) + 60;
@@ -1175,10 +1366,15 @@ void Task_80B3080(void)
             var_r6++;
             var_r4++;
         }
+#endif
     }
 
     ioData = gBgOffsetsHBlankPrimary;
+#if PORTABLE
+    var_r4_2 = ctx->unk8DF;
+#else
     var_r4_2 = 0x3C;
+#endif
     ioData = (void *)&((DmaIoData *)ioData)[temp_r0_4];
     while (var_r6 < DISPLAY_HEIGHT) {
         s32 vx, vy;
@@ -1207,6 +1403,7 @@ void Task_80B3080(void)
             /* bg2pb */ *ioDataS16++ = (s16)((s32)(sp10 * temp_r2_2) >> 0x10);
             /* bg2pc */ *ioDataS16++ = (s16)((s32)(temp_r2_2 * temp_r3) >> 0x10);
             /* bg2pd */ *ioDataS16++ = (s16)temp_r1_4;
+            ioData = ioDataS16;
         }
 #endif
         temp_r3_2 = (s32)(v) >> 0x10;
@@ -1219,7 +1416,7 @@ void Task_80B3080(void)
         vy += strc->unk10;
         /* bg2px */ ((Vec2_32 *)ioData)->x = vx >> 8;
         /* bg2py */ ((Vec2_32 *)ioData)->y = (((u32)vy << 8) >> 16) | 0x20000;
-        ioData += sizeof(Vec2_32);
+        ioData = (u8 *)ioData + sizeof(Vec2_32);
         var_r6++;
         var_r4_2++;
     }
@@ -1489,6 +1686,10 @@ void sub_80B37F0(void)
     }
 
     task8->unkA4 = var_r8;
+#if PORTABLE
+    sp4 += ((s16)DISPLAY_CENTER_X - 120);
+    var_r8 += ((s16)DISPLAY_HEIGHT - 160);
+#endif
     if (task8->unkB9 != 0) {
         task8->unkB9 -= 1;
         s = &task8->spriteE8;
@@ -2058,7 +2259,11 @@ void sub_80B4508(Arg2Task8 *task8)
     unk88 = task8->unk88;
     temp_r5 = 0xFE1B0000;
     temp_r5 = (s32)((unk88 + temp_r5) * 0x47) >> 0x14;
+#if PORTABLE
+    temp_r3 = (s16)(DISPLAY_CENTER_X + 120);
+#else
     temp_r3 = 0xF0;
+#endif
     a = (temp_r0->unk4C - unk88) * 5;
     s0 = SIN(((s32)temp_r0->unk58 >> 8) & 0x3FF);
     b = ((a >> 0x11) * s0) * 4;
@@ -2078,6 +2283,9 @@ void sub_80B4508(Arg2Task8 *task8)
     temp_r3 = (s16)temp_r3 + ((s32)(temp_r4 * temp_r5_3) >> 0xC);
     x = (s16)temp_r3 - ((s32)(temp_r4 * 9) >> 1);
     y = (s16)temp_r1 + ((s32)(temp_r4 * temp_r5_2) >> 0xE);
+#if PORTABLE
+    y += ((s16)DISPLAY_HEIGHT - 160);
+#endif
     s->x = x;
     s->y = y;
     tf->qScaleX = (s16)((u32)temp_r0->unk48 >> 8);
@@ -2383,7 +2591,11 @@ void sub_80B4B68(Arg2TaskC *arg0)
     s16 var_r5;
     SpStgContext *temp_r7 = arg0->ctx;
     Arg2Task8 *temp_r2 = TASK_DATA(temp_r7->task8);
+#if PORTABLE
+    u16 temp_r8 = (u16)((s32)(DISPLAY_CENTER_X + 70) - ((s32)((arg0->unk4C + 0xFE100000) * 0x47) >> 0x14));
+#else
     u16 temp_r8 = 0xBE - ((s32)((arg0->unk4C + 0xFE100000) * 0x47) >> 0x14);
+#endif
     const s32 charBase = 0;
     const s32 screenBase = 28;
 
@@ -2433,8 +2645,13 @@ void sub_80B4B68(Arg2TaskC *arg0)
     sub_80B6B3C(&arg0->bg8, charBase, screenBase, var_r3, 0x10, 0x10, 0, 0x13, 0, 0);
 
     temp_r2_2 = (s16)var_r5;
+#if PORTABLE
+    sa2__sub_8003EE4((u16)((u32)(arg0->unk58 << 0xE) >> 0x16), temp_r2_2, temp_r2_2, 0x40, 0x40, (s16)(s32)(s16)temp_r8,
+                     (s16)(((s32)arg0->unk54 >> 8) + (((s32)arg0->unk60 >> 9) + 0x19) + ((s32)DISPLAY_HEIGHT - 160)), &gBgAffineRegs[1]);
+#else
     sa2__sub_8003EE4((u16)((u32)(arg0->unk58 << 0xE) >> 0x16), temp_r2_2, temp_r2_2, 0x40, 0x40, (s16)(s32)(s16)temp_r8,
                      (s16)(s32)(s16)(((s32)arg0->unk54 >> 8) + (((s32)arg0->unk60 >> 9) + 0x19)), &gBgAffineRegs[1]);
+#endif
     temp_r7->unk8B0 = (s32)arg0->unk4C;
 }
 
@@ -2928,7 +3145,11 @@ void sub_80B59E4(void)
         (void *)sub_80B60E0, (void *)sub_80B60E0, (void *)NULL,
     };
 
+#if PORTABLE
+    temp_r6 = SpStage_GetCameraHorizonShiftY(temp_r4->unk54);
+#else
     temp_r6 = 30 - ((s32)temp_r4->unk54 >> 10);
+#endif
     for (var_r1 = 0, var_r5 = &sp00[0]; var_r1 < 20; var_r1++, var_r5++) {
         var_r5->unk0 = 0;
     }
@@ -3149,7 +3370,11 @@ void sub_80B5EBC(s16 arg0, u16 *arg1)
     sprDest->frameFlags = 0x1060 | arg0 | 0xC0000;
     sprDest->oamFlags = ((s16)arg1[2] < (s32)(ctx->unk8DA - 0xF)) ? 0x340 : 0x180;
 
+#if PORTABLE
+    sp34 = SpStage_GetCameraHorizonShiftY(sp2C->unk54);
+#else
     sp34 = 30 - (sp2C->unk54 >> 10);
+#endif
     sp00.unkC = 8;
     sp00.unkE = 8;
     sp00.unk10 = 0;
@@ -3475,7 +3700,11 @@ void sub_80B6370(s16 arg0, Arg2Task4_x744 *arg1)
         temp_r4 = arg0 + 0x18;
         sprDest->frameFlags = 0xC0060 | temp_r4;
         sprDest->x = temp_r6;
+#if PORTABLE
+        sprDest->y = strc4->unk8E0 + temp_r5 + ((s16)DISPLAY_HEIGHT - 160);
+#else
         sprDest->y = strc4->unk8E0 + temp_r5;
+#endif
         sprDest->oamFlags = 0x180;
         sub_8E8_80B69B4(sprDest);
 
@@ -3503,7 +3732,11 @@ void sub_80B6464(s16 arg0, Arg2Task4_x744 *arg1)
     SpStgContext *ctx = strc4->unk0;
     Sprite *s = &strc4->spriteF4;
     Arg2TaskC *taskC = TASK_DATA(ctx->taskC);
+#if PORTABLE
+    s32 value = SpStage_GetCameraHorizonShiftY(taskC->unk54);
+#else
     s32 value = 30 - (taskC->unk54 >> 10);
+#endif
 
     sp00.unk0 = arg1->unk0;
     sp00.unk4 = arg1->unk4;
@@ -3719,7 +3952,11 @@ s16 sub_80B67C4(Strc_8E2EF8C_2 *arg0, Strc_8E2EF8C_3 *arg1, SpStgContext *arg2, 
     temp_r1_2 = (((temp_r2 >> 8) * (temp_r3 >> 8)) + ((temp_r5 >>= 6) * (temp_r4 >> 8))) >> 2;
     temp_r3_2 = ((((-temp_r2) >> 8) * (temp_r4 >> 8)) + (temp_r5 * (temp_r3 >> 8))) >> 1;
 
-    yMin = arg2->unk5AC;
+#if PORTABLE
+    yMin = arg2->unkB0[DISPLAY_HEIGHT - 1].y;
+#else
+    yMin = arg2->unkB0[0x9F].y;
+#endif
     {
         u8 *p8DF = &arg2->unk8DF;
         yMax = arg2->unkB0[*p8DF].y;
@@ -3729,7 +3966,11 @@ s16 sub_80B67C4(Strc_8E2EF8C_2 *arg0, Strc_8E2EF8C_3 *arg1, SpStgContext *arg2, 
         var_r5 = arg2->unk8E0;
         var_r6 = arg2->unk8E1;
         while (var_r5 != 0) {
+#if PORTABLE
+            if (var_r6 > (s16)(DISPLAY_HEIGHT - 1)) {
+#else
             if (var_r6 > 0x9F) {
+#endif
                 var_r6 = var_r6 - (var_r5 >> 1);
             } else if (var_r6 < *p8DF) {
                 var_r6 = var_r6 + (var_r5 >> 1);
@@ -3751,7 +3992,11 @@ s16 sub_80B67C4(Strc_8E2EF8C_2 *arg0, Strc_8E2EF8C_3 *arg1, SpStgContext *arg2, 
         }
         arg0->unkA = (s16)var_r6;
         arg0->unk4 = (s16)((((u16)var_r6 - arg1->unkE) - ((arg1->unk12 << 0x10) / ((s32 *)sp4->unkC)[var_r6])) + sp0);
+#if PORTABLE
+        temp_r1_4 = (s32)DISPLAY_CENTER_X - ((temp_r1_2 * (s32)((DISPLAY_CENTER_X * 9) >> 3)) / temp_r7);
+#else
         temp_r1_4 = 0x78 - ((temp_r1_2 * 0x87) / temp_r7);
+#endif
         arg0->unk8 = temp_r1_4;
         arg0->unk2 = (s16)(temp_r1_4 - arg1->unkC);
 
@@ -3805,14 +4050,28 @@ void sub_8E8_80B69B4(Sprite *s)
         }
         DmaCopy16(3, (void *)(temp_r7 + ((sprDims->oamIndex + var_r6) * 3)), temp_r0, sizeof(OamDataShort));
         temp_r2 = temp_r0->all.attr1 & 0x1FF;
-        temp_r0->all.attr0 = (y + (temp_r0->all.attr0 & 0xFF)) & 0xFF;
-        temp_r0->all.attr0 |= 0x300;
-        temp_r0->all.attr1 &= 0xFE00;
-        temp_r0->all.attr1 |= (s->frameFlags & 0x1F) << 9;
-        temp_r0->all.attr1 |= (x + temp_r2) & 0x1FF;
+        {
+            u32 origY = temp_r0->all.attr0 & 0xFF;
+#if PORTABLE
+            s32 signedX = (temp_r2 > 0xFF) ? ((s32)temp_r2 - 0x200) : (s32)temp_r2;
+            s32 signedY = (origY > 0x7F) ? ((s32)origY - 0x100) : (s32)origY;
+#endif
+            temp_r0->all.attr0 = (y + origY) & 0xFF;
+            temp_r0->all.attr0 |= 0x300;
+            temp_r0->all.attr1 &= 0xFE00;
+            temp_r0->all.attr1 |= (s->frameFlags & 0x1F) << 9;
+            temp_r0->all.attr1 |= (x + temp_r2) & 0x1FF;
+#if PORTABLE
+            OamSetExtXY(temp_r0, x + signedX, y + signedY);
+#endif
+        }
         temp_r0->all.attr2 += s->palId << 0xC;
         temp_r0->all.attr2 |= (s->frameFlags & 0x3000) >> 2;
+#if PORTABLE
+        OamAddTileOffset(temp_r0, s->tiles);
+#else
         temp_r0->all.attr2 += GET_TILE_NUM(s->tiles);
+#endif
     }
 }
 
@@ -3941,25 +4200,36 @@ void Task_80B6D78(void)
     gBgCntRegs[1] = BGCNT_SCREENBASE(screenBase) | BGCNT_CHARBASE(charBase) | BGCNT_PRIORITY(3);
     gBgScrollRegs[1][0] = 0;
     gBgScrollRegs[1][1] = 0;
-    sub_80B6B3C(&strc288->bgC, charBase, screenBase, TM_UNKNOWN_427, DISPLAY_WIDTH / TILE_WIDTH, DISPLAY_HEIGHT / TILE_WIDTH, 0,
-                BACKGROUND_FLAGS_BG_ID(1), 0, 0);
+#if PORTABLE
+    DmaFill16(3, 0, BG_SCREEN_ADDR(screenBase), 0x800);
+#endif
+    sub_80B6B3C(&strc288->bgC, charBase, screenBase, TM_UNKNOWN_427, MIN(30, DISPLAY_WIDTH / TILE_WIDTH),
+                MIN(20, DISPLAY_HEIGHT / TILE_WIDTH), 0, BACKGROUND_FLAGS_BG_ID(1), 0, 0);
     gBldRegs.bldY = 0;
     gBldRegs.bldCnt = 0;
     gBldRegs.bldAlpha = 0;
     gUnknown_03001EA0 = (void *)OBJ_VRAM0;
     gUnknown_03001E9C = NULL;
 
+#if PORTABLE
+    s16 resOffsetX = (s16)(DISPLAY_CENTER_X - 120);
+    s16 resOffsetY = (s16)(((s32)DISPLAY_HEIGHT - 160) / 2);
+#else
+    s16 resOffsetX = 0;
+    s16 resOffsetY = 0;
+#endif
+
     if (gStageData.unkD == 0) {
         if (strc288->unk27E != 0) {
             s = &strc288->sprite4C;
-            sub_80B6BB8(s, 1, gUnknown_080E3074[strc288->unk27D].numTiles, gUnknown_080E3074[strc288->unk27D].anim, 0, 0x104, 0x14, 0,
-                        gUnknown_080E3074[strc288->unk27D].variant, 0);
+            sub_80B6BB8(s, 1, gUnknown_080E3074[strc288->unk27D].numTiles, gUnknown_080E3074[strc288->unk27D].anim, 0, 0x104 + resOffsetX,
+                        0x14 + resOffsetY, 0, gUnknown_080E3074[strc288->unk27D].variant, 0);
             sub_80B6BB8(&strc288->sprite74, 1, MAX_TILES_VARIANT(ANIM_SP_STAGE_UI_RESULT_MESSAGES, 1), ANIM_SP_STAGE_UI_RESULT_MESSAGES, 0,
-                        0x14A, 0x1C, 0, 1U, 0);
+                        0x14A + resOffsetX, 0x1C + resOffsetY, 0, 1U, 0);
             m4aSongNumStart(MUS_SPECIAL_STAGE_RESULT_GOT_EMERALD);
         } else {
             sub_80B6BB8(&strc288->sprite9C, 1, MAX_TILES_VARIANT(ANIM_SP_STAGE_UI_RESULT_MESSAGES, 0), ANIM_SP_STAGE_UI_RESULT_MESSAGES, 0,
-                        0x42, 0x1C, 0, 0, 0);
+                        0x42 + resOffsetX, 0x1C + resOffsetY, 0, 0, 0);
             m4aSongNumStart(MUS_SPECIAL_STAGE_RESULT_NO_EMERALD);
         }
     } else {
@@ -3980,16 +4250,16 @@ void Task_80B6D78(void)
         if (strc288->unk27E == 0) {
             var_r5 = -16;
         }
-        sub_80B6BB8(&strc288->sprite74, 1, 8U, anim, 0, 0x1C, var_r5 + 28, 0, 8U, 0);
-        sub_80B6BB8(&strc288->spriteC4, 1, 6U, anim, 0, 0x40, var_r5 + 28, 0, var_r6, 0);
-        sub_80B6BB8(&strc288->sprite4C, 1, 12, anim, 0, 0x58, var_r5 + 28, 0, 9U, 0);
-        sub_80B6BB8(&strc288->sprite9C, 1, 22, anim, 0, 0x8C, var_r5 + 28, 0, sp18 + 10, 0);
+        sub_80B6BB8(&strc288->sprite74, 1, 8U, anim, 0, 0x1C + resOffsetX, var_r5 + 28 + resOffsetY, 0, 8U, 0);
+        sub_80B6BB8(&strc288->spriteC4, 1, 6U, anim, 0, 0x40 + resOffsetX, var_r5 + 28 + resOffsetY, 0, var_r6, 0);
+        sub_80B6BB8(&strc288->sprite4C, 1, 12, anim, 0, 0x58 + resOffsetX, var_r5 + 28 + resOffsetY, 0, 9U, 0);
+        sub_80B6BB8(&strc288->sprite9C, 1, 22, anim, 0, 0x8C + resOffsetX, var_r5 + 28 + resOffsetY, 0, sp18 + 10, 0);
 
         if (strc288->unk27E != 0) {
             m4aSongNumStart(MUS_SPECIAL_STAGE_RESULT_GOT_EMERALD);
         } else {
-            sub_80B6BB8(&strc288->spriteEC, 1, 20, anim, 0, 0x24, 0x8C, 0, 0xCU, 0);
-            sub_80B6BB8(&strc288->sprite114, 1, 8U, anim, 0, 0xAC, 0x8C, 0, 0xEU, 0);
+            sub_80B6BB8(&strc288->spriteEC, 1, 20, anim, 0, 0x24 + resOffsetX, 0x8C + resOffsetY, 0, 0xCU, 0);
+            sub_80B6BB8(&strc288->sprite114, 1, 8U, anim, 0, 0xAC + resOffsetX, 0x8C + resOffsetY, 0, 0xEU, 0);
             strc288->unk282 = 0;
             m4aSongNumStart(MUS_SPECIAL_STAGE_RESULT_NO_EMERALD);
         }
@@ -4073,6 +4343,10 @@ void sub_80B7074(void)
         y = res2 + 0x5D;
         y -= (COS(((i * 0x91) + temp_r4) & 0x3FF) * 5) >> 11;
         y += yOffset;
+#if PORTABLE
+        x += (s16)(DISPLAY_CENTER_X - 120);
+        y += (s16)(((s32)DISPLAY_HEIGHT - 160) / 2);
+#endif
 
         if (GetBit(strc288->unk27F, i)) {
             s = &strc288->sprites13C[i];
@@ -4185,7 +4459,15 @@ void Task_80B7470(void)
     }
 }
 
-void TaskDestructor_SpStage288(Task *t) { }
+void TaskDestructor_SpStage288(Task *t)
+{
+#if PORTABLE
+    if (!HasOtherSpecialStageTask(t)) {
+        VideoConfig_SetForceNativeViewport(FALSE);
+        VideoConfig_SetInSpecialStage(FALSE);
+    }
+#endif
+}
 
 void Task_80B75A0(void)
 {
@@ -4197,3 +4479,74 @@ void Task_80B75A0(void)
         gCurTask->main = Task_80B7470;
     }
 }
+
+#if PORTABLE
+bool8 Test_GetSpecialStageStatus(bool8 *outMode2Active, bool8 *outCanPause, u16 *outBg2PaNonZeroRows, s16 *outSampleBg2Pa)
+{
+    bool8 mode2 = FALSE;
+    bool8 canPause = FALSE;
+    for (const struct Task *t = gTaskPtrs[0]; t != NULL && TASK_IS_NOT_NULL(t); t = TASK_NEXT(t)) {
+        if (t->main == Task_80B3080) {
+            mode2 = TRUE;
+        } else if (t->main == Task_8E8_80B1F4C) {
+            canPause = TRUE;
+        }
+    }
+    if (outMode2Active)
+        *outMode2Active = mode2;
+    if (outCanPause)
+        *outCanPause = canPause;
+    u16 nonZero = 0;
+    s16 sample = 0;
+    if (mode2 && gHBlankCopyTarget == (void *)&REG_BG2PA && gHBlankCopySize == sizeof(DmaIoData) && gBgOffsetsHBlankPrimary != NULL) {
+        const DmaIoData *rows = (const DmaIoData *)gBgOffsetsHBlankPrimary;
+        for (int r = 0; r < DISPLAY_HEIGHT; r++) {
+            if (rows[r].bg2pa != 0) {
+                nonZero++;
+                if (sample == 0)
+                    sample = rows[r].bg2pa;
+            }
+        }
+    }
+    if (outBg2PaNonZeroRows)
+        *outBg2PaNonZeroRows = nonZero;
+    if (outSampleBg2Pa)
+        *outSampleBg2Pa = sample;
+    return TRUE;
+}
+
+bool8 Test_TriggerSpecialStageLap1Fail(void)
+{
+    for (const struct Task *t = gTaskPtrs[0]; t != NULL && TASK_IS_NOT_NULL(t); t = TASK_NEXT(t)) {
+        if (t->dtor == TaskDestructor_80B2224 && TASK_DATA(t) != NULL) {
+            SpStgContext *ctx = TASK_DATA(t);
+            if (ctx->task8 != NULL && ctx->task4 != NULL) {
+                Arg2Task8 *task8 = TASK_DATA(ctx->task8);
+                Arg2Task4 *task4 = TASK_DATA(ctx->task4);
+                const Strc_8E2EF8C *array0 = gUnknown_08E2EF8C[ctx->zone];
+                s32 idx = task4->unk8DE;
+                while (array0[idx].unk0 != -1 && array0[idx].unkC != 6) {
+                    idx++;
+                }
+                if (array0[idx].unk0 != -1) {
+                    ctx->unk8C0 = 0;
+                    task8->unk8C = ((s32)(array0[idx].unk4 + 1)) << 16;
+                    ctx->unk8B4 = task8->unk8C;
+                    return TRUE;
+                }
+            }
+        }
+    }
+    return FALSE;
+}
+
+bool8 Test_HasSpecialStageResultScreen(void)
+{
+    for (const struct Task *t = gTaskPtrs[0]; t != NULL && TASK_IS_NOT_NULL(t); t = TASK_NEXT(t)) {
+        if (t->dtor == TaskDestructor_SpStage288 && TASK_DATA(t) != NULL) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+#endif

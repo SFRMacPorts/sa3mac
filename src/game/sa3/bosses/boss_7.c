@@ -57,6 +57,7 @@ typedef struct {
     /* 0xA8 */ Sprite sprGemerlAnchor;
     /* 0xD0 */ Task *taskStrc100;
     /* 0xD4 */ u8 unkD4;
+    Task *taskGravityTube;
 } EggGravity; /* 0xD8 */
 
 typedef struct {
@@ -406,6 +407,7 @@ Task *CreateEggGravity(u8 *bossPhase, s32 worldX, s32 worldY)
     UpdateSpriteAnimation(s);
 
     boss->taskStrc100 = sub_8076A54(boss);
+    boss->taskGravityTube = NULL;
     sub_8076550(boss);
     SetFixedRandomIfTimeAttackMode();
     return t;
@@ -1240,8 +1242,11 @@ void sub_8076420(EggGravity *boss)
 
 void sub_8076550(EggGravity *boss)
 {
-    EggGravity4C_A *strc4C = TASK_DATA(TaskCreate(Task_4C_A_8076618, sizeof(EggGravity4C_A), 0x2200U, 0U, NULL));
+    Task *t = TaskCreate(Task_4C_A_8076618, sizeof(EggGravity4C_A), 0x2200U, 0U, NULL);
+    EggGravity4C_A *strc4C = TASK_DATA(t);
     u8 i;
+
+    boss->taskGravityTube = t;
 
     strc4C->boss = boss;
     for (i = 0; i < 2; i++) {
@@ -2394,9 +2399,31 @@ void TaskDestructor_EggGravity(Task *t)
 {
     EggGravity *boss = TASK_DATA(t);
 
-    VramFree(boss->vram48);
-    VramFree(boss->vram4C);
-    VramFree(boss->sprCockpit.tiles);
+    if (boss->taskGravityTube != NULL) {
+        TaskDestroy(boss->taskGravityTube);
+        boss->taskGravityTube = NULL;
+    }
+    if (boss->taskStrc100 != NULL) {
+        TaskDestroy(boss->taskStrc100);
+        boss->taskStrc100 = NULL;
+    }
+
+    if (gStageData.taskBoss == t) {
+        gStageData.taskBoss = NULL;
+    }
+
+    if (boss->vram48 != NULL) {
+        VramFree(boss->vram48);
+        boss->vram48 = NULL;
+    }
+    if (boss->vram4C != NULL) {
+        VramFree(boss->vram4C);
+        boss->vram4C = NULL;
+    }
+    if (boss->sprCockpit.tiles != NULL) {
+        VramFree(boss->sprCockpit.tiles);
+        boss->sprCockpit.tiles = NULL;
+    }
 }
 
 void sub_8077874(EggGravity *boss, Player *p)
@@ -2479,7 +2506,10 @@ void sub_8077984(EggGravity100 *strc100)
 void TaskDestructor_100_80779EC(Task *t)
 {
     EggGravity100 *strc100 = TASK_DATA(t);
-    VramFree(strc100->sprCC.tiles);
+    if (strc100->sprCC.tiles != NULL) {
+        VramFree(strc100->sprCC.tiles);
+        strc100->sprCC.tiles = NULL;
+    }
 }
 
 void sub_8077A04(Task *t, s8 arg1)
@@ -2850,7 +2880,7 @@ void Task_104_8077F80(void)
 
     if (strc104->unk8 != 0) {
         for (sp4 = 0; sp4 < 2; sp4++) {
-            if ((sp8.y + I(strc104->qUnk24[1][sp4])) > 0xB3) {
+            if ((sp8.y + I(strc104->qUnk24[1][sp4])) > (s32)DISPLAY_HEIGHT + 20) {
                 var_r7 += 1;
             }
         }
@@ -3072,7 +3102,7 @@ s32 sub_8078468(EggGravityBC *strcBC)
     u8 i;
 
     for (i = 0; i < ARRAY_COUNT(strcBC->unk3C); i++) {
-        if ((s32)(strcBC->unk1C + strcBC->unk3C[i].y) < Q(180)) {
+        if ((s32)(strcBC->unk1C + strcBC->unk3C[i].y) < Q((s32)DISPLAY_HEIGHT + 20)) {
             if (strcBC->unk54[i] > 0) {
                 strcBC->unk54[i] += 0x10;
             } else {
@@ -3352,7 +3382,7 @@ s32 sub_8078A78(EggGravity104 *strc104, Vec2_32 *pos)
     u8 i;
 
     for (i = 0; i < 2; i++) {
-        if ((pos->y + (strc104->qUnk24[1][i] >> 8)) < 180) {
+        if ((pos->y + (strc104->qUnk24[1][i] >> 8)) < (s32)DISPLAY_HEIGHT + 20) {
             strc104->qUnk24[0][i] += strc104->qUnk34;
             strc104->qUnk38 += 0x20;
             strc104->qUnk24[1][i] += strc104->qUnk38;

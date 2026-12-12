@@ -42,6 +42,10 @@ typedef struct EntitiesManager {
 #if (GAME >= GAME_SA2)
     /* 0x18|0x18 */ struct Task *preInit;
 #endif
+#if PORTABLE
+    u16 prevDisplayWidth;
+    u16 prevDisplayHeight;
+#endif
 } EntitiesManager;
 extern struct Task *gEntitiesManagerTask;
 

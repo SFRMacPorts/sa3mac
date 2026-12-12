@@ -4,6 +4,11 @@
 #include <string.h>
 
 #include "global.h"
+#if PLATFORM_SDL
+#include <SDL.h>
+#endif
+#include "platform/shared/mod_loader.h"
+#include "platform/shared/platform_paths.h"
 #include "platform/shared/rom_loader.h"
 
 #define SA3_HEADER_TITLE_OFFSET 0xA0
@@ -14,10 +19,21 @@
 static u8 *sRomData = NULL;
 static size_t sRomSize = 0;
 
-static const char *ResolveRomPath(int argc, char **argv, bool32 *outBadCliArg)
+static bool32 FileExistsReadable(const char *path)
+{
+    FILE *fp = fopen(path, "rb");
+    if (fp != NULL) {
+        fclose(fp);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static const char *ResolveRomPath(int argc, char **argv, char *fallbackBuf, size_t fallbackBufSize, bool32 *outBadCliArg)
 {
     int i;
     const char *envPath;
+    char prefDir[1024];
 
     *outBadCliArg = FALSE;
     for (i = 1; i < argc; i++) {
@@ -44,12 +60,54 @@ static const char *ResolveRomPath(int argc, char **argv, bool32 *outBadCliArg)
         return envPath;
     }
 
+    if (FileExistsReadable("baserom_sa3.gba")) {
+        return "baserom_sa3.gba";
+    }
+
+#if PLATFORM_SDL
+    {
+        char *basePath = SDL_GetBasePath();
+        if (basePath != NULL) {
+            snprintf(fallbackBuf, fallbackBufSize, "%sbaserom_sa3.gba", basePath);
+            if (FileExistsReadable(fallbackBuf)) {
+                SDL_free(basePath);
+                return fallbackBuf;
+            }
+            snprintf(fallbackBuf, fallbackBufSize, "%s../../../baserom_sa3.gba", basePath);
+            SDL_free(basePath);
+            if (FileExistsReadable(fallbackBuf)) {
+                return fallbackBuf;
+            }
+        }
+    }
+#endif
+
+    Platform_GetPrefDir(prefDir, sizeof(prefDir), FALSE);
+    snprintf(fallbackBuf, fallbackBufSize, "%sbaserom_sa3.gba", prefDir);
+    if (FileExistsReadable(fallbackBuf)) {
+        return fallbackBuf;
+    }
+
     return "baserom_sa3.gba";
+}
+
+static void ShowRomErrorDialog(const char *title, const char *msg)
+{
+#if PLATFORM_SDL
+    const char *headlessEnv = getenv("HEADLESS");
+    if (headlessEnv == NULL || strcmp(headlessEnv, "true") != 0) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, msg, NULL);
+    }
+#else
+    (void)title;
+    (void)msg;
+#endif
 }
 
 bool32 RomLoader_Init(int argc, char **argv)
 {
     bool32 badCliArg = FALSE;
+    char fallbackBuf[1088];
     const char *romPath;
     FILE *fp;
     long fileSizeLong;
@@ -58,19 +116,25 @@ bool32 RomLoader_Init(int argc, char **argv)
 
     RomLoader_Shutdown();
 
-    romPath = ResolveRomPath(argc, argv, &badCliArg);
+    romPath = ResolveRomPath(argc, argv, fallbackBuf, sizeof(fallbackBuf), &badCliArg);
     if (badCliArg) {
         return FALSE;
     }
 
     fp = fopen(romPath, "rb");
     if (fp == NULL) {
-        fprintf(stderr,
-                "Error: Could not open Sonic Advance 3 ROM at '%s' (%s).\n"
-                "Please place a legally dumped Sonic Advance 3 (Europe) ROM matching sa3.sha1\n"
-                "at 'baserom_sa3.gba' in the working directory, or pass '--rom <path>' /\n"
-                "set 'SA3_ROM_PATH'.\n",
-                romPath, strerror(errno));
+        char prefDir[1024];
+        char msgBuf[1400];
+        Platform_GetPrefDir(prefDir, sizeof(prefDir), FALSE);
+        Platform_EnsureDir(prefDir);
+        snprintf(msgBuf, sizeof(msgBuf),
+                 "Could not open Sonic Advance 3 ROM at '%s' (%s).\n\n"
+                 "Please place a legally dumped Sonic Advance 3 (Europe) ROM matching sa3.sha1 at:\n"
+                 "  %sbaserom_sa3.gba\n\n"
+                 "Or pass '--rom <path>' / set 'SA3_ROM_PATH'.",
+                 romPath, strerror(errno), prefDir);
+        fprintf(stderr, "Error: %s\n", msgBuf);
+        ShowRomErrorDialog("Sonic Advance 3 - ROM Required", msgBuf);
         return FALSE;
     }
 
@@ -88,9 +152,12 @@ bool32 RomLoader_Init(int argc, char **argv)
     }
 
     if ((size_t)fileSizeLong != SA3_ROM_SIZE_BYTES) {
-        fprintf(stderr,
-                "Error: Invalid ROM size for '%s': expected %u bytes (16 MiB matching sa3.sha1), got %ld bytes.\n",
-                romPath, (unsigned)SA3_ROM_SIZE_BYTES, fileSizeLong);
+        char errBuf[512];
+        snprintf(errBuf, sizeof(errBuf),
+                 "Invalid ROM size for '%s': expected %u bytes (16 MiB matching sa3.sha1), got %ld bytes.", romPath,
+                 (unsigned)SA3_ROM_SIZE_BYTES, fileSizeLong);
+        fprintf(stderr, "Error: %s\n", errBuf);
+        ShowRomErrorDialog("Sonic Advance 3 - Invalid ROM", errBuf);
         fclose(fp);
         return FALSE;
     }
@@ -106,18 +173,24 @@ bool32 RomLoader_Init(int argc, char **argv)
     bytesRead = fread(buf, 1, SA3_ROM_SIZE_BYTES, fp);
     fclose(fp);
     if (bytesRead != SA3_ROM_SIZE_BYTES) {
-        fprintf(stderr, "Error: Short read on ROM file '%s' (%zu of %u bytes read).\n",
-                romPath, bytesRead, (unsigned)SA3_ROM_SIZE_BYTES);
+        char errBuf[512];
+        snprintf(errBuf, sizeof(errBuf), "Short read on ROM file '%s' (%zu of %u bytes read).", romPath, bytesRead,
+                 (unsigned)SA3_ROM_SIZE_BYTES);
+        fprintf(stderr, "Error: %s\n", errBuf);
+        ShowRomErrorDialog("Sonic Advance 3 - Invalid ROM", errBuf);
         free(buf);
         return FALSE;
     }
 
     if (memcmp(buf + SA3_HEADER_TITLE_OFFSET, "SONIC ADVANC", SA3_HEADER_TITLE_LEN) != 0
         || memcmp(buf + SA3_HEADER_CODE_OFFSET, "B3SP", SA3_HEADER_CODE_LEN) != 0) {
-        fprintf(stderr,
-                "Error: ROM header mismatch in '%s'.\n"
-                "Expected GBA title 'SONIC ADVANC' and game code 'B3SP' (Sonic Advance 3 Europe, sa3.sha1).\n",
-                romPath);
+        char errBuf[512];
+        snprintf(errBuf, sizeof(errBuf),
+                 "ROM header mismatch in '%s'.\n\n"
+                 "Expected GBA title 'SONIC ADVANC' and game code 'B3SP' (Sonic Advance 3 Europe, sa3.sha1).",
+                 romPath);
+        fprintf(stderr, "Error: %s\n", errBuf);
+        ShowRomErrorDialog("Sonic Advance 3 - Invalid ROM", errBuf);
         free(buf);
         return FALSE;
     }
@@ -162,5 +235,5 @@ const void *RomLoader_OffsetToPtr(u32 gbaAddrOrOffset)
         return NULL;
     }
 
-    return sRomData + offset;
+    return ModAsset_ResolveRomOffset(offset, sRomData + offset);
 }

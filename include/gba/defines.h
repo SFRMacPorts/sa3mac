@@ -31,40 +31,41 @@
 #define PLTT_SIZE       0x400
 #define BG_PLTT_SIZE    0x200
 #define OBJ_PLTT_SIZE   0x200
+#define TILE_SIZE_4BPP  32
+#define TILE_SIZE_8BPP  64
 #define VRAM_SIZE       0x18000
 #define BG_VRAM_SIZE    0x10000
 // The size of OBJ_VRAM0_SIZE depends on the "Mode" of the graphics hardware.
 // The data is interpreted differently by the hardware in each mode.
 #define OBJ_VRAM0_SIZE  0x8000
 #define OBJ_VRAM1_SIZE  0x4000
-#define OAM_ENTRY_COUNT 128
 #if PORTABLE
-// NOTE: Used in gba/types.h, so they have to be defined before the #include
-#if defined(__PSP__)
-// PSP: Use GBA-native resolution, SDL scales to 480x272
-#define DISPLAY_WIDTH  240
-#define DISPLAY_HEIGHT 160
-#elif defined(__PS2__)
-// Runs at 60fps with the "fast draw"
-#define DISPLAY_WIDTH  320
-#define DISPLAY_HEIGHT 180
+#define OAM_ENTRY_COUNT 512
+#define OAM_INDEX_NONE  0xFFFFu
 #else
-#define DISPLAY_WIDTH  426
-#define DISPLAY_HEIGHT 240
+#define OAM_ENTRY_COUNT 128
+#define OAM_INDEX_NONE  0xFFu
 #endif
+#if PORTABLE
+// Compile-time upper bounds for static buffers (supports 21:9 ultrawide + 0.5x zoom-out)
+#define MAX_DISPLAY_WIDTH  1024
+#define MAX_DISPLAY_HEIGHT 512
 
-// NOTE: We shouldn't consider WIDESCREEN_HACK a permanent thing.
-//       This hack should best be removed once there's a "native" platform layer.
-#if ((DISPLAY_WIDTH >= 256) || (DISPLAY_HEIGHT >= 256))
+extern uint16_t gDisplayWidth;
+extern uint16_t gDisplayHeight;
+
+#define DISPLAY_WIDTH    gDisplayWidth
+#define DISPLAY_HEIGHT   gDisplayHeight
+
 #undef VRAM_SIZE
 #define VRAM_SIZE (0x18000 + (0x800 * (12)))
+#define OBJ_VRAM_EXT_TILES 4096
+#define OBJ_VRAM_EXT_SIZE  (OBJ_VRAM_EXT_TILES * TILE_SIZE_4BPP)
 #define WIDESCREEN_HACK TRUE
-#define EXTENDED_OAM !TRUE // TODO: re-enable once rendering works properly
-#else
-#define WIDESCREEN_HACK FALSE
-#define EXTENDED_OAM !TRUE
-#endif
+#define EXTENDED_OAM !TRUE // Sidecar extended OAM keeps OamData bit-exact
+
 extern uint8_t VRAM[VRAM_SIZE];
+extern uint8_t OBJ_VRAM[OBJ_VRAM_EXT_SIZE];
 
 #if !EXTENDED_OAM
 //#include "gba/types.h"
@@ -90,10 +91,10 @@ extern uint8_t OAM[OAM_SIZE];
 #define BG_SCREEN_ADDR(n) (void*)(((u8*)BG_VRAM) + (0x800 * (n)))
 #define BG_TILE_ADDR(n)   (void*)(((u8*)BG_VRAM) + (0x80 * (n)))
 
-#define OBJ_VRAM0         &VRAM[0x10000]
-#define OBJ_VRAM1         &VRAM[0x14000]
+#define OBJ_VRAM0         (&OBJ_VRAM[0])
+#define OBJ_VRAM1         (&OBJ_VRAM[0x4000])
 
-#define OBJ_VRAM_TOTAL_SIZE    (VRAM_SIZE - BG_VRAM_SIZE)
+#define OBJ_VRAM_TOTAL_SIZE    OBJ_VRAM_EXT_SIZE
 #else
 #define DISPLAY_WIDTH  240
 #define DISPLAY_HEIGHT 160
@@ -149,9 +150,6 @@ typedef uint32_t winreg_t;
 #define WIN_GET_HIGHER(win_reg) (((win_reg) & 0x00FF) >> 0)
 typedef uint16_t winreg_t;
 #endif
-
-#define TILE_SIZE_4BPP 32
-#define TILE_SIZE_8BPP 64
 
 // NOTE/TODO: Maybe this should somewhere else?
 // NOTE: This appears to not match when using pointers, but with integers it's fine.

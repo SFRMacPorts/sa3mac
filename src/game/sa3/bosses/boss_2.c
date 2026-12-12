@@ -1311,7 +1311,7 @@ void CreateBoss2Entrance(u8 *out, u8 *vram)
     s->prevVariant = -1;
     s->x = gCamera.minX - gCamera.x;
     s->x += I(temp_r4->unk8);
-    s->y = gCamera.minY + ((gCamera.maxY - gCamera.minY) >> 1);
+    s->y = gCamera.maxY - 80;
     s->y = s->y - gCamera.y;
     s->y += I(temp_r4->unkC);
     s->oamFlags = 0x580;
@@ -1345,7 +1345,7 @@ void Task_Boss2Entrance(void)
     temp_r0_2 = (Sprite *)&temp_r1->s;
     temp_r0_2->x = gCamera.minX - gCamera.x;
     temp_r0_2->x += I(temp_r1->unk8);
-    temp_r0_2->y = gCamera.minY + ((gCamera.maxY - gCamera.minY) >> 1);
+    temp_r0_2->y = gCamera.maxY - 80;
     temp_r0_2->y -= gCamera.y;
     temp_r0_2->y += I(temp_r1->unkC);
     DisplaySprite(temp_r0_2);
@@ -1366,13 +1366,12 @@ void sub_806BE5C(void)
     s = (Sprite *)&temp_r0->s;
     s->x = gCamera.minX - gCamera.x;
     s->x += I(temp_r0->unk8);
-    s->y = gCamera.minY + ((s32)(gCamera.maxY - gCamera.minY) >> 1);
+    s->y = gCamera.maxY - 80;
     s->y -= gCamera.y;
     s->y += ((s32)temp_r0->unkC >> 8);
     DisplaySprite(s);
 
-    // TODO: This is an odd compare...
-    if (temp_r0->s.x < (u32)-temp_r0->dx) {
+    if ((s32)temp_r0->s.x < -(s32)temp_r0->dx) {
         TaskDestroy(gCurTask);
     }
 }
@@ -1395,7 +1394,7 @@ void CreateBoss2Exit(u8 *out, u8 *vram)
     s->prevVariant = -1;
     s->x = gCamera.minX - gCamera.x;
     s->x += I(strc->unk8);
-    s->y = gCamera.minY + ((s32)(gCamera.maxY - gCamera.minY) >> 1);
+    s->y = gCamera.maxY - 80;
     s->y = s->y - gCamera.y;
     s->y += I(strc->unkC);
     s->oamFlags = 0x580;
@@ -1434,7 +1433,7 @@ void Task_Boss2ExitInit(void)
     temp_r0_2->x = temp_r2_2 + ((s32)strc->unk8 >> 8);
     camMinY = gCamera.minY;
     camMaxY = gCamera.maxY;
-    temp_r0_2->y = camMinY + ((s32)(camMaxY - camMinY) >> 1);
+    temp_r0_2->y = camMaxY - 80;
     temp_r0_2->y -= gCamera.y;
     temp_r0_2->y += I(strc->unkC);
     DisplaySprite(temp_r0_2);
@@ -1459,7 +1458,7 @@ void sub_806C004(void)
     temp_r0_2->x = temp_r2 + ((s32)strc->unk8 >> 8);
     camMinY = gCamera.minY;
     camMaxY = gCamera.maxY;
-    temp_r0_2->y = camMinY + ((s32)(camMaxY - camMinY) >> 1);
+    temp_r0_2->y = camMaxY - 80;
     temp_r0_2->y -= gCamera.y;
     temp_r0_2->y += I(strc->unkC);
     DisplaySprite(temp_r0_2);
@@ -1716,7 +1715,7 @@ void sub_806C5D4(EggWheeler *boss)
         boss->unk38 = +ABS(boss->unk38);
         boss->unk0 += Q((s8)temp_sb);
         CreateScreenShake(0x800U, 0x20U, 0U, -1U, 0x51);
-    } else if ((s32)(x + 0x1E) > (s32)(gCamera.x + 0xF0)) {
+    } else if ((s32)(x + 0x1E) > (s32)(gCamera.x + DISPLAY_WIDTH)) {
         boss->unk38 = -ABS(boss->unk38);
         boss->unk0 += Q((s8)temp_sb);
         CreateScreenShake(0x800U, 0x20U, 0U, -1U, 0x51);
@@ -1766,14 +1765,12 @@ u32 sub_806C6FC(EggWheeler *boss)
         return 1U;
     }
 #else
-    s8 temp_r0;
-    u8 var_r6 = 0;
+    s32 temp_r0 = 0;
 
     if ((s32)(I(boss->unk4) - gCamera.y) > 0x14) {
-        var_r6 = gCamera.maxY - ((boss->unk4 >> 8) + 0x30);
+        temp_r0 = gCamera.maxY - ((boss->unk4 >> 8) + 0x30);
     }
-    temp_r0 = (s8)var_r6;
-    if ((s32)temp_r0 < -1) {
+    if (temp_r0 < -1) {
         s32 val;
         boss->unk4 += Q(temp_r0);
         boss->unk24 = 1;
@@ -2122,11 +2119,25 @@ void sub_806CEB8(void)
 {
     EggWheeler *boss = TASK_DATA(gCurTask);
 
-    VramFree(boss->sprEggman.tiles);
+    if (boss->sprEggman.tiles != NULL) {
+        VramFree(boss->sprEggman.tiles);
+        boss->sprEggman.tiles = NULL;
+    }
     *boss->bossPhase = 0;
 }
 
-void TaskDestructor_Boss2(Task *t) { }
+void TaskDestructor_Boss2(Task *t)
+{
+    EggWheeler *boss = TASK_DATA(t);
+
+    if (boss->sprEggman.tiles != NULL) {
+        VramFree(boss->sprEggman.tiles);
+        boss->sprEggman.tiles = NULL;
+    }
+    if (gStageData.taskBoss == t) {
+        gStageData.taskBoss = NULL;
+    }
+}
 
 void sub_806CEE8(EggWheeler *boss)
 {
@@ -2174,7 +2185,7 @@ bool32 sub_806CF38(EggWheeler *boss)
 // Fake-match
 bool32 sub_806CF70(EggWheeler *boss)
 {
-    s8 var_r6 = 0;
+    s32 var_r6 = 0;
 #ifndef NON_MATCHING
     register s32 r1 asm("r1");
     register s32 r3 asm("r3");

@@ -1,4 +1,7 @@
 #include "global.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 #include "core.h"
 #include "flags.h"
 #include "malloc_ewram.h"
@@ -849,6 +852,9 @@ void sub_80AD7B4(NotificationText *arg0, u8 arg1, u16 arg2, u16 arg3, u8 *vram)
 
 void CreateNewGamesaveOpening(void)
 {
+#if PORTABLE
+    VideoConfig_SetInGameplayStage(FALSE);
+#endif
     s32 sp4;
     s32 sp8;
     NotificationText *temp_r0;
@@ -1437,7 +1443,11 @@ void sub_80AE300(u8 arg0, void **arg1, s32 *arg2, u8 *arg3, Sprite *arg4, Sprite
     strcB8->pSprAC = arg4;
     strcB8->pSprB0 = arg5;
     strcB8->unk30 = arg1;
+#if PORTABLE
+    bufferSize = sizeof(NotificationText);
+#else
     bufferSize = 0xCACU;
+#endif
     temp_r0 = EwramMalloc(bufferSize);
     strcB8->ewramDataB4 = temp_r0;
     temp_r0->unk6 = 0;

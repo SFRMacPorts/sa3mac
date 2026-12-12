@@ -163,7 +163,7 @@ ELF      := $(ROM:.exe=.elf)
 MAP      := $(ROM:.exe=.map)
 endif
 
-INCLUDE_DIRS = include
+INCLUDE_DIRS = include extracted/data
 INCLUDE_CPP_ARGS := $(INCLUDE_DIRS:%=-iquote %)
 INCLUDE_SCANINC_ARGS := $(INCLUDE_DIRS:%=-I %)
 
@@ -190,7 +190,7 @@ endif
 C_OBJS := $(patsubst $(C_SUBDIR)/%.c,$(C_BUILDDIR)/%.o,$(C_SRCS))
 
 # Platform not included as we only need the headers for decomp scratches
-C_HEADERS := $(shell find $(INCLUDE_DIRS) -name "*.h" -not -path "*/platform/*")
+C_HEADERS := $(shell find include -name "*.h" -not -path "*/platform/*")
 
 ifeq ($(PLATFORM),gba)
 C_ASM_SRCS := $(shell find $(C_SUBDIR) -name "*.s")
@@ -211,7 +211,17 @@ EXTRACTED_C_SRCS := $(addprefix $(EXTRACTED_SUBDIR)/,$(addsuffix .c,$(EXTRACTED_
 EXTRACTED_C_OBJS := $(patsubst $(EXTRACTED_SUBDIR)/%.c,$(EXTRACTED_BUILDDIR)/%.o,$(EXTRACTED_C_SRCS))
 EXTRACTOR_SCRIPTS := scripts/extract_assets.py $(wildcard scripts/extractors/*.py)
 
-OBJS := $(C_OBJS) $(ASM_OBJS) $(C_ASM_OBJS) $(DATA_ASM_OBJS) $(EXTRACTED_C_OBJS)
+ifeq ($(PLATFORM),sdl)
+UI_ASSETS_H := $(EXTRACTED_SUBDIR)/sa3_ui_assets.h
+UI_ASSETS_C := $(EXTRACTED_SUBDIR)/sa3_ui_assets.c
+UI_ASSETS_OBJ := $(EXTRACTED_BUILDDIR)/sa3_ui_assets.o
+else
+UI_ASSETS_H :=
+UI_ASSETS_C :=
+UI_ASSETS_OBJ :=
+endif
+
+OBJS := $(C_OBJS) $(ASM_OBJS) $(C_ASM_OBJS) $(DATA_ASM_OBJS) $(EXTRACTED_C_OBJS) $(UI_ASSETS_OBJ)
 OBJS_REL := $(patsubst $(OBJ_DIR)/%,%,$(OBJS))
 
 FORMAT_SRC_PATHS := $(shell find . -name "*.c" ! -path '*/src/data/*' ! -path '*/build/*' ! -path '*/ext/*' ! -path '*/extracted/*')
@@ -339,9 +349,9 @@ ifeq ($(PLATFORM),gba)
     LIBS := $(ROOT_DIR)/tools/agbcc/lib/libgcc.a $(ROOT_DIR)/tools/agbcc/lib/libc.a $(LIBABGSYSCALL_LIBS)
 else ifeq ($(PLATFORM),sdl)
     ifeq ($(OS), Darwin)
-        LIBS := $(shell sdl2-config --cflags --libs) $(LIBPNG_LIBS) -lm -Wl,-export_dynamic
+        LIBS := $(shell sdl2-config --cflags --libs) $(LIBPNG_LIBS) -lz -lm -Wl,-export_dynamic
     else
-        LIBS := $(shell sdl2-config --cflags --libs) $(LIBPNG_LIBS) -lm -rdynamic -ldl
+        LIBS := $(shell sdl2-config --cflags --libs) $(LIBPNG_LIBS) -lz -lm -rdynamic -ldl
     endif
 else ifeq ($(PLATFORM),sdl_win32)
     LIBS := -mwin32 -lkernel32 -lwinmm -lmingw32 -lxinput $(SDL_MINGW_LIBS)
@@ -522,14 +532,37 @@ else
 	@cd $(OBJ_DIR) && $(CC1) $(MAP_FLAG)$(ROOT_DIR)/$(MAP) $(OBJS_REL) $(LIBS) -o $(ROOT_DIR)/$@
 endif
 
-$(ROM): $(ELF)
+ifeq ($(PLATFORM),sdl)
+DEFAULT_MOD_ZIPS := mods/100_percent_save.zip mods/all_chao.zip
+
+.PHONY: default_mods
+default_mods: $(DEFAULT_MOD_ZIPS)
+
+$(DEFAULT_MOD_ZIPS): scripts/build_default_mods.py mods/100_percent_save/mod.json mods/100_percent_save/patches.json mods/all_chao/mod.json mods/all_chao/patches.json
+	@echo "PACK $@"
+	@$(PYTHON) scripts/build_default_mods.py
+endif
+
+$(ROM): $(ELF) $(DEFAULT_MOD_ZIPS)
 ifeq ($(PLATFORM),gba)
 	$(OBJCOPY) -O binary --gap-fill 0xff --pad-to 0x9000000 $< $@
 	$(FIX) $@ -p -t"$(TITLE)" -c$(GAME_CODE) -m$(MAKER_CODE) -r$(GAME_REVISION) --silent
 else ifeq ($(PLATFORM),sdl)
+	rm -f $@
 	cp $< $@
+ifeq ($(HOST_OS),Darwin)
+	codesign --force --sign - $@
+endif
 else
 	$(OBJCOPY) -O pei-x86-64 $< $@
+endif
+
+ifneq ($(UI_ASSETS_H),)
+$(UI_ASSETS_H) $(UI_ASSETS_C): scripts/build_ui_assets.py $(EXTRACTED_SUBDIR)/gfx_data_1.c $(EXTRACTED_SUBDIR)/data_1_3.c $(EXTRACTED_SUBDIR)/tilemap_data_2.c src/data/sa3/animations/animations.c
+	@echo "UI_ASSETS $@"
+	@$(PYTHON) scripts/build_ui_assets.py --out-dir $(EXTRACTED_SUBDIR)
+
+$(C_BUILDDIR)/platform/shared/overlay_menu.o $(C_BUILDDIR)/platform/shared/overlay_menu.d: $(UI_ASSETS_H)
 endif
 
 $(EXTRACTED_SUBDIR)/%.c: baserom_sa3.gba $(EXTRACTOR_SCRIPTS)

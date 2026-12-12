@@ -144,6 +144,47 @@ void TaskDestructor_BossTriggerZone(struct Task *t)
 }
 #endif // DEBUG
 
+static void ExpandTriggerCamStateForViewport(TriggerCamState *camState)
+{
+    s32 maxLevelX = (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) ? Q(gCameraMaxCoords[gStageData.currentLevel][0]) : 0;
+    s32 maxLevelY = (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) ? Q(gCameraMaxCoords[gStageData.currentLevel][1]) : 0;
+    s32 dx = camState->qMaxX - camState->qMinX;
+    s32 dy = camState->qMaxY - camState->qMinY;
+
+    if (dx < Q(DISPLAY_WIDTH)) {
+        s32 midX = (camState->qMinX + camState->qMaxX) / 2;
+        camState->qMinX = midX - Q(DISPLAY_WIDTH / 2);
+        if (camState->qMinX < 0) {
+            camState->qMinX = 0;
+        }
+        camState->qMaxX = camState->qMinX + Q(DISPLAY_WIDTH);
+    }
+    if (maxLevelX > 0 && camState->qMaxX > maxLevelX) {
+        s32 overflow = camState->qMaxX - maxLevelX;
+        camState->qMaxX = maxLevelX;
+        camState->qMinX -= overflow;
+        if (camState->qMinX < 0) {
+            camState->qMinX = 0;
+        }
+    }
+
+    if (dy < Q(DISPLAY_HEIGHT)) {
+        camState->qMinY = camState->qMaxY - Q(DISPLAY_HEIGHT);
+        if (camState->qMinY < 0) {
+            camState->qMinY = 0;
+            camState->qMaxY = Q(DISPLAY_HEIGHT);
+        }
+    }
+    if (maxLevelY > 0 && camState->qMaxY > maxLevelY) {
+        s32 overflow = camState->qMaxY - maxLevelY;
+        camState->qMaxY = maxLevelY;
+        camState->qMinY -= overflow;
+        if (camState->qMinY < 0) {
+            camState->qMinY = 0;
+        }
+    }
+}
+
 void CreateEntity_TriggerBossOrGoal(MapEntity *me, u16 regionX, u16 regionY, u8 id)
 {
     u32 bossId = me->d.uData[4] & 0x1F;
@@ -186,31 +227,15 @@ void CreateEntity_TriggerBossOrGoal(MapEntity *me, u16 regionX, u16 regionY, u8 
         camState->qMinY = trig->qWorldY + Q(me->d.sData[1] * TILE_WIDTH);
         camState->qMaxY = camState->qMinY + Q(me->d.uData[3] * TILE_WIDTH);
 
+        sub_803E900(camState);
+
 #if PORTABLE
-        {
-            s32 dx = camState->qMaxX - camState->qMinX;
-            s32 dy = camState->qMaxY - camState->qMinY;
-            if (dx < DISPLAY_WIDTH) {
-                camState->qMinX = trig->qWorldX - Q(DISPLAY_WIDTH / 2);
-                camState->qMaxX = trig->qWorldX + Q(DISPLAY_WIDTH / 2);
-
-                trig->unk34 = gCamera.minX = I(camState->qMinX);
-                trig->unk38 = gCamera.maxX = I(camState->qMaxX);
-            }
-
-            if (dy < DISPLAY_HEIGHT) {
-                camState->qMinY = camState->qMaxX - Q(DISPLAY_HEIGHT);
-
-                trig->unk36 = gCamera.minY = I(camState->qMinY);
-                trig->unk3A = gCamera.maxY = I(camState->qMaxY);
-            }
-        }
+        ExpandTriggerCamStateForViewport(camState);
 #endif
 
 #if DEBUG
         CreateBossTriggerZoneOutline(trig);
 #endif
-        sub_803E900(camState);
     }
 
     SET_MAP_ENTITY_INITIALIZED(me);
@@ -239,11 +264,21 @@ void Task_TriggerBossAndGoalRingInit()
             camState->qCamX = camState->qMinX;
         }
     } else if (camState->qCamX + Q(DISPLAY_WIDTH) > camState->qMaxX) {
+#if PORTABLE
+        s32 targetX = MAX(camState->qMinX, camState->qMaxX - Q(DISPLAY_WIDTH));
+        if (camState->qCamX > targetX) {
+            camState->qCamX -= trig->unk2C;
+            if (camState->qCamX < targetX) {
+                camState->qCamX = targetX;
+            }
+        }
+#else
         camState->qCamX -= trig->unk2C;
 
         if (camState->qCamX + Q(DISPLAY_WIDTH) < camState->qMaxX) {
             camState->qCamX = camState->qMaxX - Q(DISPLAY_WIDTH);
         }
+#endif
     }
 
     if (camState->qCamY < camState->qMinY) {
@@ -253,11 +288,21 @@ void Task_TriggerBossAndGoalRingInit()
             camState->qCamY = camState->qMinY;
         }
     } else if (camState->qCamY + Q(DISPLAY_HEIGHT) > camState->qMaxY) {
+#if PORTABLE
+        s32 targetY = MAX(camState->qMinY, camState->qMaxY - Q(DISPLAY_HEIGHT));
+        if (camState->qCamY > targetY) {
+            camState->qCamY -= trig->unk2C >> 1;
+            if (camState->qCamY < targetY) {
+                camState->qCamY = targetY;
+            }
+        }
+#else
         camState->qCamY -= trig->unk2C >> 1;
 
         if (camState->qCamY + Q(DISPLAY_HEIGHT) < camState->qMaxY) {
             camState->qCamY = camState->qMaxY - Q(DISPLAY_HEIGHT);
         }
+#endif
     }
 
     if (camState->qMinX >= camState->qCamX) {
@@ -293,8 +338,19 @@ void Task_TriggerBossAndGoalRingInit()
 #else
         s32 x = I(camState->qMinX);
 #endif
+#if PORTABLE
+        {
+            s32 levelMaxX = (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) ? gCameraMaxCoords[gStageData.currentLevel][0] : 0;
+            s32 levelMaxY = (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) ? gCameraMaxCoords[gStageData.currentLevel][1] : 0;
+            bool8 xReady = ((gCamera.x >= x) && (gCamera.x + DISPLAY_WIDTH <= I(camState->qMaxX)))
+                || ((levelMaxX > 0) && (DISPLAY_WIDTH > levelMaxX) && (gCamera.x == 0) && (camState->qCamX <= camState->qMinX));
+            bool8 yReady = ((gCamera.y >= I(camState->qMinY)) && (gCamera.y + DISPLAY_HEIGHT <= I(camState->qMaxY)))
+                || ((levelMaxY > 0) && (DISPLAY_HEIGHT > levelMaxY) && (gCamera.y == 0) && (camState->qCamY <= camState->qMinY));
+            if (xReady && yReady) {
+#else
         if ((gCamera.x >= x) && (gCamera.y >= I(camState->qMinY)) && (gCamera.x + DISPLAY_WIDTH <= I(camState->qMaxX))
             && (gCamera.y + DISPLAY_HEIGHT <= I(camState->qMaxY))) {
+#endif
             if (trig->unk3C > 4) {
                 gCamera.minX = x;
                 gCamera.maxX = I(camState->qMaxX);
@@ -335,6 +391,9 @@ void Task_TriggerBossAndGoalRingInit()
                 gCurTask->main = Task_803E7DC;
             }
         }
+#if PORTABLE
+        }
+#endif
     }
 
     sub_803E700();
@@ -444,6 +503,9 @@ void Task_803E884()
         trig->unk3C = 0;
 
         sub_803E900(camState);
+#if PORTABLE
+        ExpandTriggerCamStateForViewport(camState);
+#endif
 
         gCurTask->main = Task_TriggerBossAndGoalRingInit;
     }
@@ -472,3 +534,29 @@ void sub_803E900(TriggerCamState *camState)
 }
 
 void Task_DestroyTrigger(void) { TaskDestroy(gCurTask); }
+
+#if PORTABLE
+bool8 Test_GetBossTriggerState(u8 *outUnk2F, s32 *outMinX, s32 *outMaxX, s32 *outMinY, s32 *outMaxY)
+{
+    for (s32 i = 0; i < gNumTasks; i++) {
+        struct Task *t = gTaskPtrs[i];
+        if (t != NULL
+            && (t->main == Task_TriggerBossAndGoalRingInit || t->main == Task_803E7DC || t->main == Task_803E818
+                || t->main == Task_803E884)) {
+            TriggerBossOrGoal *trig = TASK_DATA(t);
+            if (outUnk2F)
+                *outUnk2F = trig->unk2F;
+            if (outMinX)
+                *outMinX = I(trig->camState.qMinX);
+            if (outMaxX)
+                *outMaxX = I(trig->camState.qMaxX);
+            if (outMinY)
+                *outMinY = I(trig->camState.qMinY);
+            if (outMaxY)
+                *outMaxY = I(trig->camState.qMaxY);
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+#endif

@@ -10,6 +10,9 @@
 #include "animation_commands.h"
 #include "constants/anim_commands.h"
 #include "constants/move_states.h"
+#if PORTABLE
+#include "platform/shared/mod_loader.h"
+#endif
 
 extern const AnimationCommandFunc animCmdTable[];
 
@@ -327,9 +330,15 @@ static AnimCmdResult animCmd_GetTiles(void *cursor, Sprite *s)
 #endif
             src = (void *)&gRefSpriteTables->tiles_8bpp[tileIndex * TILE_SIZE_8BPP];
             copySize = cmd->numTilesToCopy * TILE_SIZE_8BPP;
+#if PORTABLE
+            src = (void *)ModAsset_ResolveSpriteTiles(tileIndex, TRUE, copySize, src);
+#endif
         } else {
             src = (void *)&gRefSpriteTables->tiles_4bpp[tileIndex * TILE_SIZE_4BPP];
             copySize = cmd->numTilesToCopy * TILE_SIZE_4BPP;
+#if PORTABLE
+            src = (void *)ModAsset_ResolveSpriteTiles(tileIndex, FALSE, copySize, src);
+#endif
         }
 
         ADD_TO_GRAPHICS_QUEUE(src, s->tiles, copySize);
@@ -348,13 +357,15 @@ static AnimCmdResult animCmd_GetPalette(void *cursor, Sprite *s)
 
     if (!(s->frameFlags & SPRITE_FLAG_MASK_18)) {
         s32 paletteIndex = cmd->palId;
+        const u16 *palSrc = &gRefSpriteTables->palettes[paletteIndex * PALETTE_LEN_4BPP];
+#if PORTABLE
+        palSrc = ModAsset_ResolveSpritePalette(paletteIndex, palSrc);
+#endif
 
         if (gFlags & FLAGS_20000) {
-            CopyObjPaletteMasked(&gRefSpriteTables->palettes[paletteIndex * PALETTE_LEN_4BPP],
-                                 s->palId * PALETTE_LEN_4BPP + cmd->insertOffset, cmd->numColors);
+            CopyObjPaletteMasked(palSrc, s->palId * PALETTE_LEN_4BPP + cmd->insertOffset, cmd->numColors);
         } else {
-            DmaCopy16(3, &gRefSpriteTables->palettes[paletteIndex * PALETTE_LEN_4BPP],
-                      &gObjPalette[s->palId * PALETTE_LEN_4BPP + cmd->insertOffset], cmd->numColors * 2);
+            DmaCopy16(3, palSrc, &gObjPalette[s->palId * PALETTE_LEN_4BPP + cmd->insertOffset], cmd->numColors * 2);
 
             gFlags |= FLAGS_UPDATE_SPRITE_PALETTES;
         }
@@ -879,7 +890,32 @@ void DisplaySprite(Sprite *s)
 
             sprX = oam->split.x;
             sprY = oam->split.y;
+#if PORTABLE
+            {
+                s32 signedX = (sprX > 0xFF) ? ((s32)sprX - 0x200) : (s32)sprX;
+                s32 signedY = (sprY > 0x7F) ? ((s32)sprY - 0x100) : (s32)sprY;
 
+                oam->all.attr0 &= 0xFE00;
+                oam->all.attr1 &= 0xFE00;
+
+                if ((yFlip | xFlip) != 0) {
+                    shapeAndSize = (oam->split.shape << 2);
+                    shapeAndSize |= oam->split.size;
+
+                    if (yFlip != 0) {
+                        oam->split.matrixNum ^= 0x10; // v-flip
+                        signedY = (sprHeight - gOamShapesSizes[shapeAndSize][1]) - signedY;
+                    }
+                    if (xFlip != 0) {
+                        oam->split.matrixNum ^= 0x08; // h-flip
+                        signedX = (sprWidth - gOamShapesSizes[shapeAndSize][0]) - signedX;
+                    }
+                }
+                oam->split.x = (u32)(x + signedX);
+                oam->split.y = (u32)(y + signedY);
+                OamSetExtXY(oam, x + signedX, y + signedY);
+            }
+#else
             if ((yFlip | xFlip) != 0) {
                 shapeAndSize = (oam->split.shape << 2);
                 shapeAndSize |= oam->split.size;
@@ -895,6 +931,7 @@ void DisplaySprite(Sprite *s)
             }
             oam->split.x = (x + sprX);
             oam->split.y = (y + sprY);
+#endif
             oam->all.attr0 |= sp14;
             oam->all.attr1 |= sp18;
             oam->all.attr2 |= sp1C;
@@ -903,7 +940,11 @@ void DisplaySprite(Sprite *s)
                 oam->all.attr2 += (oam->all.attr2 & 0x3FF);
             }
 
+#if PORTABLE
+            OamAddTileOffset(oam, s->tiles);
+#else
             oam->all.attr2 += GET_TILE_NUM(s->tiles);
+#endif
 #endif
         }
 
@@ -922,10 +963,10 @@ void DisplaySprite(Sprite *s)
                     var_r2_2 = (u8 *)gRefSpriteTables->tiles_8bpp;
                 }
                 totalSize = tileSize;
-                var_r2_3 = &var_r2_2[*temp_r0_4++ * tileSize];
+                var_r2_3 = &var_r2_2[(u32)(*temp_r0_4++ & 0x7FFFFFFF) * tileSize];
                 var_r6 = s->tiles;
                 for (var_r7_2 = 1; var_r7_2 < sp28; var_r7_2++) {
-                    temp_r4_3 = &var_r2_2[*temp_r0_4++ * tileSize];
+                    temp_r4_3 = &var_r2_2[(u32)(*temp_r0_4++ & 0x7FFFFFFF) * tileSize];
                     if (&var_r2_3[totalSize] == temp_r4_3) {
                         totalSize += tileSize;
                     } else {
@@ -1081,6 +1122,22 @@ void sub_80C07E0(Sprite *s)
                     oamPtr->all.attr2 += (oamPtr->all.attr2 & 0x3FF);
                 }
 
+#if PORTABLE
+                {
+                    u32 fullTile = (u32)oamPtr->split.tileNum + (u32)GET_TILE_NUM(s->tiles);
+                    oamPtr->split.tileNum = fullTile & 0x3FFu;
+
+                    {
+                        OamData *oam = OamMalloc(GET_SPRITE_OAM_ORDER(s));
+                        if (iwram_end == oam) {
+                            return;
+                        }
+                        DmaCopy16(3, &oamLocal, oam, sizeof(OamDataShort));
+                        OamSetExtXY(oam, x + sprX, y + sprY);
+                        OamSetExtTileNum(oam, fullTile);
+                    }
+                }
+#else
                 oamPtr->all.attr2 += GET_TILE_NUM(s->tiles);
 
                 {
@@ -1090,6 +1147,7 @@ void sub_80C07E0(Sprite *s)
                     }
                     DmaCopy16(3, &oamLocal, oam, sizeof(OamDataShort));
                 }
+#endif
             }
         }
 
@@ -1108,10 +1166,10 @@ void sub_80C07E0(Sprite *s)
                     var_r2_2 = (u8 *)gRefSpriteTables->tiles_8bpp;
                 }
                 totalSize = tileSize;
-                var_r2_3 = &var_r2_2[*temp_r0_4++ * tileSize];
+                var_r2_3 = &var_r2_2[(u32)(*temp_r0_4++ & 0x7FFFFFFF) * tileSize];
                 var_r6 = s->tiles;
                 for (var_r7_2 = 1; var_r7_2 < sp28; var_r7_2++) {
-                    temp_r4_3 = &var_r2_2[*temp_r0_4++ * tileSize];
+                    temp_r4_3 = &var_r2_2[(u32)(*temp_r0_4++ & 0x7FFFFFFF) * tileSize];
                     if (&var_r2_3[totalSize] == temp_r4_3) {
                         totalSize += tileSize;
                     } else {
@@ -1192,6 +1250,50 @@ void DisplaySprites(Sprite *sprite, Vec2_16 *positions, u8 numPositions)
 
                 x1 = oam->all.attr1 & 0x1FF;
                 y1 = oam->all.attr0 & 0xFF;
+#if PORTABLE
+                {
+                    s32 signedX1 = (x1 > 0xFF) ? ((s32)x1 - 0x200) : (s32)x1;
+                    s32 signedY1 = (y1 > 0x7F) ? ((s32)y1 - 0x100) : (s32)y1;
+                    oam->all.attr1 &= 0xFE00;
+                    oam->all.attr0 &= 0xFE00;
+                    oam->all.attr2 += sprite->palId << 12;
+                    frameFlags = sprite->frameFlags;
+                    if (frameFlags & SPRITE_FLAG_MASK_ROT_SCALE_ENABLE) {
+                        oam->all.attr0 |= 0x100;
+                        if (sprite->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE_DOUBLE_SIZE) {
+                            oam->all.attr0 |= 0x200;
+                        }
+                        oam->all.attr1 |= (sprite->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE) << 9;
+                    } else {
+                        u32 shapeAndSize = ((oam->all.attr0 & 0xC000) >> 12);
+                        u32 a, b;
+
+                        shapeAndSize |= ((oam->all.attr1 & 0xC000) >> 14);
+
+                        // y-flip
+                        if (((sprite->frameFlags >> 11) & 1) != (sprDims->oamIndex >> 15)) {
+                            oam->all.attr1 ^= 0x2000;
+                            signedY1 = sprHeight - gOamShapesSizes[shapeAndSize][1] - signedY1;
+                        }
+
+                        a = (sprite->frameFlags >> 10);
+                        b = (sprDims->oamIndex >> 14);
+                        // x-flip
+                        if ((b ^ a) & 1) {
+                            oam->all.attr1 ^= 0x1000;
+                            signedX1 = sprWidth - gOamShapesSizes[shapeAndSize][0] - signedX1;
+                        }
+                    }
+
+                    oam->all.attr0 |= (sprite->frameFlags & SPRITE_FLAG_MASK_OBJ_MODE) * 8;
+                    oam->all.attr2 |= (sprite->frameFlags & SPRITE_FLAG_MASK_PRIORITY) >> 2;
+                    oam->all.attr0 += ((y + signedY1) & 0xFF);
+                    oam->all.attr1 += ((x + signedX1) & 0x1FF);
+                    OamSetExtXY(oam, x + signedX1, y + signedY1);
+                    x1 = (u32)signedX1;
+                    y1 = (u32)signedY1;
+                }
+#else
                 oam->all.attr1 &= 0xFE00;
                 oam->all.attr0 &= 0xFE00;
                 oam->all.attr2 += sprite->palId << 12;
@@ -1227,10 +1329,32 @@ void DisplaySprites(Sprite *sprite, Vec2_16 *positions, u8 numPositions)
                 oam->all.attr2 |= (sprite->frameFlags & SPRITE_FLAG_MASK_PRIORITY) >> 2;
                 oam->all.attr0 += ((y + y1) & 0xFF);
                 oam->all.attr1 += ((x + x1) & 0x1FF);
+#endif
 
                 if (oam->all.attr0 & (ST_OAM_8BPP << 13)) {
                     oam->all.attr2 += oam->all.attr2 & 0x3FF;
                 }
+#if PORTABLE
+                {
+                    u32 fullTile = (u32)oam->split.tileNum + (u32)GET_TILE_NUM(sprite->tiles);
+                    oam->split.tileNum = fullTile & 0x3FFu;
+                    OamSetExtTileNum(oam, fullTile);
+
+                    for (i = 0; i < numPositions; ++i) {
+                        OamData *r5 = OamMalloc(GET_SPRITE_OAM_ORDER(sprite));
+
+                        if (iwram_end == r5)
+                            return;
+                        DmaCopy16(3, oam, r5, sizeof(OamDataShort));
+                        r5->all.attr1 &= 0xFE00;
+                        r5->all.attr0 &= 0xFF00;
+                        r5->all.attr0 += (positions[i].y + (s32)centerOffsetY + (s32)y1) & 0xFF;
+                        r5->all.attr1 += (positions[i].x + (s32)centerOffsetX + (s32)x1) & 0x1FF;
+                        OamSetExtXY(r5, positions[i].x + (s32)centerOffsetX + (s32)x1, positions[i].y + (s32)centerOffsetY + (s32)y1);
+                        OamSetExtTileNum(r5, fullTile);
+                    }
+                }
+#else
                 oam->all.attr2 += GET_TILE_NUM(sprite->tiles);
 
                 for (i = 0; i < numPositions; ++i) {
@@ -1244,6 +1368,7 @@ void DisplaySprites(Sprite *sprite, Vec2_16 *positions, u8 numPositions)
                     r5->all.attr0 += (positions[i].y + centerOffsetY + y1) & 0xFF;
                     r5->all.attr1 += (positions[i].x + centerOffsetX + x1) & 0x1FF;
                 }
+#endif
             }
         }
     }
@@ -1271,6 +1396,19 @@ OamData *OamMalloc(u8 order)
     if (gOamFreeIndex > OAM_ENTRY_COUNT - 1) {
         result = (OamData *)iwram_end;
     } else {
+#if PORTABLE
+        oam_index_t slot = gOamFreeIndex;
+        gOamMallocExtFlags[slot] = 0;
+        if (gOamMallocOrders_StartIndex[order] == OAM_INDEX_NONE) {
+            gOamMallocNext[slot] = OAM_INDEX_NONE;
+            gOamMallocOrders_StartIndex[order] = slot;
+            gOamMallocOrders_EndIndex[order] = slot;
+        } else {
+            gOamMallocNext[slot] = OAM_INDEX_NONE;
+            gOamMallocNext[gOamMallocOrders_EndIndex[order]] = slot;
+            gOamMallocOrders_EndIndex[order] = slot;
+        }
+#else
         if (gOamMallocOrders_StartIndex[order] == 0xFF) {
             gOamMallocBuffer[gOamFreeIndex].split.fractional = 0xFF;
             gOamMallocOrders_StartIndex[order] = gOamFreeIndex;
@@ -1280,6 +1418,7 @@ OamData *OamMalloc(u8 order)
             gOamMallocBuffer[gOamMallocOrders_EndIndex[order]].split.fractional = gOamFreeIndex;
             gOamMallocOrders_EndIndex[order] = gOamFreeIndex;
         }
+#endif
 
         gOamFreeIndex++;
         result = &gOamMallocBuffer[gOamFreeIndex - 1];
@@ -1291,10 +1430,29 @@ OamData *OamMalloc(u8 order)
 void ProcessOamBuffers(void)
 {
     OamData *dstOam = &gOamBuffer[0];
-    u8 i = 0;
+    oam_index_t i = 0;
     s32 r3;
 
     for (r3 = 0; r3 < 32; r3++) {
+#if PORTABLE
+        oam_index_t index = gOamMallocOrders_StartIndex[r3];
+
+        while (index != OAM_INDEX_NONE) {
+            oam_index_t newI;
+            oam_index_t *byteArray = gOamMallocCopiedOrder;
+            DmaCopy16(3, &gOamMallocBuffer[index], dstOam, sizeof(OamDataShort));
+            gOamBufferExtX[i] = gOamMallocExtX[index];
+            gOamBufferExtY[i] = gOamMallocExtY[index];
+            gOamBufferExtFlags[i] = gOamMallocExtFlags[index];
+            gOamBufferExtTileNum[i] = gOamMallocExtTileNum[index];
+            dstOam++;
+
+            byteArray += index;
+            newI = i++;
+            *byteArray = newI;
+            index = gOamMallocNext[index];
+        };
+#else
         s8 index = gOamMallocOrders_StartIndex[r3];
 
         while (index != -1) {
@@ -1308,6 +1466,7 @@ void ProcessOamBuffers(void)
             *byteArray = newI;
             index = gOamMallocBuffer[index].split.fractional;
         };
+#endif
     }
 
     if (gFlags & FLAGS_800) {
@@ -1316,6 +1475,9 @@ void ProcessOamBuffers(void)
 
         while (r3 < gOamFirstPausedIndex) {
             DmaFill16(3, 0x200, dstOam, sizeof(OamDataShort));
+#if PORTABLE
+            gOamBufferExtFlags[r3] = 0;
+#endif
             dstOam++;
             r3++;
         }
@@ -1329,6 +1491,12 @@ void ProcessOamBuffers(void)
         for (k = l = 0; r3 >= 0;) {
             s32 size = sizeof(OamDataShort);
             DmaCopy16(3, dstOam - k, &gOamBuffer[OAM_ENTRY_COUNT - 1 - l], size);
+#if PORTABLE
+            gOamBufferExtX[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtX[r3];
+            gOamBufferExtY[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtY[r3];
+            gOamBufferExtFlags[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtFlags[r3];
+            gOamBufferExtTileNum[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtTileNum[r3];
+#endif
             k++, r3--, l++;
         }
 
@@ -1338,6 +1506,9 @@ void ProcessOamBuffers(void)
 
         for (r3 = 0; r3 < gOamFirstPausedIndex; r3++) {
             DmaFill16(3, 0x200, &gOamBuffer[r3], sizeof(OamDataShort));
+#if PORTABLE
+            gOamBufferExtFlags[r3] = 0;
+#endif
 #ifndef NON_MATCHING
             // unlike when using --, using ++ changes the condition to something entirely
             // different unless we tell the compiler that we want to use r3's values

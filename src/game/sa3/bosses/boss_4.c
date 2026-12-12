@@ -637,15 +637,20 @@ void Task_EggCube_806F3A0(void)
             }
 
             boss->qWorldY = boss->qWorldY + boss->unk8;
-            if (I(boss->qWorldY) > (gCamera.maxY + 80)) {
-                boss->unk2C = 100;
+            {
+                s32 floorY = (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) ? gCameraMaxCoords[gStageData.currentLevel][1] : gCamera.maxY;
+                if (I(boss->qWorldY) > (floorY + 80)) {
+                    boss->unk2C = 100;
+                }
             }
             break;
 
         case 100:
+            boss->unk1C = 0;
             if (boss->vram38 != NULL) {
                 VramFree(boss->vram38);
                 boss->vram38 = NULL;
+                boss->vram3C = NULL;
             }
 
             if (boss->vramC8 != NULL) {
@@ -679,7 +684,11 @@ void Task_EggCube_806F3A0(void)
                     temp_r1 = (temp_r1 - 32) + ((timer & 0x1F) * 2);
                 }
 #endif
-                sub_8079758(6, temp_r1, (gCamera.maxY + 16), 0x500, 0x300U, 0x14U, -0xA, boss->vram34);
+                {
+                    s32 floorY
+                        = (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) ? gCameraMaxCoords[gStageData.currentLevel][1] : gCamera.maxY;
+                    sub_8079758(6, temp_r1, (floorY + 16), 0x500, 0x300U, 0x14U, -0xA, boss->vram34);
+                }
             }
             if (!(gStageData.timer & 0x3F)) {
                 m4aSongNumStart(SE_545);
@@ -1031,7 +1040,7 @@ void Task_Guard_806FC2C(void)
     EggCube *boss = guard->boss;
     Sprite *s = &guard->s;
 
-    if (boss->unk1C == 0) {
+    if ((boss->unk1C == 0) || (boss->vram38 == NULL)) {
         if (s->anim != ANIM_ITEM_BOX_CLOUD_EFFECT) {
             s->anim = ANIM_ITEM_BOX_CLOUD_EFFECT;
             s->variant = 0;
@@ -1053,9 +1062,12 @@ void Task_Guard_806FC2C(void)
 
     temp_r0_2 = I(guard->unk2C);
     spC = I(guard->unk30);
-    if (spC > gCamera.maxY + 32) {
-        TaskDestroy(gCurTask);
-        return;
+    {
+        s32 floorY = (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) ? gCameraMaxCoords[gStageData.currentLevel][1] : gCamera.maxY;
+        if (spC > floorY + 32) {
+            TaskDestroy(gCurTask);
+            return;
+        }
     }
 
     if ((guard->unk38 == 0) && (s->anim != ANIM_ITEM_BOX_CLOUD_EFFECT)) {
@@ -1099,6 +1111,15 @@ void Task_Guard_806FC2C(void)
     s->y = I(guard->unk30) - gCamera.y;
     UpdateSpriteAnimation(s);
     DisplaySprite(s);
+}
+
+static void TaskDestructor_EggCubeConfetti(Task *t)
+{
+    EggCubeConfetti *confetti = TASK_DATA(t);
+    if (confetti->sprites8[0].tiles != NULL) {
+        VramFree(confetti->sprites8[0].tiles);
+        confetti->sprites8[0].tiles = NULL;
+    }
 }
 
 void sub_806FE98(EggCube *boss)
@@ -1253,11 +1274,16 @@ void sub_806FE98(EggCube *boss)
     s32 sp4;
     s32 sp8;
     u8 i;
-    EggCubeConfetti *confetti = TASK_DATA(TaskCreate(Task_26C_806FFCC, sizeof(EggCubeConfetti), 0x2300U, 0U, NULL));
+    u8 *confettiVram;
+    EggCubeConfetti *confetti = TASK_DATA(TaskCreate(Task_26C_806FFCC, sizeof(EggCubeConfetti), 0x2300U, 0U, TaskDestructor_EggCubeConfetti));
 
     confetti->unk268 = 0x96;
     sp4 = boss->qWorldX + Q(20);
     sp8 = boss->qWorldY - Q(40);
+    confettiVram = VramMalloc(CONFETTI_SPRITE_COUNT);
+    if (confettiVram != NULL) {
+        DmaCopy16(3, boss->vram3C, confettiVram, CONFETTI_SPRITE_COUNT * TILE_SIZE_4BPP);
+    }
 
     for (i = 0; i < 24; i++) {
         s32 vy;
@@ -1281,7 +1307,7 @@ void sub_806FE98(EggCube *boss)
 
         idx = i % CONFETTI_SPRITE_COUNT;
         s = &confetti->sprites8[idx];
-        s->tiles = boss->vram3C + idx * TILE_SIZE_4BPP;
+        s->tiles = (confettiVram != NULL) ? (confettiVram + idx * TILE_SIZE_4BPP) : NULL;
         s->anim = ANIM_BOSS_4_CONFETTI;
         s->variant = idx;
         if (idx >= ANIM_BOSS_4_CONFETTI_PATTERN_COUNT) {
@@ -1753,7 +1779,9 @@ void sub_80707A0(EggCube14 *strc14, EggCube *boss)
         case 0x12C:
             boss->unkAC += boss->unkB4;
             temp_r0_2 = sa2__sub_801E4E4(I(boss->unkAC), I(boss->unkA8), 1, 8, NULL, sa2__sub_801EE64);
-            if (((temp_r0_2 < 0) || (I(boss->unkAC) > gCamera.maxY))) {
+            {
+                s32 floorY = (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) ? gCameraMaxCoords[gStageData.currentLevel][1] : gCamera.maxY;
+                if (((temp_r0_2 < 0) || (I(boss->unkAC) > floorY))) {
                 boss->unkAC += Q(temp_r0_2);
                 s->anim = 0x4CD;
                 s->variant = 0;
@@ -1770,6 +1798,7 @@ void sub_80707A0(EggCube14 *strc14, EggCube *boss)
                 m4aSongNumStart(SE_555);
                 strc14->unk8 = 0x22;
                 strc14->unk6 = 0x190;
+                }
             }
             break;
         case 0x190:
@@ -2406,20 +2435,30 @@ void TaskDestructor_EggCube(Task *t)
 {
     EggCube *boss = TASK_DATA(t);
 
+    boss->unk1C = 0;
+    if (gStageData.taskBoss == t) {
+        gStageData.taskBoss = NULL;
+    }
+
     if (boss->vram38 != NULL) {
         VramFree(boss->vram38);
+        boss->vram38 = NULL;
+        boss->vram3C = NULL;
     }
 
     if (boss->vramC8 != NULL) {
         VramFree(boss->vramC8);
+        boss->vramC8 = NULL;
     }
 
     if (boss->vramCC != NULL) {
         VramFree(boss->vramCC);
+        boss->vramCC = NULL;
     }
 
     if (boss->vram34 != NULL) {
         VramFree(boss->vram34);
+        boss->vram34 = NULL;
     }
 }
 

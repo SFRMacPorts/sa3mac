@@ -111,6 +111,10 @@ extern struct Camera gCamera;
 bool32 IsWorldPtActive(s32 worldX, s32 worldY);
 bool32 IsScreenPtActive128px(s32 screenX, s32 screenY);
 
+#if PORTABLE
+void Camera_UpdateStageBgTargetTiles(void);
+#endif
+
 extern const Collision *gRefCollision;
 extern const Collision *const gCollisionTable[NUM_LEVEL_IDS];
 

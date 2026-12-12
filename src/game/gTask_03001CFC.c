@@ -216,7 +216,7 @@ void sub_802B0A4(Strc_3001CFC *arg0, Strc_3001CFC_sub *sub, s32 arg2, s32 arg3)
 void sub_802B160(Strc_3001CFC *arg0, Strc_3001CFC_sub *sub, s32 arg2, s32 arg3)
 {
     if (((u32)(arg2 + 7) < 255) && (arg3 > -8) && (arg3 < 0xA8) && (((u32)sub->unkC > 0x1FU) || !(gStageData.timer & 2))) {
-        arg0->s.oamBaseIndex = 0xFF;
+        arg0->s.oamBaseIndex = OAM_INDEX_NONE;
         arg0->s.x = arg2;
         arg0->s.y = (s16)arg3;
         DisplaySprite(&arg0->s);

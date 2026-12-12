@@ -699,6 +699,264 @@ void sa2__sub_8005C54(u8 bg, u16 arg1, u16 arg2, u8 arg3, u8 arg4, s16 arg5, u16
 }
 #endif
 
+#if PORTABLE
+static inline void WriteWinScanline(int_vcount *baseCursor, s32 y, s16 left, s16 right)
+{
+    if (y >= 0 && y < (s32)DISPLAY_HEIGHT) {
+        int_vcount *row = IncCursor(baseCursor, y * gHBlankCopySize);
+        row[0] = (int_vcount)CLAMP(right, 0, (s32)DISPLAY_WIDTH);
+        row[1] = (int_vcount)CLAMP(left, 0, (s32)DISPLAY_WIDTH);
+    }
+}
+
+void sa2__sub_8005FB4(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4)
+{
+    int_vcount *baseCursor;
+    s32 r1, r2, r4, r5, r7, r8;
+    s32 y = param2;
+
+    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+
+    if (bg >= 2) {
+        gHBlankCopySize = sizeof(winreg_t) * 2;
+        baseCursor = (bg & 1) ? &((int_vcount *)gBgOffsetsHBlankPrimary)[2] : &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankCopyTarget = (void *)&REG_WIN0H;
+    } else {
+        gHBlankCopySize = sizeof(winreg_t);
+        baseCursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankCopyTarget = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
+    }
+
+    r1 = (param3 - param1);
+    r4 = (param4 - param2);
+    r5 = (param4 - param2);
+
+    r2 = r1;
+    r8 = ABS(r2) * 2;
+    r7 = ABS(r4) * 2;
+
+    if (ABS(r2) > ABS(r4)) {
+        r4 = -r2;
+
+        if (r2 > 0) {
+            s16 startX = param1;
+            for (r2 = 0; r2 < ABS(r1); r2++) {
+                param1++;
+                r4 += r7;
+
+                if (r4 >= 0) {
+                    r4 -= r8;
+                    WriteWinScanline(baseCursor, y, startX, param1);
+                    y++;
+                    startX = param1;
+                }
+            }
+            WriteWinScanline(baseCursor, y, startX, param1);
+        } else {
+            s16 endX = param1;
+            for (r2 = 0; r2 < ABS(r1); r2++) {
+                param1--;
+                r4 += r7;
+
+                if (r4 >= 0) {
+                    r4 -= r8;
+                    WriteWinScanline(baseCursor, y, param1, endX);
+                    y++;
+                    endX = param1;
+                }
+            }
+            WriteWinScanline(baseCursor, y, param1, endX);
+        }
+    } else {
+        r4 = -r4;
+        if (r2 > 0) {
+            for (r2 = 0; r2 < ABS(r5); r2++) {
+                WriteWinScanline(baseCursor, y, param1, param1 + 1);
+                y++;
+                r4 += r8;
+                if (r4 >= 0) {
+                    param1++;
+                    r4 -= r7;
+                }
+            }
+        } else {
+            for (r2 = 0; r2 < ABS(r5); r2++) {
+                WriteWinScanline(baseCursor, y, param1, param1 + 1);
+                y++;
+                r4 += r8;
+                if (r4 >= 0) {
+                    param1--;
+                    r4 -= r7;
+                }
+            }
+        }
+    }
+}
+
+void SA2_LABEL(sub_8006228)(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4, s16 param5)
+{
+    int_vcount *baseCursor;
+    s32 r1, r2, r4, r5, r7, r8;
+    s32 y = param2;
+
+    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+
+    if (bg >= 2) {
+        gHBlankCopySize = sizeof(winreg_t) * 2;
+        baseCursor = (bg & 1) ? &((int_vcount *)gBgOffsetsHBlankPrimary)[2] : &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankCopyTarget = (void *)&REG_WIN0H;
+    } else {
+        gHBlankCopySize = sizeof(winreg_t);
+        baseCursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankCopyTarget = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
+    }
+
+    r1 = (param3 - param1);
+    r4 = (param4 - param2);
+    r5 = (param4 - param2);
+
+    r2 = r1;
+    r8 = ABS(r2) * 2;
+    r7 = ABS(r4) * 2;
+
+    if (ABS(r2) > ABS(r4)) {
+        r4 = -r2;
+
+        if (r2 > 0) {
+            for (r2 = 0; r2 < ABS(r1); r2++) {
+                param1++;
+                r4 += r7;
+
+                if (r4 >= 0) {
+                    r4 -= r8;
+                    WriteWinScanline(baseCursor, y, param5, param1);
+                    y++;
+                }
+            }
+            WriteWinScanline(baseCursor, y, param5, param1);
+        } else {
+            s16 endX = param1;
+            for (r2 = 0; r2 < ABS(r1); r2++) {
+                param1--;
+                r4 += r7;
+
+                if (r4 >= 0) {
+                    r4 -= r8;
+                    WriteWinScanline(baseCursor, y, param5, endX);
+                    y++;
+                    endX = param1;
+                }
+            }
+            WriteWinScanline(baseCursor, y, param5, endX);
+        }
+    } else {
+        r4 = -r4;
+        if (r2 > 0) {
+            for (r2 = 0; r2 < ABS(r5); r2++) {
+                WriteWinScanline(baseCursor, y, param5, param1 + 1);
+                y++;
+                r4 += r8;
+                if (r4 >= 0) {
+                    param1++;
+                    r4 -= r7;
+                }
+            }
+        } else {
+            for (r2 = 0; r2 < ABS(r5); r2++) {
+                WriteWinScanline(baseCursor, y, param5, param1 + 1);
+                y++;
+                r4 += r8;
+                if (r4 >= 0) {
+                    param1--;
+                    r4 -= r7;
+                }
+            }
+        }
+    }
+}
+
+void SA2_LABEL(sub_80064A8)(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4, s16 param5)
+{
+    int_vcount *baseCursor;
+    s32 r1, r2, r4, r5, r7, r8;
+    s32 y = param2;
+
+    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+
+    if (bg >= 2) {
+        gHBlankCopySize = sizeof(winreg_t) * 2;
+        baseCursor = (bg & 1) ? &((int_vcount *)gBgOffsetsHBlankPrimary)[2] : &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankCopyTarget = (void *)&REG_WIN0H;
+    } else {
+        gHBlankCopySize = sizeof(winreg_t);
+        baseCursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankCopyTarget = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
+    }
+
+    r1 = (param3 - param1);
+    r4 = (param4 - param2);
+    r5 = (param4 - param2);
+
+    r2 = r1;
+    r8 = ABS(r2) * 2;
+    r7 = ABS(r4) * 2;
+
+    if (ABS(r2) > ABS(r4)) {
+        r4 = -r2;
+
+        if (r2 > 0) {
+            s16 startX = param1;
+            for (r2 = 0; r2 < ABS(r1); r2++) {
+                param1++;
+                r4 += r7;
+
+                if (r4 >= 0) {
+                    r4 -= r8;
+                    WriteWinScanline(baseCursor, y, startX, param5);
+                    y++;
+                    startX = param1;
+                }
+            }
+            WriteWinScanline(baseCursor, y, startX, param5);
+        } else {
+            for (r2 = 0; r2 < ABS(r1); r2++) {
+                param1--;
+                r4 += r7;
+
+                if (r4 >= 0) {
+                    r4 -= r8;
+                    WriteWinScanline(baseCursor, y, param1, param5);
+                    y++;
+                }
+            }
+            WriteWinScanline(baseCursor, y, param1, param5);
+        }
+    } else {
+        r4 = -r4;
+        if (r2 > 0) {
+            for (r2 = 0; r2 < ABS(r5); r2++) {
+                WriteWinScanline(baseCursor, y, param1, param5);
+                y++;
+                r4 += r8;
+                if (r4 >= 0) {
+                    param1++;
+                    r4 -= r7;
+                }
+            }
+        } else {
+            for (r2 = 0; r2 < ABS(r5); r2++) {
+                WriteWinScanline(baseCursor, y, param1, param5);
+                y++;
+                r4 += r8;
+                if (r4 >= 0) {
+                    param1--;
+                    r4 -= r7;
+                }
+            }
+        }
+    }
+}
+#else
 void sa2__sub_8005FB4(u8 bg, u8 param1, u8 param2, u8 param3, u8 param4)
 {
     int_vcount *cursor;
@@ -1081,6 +1339,7 @@ void SA2_LABEL(sub_80064A8)(u8 bg, u8 param1, u8 param2, u8 param3, u8 param4, u
         }
     }
 }
+#endif
 
 void sa2__sub_800672C(u8 bg, TriParam1 *arg1)
 {
@@ -1351,6 +1610,19 @@ void sa2__sub_800672C(u8 bg, TriParam1 *arg1)
     }
 }
 
+#if PORTABLE
+void SA2_LABEL(sub_8006DB4)(u8 bg, int_vcount *arg1, s32 unused, s32 arg3)
+{
+    s16 sp0[2];
+    s16 sp4[2] = { 1, 1 };
+    s16 sp8[2];
+    s16 spC[2] = { 0 };
+    s16 sp10[2] = { 0 };
+    int_vcount sp14[2];
+    int_vcount maxVal;
+    int_vcount minVal;
+    int_vcount *cursor;
+#else
 void SA2_LABEL(sub_8006DB4)(u8 bg, u8 *arg1, s32 unused, s32 arg3)
 {
     s16 sp0[2];
@@ -1365,11 +1637,12 @@ void SA2_LABEL(sub_8006DB4)(u8 bg, u8 *arg1, s32 unused, s32 arg3)
     u8 maxVal;
     u8 minVal;
     int_vcount *cursor;
+#endif
 
     gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
 
     if (bg >= 2) {
-        gHBlankCopySize = sizeof(REG_WIN0H) * 2;
+        gHBlankCopySize = sizeof(winreg_t) * 2;
 
         if (bg & 1) {
             cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[2];
@@ -1379,7 +1652,7 @@ void SA2_LABEL(sub_8006DB4)(u8 bg, u8 *arg1, s32 unused, s32 arg3)
             gHBlankCopyTarget = (void *)&REG_WIN0H;
         }
     } else {
-        gHBlankCopySize = sizeof(REG_WIN0H);
+        gHBlankCopySize = sizeof(winreg_t);
         cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
 
         if (bg & 1) {
@@ -1391,6 +1664,11 @@ void SA2_LABEL(sub_8006DB4)(u8 bg, u8 *arg1, s32 unused, s32 arg3)
 
     minVal = MIN(arg1[1], arg1[5]);
     maxVal = MAX(arg1[1], arg1[5]);
+#if PORTABLE
+    if (maxVal > DISPLAY_HEIGHT) {
+        maxVal = DISPLAY_HEIGHT;
+    }
+#endif
 
     cursor = IncCursor(cursor, minVal * gHBlankCopySize);
     sp0[0] = (arg1[2] - arg1[0]);
@@ -1401,8 +1679,7 @@ void SA2_LABEL(sub_8006DB4)(u8 bg, u8 *arg1, s32 unused, s32 arg3)
     sp4[1] = (arg1[7] - arg1[5]);
 
     spC[1] = (ABS(sp0[1]) * 2);
-    var_r0_5 = ABS(sp4[1]);
-    sp10[1] = (var_r0_5 * 2);
+    sp10[1] = (ABS(sp4[1]) * 2);
     sp14[0] = arg1[0];
     sp14[1] = arg1[4];
     sp8[0] = -sp4[0];
@@ -1468,8 +1745,11 @@ void SA2_LABEL(sub_8006DB4)(u8 bg, u8 *arg1, s32 unused, s32 arg3)
         }
     }
 
-    maxVal = MIN(arg1[3], arg1[7]);
-
+#if PORTABLE
+    if (maxVal > DISPLAY_HEIGHT) {
+        maxVal = DISPLAY_HEIGHT;
+    }
+#endif
     while (minVal < maxVal) {
         cursor[0] = sp14[1];
         cursor[1] = sp14[0];
@@ -1518,6 +1798,11 @@ void SA2_LABEL(sub_8006DB4)(u8 bg, u8 *arg1, s32 unused, s32 arg3)
     }
 
     maxVal = MAX(arg1[3], arg1[7]);
+#if PORTABLE
+    if (maxVal > DISPLAY_HEIGHT) {
+        maxVal = DISPLAY_HEIGHT;
+    }
+#endif
 
     if (arg1[3] <= arg1[7]) {
         while (minVal < maxVal) {
@@ -1727,6 +2012,56 @@ void SA2_LABEL(sub_800724C)(u8 bg, TriParam1 *arg1)
 }
 
 // TODO: param2 might be horizontal
+#if PORTABLE
+void sa2__sub_80075D0(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4, u16 param5)
+{
+    int_vcount *cursor;
+    s32 r1;
+    u32 sb = (u32)param5 * (u32)param5;
+
+    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+
+    if (bg >= 2) {
+        gHBlankCopySize = sizeof(winreg_t) * 2;
+        cursor = (bg & 1) ? &((int_vcount *)gBgOffsetsHBlankPrimary)[2] : &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankCopyTarget = (void *)&REG_WIN0H;
+    } else {
+        gHBlankCopySize = sizeof(winreg_t);
+        cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankCopyTarget = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
+    }
+
+    r1 = param4;
+    if ((r1 - param1) > (s32)param5) {
+        param1 = param4 - param5;
+    }
+    if ((param2 - r1) > (s32)param5) {
+        param2 = param4 + param5;
+    }
+
+    if (param1 < 0) {
+        param1 = 0;
+    }
+    if (param2 > (s16)DISPLAY_HEIGHT) {
+        param2 = DISPLAY_HEIGHT;
+    }
+
+    cursor = IncCursor(cursor, param1 * gHBlankCopySize);
+
+    for (; param1 < param2; param1++) {
+        s32 num = param1 - param4;
+        s32 sqrtRes = Sqrt(sb - (u32)(num * num));
+
+        r1 = param3 + sqrtRes;
+        cursor[0] = (int_vcount)CLAMP(r1, 0, (s32)DISPLAY_WIDTH);
+
+        r1 = param3 - sqrtRes;
+        cursor[1] = (int_vcount)CLAMP(r1, 0, (s32)DISPLAY_WIDTH);
+
+        cursor = IncCursor(cursor, gHBlankCopySize);
+    }
+}
+#else
 void sa2__sub_80075D0(u8 bg, u8 param1, u8 param2, s16 param3, s16 param4, u16 param5)
 {
     int_vcount *cursor;
@@ -1802,6 +2137,7 @@ void sa2__sub_80075D0(u8 bg, u8 param1, u8 param2, s16 param3, s16 param4, u16 p
         cursor += (gHBlankCopySize - 2);
     }
 }
+#endif
 
 void sa2__sub_8007738(u8 bg, int_vcount minY, int_vcount maxY, u16 param3, u8 param4, u8 param5, u16 param6, u8 param7, u8 param8,
                       s16 param9, s16 param10)
@@ -1892,6 +2228,37 @@ void sa2__sub_8007958(u8 bg, int_vcount minY, int_vcount maxY, s16 param3, s8 pa
     }
 }
 
+#if PORTABLE
+void sa2__sub_8007A08(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4)
+{
+    int_vcount *cursor;
+
+    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+
+    if (bg >= 2) {
+        gHBlankCopySize = sizeof(winreg_t) * 2;
+        cursor = (bg & 1) ? &((int_vcount *)gBgOffsetsHBlankPrimary)[2] : &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankCopyTarget = (void *)&REG_WIN0H;
+    } else {
+        gHBlankCopySize = sizeof(winreg_t);
+        cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankCopyTarget = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
+    }
+
+    param1 = CLAMP(param1, 0, (s32)DISPLAY_WIDTH);
+    param3 = CLAMP(param3, 0, (s32)DISPLAY_WIDTH);
+    param2 = CLAMP(param2, 0, (s32)DISPLAY_HEIGHT);
+    param4 = CLAMP(param4, 0, (s32)DISPLAY_HEIGHT);
+
+    cursor = IncCursor(cursor, param2 * gHBlankCopySize);
+    while (param2 < param4) {
+        cursor[0] = (int_vcount)param3;
+        cursor[1] = (int_vcount)param1;
+        cursor = IncCursor(cursor, gHBlankCopySize);
+        param2++;
+    }
+}
+#else
 void sa2__sub_8007A08(u8 bg, u8 param1, u8 param2, u8 param3, u8 param4)
 {
     u8 *cursor;
@@ -1943,6 +2310,7 @@ void sa2__sub_8007A08(u8 bg, u8 param1, u8 param2, u8 param3, u8 param4)
         param2++;
     }
 }
+#endif
 
 #if ((GAME == GAME_SA1) || (GAME == GAME_SA2))
 void sa2__sub_8007AC0(u8 affineBg, int_vcount minY, int_vcount maxY)

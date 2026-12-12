@@ -1,0 +1,8 @@
+{
+  "save_patches": [
+    {
+      "trigger": "on_boot_or_load",
+      "complete_save": true
+    }
+  ]
+}

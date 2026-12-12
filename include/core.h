@@ -335,7 +335,11 @@ extern u8 gNumHBlankIntrs;
 
 extern void *gVramHeapStartAddr;
 extern u16 gVramHeapMaxTileSlots;
+#if PORTABLE
+extern u16 gVramHeapState[OBJ_VRAM_EXT_TILES / VRAM_TILE_SLOTS_PER_SEGMENT];
+#else
 extern u16 gVramHeapState[256];
+#endif
 
 extern bool8 gExecSoundMain;
 
@@ -371,7 +375,11 @@ extern OamData gOamMallocBuffer[OAM_ENTRY_COUNT];
 extern OamData gOamBuffer[OAM_ENTRY_COUNT];
 
 // NOTE(Jace): This could be u16[2][DISPLAY_HEIGHT][2] (or unsigned Vec2_16?)
+#if PORTABLE
+extern int_vcount gBgOffsetsBuffer[2][MAX_DISPLAY_HEIGHT][4];
+#else
 extern int_vcount gBgOffsetsBuffer[2][DISPLAY_HEIGHT][4];
+#endif
 extern Background *gBackgroundsCopyQueue[16];
 
 // This is used to buffer the xy-shift for each background scanline
@@ -379,10 +387,10 @@ extern void *gBgOffsetsHBlankPrimary;
 
 extern u16 gSpriteTransformScaleX;
 extern Vec2_16 gSpriteOffset;
-extern u8 gOamMallocOrders_StartIndex[32];
+extern oam_index_t gOamMallocOrders_StartIndex[32];
 extern IntrFunc gVBlankCallbacks[4];
 
-extern u8 gOamFreeIndex;
+extern oam_index_t gOamFreeIndex;
 extern u16 gSpriteTransformRotation;
 extern u8 gNumVBlankIntrs;
 extern s16 gSpriteTransformX;
@@ -463,7 +471,12 @@ typedef void (*Func3003C08)(ColorRaw *palette, u8 destObjPaletteOffset, u16 numC
 extern Func3003C08 gUnknown_03003C08;
 #endif
 extern s16 gSpriteTransformY;
+#if PORTABLE
+extern u16 SA2_LABEL(gUnknown_03002874); // gVCountSetting
+extern u16 gVCountCompare;
+#else
 extern u8 SA2_LABEL(gUnknown_03002874); // gVCountSetting
+#endif
 extern void *gHBlankCopyTarget;
 #if (ENGINE == ENGINE_3)
 // Name inferred from KATAM
@@ -474,21 +487,49 @@ extern u8 gHBlankCopySize;
 extern u16 SA2_LABEL(gUnknown_03002A8C);
 //// When paused, the previously-active OAM elements get moved to the end
 //// of the OAM. This is the index of the first currently-inactive element
-extern u8 gOamFirstPausedIndex;
+extern oam_index_t gOamFirstPausedIndex;
 extern u8 gBackgroundsCopyQueueCursor;
 extern Sprite *gBgSprites[16];
 extern u8 gNumVBlankCallbacks;
 extern void *gBgOffsetsPrimary;
 extern u16 SA2_LABEL(gUnknown_03004D58);
 extern u8 gVramGraphicsCopyCursor;
-extern u8 gOamMallocOrders_EndIndex[0x20];
+extern oam_index_t gOamMallocOrders_EndIndex[0x20];
 extern u8 gBgSpritesCount;
 extern u16 gSpriteTransformScaleY;
 extern s16 gSpriteTransformScaleUnknown;
 extern IntrFunc gVBlankIntrs[4];
 extern s32 gPseudoRandom;
-extern u8 gOamMallocCopiedOrder[128];
+extern oam_index_t gOamMallocCopiedOrder[OAM_ENTRY_COUNT];
 extern struct MultiBootParam gMultiBootParam;
+
+#if PORTABLE
+#define OAM_EXT_FLAG_HAS_XY   (1 << 0)
+#define OAM_EXT_FLAG_IS_HUD   (1 << 1)
+#define OAM_EXT_FLAG_HAS_TILE (1 << 2)
+
+extern oam_index_t gOamMallocNext[OAM_ENTRY_COUNT];
+extern s16 gOamMallocExtX[OAM_ENTRY_COUNT];
+extern s16 gOamMallocExtY[OAM_ENTRY_COUNT];
+extern u8 gOamMallocExtFlags[OAM_ENTRY_COUNT];
+extern u16 gOamMallocExtTileNum[OAM_ENTRY_COUNT];
+
+extern s16 gOamBufferExtX[OAM_ENTRY_COUNT];
+extern s16 gOamBufferExtY[OAM_ENTRY_COUNT];
+extern u8 gOamBufferExtFlags[OAM_ENTRY_COUNT];
+extern u16 gOamBufferExtTileNum[OAM_ENTRY_COUNT];
+
+extern s16 gOamHwExtX[OAM_ENTRY_COUNT];
+extern s16 gOamHwExtY[OAM_ENTRY_COUNT];
+extern u8 gOamHwExtFlags[OAM_ENTRY_COUNT];
+extern u16 gOamHwExtTileNum[OAM_ENTRY_COUNT];
+
+extern bool8 gHudOamTaggingActive;
+void OamSetExtXY(OamData *oam, s32 x, s32 y);
+void OamSetExtTileNum(OamData *oam, u32 tileNum);
+void OamAddTileOffset(OamData *oam, const void *tiles);
+void OamCopyExtTile(OamData *dst, const OamData *src);
+#endif
 
 extern const SpriteTables *gRefSpriteTables;
 

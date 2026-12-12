@@ -8,6 +8,9 @@
 #include "game/sa3/stage/stage.h"
 #include "constants/anim_commands.h"
 #include "constants/animations.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 
 /* This module is certainly based on the SA2 code, but heavily modified in SA3. */
 
@@ -154,7 +157,11 @@ void Task_StageWaterTask(void)
 {
     u16 sp00[6];
     u16 sp0C[16];
+#if PORTABLE
+    Vec2_16 surfaceSpritePositions[(MAX_DISPLAY_WIDTH + 31) / 16];
+#else
     Vec2_16 surfaceSpritePositions[15];
+#endif
     struct Camera *sp68;
     Sprite *s;
     Water *water;
@@ -203,6 +210,19 @@ void Task_StageWaterTask(void)
             gHBlankCopySize = 2;
             var_r2 = gBgOffsetsHBlankPrimary;
 
+#if PORTABLE
+            {
+                s32 bgWaterY = VideoConfig_WorldYToBgY(someY);
+                for (line = 0; line < BG_NATIVE_HEIGHT; line++) {
+                    if (bgWaterY < line) {
+                        *var_r2 = (SIN(((timer + (line * 2)) * 0x10) & ONE_CYCLE) >> 0xC) + 8;
+                    } else {
+                        *var_r2 = (u16)gBgScrollRegs[3][0];
+                    }
+                    var_r2++;
+                }
+            }
+#else
             for (line = 0; line < DISPLAY_HEIGHT; line++) {
                 if (someY < line) {
                     *var_r2 = (SIN(((timer + (line * 2)) * 0x10) & ONE_CYCLE) >> 0xC) + 8;
@@ -211,6 +231,7 @@ void Task_StageWaterTask(void)
                 }
                 var_r2++;
             }
+#endif
         }
     }
 
@@ -271,16 +292,21 @@ void Task_StageWaterTask(void)
         UpdateSpriteAnimation(s);
 
         if (gStageData.timer & 0x2) {
+#if PORTABLE
+            s32 surfaceSpriteCount = MIN((s32)ARRAY_COUNT(surfaceSpritePositions), (s32)((DISPLAY_WIDTH + 23) / 16));
+#else
+            s32 surfaceSpriteCount = ARRAY_COUNT(surfaceSpritePositions);
+#endif
             var_r4 = &surfaceSpritePositions[0];
             DisplaySprite(s);
 
-            for (sprIdx = ARRAY_COUNT(surfaceSpritePositions); sprIdx > 0; sprIdx--, var_r4++) {
+            for (sprIdx = surfaceSpriteCount; sprIdx > 0; sprIdx--, var_r4++) {
                 baseX += 16;
                 var_r4->x = baseX;
                 var_r4->y = theY;
             }
 
-            DisplaySprites(s, surfaceSpritePositions, ARRAY_COUNT(surfaceSpritePositions));
+            DisplaySprites(s, surfaceSpritePositions, surfaceSpriteCount);
         }
     }
 
@@ -310,8 +336,8 @@ bool16 IsWaterVisible(Water *water)
     }
 
     {
-        u16 camMinX, camMaxX, camMinY, camMaxY;
-        u16 rMinX, rMaxX, rMinY, rMaxY;
+        s32 camMinX, camMaxX, camMinY, camMaxY;
+        s32 rMinX, rMaxX, rMinY, rMaxY;
         camMinX = gCamera.x;
         camMaxX = camMinX + DISPLAY_WIDTH;
         camMinY = gCamera.y;

@@ -7,6 +7,7 @@ ALIGNED(256) uint8_t IWRAM_START[IWRAM_SIZE] = { 0 };
 ALIGNED(256) uint8_t REG_BASE[IO_SIZE] = { 0 };
 ALIGNED(256) uint16_t PLTT[PLTT_SIZE / sizeof(uint16_t)] = { 0 };
 ALIGNED(256) uint8_t VRAM[VRAM_SIZE] = { 0 };
+ALIGNED(256) uint8_t OBJ_VRAM[OBJ_VRAM_EXT_SIZE] = { 0 };
 ALIGNED(256) uint8_t OAM[OAM_SIZE] = { 0 };
 ALIGNED(256) uint8_t FLASH_BASE[FLASH_ROM_SIZE_1M * SECTORS_PER_BANK] = { 0 };
 
@@ -31,6 +32,28 @@ void IntrMain(void)
     u16 flag;
 
     u32 index = 0;
+    if (flags == 0) {
+        return;
+    }
+
+#if (GAME == GAME_SA3)
+    CHECK_INTR(flag, flags, INTR_FLAG_SERIAL);
+    CHECK_INTR(flag, flags, INTR_FLAG_VBLANK);
+    CHECK_INTR(flag, flags, INTR_FLAG_HBLANK);
+    CHECK_INTR(flag, flags, INTR_FLAG_VCOUNT);
+    CHECK_INTR(flag, flags, INTR_FLAG_TIMER0);
+    CHECK_INTR(flag, flags, INTR_FLAG_TIMER1);
+    CHECK_INTR(flag, flags, INTR_FLAG_TIMER2);
+    CHECK_INTR(flag, flags, INTR_FLAG_TIMER3);
+    CHECK_INTR(flag, flags, INTR_FLAG_DMA0);
+    CHECK_INTR(flag, flags, INTR_FLAG_DMA1);
+    CHECK_INTR(flag, flags, INTR_FLAG_DMA2);
+    CHECK_INTR(flag, flags, INTR_FLAG_DMA3);
+    CHECK_INTR(flag, flags, INTR_FLAG_KEYPAD);
+    CHECK_INTR(flag, flags, INTR_FLAG_GAMEPAK);
+
+    return;
+#else
     CHECK_INTR(flag, flags, (INTR_FLAG_TIMER3 | INTR_FLAG_SERIAL));
     CHECK_INTR(flag, flags, INTR_FLAG_VBLANK);
     CHECK_INTR(flag, flags, INTR_FLAG_HBLANK);
@@ -44,11 +67,14 @@ void IntrMain(void)
     CHECK_INTR(flag, flags, INTR_FLAG_DMA3);
     CHECK_INTR(flag, flags, INTR_FLAG_KEYPAD);
     CHECK_INTR(flag, flags, INTR_FLAG_GAMEPAK);
+#endif
 
 found_instr:
-    REG_IF = flag;
+    REG_IF &= ~flag;
 
-    gIntrTable[index]();
+    if (gIntrTable[index] != NULL) {
+        gIntrTable[index]();
+    }
 
 #undef CHECK_INTR
 }

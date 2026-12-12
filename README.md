@@ -1,101 +1,27 @@
-# Sonic Advance 3 Decompilation (BYOR)
+# Sonic Advance 3 (`sa3mac`)
 
-This is a matching decompilation of **Sonic Advance 3** (Europe) (`En,Ja,Fr,De,Es,It`). When compiled with your own legally obtained ROM, it produces a 100% byte-matched `sa3.gba` matching:
+> **WARNING: THIS IS A WORK IN PROGRESS DEVELOPER BUILD, DO NOT EXPECT THIS TO FUNCTION OR FOR FUTURE FEATURES TO REMAIN COMPATIBLE.**
 
-* `sha1: 685af3a2dc0f1b3f8922e73ec42c1dc92e210e39`
+`sa3mac` is an experimental native port of the *Sonic Advance 3* decompilation ([SAT-R/sa3](https://github.com/SAT-R/sa3)), currently focused on a macOS SDL2 developer build (`arm64` / `x86_64`) with experimental widescreen/FOV, controller/menu config, and modding work in progress.
 
-In regards to copyright and repo layout, this repository follows BYOR (Bring Your Own ROM). No ROM binaries or extracted game assets are stored in git. Instead, the build extracts the graphics, palettes, audio samples, and data tables locally from `baserom_sa3.gba` into `extracted/` (which is gitignored) and compiles them back into the ROM.
+- **Not a GBA ROM build:** This fork does not target `PLATFORM=gba` or byte-matching `sa3.gba`.
+- **Developer build only:** Building from source requires providing your own ROM (`baserom_sa3.gba`, matching `sa3.sha1`) for local asset extraction. No copyrighted ROMs or compiled binaries are stored in this repository.
+
+## Developer Build (macOS)
+
+Prerequisites:
+```sh
+xcode-select --install
+brew install sdl2 libpng pkg-config python
+```
+
+Place `baserom_sa3.gba` in the repository root, then run:
+```sh
+make PLATFORM=sdl -j$(sysctl -n hw.ncpu)
+./sa3.sdl
+```
 
 ## Credits
 
-Thank you to all the contributors of [SAT-R/sa3](https://github.com/SAT-R/sa3) for their decompilation work, tooling, and documentation that this project is built on top of.
-
-The remainder of the matching decompilation work, as well as the BYOR and editable asset extraction pipeline, was finished with the help of Gemini Swarm agents.
-
-## What You Need
-
-You must provide your own legally obtained copy of **Sonic Advance 3 (Europe) (En,Ja,Fr,De,Es,It)** named `baserom_sa3.gba` in the root of this repository.
-
-In regards to `agbcc`, Sonic Advance 3 links against newlib math code added to `agbcc`'s libc, so you need a version of [SAT-R/agbcc](https://github.com/SAT-R/agbcc) at commit `cb2282c6509d0f91414db4a50cadaa695c693ed3` or newer (or [jiangzhengwenjz/agbcc](https://github.com/jiangzhengwenjz/agbcc) at `ca3795d8e139d2c79f586f617cac2a3a52fddff5` or newer).
-
-## Building
-
-### Linux (Ubuntu / Debian)
-
-1. Install the required packages and ARM binutils (or [devkitARM](https://devkitpro.org/wiki/Getting_Started)):
-
-   ```sh
-   sudo apt update
-   sudo apt install build-essential git python3 libpng-dev pkg-config binutils-arm-none-eabi
-   ```
-
-2. Clone and install `agbcc` into this repo:
-
-   ```sh
-   git clone https://github.com/SAT-R/agbcc.git
-   cd agbcc
-   ./build.sh
-   ./install.sh /path/to/sa3
-   cd /path/to/sa3
-   ```
-
-3. Place your `baserom_sa3.gba` in the repository root and build:
-
-   ```sh
-   make -j$(nproc)
-   ```
-
-### Windows
-
-The simplest way on Windows is either **WSL2** (following the Linux steps above) or **MSYS2 / devkitPro**:
-
-1. Install [devkitPro MSYS2](https://devkitpro.org/wiki/Getting_Started) with `devkitARM`.
-2. In the MSYS2 MinGW64 shell, install the host build dependencies:
-
-   ```sh
-   pacman -S --needed base-devel mingw-w64-x86_64-gcc mingw-w64-x86_64-libpng mingw-w64-x86_64-pkgconf git python make
-   ```
-
-3. Clone, build, and install `SAT-R/agbcc` into this repo:
-
-   ```sh
-   git clone https://github.com/SAT-R/agbcc.git
-   cd agbcc
-   ./build.sh
-   ./install.sh /path/to/sa3
-   cd /path/to/sa3
-   ```
-
-4. Place `baserom_sa3.gba` in the repository root and run:
-
-   ```sh
-   make -j$(nproc)
-   ```
-
-### macOS
-
-1. Install Xcode Command Line Tools (`xcode-select --install`), [devkitARM](https://devkitpro.org/wiki/Getting_Started), and Homebrew dependencies:
-
-   ```sh
-   brew install libpng pkg-config python
-   ```
-
-2. Build and install `SAT-R/agbcc` into this repo (`./build.sh && ./install.sh /path/to/sa3`).
-3. Place `baserom_sa3.gba` in the repository root and build:
-
-   ```sh
-   make -j$(sysctl -n hw.ncpu)
-   ```
-
-If everything went right, `make` will finish with `sa3.gba: OK`.
-
-## Editing Assets
-
-Once built, editable assets live under `extracted/assets/` (`.png` tilesheets, `.pal` palettes, `.aif` PCM audio samples, and decompressed `.bin` blobs for LZ77/RL assets). If you edit any of those files and run `make rom`, it will automatically recompile the changed asset and rebuild `sa3.gba`.
-
-To reset back to the unmodified matching build at any time:
-
-```sh
-make extract
-make compare
-```
+- Built on top of the *Sonic Advance 3* GBA decompilation by all contributors to [SAT-R/sa3](https://github.com/SAT-R/sa3).
+- Fork policy: changes in this repository are not contributed back upstream to the GBA decompilation.

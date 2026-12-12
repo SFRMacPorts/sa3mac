@@ -1,0 +1,8 @@
+{
+  "save_patches": [
+    {
+      "trigger": "on_new_game",
+      "unlock_all_chao": true
+    }
+  ]
+}

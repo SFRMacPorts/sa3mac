@@ -17,14 +17,14 @@
 #include "constants/animations.h"
 #include "constants/songs.h"
 
-#define WINDOW_INCREMENT(window, wordCount) (int_vcount *)(((u8 *)window) + ((wordCount)*gHBlankCopySize))
+#define WINDOW_INCREMENT(window, wordCount) ((int_vcount *)(((u8 *)(window)) + ((wordCount)*gHBlankCopySize)))
 
 u8 sub_878_80863FC(UltimateGemerl *arg0, Player *arg1);
 u8 sub_878_80865B0(UltimateGemerl *arg0, Player *arg1);
 u8 sub_878_8086774(UltimateGemerl *arg0, Player *arg1);
 void sub_8010C58(Player *p);
 
-void sub_80870E4(u16);
+void sub_80870E4(winreg_t);
 void sub_808717C(UltimateGemerl *boss);
 void ExtraBoss_CreateMissile(UltimateGemerl *boss, u8 arg1);
 bool8 sub_878_80867FC(UltimateGemerl *boss, u8 arg1);
@@ -38,8 +38,13 @@ extern u8 gUnknown_080D5D64[0x80];
 extern u8 gUnknown_080D5DE4[0x80];
 extern const Vec2_32 gUnknown_080D5E64[4];
 extern const s32 gUnknown_080D5D20[4];
+#if PORTABLE
+extern void sa2__sub_8005FB4(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4);
+extern void sa2__sub_8007A08(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4);
+#else
 extern void sa2__sub_8005FB4(u8 bg, u8 param1, u8 param2, u8 param3, u8 param4);
 extern void sa2__sub_8007A08(u8 bg, u8 param1, u8 param2, u8 param3, u8 param4);
+#endif
 
 extern void sub_805602C(void);
 
@@ -53,7 +58,11 @@ extern u8 gUnknown_080D5D30[0x20]; // TODO: Might be [0x1F]?
 extern const s16 gUnknown_080D5FC4[0xA8];
 extern const ExtraBossFunc0 gUnknown_08E2ED50[16];
 
+#if PORTABLE
+extern const s16 gUnknown_080D5E84[160];
+#else
 extern winreg_t gUnknown_080D5E84[DISPLAY_HEIGHT];
+#endif
 
 static inline void sub_808706C_inline(UltimateGemerl *boss, u8 handType)
 {
@@ -94,11 +103,16 @@ void CreateUltimateGemerlBoss(void)
     boss->unkA = 0;
     boss->unkC = 0;
     boss->unkD = 0;
+#if PORTABLE
+    boss->eggmanUnk148.c.tiles = NULL;
+#else
     boss->vram6C = NULL;
+#endif
     boss->unk17 = 0;
     boss->unk18 = 0;
     gBgScrollRegs[0][0] = 104;
     gBgScrollRegs[0][1] = 48;
+    gDispCnt &= ~DISPCNT_BG0_ON;
     gCamera.SA2_LABEL(unk50) |= 1;
     boss->spr38C.tiles = NULL;
     boss->spr3B4[0].tiles = NULL;
@@ -107,14 +121,25 @@ void CreateUltimateGemerlBoss(void)
     boss->vram1C = NULL;
     boss->vram20 = NULL;
     boss->vram24 = NULL;
+#if PORTABLE
+    boss->eggmanUnk148.c.tiles = NULL;
+    boss->eggmanUnk148.d.s.tiles = NULL;
+#else
     boss->vram6C = NULL;
     boss->spr74.tiles = NULL;
+#endif
     SetFixedRandomIfTimeAttackMode();
     boss->players[NAP_SONIC] = &gPlayers[PLAYER_1];
     boss->players[NAP_EGGMAN] = &gPlayers[PLAYER_2];
+#if PORTABLE
+    boss->players[NAP_SONIC]->unk148.ptr = &boss->sonicUnk148;
+    boss->players[NAP_EGGMAN]->unk148.ptr = &boss->eggmanUnk148;
+    boss->eggmanUnk148.b.unk8 = 0;
+#else
     boss->players[NAP_SONIC]->unk148.ptr = (PlayerUnk148 *)&boss->filler58[0];
     boss->players[NAP_EGGMAN]->unk148.ptr = (PlayerUnk148 *)&boss->filler68[0];
     boss->unk70 = 0;
+#endif
     sub_878_80853D8(boss);
 }
 
@@ -145,12 +170,21 @@ void TaskDestructor_878_8081D64(Task *t)
         if (boss->vram24 != NULL) {
             VramFree(boss->vram24);
         }
+#if PORTABLE
+        if (boss->eggmanUnk148.c.tiles != NULL) {
+            VramFree(boss->eggmanUnk148.c.tiles);
+        }
+        if (boss->eggmanUnk148.d.s.tiles != NULL) {
+            VramFree(boss->eggmanUnk148.d.s.tiles);
+        }
+#else
         if (boss->vram6C != NULL) {
             VramFree(boss->vram6C);
         }
         if (boss->spr74.tiles != NULL) {
             VramFree(boss->spr74.tiles);
         }
+#endif
     }
 }
 
@@ -168,7 +202,12 @@ void CreateUltimateGemerlForCutscene(Task *taskCutscene)
     boss->unkD = 0;
     boss->unk17 = 0;
     boss->unk18 = 0;
+#if PORTABLE
+    boss->eggmanUnk148.c.tiles = NULL;
+    boss->eggmanUnk148.d.s.tiles = NULL;
+#else
     boss->vram6C = NULL;
+#endif
     boss->players[NAP_SONIC] = &gPlayers[PLAYER_1];
     boss->players[NAP_EGGMAN] = &gPlayers[PLAYER_2];
     boss->spr38C.tiles = NULL;
@@ -220,8 +259,13 @@ void sub_878_8081EFC(UltimateGemerl *boss)
                     SetPlayerCallback(boss->players[NAP_EGGMAN], sub_80105F0);
                 }
             }
+#if PORTABLE
+            if (boss->sonicUnk148.a.unk7 == 1) {
+                boss->sonicUnk148.a.unk7++;
+#else
             if (boss->unk5F == 1) {
                 boss->unk5F++;
+#endif
                 boss->unk4 = 1;
                 boss->unk8 = 0;
                 boss->unk1[0] = 7;
@@ -251,7 +295,7 @@ void sub_878_8081EFC(UltimateGemerl *boss)
 void sub_878_8081FBC(UltimateGemerl *boss)
 {
     if (boss->unk1[0] != 6) {
-        boss->qUnk9C = Q(gCamera.x + 200);
+        boss->qUnk9C = Q(gCamera.x + DISPLAY_WIDTH - 40);
         boss->qUnkA0 = Q(120);
         boss->qUnkF4 = Q(gCamera.x + DISPLAY_CENTER_X);
         boss->qUnkF8 = Q(120);
@@ -314,7 +358,7 @@ void sub_878_808211C(UltimateGemerl *boss)
     s32 var_r1;
 #endif
     x = (((x + (gCamera.unk6A * 2)) - gCamera.x));
-    var_r1 = x - 0xB4;
+    var_r1 = x - (DISPLAY_WIDTH - 60);
 
     if (var_r1 <= 0) {
         var_r1 = 0;
@@ -326,7 +370,7 @@ void sub_878_808211C(UltimateGemerl *boss)
         var_r1 = (gCamera.unk6A * 2);
         var_r1 = (x + var_r1);
         x = (var_r1 - gCamera.x);
-        var_r1 = x - 180;
+        var_r1 = x - (DISPLAY_WIDTH - 60);
         if (var_r1 <= 0) {
             var_r1 = 0;
         } else {
@@ -1217,8 +1261,8 @@ void sub_878_8083BE4(UltimateGemerl *boss)
             break;
         case 300:
             gDispCnt |= DISPCNT_WIN0_ON;
-            gWinRegs[0] = WIN_RANGE(0, 160);
-            gWinRegs[2] = WIN_RANGE(0, 240);
+            gWinRegs[0] = WIN_RANGE(0, DISPLAY_WIDTH);
+            gWinRegs[2] = WIN_RANGE(0, DISPLAY_HEIGHT);
             gWinRegs[4] = 0x3F;
             gWinRegs[5] = 0x18;
             gBldRegs.bldCnt = 0x3FBF;
@@ -2145,11 +2189,19 @@ void sub_878_80853D8(UltimateGemerl *boss)
 {
     Player *partner = boss->players[NAP_EGGMAN];
 
+#if PORTABLE
+    boss->eggmanUnk148.c.tiles = VramMalloc(64);
+    boss->eggmanUnk148.d.someAnim0 = 300;
+
+    {
+        Sprite *s = &boss->eggmanUnk148.d.s;
+#else
     boss->vram6C = VramMalloc(64);
     boss->unk72 = 300;
 
     {
         Sprite *s = &boss->spr74;
+#endif
         s->tiles = ALLOC_TILES(ANIM_EGGMAN_SIDE);
         s->anim = ANIM_EGGMAN_SIDE;
         s->variant = 0;
@@ -2187,7 +2239,11 @@ void sub_878_8085458(UltimateGemerl *boss)
 void sub_878_80854B8(UltimateGemerl *boss, u8 param1)
 {
     if (param1 == 0) {
+#if PORTABLE
+        boss->unk10 = boss->sonicUnk148.a.unk2;
+#else
         boss->unk10 = boss->unk5A;
+#endif
         sub_8087038_inline(boss, 50);
         boss->unk12 = 10;
         m4aSongNumStart(SE_EXTRA_BOSS_OPEN);
@@ -2259,124 +2315,77 @@ void sub_8085588(u8 *param0, s16 param1)
 
 void sub_8085618(s16 param0, s16 param1, s16 param2)
 {
-    s16 temp_r3;
-    u16 temp_r0 = 0;
-    u16 temp_r0_2;
-    u16 var_r1;
-    s16 var_r2;
+    s32 var_r1;
+    s32 var_r2;
 
-    // Probably inline of sub_80870E4!
-    if (gBgOffsetsHBlankPrimary == gBgOffsetsBuffer) {
-        DmaFill16(3, 0, gBgOffsetsBuffer[0], 0x280);
-    } else {
-        DmaFill16(3, 0, gBgOffsetsBuffer[1], 0x280);
-    }
+    sub_80870E4(0);
     if (param2 == 0) {
         param2 = 1;
     }
 
-    temp_r0 = param1 - param2;
-    var_r2 = temp_r0;
-    if ((s32)(temp_r0 << 0x10) < 0) {
+    var_r2 = param1 - param2;
+    if (var_r2 < 0) {
         var_r2 = 0;
     }
-    temp_r0_2 = param1 + param2;
-    var_r1 = temp_r0_2;
-    if ((s32)(s16)temp_r0_2 > 0xA0) {
-        var_r1 = 0xA0;
+    var_r1 = param1 + param2;
+    if (var_r1 > (s32)DISPLAY_HEIGHT) {
+        var_r1 = DISPLAY_HEIGHT;
     }
-    if ((var_r2 > 0x9F) || ((s32)(var_r1 << 0x10) <= 0)) {
+    if ((var_r2 > (s32)DISPLAY_HEIGHT - 1) || (var_r1 <= 0)) {
         gFlags |= 4;
     } else {
-        SA2_LABEL(sub_8007A08)(0, 0U, var_r2, param0, (s32)(u8)var_r1);
+        SA2_LABEL(sub_8007A08)(0, 0, (s16)var_r2, param0, (s16)var_r1);
     }
 }
 
 void unused_80856DC(s16 param0, s16 param1, s16 param2)
 {
-    s16 sp8;
-    s16 temp_r2;
-    s16 temp_r4;
-    u16 temp_r0;
-    u16 temp_r0_2;
-    u16 var_r1 = 0;
-    u16 var_r2_2;
+    s32 var_r1;
+    s32 var_r2_2;
 
-    // Probably inline of sub_80870E4!
-    if (gBgOffsetsHBlankPrimary == gBgOffsetsBuffer) {
-        DmaFill16(3, 0, gBgOffsetsBuffer[0], 0x280);
-    } else {
-        DmaFill16(3, 0, gBgOffsetsBuffer[1], 0x280);
-    }
+    sub_80870E4(0);
     if (param2 == 0) {
         param2 = 1;
     }
 
-    temp_r0 = param1 - param2;
-    var_r1 = temp_r0;
-    if ((s32)(temp_r0 << 0x10) < 0) {
+    var_r1 = param1 - param2;
+    if (var_r1 < 0) {
         var_r1 = 0;
     }
-    temp_r0_2 = param1 + param2;
-    var_r2_2 = temp_r0_2;
-    if ((s32)(s16)temp_r0_2 > 0xA0) {
-        var_r2_2 = 0xA0;
+    var_r2_2 = param1 + param2;
+    if (var_r2_2 > (s32)DISPLAY_HEIGHT) {
+        var_r2_2 = DISPLAY_HEIGHT;
     }
-    SA2_LABEL(sub_80075D0)(0U, var_r1, var_r2_2, param0, param1, param2);
+    SA2_LABEL(sub_80075D0)(0U, (s16)var_r1, (s16)var_r2_2, param0, param1, param2);
 }
 
 static inline void temp(s16 input) { asm("" ::"r"(input)); };
 
 void sub_8085784(void)
 {
-    s16 sp4;
-    u16 angle;
-    s16 r0;
-    s32 r1 = 0;
-
-    // Probably inline of sub_80870E4!
-    if (gBgOffsetsHBlankPrimary == gBgOffsetsBuffer) {
-        DmaFill16(3, 0, gBgOffsetsBuffer[0], 0x280);
-    } else {
-        DmaFill16(3, 0, gBgOffsetsBuffer[1], 0x280);
-    }
-
-    SA2_LABEL(sub_8005FB4)(0, 0, 0, 0x42, 0xA0);
-
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    // Unused data
-    {
-        register u32 ang1 asm("r2") = 0x3C0;
-        register const s16 *tbl asm("r1") = gSineTable;
-        register u32 off asm("r3") = 0x100;
-        temp(*(const s16 *)((u32)tbl + ((ang1 + off) << 1)));
-        temp(*(const s16 *)((u32)tbl + (({
-                                 register u32 tmp asm("r0") = ang1 << 1;
-                                 tmp;
-                             }))));
-        {
-            register u32 ang2 asm("r2") = 0x1C0;
-            temp(*(const s16 *)((u32)tbl + (({
-                                     register u32 tmp asm("r0") = off + ang2;
-                                     tmp << 1;
-                                 }))));
-            temp(*(const s16 *)((u32)tbl + (({
-                                     register u32 tmp asm("r0") = ang2 << 1;
-                                     tmp;
-                                 }))));
-        }
-    }
-#endif
-
-    r1 = 0;
-    // Probably inline of sub_80870E4!
-    if (gBgOffsetsHBlankPrimary == gBgOffsetsBuffer) {
-        DmaFill16(3, r1, gBgOffsetsBuffer[0], 0x280);
-    } else {
-        DmaFill16(3, r1, gBgOffsetsBuffer[1], 0x280);
-    }
+    sub_80870E4(0);
+    SA2_LABEL(sub_8005FB4)(0, 0, 0, 0x42, DISPLAY_HEIGHT);
+    sub_80870E4(0);
     SA2_LABEL(sub_8005FB4)(0, 0, 0, 0xE, 6);
+}
+
+static inline s32 GetLaserTable5E84(s32 idx)
+{
+    return (idx < 114) ? gUnknown_080D5E84[idx] : (((idx - 14) * 239) / 99);
+}
+
+static inline s32 GetLaserTable5FC4(s32 idx)
+{
+    return (idx < 168) ? gUnknown_080D5FC4[idx] : (((idx - 7) * 66) / 160);
+}
+
+static inline void WriteLaserRow(s32 rowY, s32 left, s32 right)
+{
+    if (rowY >= 0 && rowY < (s32)DISPLAY_HEIGHT) {
+        int_vcount *row = WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, rowY);
+        row[0] = (int_vcount)CLAMP(right, 0, (s32)DISPLAY_WIDTH);
+        row[1] = (int_vcount)CLAMP(left, 0, (s32)DISPLAY_WIDTH);
+    }
 }
 
 void sub_808587C(s16 screenX, s16 screenY, u16 unkCE)
@@ -3161,28 +3170,18 @@ void sub_808587C(s16 screenX, s16 screenY, u16 unkCE)
     asm("" ::"r"(offset));
 #else
     u8 flags[2];
-    u16 x;
-    int_vcount y;
-    u8 i;
-    s16 offset;
-    s16 xs;
-    u16 tu;
-    u8 f;
-    s16 t;
-    u32 uY;
-    u16 a, b;
+    s32 y;
+    s32 i;
+    s32 offset;
+    s32 a, b;
     s16 top;
-    int_vcount *pWin0H;
+    s16 bottom = 0;
     u8 index;
     u8 shape;
-    s16 bottom = 0;
 
-    // Probably inline of sub_80870E4!
-    if (gBgOffsetsHBlankPrimary == gBgOffsetsBuffer) {
-        DmaFill16(3, bottom, gBgOffsetsBuffer[0], 0x280);
-    } else {
-        DmaFill16(3, bottom, gBgOffsetsBuffer[1], 0x280);
-    }
+    sub_80870E4(0);
+    gHBlankCopySize = sizeof(winreg_t);
+    gHBlankCopyTarget = (void *)&REG_WIN0H;
     gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
 
     if (screenX < 0 || screenX >= DISPLAY_WIDTH) {
@@ -3199,82 +3198,64 @@ void sub_808587C(s16 screenX, s16 screenY, u16 unkCE)
     shape = gUnknown_080D5D30[index];
     if (3 & shape) {
         gHBlankCopySize = sizeof(winreg_t);
-        pWin0H = gBgOffsetsHBlankPrimary;
         gHBlankCopyTarget = (void *)&REG_WIN0H;
     }
 
     switch (shape) {
         case 0:
-            top = screenY - 8;
-            if (top < 0) {
-                top = 0;
-            }
-            bottom = screenY + 8;
-            if (bottom > DISPLAY_HEIGHT) {
-                bottom = DISPLAY_HEIGHT;
-            }
-            sa2__sub_8007A08(0, screenX, top, (u8)DISPLAY_WIDTH, bottom);
+            top = MAX(0, screenY - 8);
+            bottom = MIN((s32)DISPLAY_HEIGHT, screenY + 8);
+            sa2__sub_8007A08(0, screenX, top, DISPLAY_WIDTH, bottom);
             break;
 
-        case 1:
-            x = screenX + 3;
-            uY = (winreg_t)(screenY - 7);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
+        case 1: {
+            s32 sx = screenX + 3;
+            y = screenY - 7;
             flags[0] = flags[1] = 0;
             i = 0;
             offset = 0;
-            for (; y < DISPLAY_HEIGHT; y++, i++) {
-                s32 sx = (s16)x;
+            for (; y < (s32)DISPLAY_HEIGHT; y++, i++) {
+                s32 right, left;
                 if (flags[0] != 0) {
-                    *pWin0H = DISPLAY_WIDTH;
+                    right = DISPLAY_WIDTH;
                 } else {
-                    t = sx + gUnknown_080D5E84[i + 14];
-                    if (t >= DISPLAY_WIDTH) {
+                    right = sx + GetLaserTable5E84(i + 14);
+                    if (right >= (s32)DISPLAY_WIDTH) {
                         flags[0] = 1;
                     }
-                    *pWin0H = t;
                 }
-                pWin0H++;
                 if (flags[1] != 0) {
-                    *pWin0H = DISPLAY_WIDTH;
-                    pWin0H++;
+                    left = DISPLAY_WIDTH;
                 } else {
-                    t = sx + gUnknown_080D5E84[i];
-                    if (t >= DISPLAY_WIDTH) {
-                        *pWin0H = DISPLAY_WIDTH;
-                        pWin0H++;
+                    s32 t = sx + GetLaserTable5E84(i);
+                    if (t >= (s32)DISPLAY_WIDTH) {
+                        left = DISPLAY_WIDTH;
                         flags[1] = 1;
                     } else {
-                        *pWin0H = t + offset;
-                        pWin0H++;
+                        left = t + offset;
                     }
                 }
+                WriteLaserRow(y, left, right);
                 if (i == 13) {
                     offset = -6;
                 }
             }
             break;
+        }
 
         case 2:
-            x = screenX + 6;
-            uY = (winreg_t)(screenY - 6);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            b = x;
-            a = b;
+            a = screenX + 6;
+            b = a;
+            y = screenY - 6;
             flags[0] = flags[1] = 0;
             i = 0;
-            for (; y < DISPLAY_HEIGHT; y++) {
-                *pWin0H = a;
-                pWin0H++;
-                *pWin0H = b;
-                pWin0H++;
-                if (a < DISPLAY_WIDTH) {
+            for (; y < (s32)DISPLAY_HEIGHT; y++) {
+                WriteLaserRow(y, b, a);
+                if (a < (s32)DISPLAY_WIDTH) {
                     a++;
                 }
                 if (flags[0] != 0) {
-                    if (b < DISPLAY_WIDTH) {
+                    if (b < (s32)DISPLAY_WIDTH) {
                         b++;
                     }
                 } else {
@@ -3287,117 +3268,97 @@ void sub_808587C(s16 screenX, s16 screenY, u16 unkCE)
             }
             break;
 
-        case 3:
-            x = screenX + 7;
-            uY = (winreg_t)(screenY - 3);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
+        case 3: {
+            s32 sx = screenX + 7;
+            y = screenY - 3;
             flags[0] = flags[1] = 0;
             i = 0;
             offset = 0;
-            for (; y < DISPLAY_HEIGHT; y++, i++) {
-                s32 sx = (s16)x;
+            for (; y < (s32)DISPLAY_HEIGHT; y++, i++) {
+                s32 right, left;
                 if (flags[0] != 0) {
-                    *pWin0H = DISPLAY_WIDTH;
+                    right = DISPLAY_WIDTH;
                 } else {
-                    t = sx + gUnknown_080D5FC4[i + 7];
-                    if (t >= DISPLAY_WIDTH) {
+                    right = sx + GetLaserTable5FC4(i + 7);
+                    if (right >= (s32)DISPLAY_WIDTH) {
                         flags[0] = 1;
                     }
-                    *pWin0H = t;
                 }
-                pWin0H++;
                 if (flags[1] != 0) {
-                    *pWin0H = DISPLAY_WIDTH;
-                    pWin0H++;
+                    left = DISPLAY_WIDTH;
                 } else {
-                    t = sx + gUnknown_080D5FC4[i];
-                    if (t >= DISPLAY_WIDTH) {
-                        *pWin0H = DISPLAY_WIDTH;
-                        pWin0H++;
+                    s32 t = sx + GetLaserTable5FC4(i);
+                    if (t >= (s32)DISPLAY_WIDTH) {
+                        left = DISPLAY_WIDTH;
                         flags[1] = 1;
                     } else {
-                        *pWin0H = t + offset;
-                        pWin0H++;
+                        left = t + offset;
                     }
                 }
+                WriteLaserRow(y, left, right);
                 if (i == 6) {
                     offset = -14;
                 }
             }
             break;
+        }
 
         case 4:
-            top = screenY;
-            if (screenY < 0) {
-                top = 0;
-            }
+            top = MAX(0, screenY);
             sa2__sub_8007A08(0, screenX - 8, top, screenX + 8, DISPLAY_HEIGHT);
             break;
 
-        case 5:
-            xs = screenX - 7;
-            uY = (winreg_t)(screenY - 3);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
+        case 5: {
+            s32 xs = screenX - 7;
+            y = screenY - 3;
             flags[0] = flags[1] = 0;
             i = 0;
             offset = 0;
-            for (; y < DISPLAY_HEIGHT; y++, i++) {
-                f = flags[1];
-                if (f != 0) {
-                    *pWin0H = 0;
-                    pWin0H++;
+            for (; y < (s32)DISPLAY_HEIGHT; y++, i++) {
+                s32 right, left;
+                if (flags[1] != 0) {
+                    right = 0;
                 } else {
-                    tu = offset + (xs - gUnknown_080D5FC4[i]);
-                    if ((s32)(tu << 16) < 0) {
-                        *pWin0H = f;
-                        pWin0H++;
+                    s32 t = offset + (xs - GetLaserTable5FC4(i));
+                    if (t < 0) {
+                        right = 0;
                         flags[1] = 1;
                     } else {
-                        *pWin0H = tu;
-                        pWin0H++;
+                        right = t;
                     }
                 }
-                f = flags[0];
-                if (f != 0) {
-                    *pWin0H = 0;
-                    pWin0H++;
+                if (flags[0] != 0) {
+                    left = 0;
                 } else {
-                    tu = xs - gUnknown_080D5FC4[i + 7];
-                    if ((s32)(tu << 16) < 0) {
-                        *pWin0H = f;
-                        pWin0H++;
+                    s32 t = xs - GetLaserTable5FC4(i + 7);
+                    if (t < 0) {
+                        left = 0;
                         flags[0] = 1;
                     } else {
-                        *pWin0H = tu;
-                        pWin0H++;
+                        left = t;
                     }
                 }
+                WriteLaserRow(y, left, right);
                 if (i == 6) {
                     offset = 14;
                 }
             }
             break;
+        }
 
         case 6:
             b = screenX - 6;
-            uY = (winreg_t)(screenY - 6);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
             a = b;
+            y = screenY - 6;
             flags[0] = flags[1] = 0;
             i = 0;
-            for (; y < DISPLAY_HEIGHT; y++) {
-                *pWin0H = a;
-                pWin0H++;
-                *pWin0H = b;
-                pWin0H++;
-                if (b != 0) {
+            for (; y < (s32)DISPLAY_HEIGHT; y++) {
+                WriteLaserRow(y, b, a);
+                if (b > 0) {
                     b--;
                 }
                 if (flags[1] != 0) {
-                    if (a != 0) {
+                    if (a > 0) {
                         a--;
                     }
                 } else {
@@ -3410,130 +3371,118 @@ void sub_808587C(s16 screenX, s16 screenY, u16 unkCE)
             }
             break;
 
-        case 7:
-            xs = screenX - 3;
-            uY = (winreg_t)(screenY - 7);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
+        case 7: {
+            s32 xs = screenX - 3;
+            y = screenY - 7;
             flags[0] = flags[1] = 0;
             i = 0;
             offset = 0;
-            for (; y < DISPLAY_HEIGHT; y++, i++) {
-                f = flags[1];
-                if (f != 0) {
-                    *pWin0H = 0;
-                    pWin0H++;
+            for (; y < (s32)DISPLAY_HEIGHT; y++, i++) {
+                s32 right, left;
+                if (flags[1] != 0) {
+                    right = 0;
                 } else {
-                    tu = offset + (xs - gUnknown_080D5E84[i]);
-                    if ((s32)(tu << 16) < 0) {
-                        *pWin0H = f;
-                        pWin0H++;
+                    s32 t = offset + (xs - GetLaserTable5E84(i));
+                    if (t < 0) {
+                        right = 0;
                         flags[1] = 1;
                     } else {
-                        *pWin0H = tu;
-                        pWin0H++;
+                        right = t;
                     }
                 }
-                f = flags[0];
-                if (f != 0) {
-                    *pWin0H = 0;
-                    pWin0H++;
+                if (flags[0] != 0) {
+                    left = 0;
                 } else {
-                    tu = xs - gUnknown_080D5E84[i + 14];
-                    if ((s32)(tu << 16) < 0) {
-                        *pWin0H = f;
-                        pWin0H++;
+                    s32 t = xs - GetLaserTable5E84(i + 14);
+                    if (t < 0) {
+                        left = 0;
                         flags[0] = 1;
                     } else {
-                        *pWin0H = tu;
-                        pWin0H++;
+                        left = t;
                     }
                 }
+                WriteLaserRow(y, left, right);
                 if (i == 13) {
                     offset = 6;
                 }
             }
             break;
+        }
 
         case 8:
-            top = screenY - 8;
-            if (top < 0) {
-                top = 0;
-            }
-            bottom = screenY + 8;
-            if (bottom > DISPLAY_HEIGHT) {
-                bottom = DISPLAY_HEIGHT;
-            }
+            top = MAX(0, screenY - 8);
+            bottom = MIN((s32)DISPLAY_HEIGHT, screenY + 8);
             sa2__sub_8007A08(0, 0, top, screenX, bottom);
             break;
 
-        case 9:
-            xs = screenX - 3;
-            uY = (winreg_t)(screenY + 7);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            pWin0H[1] = xs;
+        case 9: {
+            s32 xs = screenX - 3;
+            y = screenY + 7;
+            if (y >= 0 && y < (s32)DISPLAY_HEIGHT) {
+                WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y)[1] = (int_vcount)CLAMP(xs, 0, (s32)DISPLAY_WIDTH);
+            }
             flags[0] = flags[1] = 0;
             i = 0;
             offset = 0;
-            for (; y != 0; y--, i++) {
-                f = flags[1];
-                if (f != 0) {
-                    *pWin0H = 0;
-                    pWin0H--;
+            for (; y > 0; y--, i++) {
+                s32 right, left;
+                if (flags[1] != 0) {
+                    right = 0;
                 } else {
-                    tu = offset + (xs - gUnknown_080D5E84[i]);
-                    if ((s32)(tu << 16) < 0) {
-                        *pWin0H = f;
-                        pWin0H--;
+                    s32 t = offset + (xs - GetLaserTable5E84(i));
+                    if (t < 0) {
+                        right = 0;
                         flags[1] = 1;
                     } else {
-                        *pWin0H = tu;
-                        pWin0H--;
+                        right = t;
                     }
                 }
-                f = flags[0];
-                if (f != 0) {
-                    *pWin0H = 0;
-                    pWin0H--;
+                if (flags[0] != 0) {
+                    left = 0;
                 } else {
-                    tu = xs - gUnknown_080D5E84[i + 14];
-                    if ((s32)(tu << 16) < 0) {
-                        *pWin0H = f;
-                        pWin0H--;
+                    s32 t = xs - GetLaserTable5E84(i + 14);
+                    if (t < 0) {
+                        left = 0;
                         flags[0] = 1;
                     } else {
-                        *pWin0H = tu;
-                        pWin0H--;
+                        left = t;
                     }
+                }
+                if (y < (s32)DISPLAY_HEIGHT) {
+                    WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y)[0] = (int_vcount)CLAMP(right, 0, (s32)DISPLAY_WIDTH);
+                }
+                if (y - 1 < (s32)DISPLAY_HEIGHT) {
+                    WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y - 1)[1] = (int_vcount)CLAMP(left, 0, (s32)DISPLAY_WIDTH);
                 }
                 if (i == 13) {
                     offset = 6;
                 }
             }
-            pWin0H[1] = 0;
+            WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, 0)[1] = 0;
             break;
+        }
 
         case 10:
-            x = screenX - 6;
-            uY = (winreg_t)(screenY + 6);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            pWin0H[1] = x;
-            b = x;
+            b = screenX - 6;
             a = b;
+            y = screenY + 6;
+            if (y >= 0 && y < (s32)DISPLAY_HEIGHT) {
+                WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y)[1] = (int_vcount)CLAMP(b, 0, (s32)DISPLAY_WIDTH);
+            }
             flags[0] = flags[1] = 0;
             i = 0;
-            for (; y != 0; y--) {
-                *pWin0H = a;
-                pWin0H--;
-                *pWin0H = b;
-                pWin0H--;
-                if (b != 0) {
+            for (; y > 0; y--) {
+                if (y < (s32)DISPLAY_HEIGHT) {
+                    WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y)[0] = (int_vcount)CLAMP(a, 0, (s32)DISPLAY_WIDTH);
+                }
+                if (y - 1 < (s32)DISPLAY_HEIGHT) {
+                    WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y - 1)[1] = (int_vcount)CLAMP(b, 0, (s32)DISPLAY_WIDTH);
+                }
+                if (b > 0) {
                     b--;
                 }
                 if (flags[1] != 0) {
-                    if (a != 0) {
+                    if (a > 0) {
                         a--;
                     }
                 } else {
@@ -3544,122 +3493,125 @@ void sub_808587C(s16 screenX, s16 screenY, u16 unkCE)
                     }
                 }
             }
-            pWin0H[1] = 0;
+            WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, 0)[1] = 0;
             break;
 
-        case 11:
-            xs = screenX - 7;
-            uY = (winreg_t)(screenY + 3);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            pWin0H[1] = xs;
+        case 11: {
+            s32 xs = screenX - 7;
+            y = screenY + 3;
+            if (y >= 0 && y < (s32)DISPLAY_HEIGHT) {
+                WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y)[1] = (int_vcount)CLAMP(xs, 0, (s32)DISPLAY_WIDTH);
+            }
             flags[0] = flags[1] = 0;
             i = 0;
             offset = 0;
-            for (; y != 0; y--, i++) {
-                f = flags[1];
-                if (f != 0) {
-                    *pWin0H = 0;
-                    pWin0H--;
+            for (; y > 0; y--, i++) {
+                s32 right, left;
+                if (flags[1] != 0) {
+                    right = 0;
                 } else {
-                    tu = offset + (xs - gUnknown_080D5FC4[i]);
-                    if ((s32)(tu << 16) < 0) {
-                        *pWin0H = f;
-                        pWin0H--;
+                    s32 t = offset + (xs - GetLaserTable5FC4(i));
+                    if (t < 0) {
+                        right = 0;
                         flags[1] = 1;
                     } else {
-                        *pWin0H = tu;
-                        pWin0H--;
+                        right = t;
                     }
                 }
-                f = flags[0];
-                if (f != 0) {
-                    *pWin0H = 0;
-                    pWin0H--;
+                if (flags[0] != 0) {
+                    left = 0;
                 } else {
-                    tu = xs - gUnknown_080D5FC4[i + 7];
-                    if ((s32)(tu << 16) < 0) {
-                        *pWin0H = f;
-                        pWin0H--;
+                    s32 t = xs - GetLaserTable5FC4(i + 7);
+                    if (t < 0) {
+                        left = 0;
                         flags[0] = 1;
                     } else {
-                        *pWin0H = tu;
-                        pWin0H--;
+                        left = t;
                     }
+                }
+                if (y < (s32)DISPLAY_HEIGHT) {
+                    WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y)[0] = (int_vcount)CLAMP(right, 0, (s32)DISPLAY_WIDTH);
+                }
+                if (y - 1 < (s32)DISPLAY_HEIGHT) {
+                    WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y - 1)[1] = (int_vcount)CLAMP(left, 0, (s32)DISPLAY_WIDTH);
                 }
                 if (i == 6) {
                     offset = 14;
                 }
             }
-            pWin0H[1] = 0;
+            WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, 0)[1] = 0;
             break;
+        }
 
         case 12:
             sa2__sub_8007A08(0, screenX - 8, 0, screenX + 8, screenY);
             break;
 
-        case 13:
-            x = screenX + 7;
-            uY = (winreg_t)(screenY + 3);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            pWin0H[1] = x;
+        case 13: {
+            s32 sx = screenX + 7;
+            y = screenY + 3;
+            if (y >= 0 && y < (s32)DISPLAY_HEIGHT) {
+                WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y)[1] = (int_vcount)CLAMP(sx, 0, (s32)DISPLAY_WIDTH);
+            }
             flags[0] = flags[1] = 0;
             i = 0;
             offset = 0;
-            for (; y != 0; y--, i++) {
-                s32 sx = (s16)x;
+            for (; y > 0; y--, i++) {
+                s32 right, left;
                 if (flags[0] != 0) {
-                    *pWin0H = DISPLAY_WIDTH;
+                    right = DISPLAY_WIDTH;
                 } else {
-                    t = sx + gUnknown_080D5FC4[i + 7];
-                    if (t >= DISPLAY_WIDTH) {
+                    right = sx + GetLaserTable5FC4(i + 7);
+                    if (right >= (s32)DISPLAY_WIDTH) {
                         flags[0] = 1;
                     }
-                    *pWin0H = t;
                 }
-                pWin0H--;
                 if (flags[1] != 0) {
-                    *pWin0H = DISPLAY_WIDTH;
-                    pWin0H--;
+                    left = DISPLAY_WIDTH;
                 } else {
-                    t = (s16)offset + (sx + gUnknown_080D5FC4[i]);
-                    if (t >= DISPLAY_WIDTH) {
-                        *pWin0H = DISPLAY_WIDTH;
-                        pWin0H--;
+                    s32 t = offset + (sx + GetLaserTable5FC4(i));
+                    if (t >= (s32)DISPLAY_WIDTH) {
+                        left = DISPLAY_WIDTH;
                         flags[1] = 1;
                     } else {
-                        *pWin0H = t;
-                        pWin0H--;
+                        left = t;
                     }
+                }
+                if (y < (s32)DISPLAY_HEIGHT) {
+                    WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y)[0] = (int_vcount)CLAMP(right, 0, (s32)DISPLAY_WIDTH);
+                }
+                if (y - 1 < (s32)DISPLAY_HEIGHT) {
+                    WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y - 1)[1] = (int_vcount)CLAMP(left, 0, (s32)DISPLAY_WIDTH);
                 }
                 if (i == 6) {
                     offset = -14;
                 }
             }
-            pWin0H[1] = 0;
+            WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, 0)[1] = 0;
             break;
+        }
 
         case 14:
-            x = screenX + 6;
-            uY = (winreg_t)(screenY + 6);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            pWin0H[1] = x;
-            b = x;
+            b = screenX + 6;
             a = b;
+            y = screenY + 6;
+            if (y >= 0 && y < (s32)DISPLAY_HEIGHT) {
+                WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y)[1] = (int_vcount)CLAMP(b, 0, (s32)DISPLAY_WIDTH);
+            }
             flags[0] = flags[1] = 0;
             i = 0;
-            for (; y != 0; y--) {
-                *pWin0H = a;
-                pWin0H--;
-                *pWin0H = b;
-                pWin0H--;
-                if (a < DISPLAY_WIDTH) {
+            for (; y > 0; y--) {
+                if (y < (s32)DISPLAY_HEIGHT) {
+                    WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y)[0] = (int_vcount)CLAMP(a, 0, (s32)DISPLAY_WIDTH);
+                }
+                if (y - 1 < (s32)DISPLAY_HEIGHT) {
+                    WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y - 1)[1] = (int_vcount)CLAMP(b, 0, (s32)DISPLAY_WIDTH);
+                }
+                if (a < (s32)DISPLAY_WIDTH) {
                     a++;
                 }
                 if (flags[0] != 0) {
-                    if (b < DISPLAY_WIDTH) {
+                    if (b < (s32)DISPLAY_WIDTH) {
                         b++;
                     }
                 } else {
@@ -3670,50 +3622,52 @@ void sub_808587C(s16 screenX, s16 screenY, u16 unkCE)
                     }
                 }
             }
-            pWin0H[1] = 0;
+            WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, 0)[1] = 0;
             break;
 
-        case 15:
-            x = screenX + 3;
-            uY = (winreg_t)(screenY + 7);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            pWin0H[1] = x;
+        case 15: {
+            s32 sx = screenX + 3;
+            y = screenY + 7;
+            if (y >= 0 && y < (s32)DISPLAY_HEIGHT) {
+                WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y)[1] = (int_vcount)CLAMP(sx, 0, (s32)DISPLAY_WIDTH);
+            }
             flags[0] = flags[1] = 0;
             i = 0;
             offset = 0;
-            for (; y != 0; y--, i++) {
-                s32 sx = (s16)x;
+            for (; y > 0; y--, i++) {
+                s32 right, left;
                 if (flags[0] != 0) {
-                    *pWin0H = DISPLAY_WIDTH;
+                    right = DISPLAY_WIDTH;
                 } else {
-                    t = sx + gUnknown_080D5E84[i + 14];
-                    if (t >= DISPLAY_WIDTH) {
+                    right = sx + GetLaserTable5E84(i + 14);
+                    if (right >= (s32)DISPLAY_WIDTH) {
                         flags[0] = 1;
                     }
-                    *pWin0H = t;
                 }
-                pWin0H--;
                 if (flags[1] != 0) {
-                    *pWin0H = DISPLAY_WIDTH;
-                    pWin0H--;
+                    left = DISPLAY_WIDTH;
                 } else {
-                    t = (s16)offset + (sx + gUnknown_080D5E84[i]);
-                    if (t >= DISPLAY_WIDTH) {
-                        *pWin0H = DISPLAY_WIDTH;
-                        pWin0H--;
+                    s32 t = offset + (sx + GetLaserTable5E84(i));
+                    if (t >= (s32)DISPLAY_WIDTH) {
+                        left = DISPLAY_WIDTH;
                         flags[1] = 1;
                     } else {
-                        *pWin0H = t;
-                        pWin0H--;
+                        left = t;
                     }
+                }
+                if (y < (s32)DISPLAY_HEIGHT) {
+                    WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y)[0] = (int_vcount)CLAMP(right, 0, (s32)DISPLAY_WIDTH);
+                }
+                if (y - 1 < (s32)DISPLAY_HEIGHT) {
+                    WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, y - 1)[1] = (int_vcount)CLAMP(left, 0, (s32)DISPLAY_WIDTH);
                 }
                 if (i == 13) {
                     offset = -6;
                 }
             }
-            pWin0H[1] = 0;
+            WINDOW_INCREMENT(gBgOffsetsHBlankPrimary, 0)[1] = 0;
             break;
+        }
     }
 #endif
 }
@@ -3735,7 +3689,11 @@ void sub_878_80862D8(UltimateGemerl *boss)
         }
 
         p = boss->players[PLAYER_2];
+#if PORTABLE
+        if (boss->eggmanUnk148.b.unk8 != 0) {
+#else
         if (boss->unk70 != 0) {
+#endif
             if ((param1 = sub_878_80865B0(boss, p)) || (param1 = sub_80871CC(boss, p)) || (param1 = sub_878_8086774(boss, p))) {
                 sub_8010C58(p);
             }
@@ -3876,7 +3834,11 @@ bool8 sub_878_80867FC(UltimateGemerl *boss, u8 arg1)
     temp_sb += boss->qUnkA0;
     switch (arg1) {
         case 0:
-            if (boss->unk70 != 0) {
+    #if PORTABLE
+        if (boss->eggmanUnk148.b.unk8 != 0) {
+#else
+        if (boss->unk70 != 0) {
+#endif
                 sprPartner = partner->spriteInfoBody;
                 s = (Sprite *)&sprPartner->s;
 
@@ -4027,7 +3989,11 @@ void Task_Missile_8086B94(void)
     temp_r5_2 = boss->players[1];
     if ((CURRENT_GAME_MODE == GAME_MODE_MP_STORY_COOP) && !(temp_r5_2->moveState & 0x100)
         && (sub_8010184(s, I(missile->qWorldX), I(missile->qWorldY), 0, temp_r5_2) != 0)) {
+#if PORTABLE
+        if (boss->eggmanUnk148.b.unk8 != 0) {
+#else
         if (boss->unk70 != 0) {
+#endif
             if (missile->unk12 == 0) {
                 missile->unk12 = 0x64;
             }
@@ -4211,18 +4177,21 @@ void sub_878_80870B0(UltimateGemerl *boss)
 
 s32 sub_80870E0(void) { return 0; }
 
-void sub_80870E4(u16 arg0)
+void sub_80870E4(winreg_t arg0)
 {
     if (gBgOffsetsHBlankPrimary == gBgOffsetsBuffer) {
-        DmaFill16(3, arg0, gBgOffsetsBuffer[0], 0x280);
+        DmaFill32(3, arg0, gBgOffsetsBuffer[0], sizeof(gBgOffsetsBuffer[0]));
     } else {
-        DmaFill16(3, arg0, gBgOffsetsBuffer[1], 0x280);
+        DmaFill32(3, arg0, gBgOffsetsBuffer[1], sizeof(gBgOffsetsBuffer[0]));
     }
 }
 
-void sub_8087140(u16 arg0, int_vcount minY, int_vcount maxY)
+void sub_8087140(winreg_t arg0, int_vcount minY, int_vcount maxY)
 {
     winreg_t *pWin0H = (winreg_t *)gBgOffsetsHBlankPrimary;
+    if (maxY > DISPLAY_HEIGHT) {
+        maxY = DISPLAY_HEIGHT;
+    }
     pWin0H += minY;
 
     for (; minY < maxY; pWin0H += 1, minY += 1) {

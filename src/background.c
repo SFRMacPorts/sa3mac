@@ -7,6 +7,10 @@
 #include "lib/m4a/m4a.h"
 
 #include "animation_commands.h"
+#if PORTABLE
+#include "platform/shared/mod_loader.h"
+#include "platform/shared/video_config.h"
+#endif
 
 static AnimCmdResult animCmd_GetTiles_BG(void *, Sprite *);
 static AnimCmdResult animCmd_GetPalette_BG(void *, Sprite *);
@@ -45,6 +49,9 @@ void DrawBackground(Background *background)
     background->xTiles = mapHeader->tileset.xTiles;
     background->yTiles = mapHeader->tileset.yTiles;
     tiles = mapHeader->tileset.tiles;
+#if PORTABLE
+    tiles = ModAsset_ResolveBgTiles(background->tilemapId, tiles);
+#endif
     gfxSize = mapHeader->tileset.tilesSize;
 
     if (!(background->flags & BACKGROUND_DISABLE_TILESET_UPDATE)) {
@@ -53,6 +60,9 @@ void DrawBackground(Background *background)
     }
 
     pal = mapHeader->tileset.palette;
+#if PORTABLE
+    pal = ModAsset_ResolveBgPalette(background->tilemapId, pal);
+#endif
     palSize = mapHeader->tileset.palLength;
     background->paletteOffset = mapHeader->tileset.palOffset;
 
@@ -63,11 +73,19 @@ void DrawBackground(Background *background)
             DmaCopy16(3, pal, gBgPalette + background->paletteOffset, palSize * sizeof(*pal));
             gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
         }
+#if PORTABLE
+        if (!(gFlags & 0x10000)) {
+            ModLoader_ApplyBgPaletteSwaps(background->paletteOffset, palSize);
+        }
+#endif
 
         background->flags ^= BACKGROUND_DISABLE_PALETTE_UPDATE;
     }
 
     background->layout = mapHeader->tileset.map;
+#if PORTABLE
+    background->layout = ModAsset_ResolveBgMap(background->tilemapId, background->layout);
+#endif
 
     if (background->flags & BACKGROUND_FLAG_IS_LEVEL_MAP) {
         background->metatileMap = mapHeader->metatileMap;
@@ -1634,6 +1652,11 @@ bool32 sa2__sub_8002B20(void)
             // _08002BD8
 #if WIDESCREEN_HACK
             if (bg->flags & BACKGROUND_FLAG_IS_LEVEL_MAP) {
+#if PORTABLE
+                if (Platform_IsExtendedStageMap(bg->layoutVram)) {
+                    sp0C = EXTENDED_BG_MAP_TILES_W;
+                } else
+#endif
                 if (gBgCntRegs[bgId] & BGCNT_TXT512x256) {
                     sp0C = 64;
                 } else {
@@ -1649,7 +1672,13 @@ bool32 sa2__sub_8002B20(void)
             if ((affine == 1) || (affine == 3)) {
                 // HACK: fixes the course select map
 #if NON_MATCHING
+#if PORTABLE
+                if (!Platform_IsExtendedStageMap(bg->layoutVram)) {
+                    sp0C = 64;
+                }
+#else
                 sp0C = 64;
+#endif
 #endif
                 sp04 = 0x800;
             }
@@ -2072,8 +2101,18 @@ bool32 sa2__sub_8002B20(void)
                     // _080034DC
                     sp10 = (bg->scrollX / 8) + bg->unk1E;
                     sp14 = (bg->scrollY / 8) + bg->unk20;
+                    {
+#if PORTABLE
+                        bool32 isExtMap = Platform_IsExtendedStageMap(bg->layoutVram);
+                        s32 extIdx = (bg->layoutVram == (void *)gExtendedStageMaps[0]) ? 0 : 1;
+                        s32 maxTilesX = (isExtMap && bg->targetTilesX > EXTENDED_BG_MAP_TILES_W) ? EXTENDED_BG_MAP_TILES_W : bg->targetTilesX;
+                        s32 maxTilesY = (isExtMap && bg->targetTilesY > EXTENDED_BG_MAP_TILES_H) ? EXTENDED_BG_MAP_TILES_H : bg->targetTilesY;
+#else
+                        s32 maxTilesX = bg->targetTilesX;
+                        s32 maxTilesY = bg->targetTilesY;
+#endif
 
-                    for (i = 0; i < bg->targetTilesX;) {
+                    for (i = 0; i < maxTilesX;) {
                         // _08003500
                         s32 r4 = sp10 + i;
                         s32 sp24 = Div(r4, bg->xTiles);
@@ -2081,8 +2120,8 @@ bool32 sa2__sub_8002B20(void)
                         s32 sp28 = r4 - (sp24 * r1);
                         s32 sp2C;
                         // s32 sp34;
-                        s32 r8 = bg->targetTilesY;
-                        s32 remainingX = bg->targetTilesX - i;
+                        s32 r8 = maxTilesY;
+                        s32 remainingX = maxTilesX - i;
                         r1 = r1 - sp28;
 
                         if (r1 > remainingX)
@@ -2091,13 +2130,40 @@ bool32 sa2__sub_8002B20(void)
                         // _0800352E
                         sp2C = r1 * bytesPerTileIndex;
 
-                        for (j = 0; j < bg->targetTilesY;) {
+                        for (j = 0; j < maxTilesY;) {
                             // _08003542
                             s32 divident = sp14 + j;
                             s32 yPos = Div(divident, bg->yTiles);
                             s32 new_r4 = divident - (yPos * bg->yTiles);
                             s32 r5 = bg->yTiles - new_r4;
                             { // _0800355C
+                                u8 *destPtr = CastPointer(bg->layoutVram, bg->unk24);
+                                u8 *dmaDest;
+                                destPtr += sp0C * j;
+                                destPtr += +bg->unk22;
+                                dmaDest = CastPointer(destPtr, i * bytesPerTileIndex);
+
+#if PORTABLE
+                                if (sp24 < 0 || sp24 >= bg->mapWidth || yPos < 0 || yPos >= bg->mapHeight || bg->metatileMap == NULL) {
+                                    j += r5;
+                                    if (r5 > r8)
+                                        r5 = r8;
+                                    r8 -= r5;
+                                    while (r5-- != 0) {
+                                        memset(dmaDest, 0, sp2C);
+                                        if (isExtMap) {
+                                            ptrdiff_t off = (u16 *)dmaDest - gExtendedStageMaps[extIdx];
+                                            if (off >= 0
+                                                && (size_t)off + (size_t)r1 <= (size_t)(EXTENDED_BG_MAP_TILES_W * EXTENDED_BG_MAP_TILES_H)) {
+                                                memset(&gExtendedStageMapValid[extIdx][off], 0, (size_t)r1);
+                                            }
+                                        }
+                                        dmaDest += sp0C;
+                                    }
+                                    continue;
+                                }
+#endif
+                                {
                                 s32 metatileIndex;
                                 s32 otherVal;
                                 const u16 *r1Ptr = CastPointer(CastPointer((void *)bg->metatileMap, (yPos * bg->mapWidth) * 2), sp24 << 1);
@@ -2118,15 +2184,7 @@ bool32 sa2__sub_8002B20(void)
 
                                 {
                                     // r4 <- dmaSrc
-                                    u8 *dmaSrc;
-                                    u8 *dmaDest;
-                                    u8 *destPtr;
-                                    // u32 destIndex;
-                                    dmaSrc = CastPointer(bg->layout, otherVal * bytesPerTileIndex);
-                                    destPtr = CastPointer(bg->layoutVram, bg->unk24);
-                                    destPtr += sp0C * j;
-                                    destPtr += +bg->unk22;
-                                    dmaDest = CastPointer(destPtr, i * bytesPerTileIndex);
+                                    u8 *dmaSrc = CastPointer(bg->layout, otherVal * bytesPerTileIndex);
 
                                     j += r5;
 
@@ -2138,14 +2196,25 @@ bool32 sa2__sub_8002B20(void)
                                     while (r5-- != 0) {
                                         dmaSize = sp2C;
                                         DmaCopy16(3, dmaSrc, dmaDest, (s32)dmaSize);
+#if PORTABLE
+                                        if (isExtMap) {
+                                            ptrdiff_t off = (u16 *)dmaDest - gExtendedStageMaps[extIdx];
+                                            if (off >= 0
+                                                && (size_t)off + (size_t)r1 <= (size_t)(EXTENDED_BG_MAP_TILES_W * EXTENDED_BG_MAP_TILES_H)) {
+                                                memset(&gExtendedStageMapValid[extIdx][off], 1, (size_t)r1);
+                                            }
+                                        }
+#endif
                                         dmaDest += sp0C;
                                         dmaSrc += sp00 * bytesPerTileIndex;
                                     }
+                                }
                                 }
                             }
                         }
 
                         i += r1;
+                    }
                     }
                 }
             }
@@ -2501,11 +2570,11 @@ void sub_80BE46C(Sprite *s)
                 }
 
                 copySize = tileSize;
-                src = tilesBase + (*tilePtr++ * copySize);
+                src = tilesBase + ((u32)(*tilePtr++ & 0x7FFFFFFF) * copySize);
                 dst = s->tiles;
 
                 for (i = 1; i < count; i++) {
-                    const u8 *nextSrc = tilesBase + (*tilePtr++ * tileSize);
+                    const u8 *nextSrc = tilesBase + ((u32)(*tilePtr++ & 0x7FFFFFFF) * tileSize);
                     if (src + copySize == nextSrc) {
                         copySize += tileSize;
                     } else {
@@ -3220,8 +3289,13 @@ bool32 sa2__sub_80039E4(void)
     u16 oamX, oamY;
     u16 halfwordBuf;
     s32 tileShift = 5;
+#if PORTABLE
+    s32 xStep;
+    s32 yStep;
+#else
     s8 xStep;
     s8 yStep;
+#endif
 
 #if !PORTABLE
     if (!(REG_DISPSTAT & DISPSTAT_VBLANK)) {
@@ -3248,7 +3322,14 @@ bool32 sa2__sub_80039E4(void)
             bgId = SPRITE_FLAG_GET(s, BG_ID);
             bgCnt = gBgCntRegs[bgId];
             bgVram = (void *)VRAM + ((bgCnt & BGCNT_CHARBASE(3)) << 12);
+#if PORTABLE
+            {
+                u32 screenBaseMask = ((bgId >= 2) && ((gDispCnt & 3) != DISPCNT_MODE_0)) ? 0x1F00 : BGCNT_SCREENBASE_MASK;
+                bgBase = (u8 *)VRAM + ((bgCnt & screenBaseMask) << 3);
+            }
+#else
             bgBase = (u8 *)VRAM + ((bgCnt & BGCNT_SCREENBASE_MASK) << 3);
+#endif
 
             if (bgCnt & BGCNT_256COLOR) {
                 tileShift = 6;
@@ -3256,7 +3337,11 @@ bool32 sa2__sub_80039E4(void)
 
             if ((bgId >= 2) && ((gDispCnt & 0x3) != DISPCNT_MODE_0)) {
                 u16 affine = (bgCnt & BGCNT_AFF1024x1024) >> 14;
+#if PORTABLE
+                s32 rowStride;
+#else
                 u8 rowStride;
+#endif
                 bgStride = ((u32)((1024 * 1024) << affine)) >> 16;
                 oamSub = (const OamDataShort *)gRefSpriteTables->oamData[s->anim];
                 oamSub = &oamSub[dims->oamIndex & 0x3FFF];
@@ -3285,6 +3370,14 @@ bool32 sa2__sub_80039E4(void)
                         u8 *dst = rowPtr + ((xPos + (oam.all.attr1 & 0x1FF)) >> 3);
                         u8 rowTiles = tilesX;
 
+#if PORTABLE
+                        while (rowTiles-- > 0) {
+                            *dst++ = (u8)shrunkTileId;
+                            shrunkTileId++;
+                        }
+
+                        rowPtr += rowStride;
+#else
                         while (rowTiles-- > 0) {
                             if (!((uintptr_t)dst & 1)) {
                                 halfwordBuf = shrunkTileId;
@@ -3301,13 +3394,20 @@ bool32 sa2__sub_80039E4(void)
                         }
 
                         rowPtr += (s8)rowStride;
+#endif
                     }
                 }
             } else {
                 bgStride = 32;
+#if PORTABLE
+                if ((gBgCntRegs[bgId] >> 14) & 1) {
+                    bgStride = 64;
+                }
+#else
                 if ((u8)((gBgCntRegs[bgId] >> 14) - 2) <= 1) {
                     bgStride = 64;
                 }
+#endif
 
                 oamSub = (const OamDataShort *)gRefSpriteTables->oamData[s->anim];
                 oamSub = &oamSub[dims->oamIndex & 0x3FFF];
@@ -3453,7 +3553,14 @@ u32 sa2__sub_8004010(void)
 
         bgCnt = gBgCntRegs[bgIndex];
         vram = (u8 *)VRAM;
+#if PORTABLE
+        {
+            u32 screenBaseMask = ((bgIndex > 1) && ((gDispCnt & 3) != DISPCNT_MODE_0)) ? 0x1F00 : BGCNT_SCREENBASE_MASK;
+            vramBase = vram + ((bgCnt & screenBaseMask) << 3);
+        }
+#else
         vramBase = vram + ((bgCnt & BGCNT_SCREENBASE_MASK) << 3);
+#endif
         r4 = gBgSprites_Unknown2[bgIndex][1];
         sp08 = gBgSprites_Unknown2[bgIndex][0];
 
@@ -3502,8 +3609,13 @@ u32 sa2__sub_8004010(void)
                 ::"r"(tileSize),
                 "r"(tileSize), "r"(tileSize), "r"(tileSize), "r"(tileSize), "r"(tileSize), "r"(tileSize), "r"(tileSize));
 #else
+#if PORTABLE
+            if ((gBgCntRegs[bgIndex] >> 14) & 1)
+                tileSize = 64;
+#else
             if ((u8)((gBgCntRegs[bgIndex] >> 14) - 2) <= 1)
                 tileSize = 64;
+#endif
 #endif
 
             if (gBgSprites_Unknown2[bgIndex][2] == 0xFF) {
@@ -3537,7 +3649,7 @@ s32 RenderText(void *dest, const void *font, u16 x, u16 y, u8 bg, const char *te
 
     u16 *vramTiles = (void *)BG_CHAR_ADDR_FROM_BGCNT(bg);
 
-    u16 layoutBase = (gBgCntRegs[bg] & BGCNT_SCREENBASE_MASK) << 3;
+    u32 layoutBase = (gBgCntRegs[bg] & BGCNT_SCREENBASE_MASK) << 3;
     u16 *vramLayout = ({ (u16 *)(VRAM + (layoutBase)); }) + y * 32 + x;
 
     for (; text[i] != 0; i++) {

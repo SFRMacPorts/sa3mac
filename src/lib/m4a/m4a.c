@@ -6,6 +6,7 @@
 
 #if !PLATFORM_GBA
 #include "platform/shared/audio/cgb_audio.h"
+#include "platform/shared/mod_loader.h"
 #endif
 
 #if PLATFORM_GBA
@@ -107,6 +108,9 @@ void m4aSongNumStart(u16 n)
 {
     const struct MusicPlayer *mplayTable = gMPlayTable;
     const struct Song *songTable = gSongTable;
+#if !PLATFORM_GBA
+    n = ModAsset_ResolveSongId(n);
+#endif
     const struct Song *song = &songTable[n];
     const struct MusicPlayer *mplay = &mplayTable[song->ms];
 
@@ -117,6 +121,9 @@ void m4aSongNumStartOrChange(u16 n)
 {
     const struct MusicPlayer *mplayTable = gMPlayTable;
     const struct Song *songTable = gSongTable;
+#if !PLATFORM_GBA
+    n = ModAsset_ResolveSongId(n);
+#endif
     const struct Song *song = &songTable[n];
     const struct MusicPlayer *mplay = &mplayTable[song->ms];
 
@@ -133,6 +140,9 @@ void m4aSongNumStartOrContinue(u16 n)
 {
     const struct MusicPlayer *mplayTable = gMPlayTable;
     const struct Song *songTable = gSongTable;
+#if !PLATFORM_GBA
+    n = ModAsset_ResolveSongId(n);
+#endif
     const struct Song *song = &songTable[n];
     const struct MusicPlayer *mplay = &mplayTable[song->ms];
 

@@ -1,4 +1,7 @@
 #include "global.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 #include "core.h"
 #include "flags.h"
 #include "malloc_vram.h"
@@ -323,6 +326,10 @@ void CreateCharacterSelect(ECharSelectCreateIndex createIndex)
 {
     struct Task *t;
     CharacterSelect *cs;
+
+#if PORTABLE
+    VideoConfig_SetInGameplayStage(FALSE);
+#endif
 
     gDispCnt = DISPCNT_OBJ_ON | DISPCNT_BG0_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_1;
     t = TaskCreate(Task_CharacterSelectInit, sizeof(CharacterSelect), 0x100U, 0, TaskDestructor_CharacterSelect);

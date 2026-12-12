@@ -103,4 +103,10 @@ u16 EraseFlashSector_MX(u16 sectorNum);
 // agb_flash_1m
 u16 IdentifyFlash(void);
 
+#if PORTABLE
+u16 ProgramFlashSector_Portable(u16 sectorNum, void *src);
+u16 EraseFlashChip_Portable(void);
+u16 EraseFlashSector_Portable(u16 sectorNum);
+#endif
+
 #endif // GUARD_GBA_FLASH_INTERNAL_H

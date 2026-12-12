@@ -2,24 +2,13 @@
 
 #include "global.h"
 #include "core.h"
+#include "multi_sio_stuff.h"
 #include "game/shared/stage/camera.h"
 #include "game/shared/stage/player.h"
 #include "game/save.h"
 #include "game/screen_fade.h"
 #include "game/sa3/stage/stage.h"
 #include "constants/songs.h"
-
-// Multiplayer-related (used in IA item_box_mp.c)
-typedef struct {
-    /* 0x00 */ u8 filler0[0x4C];
-    /* 0x4C */ u8 unk4C;
-    /* 0x4D */ u8 unk4D;
-    /* 0x4E */ u8 filler4E[0x4];
-    /* 0x52 */ u16 unk52;
-    /* 0x54 */ u8 unk54;
-    /* 0x55 */ u8 unk55; // used to determine item type in MP itemboxes (15 + (unk55 & 0x1))
-    /* 0x56 */ u8 unk56;
-} Struct_03001060; /* size: ??? */
 
 u8 gUnknown_030010AC[4] = { 0 };
 u32 gUnknown_0300106C[4] = { 0 };
@@ -68,4 +57,4 @@ typedef struct Strc_03001BF0 {
 Strc_03001BF0 gUnknown_03001BF0 = {};
 PlayerSpriteInfo gUnknown_030010D0 = {};
 PlayerSpriteInfo gUnknown_0300110C = {};
-PlayerSpriteInfo gUnknown_03001B00 = {};
+PlayerSpriteInfo gUnknown_03001B00[4] = {};

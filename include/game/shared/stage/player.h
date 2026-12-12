@@ -147,6 +147,62 @@ typedef struct PlayerUnkC4 {
 } PlayerUnkC4;
 
 // TODO: Could these be the character flags in SA3?
+#if PORTABLE
+/*
+ * On 64-bit targets, keep union members explicitly padded so pointers
+ * (PlayerUnk148_C::tiles, PlayerUnk148_D::s) do not overlap scalar fields
+ * (PlayerUnk148_D::unk8/someAnim0, PlayerUnk148_B::unk8).
+ */
+typedef struct PlayerUnk148_A {
+    s16 unk0;
+    s16 unk2;
+    u8 unk4;
+    u8 unk5;
+    u8 unk6;
+    u8 unk7;
+    u8 *padTiles;
+    s16 unk8;
+    u8 unkA;
+    u8 unkB;
+    s16 unkC;
+} PlayerUnk148_A;
+typedef struct PlayerUnk148_B {
+    s16 unk0;
+    u8 unk2;
+    u8 unk3;
+    u8 unk4;
+    u8 unk5;
+    u8 unk6;
+    u8 unk7;
+    u8 *padTiles;
+    u8 unk8;
+    u8 unk9;
+    u8 unkA;
+    u8 unkB;
+    s16 unkC;
+} PlayerUnk148_B;
+typedef struct PlayerUnk148_C {
+    s16 unk0;
+    u8 unk2;
+    u8 unk3;
+    u8 pad4[4];
+    u8 *tiles;
+    u8 unk8;
+    u8 unk9;
+    u8 unkA;
+    u8 unkB;
+    s16 unkC;
+} PlayerUnk148_C;
+typedef struct PlayerUnk148_D {
+    u8 unk0[0x4];
+    u8 pad4[4];
+    u8 *tiles_alias;
+    u16 unk8;
+    s16 someAnim0;
+    u16 padC;
+    Sprite s;
+} PlayerUnk148_D;
+#else
 typedef struct PlayerUnk148_A {
     s16 unk0;
     s16 unk2;
@@ -190,6 +246,7 @@ typedef struct PlayerUnk148_D {
     s16 someAnim0;
     Sprite s;
 } PlayerUnk148_D;
+#endif
 typedef union PlayerUnk148 {
     PlayerUnk148_A a;
     PlayerUnk148_B b;

@@ -1,4 +1,7 @@
 #include "global.h"
+#if PORTABLE
+#include "platform/shared/video_config.h"
+#endif
 #include "core.h"
 #include "color.h"
 #include "trig.h"
@@ -252,12 +255,32 @@ const u16 gUnknown_080D1CE4[NUM_LANGUAGES][3][3] = {
 extern u8 gUnknown_080CE438[][2];
 extern u8 gUnknown_080CE4B2[][2];
 
+static void TaskDestructor_220_sub_8053128(struct Task *t)
+{
+    Strc_220_sub_8053128 *strc = TASK_DATA(t);
+    if (strc->data15C != NULL) {
+        EwramFree(strc->data15C);
+        strc->data15C = NULL;
+    }
+    if (strc->data160 != NULL) {
+        EwramFree(strc->data160);
+        strc->data160 = NULL;
+    }
+    gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
+#if PORTABLE
+    VideoConfig_SetForceNativeViewport(FALSE);
+#endif
+}
+
 void sub_8053128(s16 character1, s16 character2)
 {
     Strc_220_sub_8053128 *strc220;
     ScreenFade *fade;
 
-    strc220 = TASK_DATA(TaskCreate(Task_220_8053904, sizeof(Strc_220_sub_8053128), 0x100U, 0U, NULL));
+#if PORTABLE
+    VideoConfig_SetForceNativeViewport(TRUE);
+#endif
+    strc220 = TASK_DATA(TaskCreate(Task_220_8053904, sizeof(Strc_220_sub_8053128), 0x100U, 0U, TaskDestructor_220_sub_8053128));
 
     if (character1 == CREAM) {
         strc220->cheeseSpriteIndex = CSI_PLAYER_IS_CREAM;
@@ -484,7 +507,11 @@ void sub_805365C(Strc_220_sub_8053128 *strc220)
     void *temp_r0;
     void *var_r4;
     DmaIoData sp00 = { 0x100, 0, 0, 0x100, 0, 0, 0, 0 };
+#if PORTABLE
+    const s32 countA = MAX_DISPLAY_HEIGHT;
+#else
     const s32 countA = DISPLAY_HEIGHT;
+#endif
     const s32 countB = 256;
 
     strc220->data15C = EwramMalloc(countA * sizeof(sp00));

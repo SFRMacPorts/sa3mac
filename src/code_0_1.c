@@ -83,6 +83,20 @@ void WarpToMap(s16 level, s16 warpId)
     stageData->warpId = warpId;
     stageData->difficulty = LOADED_SAVE->difficulty;
     stageData->language = LOADED_SAVE->language;
+#if PORTABLE
+    if (CURRENT_GAME_MODE != GAME_MODE_DEMO && CURRENT_GAME_MODE != GAME_MODE_CREDITS_DEMO) {
+        ButtonConfig *bc = &LOADED_SAVE->buttonConfig;
+        if ((u16)(bc->jump | bc->attack | bc->trick) != (A_BUTTON | B_BUTTON | R_BUTTON)
+            || (bc->jump != A_BUTTON && bc->jump != B_BUTTON && bc->jump != R_BUTTON)
+            || (bc->attack != A_BUTTON && bc->attack != B_BUTTON && bc->attack != R_BUTTON)
+            || (bc->trick != A_BUTTON && bc->trick != B_BUTTON && bc->trick != R_BUTTON)) {
+            bc->jump = A_BUTTON;
+            bc->attack = B_BUTTON;
+            bc->trick = R_BUTTON;
+        }
+        stageData->buttonConfig = *bc;
+    }
+#endif
     if ((gStageData.zone < 7) && ((gStageData.act == 1 || gStageData.act == 2) || (gStageData.act == 8) || (gStageData.act == 9))) {
         stageData->unk2 = 1;
     } else {

@@ -22,6 +22,10 @@
 #include "constants/move_states.h"
 #include "constants/songs.h"
 #include "constants/zones.h"
+#if PORTABLE
+#include "platform/shared/controls_bridge.h"
+#include "platform/shared/video_config.h"
+#endif
 
 typedef struct GameOver {
     /* 0x00 */ u16 unk0;
@@ -1002,6 +1006,18 @@ void Task_38_8003620(void)
     gCurTask->main = Task_800368C;
 }
 
+#if PORTABLE
+static void DisplayPauseSprite(Sprite *s)
+{
+    Platform_BeginHudPass();
+    s->x = DISPLAY_CENTER_X;
+    s->y = DISPLAY_CENTER_Y;
+    UpdateSpriteAnimation(s);
+    DisplaySprite(s);
+    Platform_EndHudPass();
+}
+#endif
+
 void Task_800368C(void)
 {
     Player *temp_r4_2;
@@ -1020,6 +1036,23 @@ void Task_800368C(void)
     temp_r4 = TASK_DATA(gCurTask);
     s = &temp_r4->s;
     var_r6 = 0;
+#if PORTABLE
+    OverlayMenu_SetPauseMenuActive(TRUE);
+    if (OverlayMenu_IsPauseConfigOpen()) {
+        if (OverlayMenu_ConsumePauseConfigExitRequest()) {
+            temp_r4->input = 0;
+            m4aSongNumStart(SE_SELECT);
+        }
+        DisplayPauseSprite(s);
+        return;
+    }
+    if (!GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) && (SELECT_BUTTON & gPressedKeys)) {
+        m4aSongNumStart(SE_SELECT);
+        OverlayMenu_OnPauseConfigEnter();
+        DisplayPauseSprite(s);
+        return;
+    }
+#endif
     if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) {
         sub_8026720();
         temp_r1_2 = sub_80264F0();
@@ -1158,8 +1191,12 @@ void Task_800368C(void)
         }
     } else {
     block_51:
+#if PORTABLE
+        DisplayPauseSprite(s);
+#else
         UpdateSpriteAnimation(s);
         DisplaySprite(s);
+#endif
     }
 }
 
@@ -1339,6 +1376,10 @@ void TaskDestructor_8003D68(struct Task *t)
 #else
     GameOver38 *strc = TASK_DATA(t);
 #endif
+#if PORTABLE
+    OverlayMenu_SetPauseMenuActive(FALSE);
+    OverlayMenu_OnPauseConfigExit();
+#endif
     VramFree(strc->s.tiles);
 }
 
@@ -1416,7 +1457,11 @@ void sub_8003E44(s16 level)
     } else {
         vramBase = OBJ_VRAM0 + 0x2700;
     }
+#if PORTABLE
+    gVramHeapMaxTileSlots = GET_TILE_NUM_FROM_BASE(vramBase, OBJ_VRAM0 + OBJ_VRAM_EXT_SIZE);
+#else
     gVramHeapMaxTileSlots = GET_TILE_NUM_FROM_BASE(vramBase, OBJ_VRAM0 + 0x8000);
+#endif
     gVramHeapStartAddr = vramBase;
 }
 

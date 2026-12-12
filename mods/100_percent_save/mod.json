@@ -1,0 +1,9 @@
+{
+  "id": "100_percent_save",
+  "name": "100% Save",
+  "version": "1.0.0",
+  "author": "sa3mac",
+  "api_version": 1,
+  "description": "Generates a 100% completed save file.",
+  "patches_file": "patches.json"
+}
