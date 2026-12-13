@@ -1,0 +1,9 @@
+{
+  "id": "audiostream.main",
+  "name": "Streamed Music Test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Fixture of the AUDIOSTREAM check: stream cues with loop points, sa3.audio.music and speed_up (the sound files are generated when the check runs, and the mod is loaded as a .zip).",
+  "api_version": 2,
+  "entry": "main.lua"
+}

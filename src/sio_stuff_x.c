@@ -25,6 +25,7 @@
 #include "constants/animations.h"
 #include "constants/songs.h"
 #include "constants/zones.h"
+#include "platform/shared/mod_sprites.h"
 
 typedef struct {
     u8 unk0;
@@ -293,13 +294,8 @@ void sub_8026254(Player *p)
                 gUnknown_03001CC0[i][2] = gUnknown_03001CC0[i + 1][2];
                 gUnknown_03001CC0[i][3] = gUnknown_03001CC0[i + 1][3];
                 gUnknown_03001CC0[i][4] = gUnknown_03001CC0[i + 1][4];
-#ifndef NON_MATCHING
-                gUnknown_03001CC0[i][5] = gUnknown_03001CC0[i + 1][5];
-                gUnknown_03001CC0[i][6] = gUnknown_03001CC0[i + 1][6];
-#else
                 gUnknown_03001CC0[i + 1][0] = gUnknown_03001CC0[i + 2][0];
                 gUnknown_03001CC0[i + 1][1] = gUnknown_03001CC0[i + 2][1];
-#endif
             }
             gUnknown_03001CC0[7][2] = 0xFF;
             return;
@@ -332,201 +328,6 @@ void sub_8026478(void)
 
 s32 sub_80264F0(void)
 {
-#ifndef NON_MATCHING // TODO: Fake-match
-    Player *p = &gPlayers[gStageData.playerIndex];
-    s16 i;
-    register StageData *taskBase asm("r0");
-    s32 chk;
-    u16 *lt;
-    StageData *sd7;
-
-    chk = sub_802610C() << 16;
-    asm("" : "+r"(chk));
-    {
-        register StageData *sd_init asm("r3") = &gStageData;
-        asm("" : "+r"(sd_init));
-        if (chk != 0) {
-            sub_802613C();
-            return -1;
-        }
-        i = 0;
-        lt = &sd_init->levelTimer;
-        asm("" : "+r"(lt));
-        sd7 = sd_init;
-        asm("" : "+r"(sd7));
-    }
-    do {
-        Player *pl = &gPlayers[i];
-        if ((((u8 *)pl)[0x2B] & 0x1C) == 0xC) {
-            union MultiSioData *recv = &gMultiSioRecv[i];
-            register StageData *sd3 asm("r3");
-            s32 cmd = recv->pat0.unk0;
-
-            if (cmd == 0x68E0) {
-                goto case_68E0;
-            }
-            if (cmd > 0x68E0) {
-                goto gt_68E0;
-            }
-            if (cmd > 0x6802) {
-                goto gt_6802;
-            }
-            {
-                register s32 c_01 asm("r0");
-                c_01 = 0x6801;
-                asm("" : "+r"(c_01));
-                if (cmd >= c_01) {
-                    return 1;
-                }
-            }
-            if (cmd == 6) {
-                goto case_6;
-            }
-            sd3 = &gStageData;
-            asm("" : "+r"(sd3));
-            goto check_coop;
-
-gt_6802:
-            if (cmd == 0x68D0) {
-                goto case_68D0;
-            }
-            if (cmd == 0x68D1) {
-                goto case_68D1;
-            }
-            sd3 = &gStageData;
-            asm("" : "+r"(sd3));
-            goto check_coop;
-
-gt_68E0:
-            if (cmd == 0x68FC) {
-                goto case_68FC;
-            }
-            if (cmd > 0x68FC) {
-                goto gt_68FC;
-            }
-            if (cmd == 0x68E8) {
-                goto case_68E8;
-            }
-            if (cmd == 0x68FA) {
-                goto case_68FA;
-            }
-            sd3 = &gStageData;
-            asm("" : "+r"(sd3));
-            goto check_coop;
-
-gt_68FC:
-            if (cmd == 0x68FE) {
-                goto case_68FE;
-            }
-            if (cmd == 0x68FF) {
-                return 1;
-            }
-            sd3 = &gStageData;
-            asm("" : "+r"(sd3));
-            goto check_coop;
-
-case_68FC:
-            sub_8004D30();
-            return 1;
-
-case_68E0:
-            {
-                register u32 unk4 asm("r1");
-                {
-                    register StageData *s0 asm("r0") = &gStageData;
-                    asm("" : "+r"(s0));
-                    unk4 = s0->unk4;
-                    asm("" : "+r"(unk4));
-                    sd3 = s0;
-                    asm("" : "+r"(sd3));
-                }
-                if (unk4 <= 1) {
-                    return 0;
-                }
-                if (unk4 <= 4) {
-                    sd3->unk4 = 5;
-                    if (sd3->gameMode == GAME_MODE_MP_MULTI_PACK) {
-                        sd3->unk5 = recv->pat4.unk12;
-                        *lt = recv->patU.levelTimer;
-                        taskBase = sd3;
-                        goto set_task90;
-                    } else {
-                        *lt = recv->patU.levelTimer;
-                        p->qSpeedGround = 0;
-                        if (sd3->act == 7) {
-                            Player_800613C(p);
-                        } else {
-                            Player_8005DAC(p);
-                        }
-                    }
-                    return 1;
-                }
-                if (unk4 == 5) {
-                    *lt = recv->patU.levelTimer;
-                }
-                goto check_coop;
-            }
-
-case_6:
-            if (sd7->unk4 <= 1) {
-                return 0;
-            }
-            return 1;
-
-case_68E8:
-            sd7->unk5 = recv->pat4.unk12;
-            taskBase = sd7;
-set_task90:
-            taskBase->task90->main = Task_800303C;
-            return 1;
-
-case_68D0:
-            if (gStageData.unk4 == 3) {
-                if (gStageData.unkB9 == 0) {
-                    gStageData.unkB9 = recv->pat4.unk10;
-                    sub_800341C();
-                } else {
-                    if (gStageData.unkB9 > recv->pat4.unk10 && recv->pat4.unk10 != 0) {
-                        gStageData.unkB9 = recv->pat4.unk10;
-                    }
-                }
-            }
-case_68D1:
-            {
-                u8 unk12 = recv->pat4.unk12;
-                sd3 = &gStageData;
-                asm("" : "+r"(sd3));
-                if (unk12 == 0xFF) {
-                    *lt = recv->pat4.unk13 | (recv->raw[0x14] << 8);
-                }
-            }
-            goto check_coop;
-
-case_68FE:
-            if (sd7->unk4 != 7) {
-                sub_8002414();
-                SetPlayerCallback(p, Player_800DF9C);
-            }
-            return 1;
-
-case_68FA:
-            if ((u8)(gStageData.unk4 - 3) <= 1) {
-                p->qSpeedGround = 0;
-                gStageData.unk4 = 8;
-                p->moveState &= ~0x10000000;
-                SetPlayerCallback(p, Player_800EB4C);
-            }
-            return 1;
-
-check_coop:
-            if (sd3->gameMode == GAME_MODE_MP_STORY_COOP && (recv->pat3.unk8 & 0x100)) {
-                return 1;
-            }
-        }
-    } while (++i <= 3);
-
-    return 0;
-#else
     Player *p = &gPlayers[gStageData.playerIndex];
     s16 i;
     StageData *taskBase;
@@ -630,7 +431,6 @@ set_task90:
     } while (++i <= 3);
 
     return 0;
-#endif
 }
 
 void sub_8026720(void)
@@ -702,10 +502,6 @@ u16 sub_80268B8(u16 arg0)
         s32 speed;
 
         if (idx == 0 && gStageData.playerIndex != 0) {
-#ifndef NON_MATCHING
-            // TODO: Fake-match
-            asm("" ::: "r3");
-#endif
             gStageData.timer = (u16)recv->pat4.x;
         }
         dx = (recv->pat1.unk4 << 8) - p->qWorldX;
@@ -783,415 +579,14 @@ void sub_8026AB8(void *arg0)
             gUnknown_03001CC0[i][2] = src[0];
             gUnknown_03001CC0[i][3] = src[1];
             gUnknown_03001CC0[i][4] = src[2];
-#ifndef NON_MATCHING
-            gUnknown_03001CC0[i][5] = src[3];
-            gUnknown_03001CC0[i][6] = src[4];
-#else
             gUnknown_03001CC0[i + 1][0] = src[3];
             gUnknown_03001CC0[i + 1][1] = src[4];
-#endif
             return;
         }
     } while (++i <= 7);
 }
 
 // TODO: Fake-match
-#ifndef NON_MATCHING
-typedef struct {
-    u8 pad[0x2C];
-    u8 b0 : 3;
-    u8 b3 : 3;
-    u8 b6 : 2;
-} Player2C;
-
-void sub_8026B10(s16 arg0)
-{
-    union {
-        u8 raw[5];
-        Cmd5_80274F4 cmd5;
-    } sp0;
-    u16 idx = arg0;
-    union MultiSioData *recv = &gMultiSioRecv[(s16)idx];
-    Player *p = &gPlayers[(s16)idx];
-    u32 unk12 = recv->pat4.unk12;
-    u32 bits67;
-    u32 cmd;
-    u32 bits02;
-    u8 subcmd;
-
-    if ((u8)unk12 == 0xFF) {
-        return;
-    }
-
-    bits67 = (u8)unk12 >> 6;
-    asm("" ::: "r3");
-    cmd = unk12 & 0x38;
-    bits02 = unk12 & 7;
-    subcmd = recv->pat4.unk13;
-    if (bits67 == ((Player2C *)p)->b3) {
-        return;
-    }
-
-    switch (cmd) {
-        case 0:
-            return;
-        case 0x8: {
-            u8 *ptr = &recv->pat4.unk12;
-            {
-                u32 b1 = ptr[1];
-                sub_802AE64(p, (s16)((ptr[2] << 8) | b1));
-            }
-            {
-                if (p->charFlags.partnerIndex == gStageData.playerIndex) {
-                    Player *partnerP = &gPlayers[p->charFlags.partnerIndex];
-                    partnerP->framesInvulnerable += 0x3C;
-                    if ((s16)partnerP->framesInvulnerable > 0x78) {
-                        partnerP->framesInvulnerable = 0x78;
-                    }
-                }
-            }
-        } break;
-        case 0x18: {
-            u8 *ptr = &recv->pat4.unk12;
-            EntitiesManagerData *mgr = TASK_DATA(gStageData.taskEntitiesManager);
-            u32 b1 = ptr[1];
-            u32 b2 = (ptr[2] << 8) | b1;
-            u32 b3 = (ptr[3] << 16) | b2;
-            s32 offset = (ptr[4] << 24) | b3;
-            mgr->unk4[offset] = -3;
-        } break;
-        case 0x20: {
-            u8 *ptr = &recv->pat4.unk12;
-            EntitiesManagerData *mgr = TASK_DATA(gStageData.taskEntitiesManager);
-            if (gStageData.act == 9) {
-                u32 b1 = ptr[1];
-                u32 b2 = (ptr[2] << 8) | b1;
-                u32 b3 = (ptr[3] << 16) | b2;
-                s32 offset = (ptr[4] << 24) | b3;
-                if (mgr->unk8[offset] != -2) {
-                    gUnknown_03001D00++;
-                    m4aSongNumStart(SE_POOF);
-                }
-            }
-            {
-                u32 b1 = ptr[1];
-                u32 b2 = (ptr[2] << 8) | b1;
-                u32 b3 = (ptr[3] << 16) | b2;
-                s32 offset = (ptr[4] << 24) | b3;
-                mgr->unk8[offset] = idx - 6;
-            }
-        } break;
-        case 0x10: {
-            u8 *ptr = &recv->pat4.unk12;
-            Player *partnerP = &gPlayers[p->charFlags.partnerIndex];
-            if (&gPlayers[gStageData.playerIndex] == partnerP) {
-                gStageData.unk21 = bits02;
-                gStageData.unk24 = gStageData.levelTimer;
-                {
-                    u32 b1 = ptr[1];
-                    gStageData.respawnX = (ptr[2] << 8) | b1;
-                }
-                {
-                    u32 b1 = ptr[3];
-                    gStageData.respawnY = (ptr[4] << 8) | b1;
-                }
-            }
-        } break;
-        case 0x30: {
-            u8 *ptr = &recv->pat4.unk12;
-            Player *partnerP = &gPlayers[p->charFlags.partnerIndex];
-            s32 camX;
-            s32 camY;
-            u32 ms;
-            gCamera.x = (camX = ({
-                             u32 _x1 = ptr[1];
-                             (ptr[2] << 8) | _x1;
-                         }));
-            gCamera.sa2__unk10 = camX;
-            {
-                u32 _y1 = ptr[3];
-                camY = (ptr[4] << 8) | _y1;
-            }
-            gCamera.y = camY;
-            gCamera.sa2__unk14 = camY;
-            partnerP->qWorldX = (({
-                                     u32 _a = ptr[1];
-                                     (ptr[2] << 8) | _a;
-                                 })
-                                 + 0x78)
-                << 8;
-            partnerP->qWorldY = ((({
-                                      u32 _b = ptr[3];
-                                      (ptr[4] << 8) | _b;
-                                  })
-                                  - partnerP->spriteOffsetY)
-                                 + 0x50)
-                << 8;
-            ms = partnerP->moveState & ~0x10000;
-            partnerP->moveState = ms;
-            if ((ms & 0x100) == 0) {
-                partnerP->layer = p->layer;
-                partnerP->qSpeedAirX = 0x400;
-                partnerP->qSpeedGround = 0x400;
-                partnerP->moveState &= ~0x10000020;
-                ms = partnerP->moveState;
-                partnerP->sprColliding = NULL;
-                if (ms & 0x800000) {
-                    sub_8016F28(partnerP);
-                }
-                if (!(partnerP->moveState & 0x01000000)) {
-                    Player_8005380(partnerP);
-                }
-            }
-            gStageData.unkB7 = 2;
-        } break;
-        case 0x28: {
-            u8 *ptr = &recv->pat4.unk12;
-            if (idx == 0 || gStageData.playerIndex == 0) {
-                {
-                    u32 a = ptr[1];
-                    u16 x = (ptr[2] << 8) | a;
-                    u32 b = ptr[3];
-                    sub_802790C(x, (ptr[4] << 8) | b);
-                }
-                if (gStageData.playerIndex == 0) {
-                    u32 _v1 = ptr[1];
-                    u16 v1 = (ptr[2] << 8) | _v1;
-                    u8 b3 = ptr[3];
-                    u8 b4 = ptr[4];
-                    gStageData.unk8F = 1;
-                    sp0.cmd5.unk0 = 0x28;
-                    sp0.cmd5.unk1 = v1;
-                    sp0.raw[3] = b3;
-                    sp0.raw[4] = b4;
-                    sub_8026AB8(&sp0.cmd5);
-                }
-            }
-        } break;
-        case 0x38:
-            switch (subcmd - 1) {
-                case 0: {
-                    u8 *ptr = &recv->pat4.unk12;
-                    Player *partnerP = &gPlayers[p->charFlags.partnerIndex];
-                    PlayerCallback cb;
-                    gStageData.unkC = ptr[2];
-                    gStageData.nextMapIndex = ptr[3];
-                    partnerP->moveState &= ~0x10000000;
-                    if (ptr[3] == 1) {
-                        gStageData.zone = ptr[4];
-                        cb = Player_800AE14;
-                    } else {
-                        cb = Player_800AD24;
-                    }
-                    SetPlayerCallback(partnerP, cb);
-                    SetPlayerCallback(p, cb);
-                } break;
-                case 31: {
-                    u8 *ptr = &recv->pat4.unk12;
-                    if (gStageData.warpId != ptr[2] || gStageData.currentLevel != ptr[3]
-                        || gStageData.zone != ptr[4]) {
-                        gStageData.warpId = ptr[2];
-                        gStageData.currentLevel = ptr[3];
-                        gStageData.zone = ptr[4];
-                        sub_8003D2C();
-                        WarpToMap(gStageData.currentLevel, gStageData.warpId);
-                    }
-                } break;
-                case 4:
-                    gStageData.unkB6 = 1;
-                    break;
-                case 2: {
-                    Player *partnerP = &gPlayers[p->charFlags.partnerIndex];
-                    if (!(partnerP->moveState & 0x100)) {
-                        Player_8009518(partnerP);
-                    }
-                } break;
-                case 6: {
-                    u8 *ptr = &recv->pat4.unk12;
-                    s16 i;
-                    if ((ptr[2] >> gStageData.playerIndex) & 1) {
-                        gStageData.rings += ptr[3];
-                    }
-                    i = 0;
-                    asm("" ::: "r0", "r1", "r2");
-                    do {
-                        if ((ptr[2] >> (i & 1)) & 1) {
-                            sub_8017A58(&gPlayers[i]);
-                        }
-                    } while (++i <= 3);
-                } break;
-                case 7: {
-                    u8 *ptr = &recv->pat4.unk12;
-                    s16 i = 0;
-                    asm("" ::: "r0", "r1", "r2");
-                    do {
-                        if ((ptr[2] >> i) & 1) {
-                            Player *pl = &gPlayers[i];
-                            pl->timerSlowItem = 0x258;
-                            pl->timerSpeedup = 0;
-                            pl->unk62 = 0;
-                            sub_80179BC(pl);
-                        }
-                    } while (++i <= 3);
-                } break;
-                case 8: {
-                    u8 *ptr = &recv->pat4.unk12;
-                    s16 i = 0;
-                    asm("" ::: "r0", "r1");
-                    do {
-                        if ((ptr[2] >> i) & 1) {
-                            Player *pl = &gPlayers[i];
-                            pl->timerSpeedup = 0x4B0;
-                            pl->timerSlowItem = 0;
-                            pl->unk62 = 0;
-                        }
-                    } while (++i <= 3);
-                } break;
-                case 9: {
-                    u8 *ptr = &recv->pat4.unk12;
-                    s16 i = 0;
-                    asm("" ::: "r0", "r1", "r2");
-                    do {
-                        if ((ptr[2] >> i) & 1) {
-                            Player *pl = &gPlayers[i];
-                            pl->unk62 = 0x258;
-                            pl->timerSpeedup = 0;
-                            pl->timerSlowItem = 0;
-                            sub_80179BC(pl);
-                        }
-                    } while (++i <= 3);
-                } break;
-                case 34:
-                    gStageData.lives = recv->raw[0x15] - 1;
-                    AddLives(1);
-                    break;
-                case 33:
-                    gUnknown_03001060.unk8 = 0;
-                    gUnknown_03001060.unk9 = 0;
-                    /* fallthrough */
-                case 10: {
-                    register u8 *ptr asm("r2") = &recv->pat4.unk12;
-                    register StageData *sd10 asm("r8") = &gStageData;
-                    register u32 pIdx asm("r3") = sd10->playerIndex;
-                    register Player *gpl10 asm("r9");
-                    u32 selfOff;
-                    Player *self;
-                    register s32 flag asm("ip");
-                    s32 bitSelf;
-                    s32 bitHigh;
-                    u32 unk9;
-                    PlayerCallback cb;
-                    selfOff = pIdx * sizeof(Player);
-                    gpl10 = gPlayers;
-                    self = (Player *)(selfOff + (uintptr_t)gpl10);
-                    flag = 1;
-                    if ((gUnknown_03001060.unk8 >> pIdx) & 1) {
-                        flag = 0;
-                    }
-                    gUnknown_03001060.unk8 = (gUnknown_03001060.unk8 | (1 << pIdx)) | (bitSelf = 1 << (s16)idx);
-                    bitHigh = 1 << ((s16)idx + 4);
-                    gUnknown_03001060.unk9 &= ~(bitHigh | bitSelf);
-                    unk9 = gUnknown_03001060.unk9;
-                    if (ptr[2] != 0) {
-                        unk9 |= bitHigh;
-                    }
-                    gUnknown_03001060.unk9 = unk9;
-                    unk9 = gUnknown_03001060.unk9;
-                    if (ptr[3] != 0) {
-                        unk9 |= bitSelf;
-                    }
-                    gUnknown_03001060.unk9 = unk9;
-                    cb = self->callback;
-                    if (cb != Player_8008A8C && cb != Player_800ED80 && flag != 0) {
-                        sub_8026850();
-                        if (({
-                                s32 u9 = gUnknown_03001060.unk9;
-                                register StageData *sd2 asm("r2") = sd10;
-                                (u9 >> (sd2->playerIndex + 4)) & 1;
-                            })) {
-                            Player *partnerP;
-                            u32 partOff;
-                            register Player *gpl_tmp asm("r3");
-                            sub_800ED50(self);
-                            partOff = self->charFlags.partnerIndex * sizeof(Player);
-                            gpl_tmp = gpl10;
-                            asm("" : "+r"(gpl_tmp));
-                            partnerP = (Player *)(partOff + (uintptr_t)gpl_tmp);
-                            if ((((u8 *)partnerP)[0x2B] & 0x1C) == 8) {
-                                sub_800ED50(partnerP);
-                            }
-                        }
-                    }
-                } break;
-                case 32: {
-                    Player *self = &gPlayers[gStageData.playerIndex];
-                    if (self->callback == Player_800ED80) {
-                        Player *partnerP;
-                        Player_8008C1C(self);
-                        partnerP = &gPlayers[self->charFlags.partnerIndex];
-                        if ((((u8 *)partnerP)[0x2B] & 0x1C) == 8) {
-                            Player_8008C1C(partnerP);
-                        }
-                        sp0.raw[0] = 0x38;
-                        sp0.raw[1] = 0x21;
-                        sub_8026AB8(sp0.raw);
-                    }
-                } break;
-                case 11:
-                    sub_807A0E8(&recv->pat4.unk12, (s16)idx);
-                    break;
-                case 35:
-                    gStageData.lives = recv->raw[0x14];
-                    break;
-                case 36: {
-                    u8 *ptr = &recv->pat4.unk12;
-                    gStageData.levelTimer = ({
-                        u32 b2 = ptr[2];
-                        (ptr[3] << 8) | b2;
-                    });
-                } break;
-                case 5: {
-                    u8 *ptr = &recv->pat4.unk12;
-                    if (CURRENT_GAME_MODE == GAME_MODE_MP_MULTI_PACK) {
-                        if (gStageData.taskCheese != NULL) {
-                            Player *pl = &gPlayers[ptr[2]];
-                            if ((((u8 *)pl)[0x2A] & 0xF) != 1) {
-                                pl->unk54 = 0x258;
-                            }
-                            sub_801EBC0(0, pl);
-                        }
-                    } else if (CURRENT_GAME_MODE == GAME_MODE_MP_SINGLE_PACK && (idx == 0 || gStageData.playerIndex == 0)) {
-                        if (gStageData.playerIndex != 0 || gStageData.levelTimer != 0) {
-                            sub_80293E8(&gPlayers[ptr[2]]);
-                            gStageData.mpOpponentPlayerIndex = ptr[2];
-                        }
-                        if (gStageData.playerIndex == 0) {
-                            u8 ch = ptr[2];
-                            sp0.raw[0] = 0x38;
-                            sp0.raw[1] = 6;
-                            if (gStageData.levelTimer == 0) {
-                                sp0.raw[2] = gStageData.mpOpponentPlayerIndex;
-                            } else {
-                                sp0.raw[2] = ch;
-                                gStageData.mpOpponentPlayerIndex = ch;
-                            }
-                            sub_8026AB8(sp0.raw);
-                        }
-                    }
-                } break;
-            }
-            break;
-    }
-
-    {
-        Player *gpl = gPlayers;
-        Player *pl = &gpl[(s16)idx];
-        ((Player2C *)pl)->b3 = bits67;
-    }
-    asm("" :: "r"(idx));
-    asm("" :: "r"(idx));
-}
-#else
 void sub_8026B10(s16 arg0)
 {
     union {
@@ -1493,7 +888,6 @@ void sub_8026B10(s16 arg0)
         ((u8 *)pl)[0x2C] = (((u8 *)pl)[0x2C] & -0x39) | (bits67 * 8);
     }
 }
-#endif
 
 void sub_80274AC(u16 arg0, u16 arg1)
 {
@@ -1756,13 +1150,7 @@ void sub_8027908(void) { }
 
 void sub_802790C(u16 arg0, u16 arg1)
 {
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    register u32 base asm("r2") = (u32)gPlayers;
-    Player *p = (Player *)(arg1 * sizeof(Player) + base);
-#else
     Player *p = &gPlayers[arg1];
-#endif
     u16 x = arg0;
     p->unk69 = x;
     gStageData.unk8F = 1;
@@ -1780,11 +1168,7 @@ void sub_8027960(void)
 {
     s32 res;
     u8 lang;
-#if PLATFORM_GBA
-    u32 dataOffset;
-#else
     IwramData dataOffset;
-#endif
     Task_F4_Data *data;
     const void *src;
 
@@ -1873,11 +1257,7 @@ void Task_F4_8027ADC(void)
 
 void sa2__sub_8081604(void)
 {
-#if PLATFORM_GBA
-    u32 dataOffset = gCurTask->data;
-#else
     IwramData dataOffset = gCurTask->data;
-#endif
     Task_F4_Data *data = (Task_F4_Data *)TASK_PTR(dataOffset);
     u16 count = sa2__sub_8081D70();
     s8 clientBit;
@@ -1975,11 +1355,7 @@ void sub_8027D3C(void)
 
 void sa2__sub_8081A5C(void)
 {
-#if PLATFORM_GBA
-    u32 dataOffset = gCurTask->data;
-#else
     IwramData dataOffset = gCurTask->data;
-#endif
     Task_F4_Data *data = (Task_F4_Data *)TASK_PTR(dataOffset);
     u32 sp0 = 0;
     u32 *p;
@@ -2248,17 +1624,8 @@ void sub_8028338(void)
     u16 *unkF0 = &((Task_F4_Data *)TASK_PTR(dataOffset))->unkF0;
     Sprite *s;
     u16 idx;
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    s32 tmp = *unkF0 + 1;
-    s32 mask;
-    asm("" : "=r"(tmp) : "0"(tmp));
-    mask = ONE_CYCLE;
-    *unkF0 = tmp & mask;
-#else
     s32 mask = ONE_CYCLE;
     *unkF0 = (*unkF0 + 1) & mask;
-#endif
 
     idx = (*unkF0 * 8) & mask;
     s = &((Task_F4_Data *)TASK_PTR(dataOffset))->s8C;
@@ -2422,7 +1789,7 @@ void sub_8028688(void)
 void sub_8028708(void)
 {
     gTilemapsRef = gUnknown_080D1C0C;
-    gRefSpriteTables = &gSpriteTables;
+    gRefSpriteTables = ModSprite_GetTables();
     gMultiSioEnabled = TRUE;
     gFlags &= ~FLAGS_4000;
     m4aSoundVSyncOn();
@@ -2490,12 +1857,7 @@ void Task_80288F0(void)
     IwramData dataOffset = gCurTask->data;
     Task_80288F0_Data *data = (Task_80288F0_Data *)TASK_PTR(dataOffset);
     s32 res;
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    register union MultiSioData *send asm("r4");
-#else
     union MultiSioData *send;
-#endif
     union MultiSioData *recv;
     Struct_03001060 *unk3001060;
 
@@ -2512,11 +1874,7 @@ void Task_80288F0(void)
 
     send = &gMultiSioSend;
     send->pat0.unk0 = 0x6001;
-#ifndef NON_MATCHING
-    send->pat0.unk2 = *(vu8 *)&unk3001060->unk7;
-#else
     send->pat0.unk2 = unk3001060->unk7;
-#endif
     send->pat0.unk3 = gStageData.language;
     send->pat3_0.filler5[0]
         = (((Task_80288F0_Data *)TASK_PTR(dataOffset))->unk48C * 16)
@@ -2562,13 +1920,8 @@ void Task_8028AA4(void)
 {
     IwramData dataOffset = gCurTask->data;
     Task_80288F0_Data *data = (Task_80288F0_Data *)TASK_PTR(dataOffset);
-#ifndef NON_MATCHING // TODO: Fake-match
-    register u32 status asm("ip");
-    register union MultiSioData *send asm("r3");
-#else
     u32 status;
     union MultiSioData *send;
-#endif
 
     if (sub_802610C() < 0 || sub_8029368() != 0) {
         sub_802613C();
@@ -2582,11 +1935,7 @@ void Task_8028AA4(void)
     }
     send = &gMultiSioSend;
     send->pat0.unk0 = 0x6001;
-#ifndef NON_MATCHING // TODO: Fake-match
-    send->pat0.unk2 = *(vu8 *)&gUnknown_03001060.unk7;
-#else
     send->pat0.unk2 = gUnknown_03001060.unk7;
-#endif
     send->pat3_0.filler5[0]
         = (((Task_80288F0_Data *)TASK_PTR(dataOffset))->unk48C * 16)
         | ((Task_80288F0_Data *)TASK_PTR(dataOffset))->unk48B;
@@ -2595,24 +1944,9 @@ void Task_8028AA4(void)
     if (gStageData.playerIndex == 0) {
         u32 rnd = PseudoRandom32();
         u8 v0, v1, v2;
-#ifndef NON_MATCHING // TODO: Fake-match
-        register u32 m7 asm("r2") = 7;
-        ((Task_80288F0_Data *)TASK_PTR(dataOffset))->unk48B = rnd & m7;
-        {
-            u32 b = rnd >> 3;
-            register u32 one asm("r0") = 1;
-            b &= one;
-            ((Task_80288F0_Data *)TASK_PTR(dataOffset))->unk48C = b;
-        }
-        {
-            register u32 d asm("r3") = (rnd >> 6) & m7;
-            ((Task_80288F0_Data *)TASK_PTR(dataOffset))->unk48D = d;
-        }
-#else
         ((Task_80288F0_Data *)TASK_PTR(dataOffset))->unk48B = rnd & 7;
         ((Task_80288F0_Data *)TASK_PTR(dataOffset))->unk48C = (rnd >> 3) & 1;
         ((Task_80288F0_Data *)TASK_PTR(dataOffset))->unk48D = (rnd >> 6) & 7;
-#endif
         v0 = (rnd >> 9) & 3;
         ((Task_80288F0_Data *)TASK_PTR(dataOffset))->unk48E[0] = v0;
         v1 = (v0 + 1) & 3;
@@ -2630,11 +1964,7 @@ void Task_8028AA4(void)
                     sub_8029324();
                 }
             } else {
-#ifndef NON_MATCHING // TODO: Fake-match
-                register union MultiSioData *recv asm("r3") = &gMultiSioRecv[0];
-#else
                 union MultiSioData *recv = &gMultiSioRecv[0];
-#endif
                 if (recv->pat0.unk0 == 0x6002) {
                     data->unk48C = recv->pat5.filler3[0];
                     data->unk48B = recv->pat3_0.filler5[0];
@@ -2665,15 +1995,8 @@ void sub_8028C94(void)
     Task_80288F0_Data *data = (Task_80288F0_Data *)TASK_PTR(dataOffset);
     u8 mask = 0;
     u8 i;
-#ifndef NON_MATCHING // TODO: Fake-match
-    register union MultiSioData *send asm("r3");
-    register u32 cmd asm("r1");
-
-    asm("" ::: "r5", "r6");
-#else
     union MultiSioData *send;
     u32 cmd;
-#endif
 
     if (sub_802610C() < 0 || sub_8029368() != 0) {
         sub_802613C();
@@ -2696,12 +2019,7 @@ void sub_8028C94(void)
 
     for (i = 0; i < MULTI_SIO_PLAYERS_MAX; i++) {
         if (GetBit(gUnknown_03001060.unk7, i)) {
-#ifndef NON_MATCHING // TODO: Fake-match
-            register u32 off asm("r0") = i * sizeof(union MultiSioData);
-            register union MultiSioData *recv asm("r3") = (union MultiSioData *)((u8 *)gMultiSioRecv + off);
-#else
             union MultiSioData *recv = &gMultiSioRecv[i];
-#endif
             if (recv->pat0.unk0 == cmd) {
                 mask |= (1 << i);
             }
@@ -2727,192 +2045,6 @@ void sub_8028C94(void)
 
 void sub_8028DEC(Task_80288F0_Data *data)
 {
-#ifndef NON_MATCHING // TODO: Fake-match
-    Sprite spr;
-    u16 anims[4];
-    register Background *bg40 asm("r6") = &data->bg40;
-    u8 *tiles;
-    s16 i;
-    Sprite *s;
-    s32 y;
-    register u32 c0 asm("r8");
-
-    asm("" : "+r"(bg40));
-
-    memcpy(anims, gUnknown_080CEF50, sizeof(anims));
-    gDispCnt = DISPCNT_OBJ_1D_MAP | DISPCNT_OBJ_ON;
-    gBgCntRegs[0] = 0x1E08;
-    gBgCntRegs[3] = 0x5C0F;
-
-    DmaFill32(3, 0, ({
-        {
-            register u32 c1 asm("r1") = 12;
-            c0 = c1;
-            asm("" : "+r"(c0));
-        }
-        {
-            register u32 s3 asm("r2") = 3;
-            register u32 sh asm("r1");
-            asm("" : "+r"(s3));
-            sh = s3 << 14;
-            (void *)(sh + 0x060004C0);
-        }
-    }), 0x20);
-    gBgSprites_Unknown1[3] = 0x26;
-    {
-        register u8 (*bgsp2)[4] asm("r4") = gBgSprites_Unknown2;
-        asm("" : "+r"(bgsp2));
-        bgsp2[3][0] = 0;
-        bgsp2[3][1] = 0;
-        bgsp2[3][2] = 0xFF;
-        bgsp2[3][3] = 0x40;
-
-        CpuFill32(0, &data->bg0, sizeof(data->bg0));
-        data->bg0.graphics.dest = (void *)BG_CHAR_ADDR(3);
-        data->bg0.layoutVram = (u16 *)BG_SCREEN_ADDR(28);
-        {
-            register u16 t4 asm("r3") = 4;
-            asm("" : "+r"(t4));
-            data->bg0.tilemapId = t4;
-        }
-        data->bg0.targetTilesX = 30;
-        data->bg0.targetTilesY = 25;
-        data->bg0.flags = 3;
-        DrawBackground(&data->bg0);
-
-        CpuFill32(0, bg40, sizeof(*bg40));
-        bg40->graphics.dest = (void *)BG_CHAR_ADDR(2);
-        bg40->layoutVram = (u16 *)BG_SCREEN_ADDR(30);
-        bg40->tilemapId = gStageData.language * 2 + 5;
-        bg40->targetTilesX = 18;
-        {
-            register u16 tmp4 asm("r1") = 4;
-            asm("" : "+r"(tmp4));
-            bg40->targetTilesY = tmp4;
-        }
-        bg40->flags = 0;
-        DrawBackground(bg40);
-
-        gBgScrollRegs[0][0] = -0x30;
-        gBgScrollRegs[0][1] = -0x40;
-
-        {
-            vu32 tmp = (vu32)(0);
-            {
-                vu32 *dmaRegs = (vu32 *)(REG_BASE + 0xd4);
-                dmaRegs[0] = (vu32)(&tmp);
-                {
-                    register u16 *bgcnt asm("r2") = gBgCntRegs;
-                    asm("" : "+r"(bgcnt));
-                    c0 &= *bgcnt;
-                    c0 <<= 12;
-                }
-                c0 += 0x06000480;
-                asm("" : "+r"(c0));
-                asm("mov r0, %0\n\tstr r0, [%1, #4]" :: "r"(c0), "l"(dmaRegs) : "r0");
-                dmaRegs[2] = (vu32)((u32)((DMA_ENABLE | DMA_START_NOW | DMA_32BIT | DMA_SRC_FIXED | DMA_DEST_INC) << 16 | (0x20 / (32 / 8))));
-                dmaRegs[2];
-            }
-        }
-        gBgSprites_Unknown1[0] = 0x24;
-        bgsp2[0][0] = 0;
-        bgsp2[0][1] = 0;
-        {
-            s32 m1 = -1;
-            asm("" : "+r"(m1));
-            bgsp2[0][2] = m1;
-        }
-        bgsp2[0][3] = 0x20;
-    }
-
-    tiles = (u8 *)OBJ_VRAM0;
-    for (i = 0; i < 4; i++, tiles += 0x800) {
-        s = (Sprite *)&data->s80[i];
-        s->tiles = tiles;
-        s->frameFlags = SPRITE_FLAG(PRIORITY, 1);
-        s->anim = anims[i];
-        s->variant = 0;
-        s->x = 120;
-        s->y = i * 40 + 20;
-        s->oamFlags = SPRITE_OAM_ORDER(10);
-        s->qAnimDelay = 0;
-        s->prevAnim = -1;
-        s->prevVariant = -1;
-        s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-        s->palId = i;
-        s->hitboxes[0].index = -1;
-        ((Sprite2 *)s)->hitboxes[1].index = -1;
-        UpdateSpriteAnimation(s);
-    }
-
-    CpuFill32(0, &spr, sizeof(spr));
-    spr.frameFlags = SPRITE_FLAG(PRIORITY, 1);
-    spr.tiles = tiles;
-    spr.prevAnim |= -1;
-    spr.prevVariant |= -1;
-    spr.animSpeed = SPRITE_ANIM_SPEED(1.0);
-    spr.hitboxes[0].index = -1;
-    s = &data->s140[0][0];
-    CpuCopy32(&spr, s, sizeof(spr));
-
-    s = &data->s140[0][1];
-    spr.frameFlags |= SPRITE_FLAG(18, 1) | SPRITE_FLAG(19, 1);
-    for (i = 1; i <= 20; i++, s++) {
-        CpuCopy32(&spr, s, sizeof(spr));
-    }
-
-    s = &data->s140[0][0];
-    for (i = 0; i < 4; i++, s++) {
-        u8 wins = gUnknown_03000970[i].unk1;
-        s32 divRes = Div(wins, 10);
-        u8 ones = wins - divRes * 10;
-        u8 tens = divRes;
-
-        s->anim = ANIM_PALETTE_1432;
-        s->variant = i;
-        s->x = 40;
-        y = i * 40 + 20;
-        s->y = y;
-        s++;
-
-        s->anim = ANIM_PALETTE_1432;
-        s->variant = tens + 11;
-        s->x = 170;
-        s->y = y;
-        s++;
-
-        s->anim = ANIM_PALETTE_1432;
-        s->variant = ones + 11;
-        s->x = 180;
-        s->y = y;
-        s++;
-
-        s->anim = ANIM_PALETTE_1432;
-        s->variant = 10;
-        s->x = 200;
-        s->y = y;
-        s++;
-
-        s->anim = ANIM_PALETTE_1432;
-        s->variant = (gStageData.language * 3) + 4 + ((data->unk492 >> (i * 2)) & 3);
-        s->x = 80;
-        s->y = y;
-    }
-
-    tiles += 0xB40;
-    s = &data->s460;
-    s->tiles = tiles;
-    s->anim = ANIM_PRESS_START;
-    s->variant = (gStageData.language != 0) ? 1 : 0;
-    s->frameFlags = SPRITE_FLAG(PRIORITY, 1);
-    s->x = 120;
-    s->y = 80;
-
-    s = &data->s140[0][0];
-    for (i = 0; i <= 20; i++, s++) {
-        UpdateSpriteAnimation(s);
-    }
-#else
     Sprite spr;
     u16 anims[4];
     Background *bg40 = &data->bg40;
@@ -3048,7 +2180,6 @@ void sub_8028DEC(Task_80288F0_Data *data)
     for (i = 0; i <= 20; i++, s++) {
         UpdateSpriteAnimation(s);
     }
-#endif
 }
 
 void sub_8029150(u8 arg0, u8 arg1, s16 arg2)
@@ -3140,13 +2271,8 @@ s16 sub_8029368(void)
 // TODO: Fake-match
 u8 sub_80293BC(void)
 {
-#ifndef NON_MATCHING
-    register StageData *stageData asm("r0") = &gStageData;
-    register u8 *ptrOpponentIndex asm("r1") = &stageData->mpOpponentPlayerIndex;
-#else
     StageData *stageData = &gStageData;
     u8 *ptrOpponentIndex = &stageData->mpOpponentPlayerIndex;
-#endif
     u8 opponentIndex = *ptrOpponentIndex;
     u8 result = 0xAA;
     if (opponentIndex != 0xFF) {

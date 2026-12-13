@@ -17,6 +17,7 @@
 #include "constants/animations.h"
 #include "constants/move_states.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_events.h"
 
 #define STRC_BC__ARR_SIZE 3
 
@@ -573,13 +574,8 @@ void Task_D8_8075324(void)
             boss->unk25 = 0;
             if (var_r2 != 0) {
                 // TODO: Fake-match!
-#ifndef NON_MATCHING
-                register s32 var_r0 asm("r0");
-                register s32 var_r1 asm("r1");
-#else
                 s32 var_r0;
                 s32 var_r1;
-#endif
                 var_r0 = boss->qUnk0;
                 var_r0 += boss->unk14;
                 var_r1 = p->qWorldX;
@@ -727,6 +723,7 @@ void Task_D8_8075674(void)
 
                 if (boss->lives != 0) {
                     boss->lives--;
+                    ModEvent_BossHit(boss->lives);
                 }
                 if (gStageData.difficulty == DIFFICULTY_NORMAL) {
                     if (boss->lives == 4) {
@@ -1461,11 +1458,7 @@ Task *sub_8076A54(EggGravity *boss)
     EggGravity100 *strc100 = TASK_DATA(t);
     Sprite *sprCC;
     s32 qX, qY;
-#ifndef NON_MATCHING
-    register Vec2_32 *pos asm("r2");
-#else
     Vec2_32 *pos;
-#endif
     u8 i;
 
     strc100->bossFC = boss;
@@ -1612,9 +1605,6 @@ void Task_100_8076B58(void)
 // (99.21%) https://decomp.me/scratch/CqvJ2
 void sub_8076DD4(EggGravity100 *strc100)
 {
-#ifndef NON_MATCHING // TODO: Fake-match
-    s32 _d0 = 0, _d1 = 0;
-#endif
     s32 sp0;
     s32 temp_r5_2;
     s32 var_r0;
@@ -1625,9 +1615,6 @@ void sub_8076DD4(EggGravity100 *strc100)
     u8 var_r2;
     u8 var_r3;
 
-#ifndef NON_MATCHING // TODO: Fake-match
-    asm(""); asm("");
-#endif
     for (var_r2 = 0; var_r2 < 21; var_r2++) {
         if (strc100->unk58[var_r2] != 0) {
             sp0 = var_r2;
@@ -1647,10 +1634,6 @@ void sub_8076DD4(EggGravity100 *strc100)
         var_r3 = 1;
         var_r5 = 0;
         while (var_r3 != 0) {
-#ifndef NON_MATCHING // TODO: Fake-match
-            asm("" :: "r"(var_r3));
-            asm("" :: "r"(var_r3));
-#endif
             if (strc100->unkC0 < 0) {
                 if (var_r5 < strc100->unk4[strc100->unkB5]) {
                     strc100->unk58[strc100->unkB5] += strc100->unkC0;
@@ -1710,11 +1693,7 @@ void sub_8076DD4(EggGravity100 *strc100)
 
     strc100->unkBC -= strc100->unk4[sp0];
     if (strc100->unkC0 < 0) {
-#ifndef NON_MATCHING
-        register s32 r3 asm("r3") = sp0;
-#else
         s32 r3 = sp0;
-#endif
         temp_r3 = 0x200 / r3;
         temp_r5_2 = (s32)(strc100->unk4[sp0] + ((u32)strc100->unk4[sp0] >> 0x1F)) >> 1;
         var_r6 = ABS(temp_r5_2);
@@ -1737,11 +1716,7 @@ void sub_8076DD4(EggGravity100 *strc100)
             var_r4 += temp_r3;
         }
     } else {
-#ifndef NON_MATCHING
-        register s32 r3 asm("r3") = sp0;
-#else
         s32 r3 = sp0;
-#endif
         temp_r3 = 0x200 / r3;
         temp_r5_2 = (s32)(strc100->unk4[sp0] + ((u32)strc100->unk4[sp0] >> 0x1F)) >> 1;
         var_r6 = ABS(temp_r5_2);
@@ -1869,269 +1844,6 @@ void sub_8077238(Task *task_EggGravity100, u8 arg1, s32 arg2, s32 arg3)
     strc100->unkB7 = var_r4;
 }
 
-#ifndef NON_MATCHING // TODO: Fake-match
-void sub_80772F0(EggGravity100 *strc100, u8 pid)
-{
-    s32 sp4;
-    s32 sp8;
-    s32 spC;
-    s32 sp10;
-    s32 sp14;
-    Player *temp_r4;
-    Sprite *temp_r0;
-    u32 temp_r3_2;
-    s32 var_r1;
-    s32 temp_r0_2;
-    s32 temp_r1_2;
-    s32 temp_r7;
-    s32 var_r0;
-    s32 var_r0_5;
-    s32 var_r0_6;
-    s32 var_r1_3;
-    s8 temp_r0_3;
-    s8 temp_r1_4;
-    s8 temp_r2_3;
-    s8 temp_r2_5;
-    register s32 temp_r5 asm("r5");
-    s8 var_r1_2;
-    s8 var_r1_5;
-    u32 temp_r0_4;
-    u32 temp_r0_5;
-    u32 temp_r1_3;
-    u32 temp_r2_2;
-    u32 var_r3;
-    s8 *var_r7;
-    u32 var_r0_4;
-
-    sp4 = pid;
-    temp_r0 = &strc100->sprCC;
-    asm("" :: "g"(temp_r0));
-    asm("" :: "g"(temp_r0));
-    temp_r4 = strc100->players[sp4];
-    spC = 0;
-    sp10 = 0;
-    temp_r7 = I(strc100->qUnkC4.x) - 0xA0;
-    temp_r1_2 = I(temp_r4->qWorldX);
-    {
-        register s32 c1 asm("r3") = 0xFFFFFCA0;
-        asm("" : "+r"(c1));
-        var_r0 = temp_r1_2 + c1;
-        if (var_r0 < 0) {
-            register s32 c2 asm("r2") = 0xFFFFFCAF;
-            asm("" : "+r"(c2));
-            var_r0 = temp_r1_2 + c2;
-        }
-    }
-    temp_r0_2 = var_r0 >> 4;
-    sp8 = (u8)temp_r0_2;
-    temp_r0_3 = (s8)temp_r0_2;
-    if ((s32)temp_r0_3 < 0) {
-        sp8 = 0;
-    } else if ((s32)temp_r0_3 > 0x14) {
-        sp8 = 0x14;
-    }
-    temp_r5 = (s8)sp8;
-    temp_r7 += temp_r5 * 0x10;
-    sp14 = (s32)(strc100->qUnkC4.y + strc100->unk4[temp_r5]) >> 8;
-    temp_r1_3 = temp_r4->moveState;
-    {
-        register u32 has20 asm("r0") = 0x20 & temp_r1_3;
-        asm volatile ("" : "+r"(has20));
-            if (has20 && (temp_r4->sprColliding == temp_r0) && (strc100->unkB4 == temp_r5)) {
-        {
-            register s32 var_r0_2 asm("r0");
-            if (temp_r1_3 & 0x10000) {
-                register s32 qy asm("r0") = temp_r4->qWorldY;
-                register s32 m400 asm("r3");
-                asm volatile ("" : "+r"(qy));
-                m400 = 0xFFFFFC00;
-                asm volatile ("" : "+r"(m400));
-                var_r0_2 = qy + m400;
-            } else {
-                register s32 qy asm("r0") = temp_r4->qWorldY;
-                register s32 p400 asm("r1");
-                asm volatile ("" : "+r"(qy));
-                p400 = 0x400;
-                asm volatile ("" : "+r"(p400));
-                var_r0_2 = qy + p400;
-            }
-            temp_r4->qWorldY = var_r0_2 - strc100->unkBC;
-        }
-    }
-    }
-    asm("" :: "g"(strc100->unk4));
-    {
-        register s32 off26 asm("r2") = 0x1A;
-        asm volatile ("ldrsh %0, [%1, %2]" : "=l"(var_r1) : "l"(temp_r4), "l"(off26));
-    }
-    if (var_r1 < 0) {
-        var_r1 = 0 - var_r1;
-    }
-    if (var_r1 > 0x300) {
-        register s32 one asm("r3") = 1;
-        asm("" : "+r"(one));
-        spC = one;
-    }
-    temp_r0_4 = sub_802C0D4(temp_r4);
-    if (temp_r0_4 == 0) {
-        temp_r0_5 = sub_8020950(temp_r0, temp_r7, sp14, temp_r4, (u8)temp_r0_4);
-        temp_r3_2 = temp_r0_5 & 0x10000;
-        if (temp_r3_2 != 0) {
-            if (temp_r4->moveState & 0x10000) {
-                temp_r4->qWorldY += Q((s8)temp_r0_5);
-            } else {
-                temp_r4->qWorldY += Q((s8)temp_r0_5);
-            }
-        } else if (0x20000 & temp_r0_5) {
-            {
-                register s32 qy asm("r1") = temp_r4->qWorldY;
-                register s32 neg256 asm("r7");
-                asm volatile ("" : "+r"(qy));
-                neg256 = (s32)0xFFFFFF00;
-                asm volatile ("" : "+r"(neg256));
-                temp_r4->qWorldY = (qy + neg256) - Q((s8)temp_r0_5);
-            }
-            temp_r4->qSpeedAirY = temp_r3_2;
-        }
-    }
-    {
-        register u8 *gd asm("r0") = (u8 *)&gStageData;
-        register s32 p4 asm("r1") = sp4;
-        asm volatile ("" : "+r"(gd));
-        asm volatile ("" : "+r"(p4));
-        if (p4 != gd[6]) {
-            return;
-        }
-    }
-    if (strc100->unkB6 != 0) {
-        if ((s8)strc100->unkB7 != 0) {
-            var_r3 = 0;
-            temp_r2_2 = temp_r4->moveState;
-            if ((0x20 & temp_r2_2) && (temp_r4->sprColliding == temp_r0)) {
-                if (strc100->bossFC->unk23 == 0) {
-                    var_r3 = (u32)(0 - (temp_r2_2 & 0x10000)) >> 0x1F;
-                } else if (!(temp_r2_2 & 0x10000)) {
-                    var_r3 = 1;
-                }
-                temp_r2_3 = (s8)strc100->unkB7;
-                temp_r1_4 = (s8)sp8;
-                if (((s32)(temp_r2_3 - 3) <= (s32)temp_r1_4) && ((s32)(temp_r2_3 + 3) >= (s32)temp_r1_4) && (var_r3 != 0)
-                    && (strc100->bossFC->lives != 0)) {
-                    SetPlayerCallback(temp_r4, Player_80068EC);
-                    temp_r4->qSpeedAirY = -0x400;
-                }
-            }
-        }
-    } else if ((temp_r4->moveState & 0x20) && (temp_r4->sprColliding == temp_r0)) {
-        sp10 = 1;
-    }
-    if (sp10 != 0) {
-        register s8 *pB4 asm("r0") = &strc100->unkB4;
-        register s32 b4 asm("r2") = *pB4;
-        register s32 idx asm("r1") = (s8)sp8;
-        asm volatile ("" : "+r"(b4), "+r"(idx) : "r"(pB4));
-        var_r7 = pB4;
-        if (b4 == idx) {
-            if ((b4 != 0) && (b4 != 0x14)) {
-                register s32 b4_off asm("r2") = b4 << 2;
-                s32 *base58 = strc100->unk58;
-                s32 *p58;
-                s32 *p4;
-                asm volatile ("" : "+r"(base58), "+r"(b4_off));
-                p58 = (s32 *)((u8 *)base58 + b4_off);
-                var_r0_5 = *p58;
-                if (var_r0_5 < 0) {
-                    var_r0_5 = 0 - var_r0_5;
-                }
-                if (var_r0_5 <= 0x80) {
-                    { s32 *u4 = strc100->unk4; p4 = (s32 *)((u8 *)u4 + b4_off); }
-                    var_r1_3 = ABS(*p4);
-                    if (var_r1_3 <= 0xE00) {
-                        if (*p4 != 0) {
-                            var_r0_6 = 0 - strc100->unkC0;
-                            *p58 = var_r0_6;
-                        } else if (temp_r4->moveState & 0x10000) {
-                            *p58 = -0x400;
-                            strc100->unkC0 = 0x80;
-                        } else {
-                            *p58 = 0x400;
-                            strc100->unkC0 = -0x80;
-                        }
-                    }
-                }
-            }
-        } else if (((b4 != -1) && (ABS(strc100->unk4[*var_r7]) <= 0xE00)) || (spC != 0)) {
-            if (((s8)sp8 != 0) && ((s8)sp8 != 0x14)) {
-                for (var_r1_5 = 0; var_r1_5 <= 20; var_r1_5++) {
-                    if (var_r1_5 != (s8)sp8) {
-                        strc100->unk58[var_r1_5] = 0;
-                    }
-                }
-                if (spC != 0) {
-                    goto L_gunk;
-                }
-                {
-                    s32 _v;
-                    {
-                        s32 *_p;
-                        s32 _off = ((s8)sp8) << 2;
-                        asm("mov r2, %1\n\tadd %0, r2, %2" : "=l"(_p) : "r"(strc100->unk4), "l"(_off) : "r2");
-                        _v = *_p;
-                    }
-                    if (ABS(_v) > 0xDFF) {
-                    L_gunk:;
-                        strc100->unk58[(s8)sp8] = gUnknown_080D5998[(s8)sp8] + 1;
-                    } else {
-                        strc100->unk58[(s8)sp8] = 0x400;
-                    }
-                }
-                strc100->unkB5 = sp8;
-                if (temp_r4->moveState & 0x10000) {
-                    strc100->unk58[(s8)sp8] = -strc100->unk58[(s8)sp8];
-                    strc100->unkC0 = 0x80;
-                } else {
-                    register s32 *pC0 asm("r3") = &strc100->unkC0;
-                    *pC0 = -0x80;
-                }
-            }
-        }
-        {
-            register u32 _r0 asm("r0");
-            asm("mov %0, sp\n\tldrb %0, [%0, #8]" : "=r"(_r0));
-            var_r0_4 = _r0;
-        }
-    } else {
-        {
-            s8 *pB4 = &strc100->unkB4;
-            register s32 b4 asm("r2") = *pB4;
-            register s32 m1 asm("r1") = -1;
-            asm volatile ("" : "+r"(b4), "+r"(m1));
-            var_r7 = pB4;
-            if (b4 != m1) {
-                s32 b4_2;
-                asm volatile ("mov %0, #0\n\tldrsb %0, [%1, %0]" : "=l"(b4_2) : "l"(var_r7));
-                if (strc100->unk4[b4_2] != 0) {
-            for (var_r1_2 = 0; var_r1_2 <= 20; var_r1_2++) {
-                if (var_r1_2 != strc100->unkB4) {
-                    strc100->unk58[var_r1_2] = 0;
-                }
-            }
-            if (strc100->unk58[*var_r7] == 0) {
-                if (temp_r4->moveState & 0x10000) {
-                    strc100->unk58[*var_r7] = -0x20;
-                } else {
-                    strc100->unk58[*var_r7] = +0x20;
-                }
-            }
-            }
-            }
-        }
-        var_r0_4 = 0xFF;
-    }
-    *var_r7 = var_r0_4;
-}
-
-#else
 void sub_80772F0(EggGravity100 *strc100, u8 pid)
 {
     s32 sp4;
@@ -2315,8 +2027,6 @@ void sub_80772F0(EggGravity100 *strc100, u8 pid)
     }
     *var_r7 = var_r0_4;
 }
-
-#endif
 
 void Task_D8_EggGravityInit(void)
 {
@@ -2607,102 +2317,6 @@ void sub_8077A3C(Something *arg0, s16 *arg1, s16 *arg2, u8 *vram, u8 *arg4)
 // (80.28%) https://decomp.me/scratch/DCy2M
 void Task_84_8077C08(void)
 {
-#ifndef NON_MATCHING // TODO: Fake-match
-
-    register s32 var_r4 asm("r4");
-    register s32 var_r5 asm("r5");
-    register s32 temp_r6 asm("r6") = 1;
-    u8 sp4;
-    u32 sp8;
-    u32 spC;
-    Sprite2 *sp10;
-    EggGravity84 *strc84;
-    u8 *pSp4;
-    register u8 *unk4 asm("r9");
-    register u32 *prng asm("sl");
-
-    asm("" : "+r"(temp_r6));
-    sp4 = temp_r6;
-    sp8 = 0;
-    asm("" : "+m"(sp8));
-    strc84 = TASK_DATA(gCurTask);
-    if (strc84->unk20 != NULL) {
-        Sprite2 *sp = sub_807A3D8(&strc84->unk20, 1U, 0x4C0U, 0U, &sp4)->spr14;
-        var_r4 = sp->x;
-        {
-            register s32 y0 asm("r0") = sp->y;
-            asm("" : "+r"(y0));
-            var_r5 = y0 + 32;
-        }
-    } else {
-        var_r4 = (*(s32 *)strc84->unk8);
-        var_r5 = (*(s32 *)strc84->unkC);
-        var_r4 >>= 8;
-        var_r5 >>= 8;
-    }
-    sp4 = 0;
-    sp10 = &strc84->spr54;
-    {
-        register u32 r1 asm("r1") = 4;
-        asm("" : "+r"(r1));
-        unk4 = (u8 *)(r1 + (u32)strc84);
-    }
-    pSp4 = &sp4;
-    asm("" : "=m"(spC));
-    asm("mov r2, sp\n\tstrh %0, [r2, #12]" :: "r"(var_r4) : "r2", "memory");
-    {
-        register u32 *g asm("r0") = &gPseudoRandom;
-        asm("" : "+r"(g));
-        prng = g;
-    }
-    asm("" :: "r"(prng), "r"(pSp4), "r"(unk4));
-s_set:
-    {
-        register Sprite2 *s asm("r4") = sp10;
-        goto loop_cond;
-    loop_body:
-        asm("" :: "r"(pSp4), "r"(unk4));
-        asm("" :: "r"(pSp4), "r"(prng));
-        asm("" :: "r"(strc84), "r"(pSp4));
-        {
-            register u32 *p asm("r2") = prng;
-            *p = (*p) * 0x196225 + 0x3C6EF35F;
-        }
-        {
-            register s32 dx asm("r0") = I(strc84->unk10[*pSp4]);
-            register s32 rx asm("r2");
-            register s32 sum asm("r0");
-            asm("" : "+r"(dx));
-            asm("mov r2, sp\n\tldrh %0, [r2, #12]" : "=r"(rx));
-            sum = rx + dx;
-            s->x = sum;
-        }
-        s->y = var_r5 + I(strc84->unk18[*pSp4]);
-        temp_r6 = UpdateSpriteAnimation((Sprite *)s);
-        DisplaySprite((Sprite *)s);
-        if (temp_r6 == ACMD_RESULT__ENDED) {
-            sp8 = (u8)(sp8 + 1);
-            asm("" : "+m"(sp8));
-        }
-        unk4[*pSp4] = (u8)temp_r6;
-        if (++(*pSp4) > 1) {
-            goto loop_end;
-        }
-        if (*pSp4 == 0) {
-            goto s_set;
-        }
-        s = &strc84->spr24;
-    loop_cond:
-        if (unk4[*pSp4] != 0) {
-            goto loop_body;
-        }
-    }
-loop_end:
-    if (sp8 == 2) {
-        *strc84->unk0 = 0;
-        TaskDestroy(gCurTask);
-    }
-#else
     s32 var_r4;
     s32 var_r5;
     s32 temp_r6;
@@ -2739,7 +2353,6 @@ loop_end:
         *strc84->unk0 = 0;
         TaskDestroy(gCurTask);
     }
-#endif
 }
 
 void sub_8077D40(EggGravity104 *strc104)
@@ -2941,37 +2554,6 @@ void sub_8078070(EggGravity104 *strc104, Vec2_32 *pos)
 
 void sub_807813C(EggGravity30 *strc30)
 {
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    register s32 unk20 asm("r0");
-    register s32 unkC asm("r3");
-    register s32 camX asm("r2");
-    register s32 worldX asm("r5");
-    register s32 worldX2 asm("r1");
-    register s32 worldY asm("r0");
-    register s32 worldY2 asm("r6");
-
-    unk20 = strc30->unk20;
-    unkC = strc30->unkC;
-    unk20 += unkC;
-    strc30->unk20 = unk20;
-    unk20 = I(unk20);
-    camX = gCamera.x;
-    worldX = unk20 + camX;
-    if (worldX > gCamera.maxX) {
-        strc30->unk5 = -1;
-        {
-            register s32 negUnkC asm("r0") = -unkC;
-            strc30->unkC = negUnkC;
-        }
-    } else if (worldX < gCamera.minX) {
-        strc30->unk5 = +1;
-        {
-            register s32 negUnkC asm("r0") = -unkC;
-            strc30->unkC = negUnkC;
-        }
-    }
-#else
     s32 worldX;
     s32 worldX2;
     s32 worldY;
@@ -2986,7 +2568,6 @@ void sub_807813C(EggGravity30 *strc30)
         strc30->unk5 = +1;
         strc30->unkC = -strc30->unkC;
     }
-#endif
     strc30->unk24 += strc30->unk10;
 
     worldX2 = I(strc30->unk20);
@@ -3147,12 +2728,7 @@ AnimCmdResult sub_8078504(EggGravityBC *strcBC)
 
 void sub_8078570(EggGravityBC *strcBC)
 {
-#ifndef NON_MATCHING
-    // BUG: How did this even work?
-    s16 sp[0];
-#else
     s16 sp[2];
-#endif
     u8 i;
 
     for (i = 0; i < STRC_BC__ARR_SIZE; i++) {
@@ -3165,14 +2741,8 @@ void sub_8078570(EggGravityBC *strcBC)
                 spr94->y = I(strcBC->unk1C + sp[1] + strcBC->unk3C[i].y);
             } else {
                 spr94->x = I(strcBC->unk10[0] + strcBC->unk3C[i].x);
-#ifdef NON_MATCHING
                 spr94->y = I(strcBC->unk14[0] + strcBC->unk3C[i].y);
-#endif
             }
-#ifndef NON_MATCHING
-            // NOTE/TODO: This function only matches like this, but it has got to be a bug, right?
-            spr94->y = I(strcBC->unk14[0] + strcBC->unk3C[i].y);
-#endif
 
             if (i != 0) {
                 spr94->x += I(strcBC->unk24[i].x);
@@ -3450,23 +3020,7 @@ static inline s8 someFunc(s32 x, s32 y, u8 *r4) { return SA2_LABEL(sub_801F07C)(
 s32 sub_8078BAC(EggGravity30 *strc30)
 {
     s8 temp_r0;
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    register void *r4 asm("r4") = NULL;
-    register u32 r1 asm("r1") = 0;
-    register u32 r2 asm("r2") = 0;
-    s32 y;
-    asm("" ::"r"(r1), "r"(r2));
-    y = strc30->pSpr28->y + gCamera.y;
-    asm("" ::"r"(r1), "r"(r2));
-    temp_r0 = SA2_LABEL(sub_801F07C)(y, r1, 0, 8, r4, ({
-                                         register void *fn asm("r3") = SA2_LABEL(sub_801EE64);
-                                         asm volatile("" : "+r"(r2));
-                                         fn;
-                                     }));
-#else
     temp_r0 = SA2_LABEL(sub_801F07C)(strc30->pSpr28->y + gCamera.y, 0, 0, 8, NULL, SA2_LABEL(sub_801EE64));
-#endif
     if (temp_r0 < 0) {
         strc30->unk24 += Q(temp_r0);
         strc30->unk6 = -1;

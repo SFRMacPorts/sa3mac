@@ -3,9 +3,7 @@
 
 typedef enum {
     CHARACTER_SONIC,
-#if (GAME >= GAME_SA2)
     CHARACTER_CREAM,
-#endif
     CHARACTER_TAILS,
     CHARACTER_KNUCKLES,
     CHARACTER_AMY,

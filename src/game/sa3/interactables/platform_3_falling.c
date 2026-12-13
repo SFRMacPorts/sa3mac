@@ -74,12 +74,7 @@ void Task_PlatformMaybeFalling(void)
     for (i = 0; i < 4; i++) {
         // _08042C76_loop
         Sprite *s;
-#ifndef NON_MATCHING
-        // TODO: Fake-match (pin muls/asrs regs and keep sl/sb/r8 allocation priority)
-        s32 r3 = (s16)(platform->timer + (i << 7)) & 0x1FF;
-#else
         s32 r3 = (platform->timer + (i << 7)) & 0x1FF;
-#endif
         s16 sb = platform->unkB4[i];
         s16 r8 = platform->unkBC[i];
         u16 index;
@@ -89,75 +84,27 @@ void Task_PlatformMaybeFalling(void)
         if (r3 < 0x40) {
             index = r3;
             index *= 8;
-#ifndef NON_MATCHING
-            // TODO: Fake-match
-            {
-                register s32 c asm("r0") = COS(index);
-                register s32 v asm("r1");
-                c *= 22;
-                v = c >> 14;
-                platform->unkBC[i] = -4 - v;
-            }
-            {
-                register s32 c asm("r0") = SIN(index);
-                register s32 v asm("r1");
-                c *= 22;
-                v = c >> 14;
-                platform->unkB4[i] = -0x60 - v;
-            }
-#else
             platform->unkBC[i] = -4 - ((COS(index) * 22) >> 14);
             platform->unkB4[i] = -0x60 - ((SIN(index) * 22) >> 14);
-#endif
         } else if (r3 < 0x100) {
             platform->unkB4[i] = r3 - 0xA0;
             platform->unkBC[i] = 18;
         } else if (r3 < 0x140) {
             index = (r3 - 0xC0);
             index *= 8;
-#ifndef NON_MATCHING
-            // TODO: Fake-match
-            {
-                register s32 c asm("r0") = COS(index);
-                register s32 v asm("r1");
-                c *= 22;
-                v = c >> 14;
-                platform->unkBC[i] = -4 - v;
-            }
-            {
-                register s32 c asm("r0") = SIN(index);
-                register s32 v asm("r1");
-                c *= 22;
-                v = c >> 14;
-                platform->unkB4[i] = 0x60 - v;
-            }
-#else
             platform->unkBC[i] = -4 - ((COS(index) * 22) >> 14);
             platform->unkB4[i] = 0x60 - ((SIN(index) * 22) >> 14);
-#endif
         } else {
             // _08042D50
             platform->unkB4[i] = 0x1A0 - r3;
             platform->unkBC[i] = -26;
         }
 
-#ifndef NON_MATCHING
-        // TODO: Fake-match
-        asm("" :: "r"(platform->unkB4));
-#endif
         if (platform->unkB1 == 0) {
             NEGATE(platform->unkB4[i]);
         }
 
-#ifndef NON_MATCHING
-        // TODO: Fake-match
-        asm("" :: "r"(sb));
-#endif
         sb -= platform->unkB4[i];
-#ifndef NON_MATCHING
-        // TODO: Fake-match
-        asm("" :: "r"(r8));
-#endif
         r8 -= platform->unkBC[i];
 
         s = &platform->sprites[i];

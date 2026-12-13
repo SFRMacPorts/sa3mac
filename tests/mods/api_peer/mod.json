@@ -1,0 +1,9 @@
+{
+  "id": "apitest.peer",
+  "name": "API test peer",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Exports a small API for the mod-to-mod check.",
+  "api_version": 2,
+  "entry": "main.lua"
+}

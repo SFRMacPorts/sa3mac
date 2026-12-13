@@ -15,6 +15,7 @@
 #include "constants/animations.h"
 #include "constants/move_states.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_events.h"
 
 #define CHASER_PLATFORMS_MAX_ACTIVE 4 // total number of visible platforms
 #define CHASER_PLATFORMS_COUNT      17 // number of pre-determined platform positions
@@ -1024,6 +1025,7 @@ void sub_8072DA4(EggChaserBoss *boss)
         temp_r0 = boss->unk12;
         if (temp_r0 != 0) {
             boss->unk12 = temp_r0 - 1;
+            ModEvent_BossHit(boss->unk12);
         }
         if (gStageData.difficulty == 0) {
             if (boss->unk12 == 4) {
@@ -1266,15 +1268,9 @@ void sub_8073258(EggChaserBossPlatform *platform)
 void sub_80732CC(u8 *param0, s16 param1)
 {
     EggChaserBoss *boss = TASK_DATA(gStageData.taskBoss);
-#ifndef NON_MATCHING
-    register s32 val asm("r2") = param0[2];
-    register s32 temp_r1 asm("r1") = 0x7F & val;
-    register u32 r0 asm("r0");
-#else
     s32 val = param0[2];
     s32 temp_r1 = 0x7F & val;
     u32 r0;
-#endif
     val = (param0[3] | (param0[4] << 8));
 
     switch (temp_r1) {
@@ -1444,7 +1440,6 @@ void sub_8073608(EggChaserBoss *boss)
     gCamera.maxY = maxY;
 }
 
-#if PORTABLE
 bool8 Test_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8], s32 *outPlatCount, s32 *outMinPlatY, s32 *outMaxPlatY,
                             u8 *outUnk1B, bool8 *outInCombat)
 {
@@ -1488,4 +1483,3 @@ bool8 Test_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8], s32 
         *outMaxPlatY = maxY;
     return TRUE;
 }
-#endif

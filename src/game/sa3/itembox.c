@@ -10,6 +10,8 @@
 #include "constants/move_states.h"
 #include "constants/songs.h"
 #include "multi_sio_stuff.h"
+#include "platform/shared/mod_events.h"
+#include "platform/shared/mod_characters.h"
 
 typedef struct ItemBox {
     /* 0x00 */ MapEntity *me;
@@ -145,12 +147,12 @@ void sub_802C35C(ItemBox *itembox, s32 param1)
             return;
         }
         if (itembox->meIndex == 0) {
-            s16 character;
+            u16 ibAnim = 0, ibVar = 0;
             itembox->s2.frameFlags |= 0x40000;
             itembox->s2.palId = gStageData.playerIndex;
-            character = gPlayers[gStageData.playerIndex].charFlags.character;
-            itembox->s2.anim = gUnknown_080CF420[character][0];
-            itembox->s2.variant = gUnknown_080CF420[character][1];
+            ModChar_ItemBoxIcon(gPlayers[gStageData.playerIndex].charFlags.character, &ibAnim, &ibVar);
+            itembox->s2.anim = ibAnim;
+            itembox->s2.variant = (u8)ibVar;
         } else {
             itembox->s2.anim = gUnknown_080CF3C0[itembox->meIndex][0];
             itembox->s2.variant = gUnknown_080CF3C0[itembox->meIndex][1];
@@ -164,11 +166,7 @@ void sub_802C35C(ItemBox *itembox, s32 param1)
     switch (itembox->unk9) {
         case 0: {
             // TODO: Fake-match!
-#ifndef NON_MATCHING
-            register s32 var_r1_2 asm("r1");
-#else
             s32 var_r1_2;
-#endif
             var_r3 = var_r3 & 0xF;
             var_r1_2 = 0;
             if ((var_r3 == 2) || (var_r3 == 7) || (var_r3 == 12)) {
@@ -297,7 +295,8 @@ void sub_802C618(ItemBox *itembox)
     gCurTask->main = Task_802D61C;
 }
 
-void sub_802C7B0(ItemBox *itembox)
+/* The item's effect on itembox->p (reads only ->p and ->meIndex): shared by real boxes and mods. */
+static bool32 ItemBox_ApplyItem(ItemBox *itembox)
 {
     Player *player;
     Player *partner;
@@ -348,10 +347,8 @@ void sub_802C7B0(ItemBox *itembox)
                 gUnknown_03001060.unk9 = 0;
                 sub_80267E8();
                 for (pid = 0; pid < 4; pid++) {
-#ifdef BUG_FIX
                     // TODO: Is this correct or should this be gPlayers[PLAYER_1] and only set just before it's (supposed to be) used below?
                     player = &gPlayers[pid];
-#endif
                     if (&gPlayers[pid] == itembox->p) {
                         break;
                     }
@@ -512,10 +509,21 @@ void sub_802C7B0(ItemBox *itembox)
                 sub_8003DF0(SE_RING_OLD_2);
                 break;
             default:
-                return;
+                return FALSE; /* not an item */
         }
     }
 
+    return TRUE;
+}
+
+void sub_802C7B0(ItemBox *itembox)
+{
+    /* a mod's "item_box" hook may cancel the effect; the box itself still finishes opening */
+    if (itembox->p == NULL || ModEvent_ItemBox(itembox->p, itembox->meIndex)) {
+        if (!ItemBox_ApplyItem(itembox)) {
+            return;
+        }
+    }
     itembox->unk7 = 0;
     gCurTask->main = Task_802D660;
 }
@@ -664,9 +672,7 @@ bool32 sub_802CE4C(ItemBox *itembox)
             }
         }
     }
-#ifdef BUG_FIX
     if (gStageData.taskCheese)
-#endif
     {
         Cheese *cheese = TASK_DATA(gStageData.taskCheese);
         playerCheese = cheese->player;
@@ -778,4 +784,13 @@ void sub_802D6CC(ItemBox *itembox, s32 arg1)
         DisplaySprite(&itembox->s);
     }
     DisplaySprite(&itembox->s2);
+}
+
+/* Applies an item's effect to a player as if they had opened that item box (kind: 0..15, the box's map-entity index). */
+void ItemBox_GiveItem(Player *p, u8 kind)
+{
+    ItemBox box = { 0 };
+    box.p = p;
+    box.meIndex = kind;
+    (void)ItemBox_ApplyItem(&box);
 }

@@ -53,12 +53,6 @@ void RLUnCompVram(const void *src, void *dest);
 int MultiBoot(struct MultiBootParam *mp);
 
 
-#if PLATFORM_GBA
-s32 Div(s32 num, s32 denom);
-s32 DivArm(s32 denom, s32 num);
-s32 Mod(s32 num, s32 denom);
-s32 ModArm(s32 denom, s32 num);
-#else
 // New GCC doesn't like us calling a function 'Mod', so we'll just inline them all.
 // Also it is VERY important to also cast 'denom' to s32 on 64bit architectures,
 // otherwise 'num' might be interpreted as a s64, without being properly cast as one,
@@ -67,17 +61,11 @@ s32 ModArm(s32 denom, s32 num);
 #define Mod(num, denom)    ({((denom) != 0) ? ((s32)(num) % (s32)(denom)) : 0;})
 #define DivArm(denom, num) ({((denom) != 0) ? ((s32)(num) / (s32)(denom)) : 0;})
 #define ModArm(denom, num) ({((denom) != 0) ? ((s32)(num) % (s32)(denom)) : 0;})
-#endif
 
 void SoundBiasReset(void);
 
 void SoundBiasSet(void);
 
-#if PLATFORM_GBA
-// Turn hardware into very low power mode.
-#define Stop() asm("svc #3");
-#else
 void Stop(void);
-#endif
 
 #endif // GUARD_GBA_SYSCALL_H

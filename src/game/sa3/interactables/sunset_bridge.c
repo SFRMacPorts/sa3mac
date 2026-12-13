@@ -100,27 +100,6 @@ void CreateEntity_SunsetBridge(MapEntity *me, u16 regionX, u16 regionY, u8 id)
     SET_MAP_ENTITY_INITIALIZED(me);
 
     s->tiles = ALLOC_TILES(ANIM_SUNSET_BRIDGE);
-#ifndef NON_MATCHING
-    // TODO: Fake-match (prevent agbcc from hoisting 0 into r4 across VramMalloc)
-    {
-        register u32 z2 asm("r2") = 0;
-        register u32 z1 asm("r1") = 0;
-        u16 oam;
-        asm("" : "+r"(z2), "+r"(z1));
-        oam = SPRITE_OAM_ORDER(24);
-        s->oamFlags = oam;
-        s->anim = ANIM_SUNSET_BRIDGE;
-        s->variant = z2;
-        s->qAnimDelay = z1;
-        s->prevVariant = -1;
-        s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-        s->palId = z2;
-        s->x = z1;
-        s->y = z1;
-        s->frameFlags = SPRITE_FLAG(PRIORITY, 1);
-        UpdateSpriteAnimation(s);
-    }
-#else
     s->oamFlags = SPRITE_OAM_ORDER(24);
     s->anim = ANIM_SUNSET_BRIDGE;
     s->variant = 0;
@@ -132,7 +111,6 @@ void CreateEntity_SunsetBridge(MapEntity *me, u16 regionX, u16 regionY, u8 id)
     s->y = 0;
     s->frameFlags = SPRITE_FLAG(PRIORITY, 1);
     UpdateSpriteAnimation(s);
-#endif
 }
 
 void Task_SunsetBridge(void)
@@ -143,16 +121,8 @@ void Task_SunsetBridge(void)
     MapEntity *me = base->me;
     Sprite *s = &bridge->s;
 
-#ifndef NON_MATCHING
-    // TODO: Fake-match (swap declaration order and shift GCSE hash bucket for stack slot order)
-    s16 worldY, worldX;
-    u16 numSegments;
-    s32 _d0, _d1, _d2, _d3, _d4, _d5, _d6, _d7, _d8, _d9, _d10, _d11;
-    s32 _d12, _d13, _d14, _d15, _d16, _d17, _d18, _d19, _d20, _d21, _d22, _d23;
-#else
     s16 worldX, worldY;
     u16 numSegments;
-#endif
     u8 i;
 
     worldX = I(bridge->qWorldX);
@@ -267,12 +237,7 @@ void sub_8044F74(SunsetBridge *bridge)
 void sub_8045060(SunsetBridge *bridge)
 {
     s32 numSegments = bridge->numSegments;
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    register s32 r1 asm("r1") = 0;
-#else
     s32 r1 = 0;
-#endif
     u8 i;
 
     for (i = 0; i < numSegments;) {

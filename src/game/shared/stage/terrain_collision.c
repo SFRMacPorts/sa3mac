@@ -4,13 +4,7 @@
 #include "game/shared/stage/camera.h"
 #include "game/shared/stage/player.h"
 
-#if (GAME == GAME_SA1)
-#include "constants/sa1/zones.h"
-#elif (GAME == GAME_SA2)
-#include "constants/sa2/zones.h"
-#elif (GAME == GAME_SA3)
 #include "constants/zones.h"
-#endif
 
 const Collision *gRefCollision = NULL;
 
@@ -63,90 +57,6 @@ s32 SA2_LABEL(sub_801EF94)(s32 p0, s32 p1, s32 layer);
     } else {                                                                                                                               \
         return (p0 % 8u) - ((i)*TILE_WIDTH);                                                                                               \
     }
-
-#if (GAME == GAME_SA1)
-extern const Collision CollHeader_zone_1_act_1_fg;
-extern const Collision CollHeader_zone_1_act_2_fg;
-extern const Collision CollHeader_zone_2_act_1_fg;
-extern const Collision CollHeader_zone_2_act_2_fg;
-extern const Collision CollHeader_zone_3_act_1_fg;
-extern const Collision CollHeader_zone_3_act_2_fg;
-extern const Collision CollHeader_zone_4_act_1_fg;
-extern const Collision CollHeader_zone_4_act_2_fg;
-extern const Collision CollHeader_zone_5_act_1_fg;
-extern const Collision CollHeader_zone_5_act_2_fg;
-extern const Collision CollHeader_zone_6_act_1_fg;
-extern const Collision CollHeader_zone_6_act_2_fg;
-extern const Collision CollHeader_zone_7_act_1_fg;
-extern const Collision CollHeader_zone_7_act_2_fg;
-extern const Collision CollHeader_zone_chao_hunt_act_vs_zone_a_fg;
-extern const Collision CollHeader_zone_chao_hunt_act_vs_zone_b_fg;
-extern const Collision CollHeader_zone_chao_hunt_act_vs_zone_c_fg;
-extern const Collision CollHeader_zone_chao_hunt_act_vs_zone_d_fg;
-
-const Collision *const gCollisionTable[NUM_LEVEL_IDS] = {
-    &CollHeader_zone_1_act_1_fg,
-    &CollHeader_zone_1_act_2_fg,
-    &CollHeader_zone_2_act_1_fg,
-    &CollHeader_zone_2_act_2_fg,
-    &CollHeader_zone_3_act_1_fg,
-    &CollHeader_zone_3_act_2_fg,
-    &CollHeader_zone_4_act_1_fg,
-    &CollHeader_zone_4_act_2_fg,
-    &CollHeader_zone_5_act_1_fg,
-    &CollHeader_zone_5_act_2_fg,
-    &CollHeader_zone_6_act_1_fg,
-    &CollHeader_zone_6_act_2_fg,
-    &CollHeader_zone_7_act_1_fg,
-    &CollHeader_zone_7_act_2_fg,
-    &CollHeader_zone_chao_hunt_act_vs_zone_a_fg,
-    &CollHeader_zone_chao_hunt_act_vs_zone_b_fg,
-    &CollHeader_zone_chao_hunt_act_vs_zone_c_fg,
-    &CollHeader_zone_chao_hunt_act_vs_zone_d_fg,
-};
-#elif (GAME == GAME_SA2)
-extern const Collision CollHeader_zone_1_act_1_fg;
-extern const Collision CollHeader_zone_1_act_2_fg;
-extern const Collision CollHeader_zone_1_act_boss_fg;
-extern const Collision CollHeader_zone_1_act_dummy_fg;
-extern const Collision CollHeader_zone_2_act_1_fg;
-extern const Collision CollHeader_zone_2_act_2_fg;
-extern const Collision CollHeader_zone_2_act_boss_fg;
-extern const Collision CollHeader_zone_3_act_1_fg;
-extern const Collision CollHeader_zone_3_act_2_fg;
-extern const Collision CollHeader_zone_3_act_boss_fg;
-extern const Collision CollHeader_zone_4_act_1_fg;
-extern const Collision CollHeader_zone_4_act_2_fg;
-extern const Collision CollHeader_zone_4_act_boss_fg;
-extern const Collision CollHeader_zone_5_act_1_fg;
-extern const Collision CollHeader_zone_5_act_2_fg;
-extern const Collision CollHeader_zone_5_act_boss_fg;
-extern const Collision CollHeader_zone_6_act_1_fg;
-extern const Collision CollHeader_zone_6_act_2_fg;
-extern const Collision CollHeader_zone_6_act_boss_fg;
-extern const Collision CollHeader_zone_7_act_1_fg;
-extern const Collision CollHeader_zone_7_act_2_fg;
-extern const Collision CollHeader_zone_7_act_boss_fg;
-extern const Collision CollHeader_zone_final_act_xx_fg;
-extern const Collision CollHeader_zone_final_act_ta53_fg;
-extern const Collision CollHeader_zone_final_act_unused_fg;
-
-#ifndef COLLECT_RINGS_ROM
-const Collision *const gCollisionTable[] = {
-    &CollHeader_zone_1_act_1_fg,          &CollHeader_zone_1_act_2_fg,      &CollHeader_zone_1_act_boss_fg,
-    &CollHeader_zone_1_act_dummy_fg,      &CollHeader_zone_2_act_1_fg,      &CollHeader_zone_2_act_2_fg,
-    &CollHeader_zone_2_act_boss_fg,       &CollHeader_zone_1_act_dummy_fg,  &CollHeader_zone_3_act_1_fg,
-    &CollHeader_zone_3_act_2_fg,          &CollHeader_zone_3_act_boss_fg,   &CollHeader_zone_1_act_dummy_fg,
-    &CollHeader_zone_4_act_1_fg,          &CollHeader_zone_4_act_2_fg,      &CollHeader_zone_4_act_boss_fg,
-    &CollHeader_zone_1_act_dummy_fg,      &CollHeader_zone_5_act_1_fg,      &CollHeader_zone_5_act_2_fg,
-    &CollHeader_zone_5_act_boss_fg,       &CollHeader_zone_1_act_dummy_fg,  &CollHeader_zone_6_act_1_fg,
-    &CollHeader_zone_6_act_2_fg,          &CollHeader_zone_6_act_boss_fg,   &CollHeader_zone_1_act_dummy_fg,
-    &CollHeader_zone_7_act_1_fg,          &CollHeader_zone_7_act_2_fg,      &CollHeader_zone_7_act_boss_fg,
-    &CollHeader_zone_1_act_dummy_fg,      &CollHeader_zone_final_act_xx_fg, &CollHeader_zone_final_act_ta53_fg,
-    &CollHeader_zone_final_act_unused_fg,
-};
-#endif
-#endif
 
 s32 SA2_LABEL(sub_801E4E4)(s32 p0, s32 p1, s32 p2, s32 p3, u8 *data, Func801F07C func)
 {
@@ -237,7 +147,6 @@ s32 SA2_LABEL(sub_801E4E4)(s32 p0, s32 p1, s32 p2, s32 p3, u8 *data, Func801F07C
 }
 
 // NOTE: Not in SA1!
-#if (GAME > GAME_SA1)
 // TODO:
 // - Wrap this in macros where possible
 // - Remove gotos
@@ -473,7 +382,6 @@ s32 SA2_LABEL(sub_801E6D4)(s32 p0, s32 p1, s32 p2, s32 p3, u8 *data, Func801F07C
         }
     }
 }
-#endif
 
 s32 SA2_LABEL(sub_801EB44)(s32 p0, s32 p1, s32 layer)
 {
@@ -676,25 +584,8 @@ s32 SA2_LABEL(sub_801EE64)(s32 p0in, s32 p1in, s32 p2in, u8 *p3in)
 {
     // NOTE: I'm surprised it is using UNsigned ints in SA2.
     // TODO: Should we consider the SA2 type a bugfix in SA1?
-#if (GAME == GAME_SA1)
-    typedef s32 r0r1_t;
-#elif ((GAME == GAME_SA2) || (GAME == GAME_SA3))
     typedef u32 r0r1_t;
-#endif
 
-#ifndef NON_MATCHING
-    register r0r1_t r0 asm("r0");
-    register r0r1_t r1 asm("r1");
-    register s32 r3 asm("r3");
-    register s32 p0 asm("r4") = p0in;
-    register s32 p1 asm("r5") = p1in;
-    register s32 r6 asm("r6");
-    register s32 p2 asm("r8") = p2in;
-    u32 r7;
-    register s32 sb asm("sb");
-    register u8 *p3 asm("sl") = p3in;
-    register s32 res asm("r4");
-#else
     r0r1_t r0;
     r0r1_t r1;
     s32 r3;
@@ -706,7 +597,6 @@ s32 SA2_LABEL(sub_801EE64)(s32 p0in, s32 p1in, s32 p2in, u8 *p3in)
     s32 sb;
     u8 *p3 = p3in;
     s32 res;
-#endif
     u8 rotation;
 
     if (p1 >= 0) {
@@ -803,12 +693,7 @@ s32 SA2_LABEL(sub_801EE64)(s32 p0in, s32 p1in, s32 p2in, u8 *p3in)
     // _0801EF7E
 
     {
-#ifndef NON_MATCHING
-        register u8 *r1p asm("r1") = p3;
-        *r1p = rotation;
-#else
         *p3 = rotation;
-#endif
     }
 
     return r3;
@@ -821,21 +706,12 @@ s32 SA2_LABEL(sub_801EE64)(s32 p0in, s32 p1in, s32 p2in, u8 *p3in)
 s32 SA2_LABEL(sub_801EF94)(s32 p0, s32 p1, s32 layer)
 {
     s32 r0;
-#ifndef NON_MATCHING
-    register s32 r1 asm("r1");
-    register s32 r3 asm("r3");
-    register s32 r4 asm("r4");
-    register s32 r5 asm("r5");
-    s32 r7;
-    register s32 r8 asm("r8");
-#else
     s32 r1;
     s32 r3;
     s32 r4;
     s32 r5;
     s32 r7;
     s32 r8;
-#endif
     const Collision *coll;
     u32 mtIndex;
     s32 i;
@@ -882,10 +758,6 @@ s32 SA2_LABEL(sub_801EF94)(s32 p0, s32 p1, s32 layer)
 
     // ((r5 << 3) + (r5 << 2)) == r5 * TILES_PER_METATILE_AXIS
     r1 = ((r5 << 3) + (r5 << 2) + r7);
-
-#ifndef NON_MATCHING
-    asm("" ::"r"(r5));
-#endif
 
     r3 = mtIndex * 256;
     mtIndex *= 32;

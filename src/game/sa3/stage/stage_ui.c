@@ -9,9 +9,8 @@
 #include "game/sa3/stage/stage.h"
 #include "constants/animations.h"
 #include "constants/songs.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
+#include "platform/shared/mod_characters.h"
 
 #define UI_SP_KEY_COUNT_X (36)
 #define UI_SP_KEY_COUNT_Y (40)
@@ -130,44 +129,6 @@ u8 sub_8022934(s16 arg0);
 
 Task *sub_80215A0(void)
 {
-    u8 patternsLifeIcon[NUM_CHARACTERS] = { 0, 4, 2, 1, 3 };
-    u8 patternsCharType[NUM_CHARACTERS][NUM_CHARACTERS] = {
-        [SONIC]    = {
-            [SONIC]    = (u8)-1, //
-            [CREAM]    = 0,      //
-            [TAILS]    = 0,      //
-            [KNUCKLES] = 0,      //
-            [AMY]      = 0       //
-        },
-        [CREAM]    = {
-            [SONIC]    = 00, //
-            [CREAM]    = (u8)-1, //
-            [TAILS]    = 02, //
-            [KNUCKLES] = 01, //
-            [AMY]      = 02 //
-        },
-        [TAILS]    = {
-            [SONIC]    = 00, //
-            [CREAM]    = 02, //
-            [TAILS]    = (u8)-1, //
-            [KNUCKLES] = 01, //
-            [AMY]      = 02 //
-        },
-        [KNUCKLES] = {
-            [SONIC]    = 00, //
-            [CREAM]    = 01, //
-            [TAILS]    = 01, //
-            [KNUCKLES] = (u8)-1, //
-            [AMY]      = 01 //
-        },
-        [AMY]      = {
-            [SONIC]    = 00, //
-            [CREAM]    = 02, //
-            [TAILS]    = 02, //
-            [KNUCKLES] = 01, //
-            [AMY]      = (u8)-1 //
-        }
-    };
     Task *resultTask;
     Player *p;
     Player *partner;
@@ -214,7 +175,7 @@ Task *sub_80215A0(void)
     s = &strc->base.sprites1E4[0];
     s->tiles = tiles;
     s->anim = ANIM_LIFE_ICONS;
-    s->variant = patternsLifeIcon[p->charFlags.character];
+    s->variant = ModChar_LifeIconVariant(p->charFlags.character);
     s->oamFlags = SPRITE_OAM_ORDER(5);
     s->animCursor = 0;
     s->qAnimDelay = 0;
@@ -233,7 +194,7 @@ Task *sub_80215A0(void)
     s = &strc->base.sprites1E4[1];
     s->tiles = tiles;
     s->anim = ANIM_LIFE_ICONS;
-    s->variant = patternsLifeIcon[partner->charFlags.character];
+    s->variant = ModChar_LifeIconVariant(partner->charFlags.character);
     s->oamFlags = 0x180;
     s->animCursor = 0;
     s->qAnimDelay = 0;
@@ -269,7 +230,7 @@ Task *sub_80215A0(void)
     s = &strc->base.sprites1E4[3];
     s->tiles = tiles;
     s->anim = ANIM_UI_CHARACTER_TYPE;
-    s->variant = patternsCharType[p->charFlags.character][partner->charFlags.character];
+    s->variant = ModChar_TeamTypeVariant(p->charFlags.character, partner->charFlags.character);
     s->oamFlags = 0x180;
     s->animCursor = 0;
     s->qAnimDelay = 0;
@@ -419,9 +380,7 @@ void sub_8021A64(void)
     u8 lives;
 
     StageUi *strc = TASK_DATA(gCurTask);
-#if PORTABLE
     Platform_BeginHudPass();
-#endif
     baseY = strc->base.unk0;
     if (((gStageData.act > 2U) && ((u32)gStageData.zone <= 6U)) || (gStageData.zone == 7) || (gStageData.zone == 8)) {
         StageData *sd = &gStageData;
@@ -518,12 +477,6 @@ void sub_8021A64(void)
             if (rings == 0) {
                 var_r5 = (u32)(0 - (gStageData.timer & 0x10)) >> 0x1F;
             }
-#ifndef NON_MATCHING // TODO: Fake-match
-            asm("");
-            asm("");
-            asm("");
-            asm("");
-#endif
             s = &strc->base.sprites4[temp_r0_3];
             s->x = UI_RINGS_X - 8;
             s->y = 18 - baseY;
@@ -571,11 +524,7 @@ void sub_8021A64(void)
         }
 
         if (strc->base.extensionType == EXT_1) {
-#if PORTABLE
             s32 chaoXOffset = ((s32)DISPLAY_WIDTH - 240) / 2;
-#else
-            s32 chaoXOffset = 0;
-#endif
             temp_r4_2 = &strc->sprite2D4;
             temp_r4_2->x = chaoXOffset + 160;
             UpdateSpriteAnimation(temp_r4_2);
@@ -631,51 +580,11 @@ void sub_8021A64(void)
         UpdateSpriteAnimation(s);
         DisplaySprite(s);
     }
-#if PORTABLE
     Platform_EndHudPass();
-#endif
 }
 
 Task *sub_8021EE8(void)
 {
-    u8 patternsLifeIcon[NUM_CHARACTERS] = { 0, 4, 2, 1, 3 };
-    u8 patternsCharType[NUM_CHARACTERS][NUM_CHARACTERS] = {
-        [SONIC]    = {
-            [SONIC]    = (u8)-1, //
-            [CREAM]    = 0,      //
-            [TAILS]    = 0,      //
-            [KNUCKLES] = 0,      //
-            [AMY]      = 0       //
-        },
-        [CREAM]    = {
-            [SONIC]    = 00, //
-            [CREAM]    = (u8)-1, //
-            [TAILS]    = 02, //
-            [KNUCKLES] = 01, //
-            [AMY]      = 02 //
-        },
-        [TAILS]    = {
-            [SONIC]    = 00, //
-            [CREAM]    = 02, //
-            [TAILS]    = (u8)-1, //
-            [KNUCKLES] = 01, //
-            [AMY]      = 02 //
-        },
-        [KNUCKLES] = {
-            [SONIC]    = 00, //
-            [CREAM]    = 01, //
-            [TAILS]    = 01, //
-            [KNUCKLES] = (u8)-1, //
-            [AMY]      = 01 //
-        },
-        [AMY]      = {
-            [SONIC]    = 00, //
-            [CREAM]    = 02, //
-            [TAILS]    = 02, //
-            [KNUCKLES] = 01, //
-            [AMY]      = (u8)-1 //
-        }
-    };
     Task *resultTask;
     Player *p;
     Player *partner;
@@ -685,14 +594,8 @@ Task *sub_8021EE8(void)
     void *tiles;
 
     resultTask = TaskCreate(Task_8022898, sizeof(StageUi2), 0x2100U, 0U, NULL);
-#if !defined(BUG_FIX)
-    // BUG: Assignment to uninitialized pointer
-    strc->base.unk0 = 0x10;
-    strc = TASK_DATA(resultTask);
-#else
     strc = TASK_DATA(resultTask);
     strc->base.unk0 = 0x10;
-#endif
     strc->base.extensionType = EXT_2;
 
     tiles = (OBJ_VRAM0 + 0x3800);
@@ -717,7 +620,7 @@ Task *sub_8021EE8(void)
         s = &strc->base.sprites1E4[i];
         s->tiles = tiles;
         s->anim = ANIM_LIFE_ICONS;
-        s->variant = patternsLifeIcon[p->charFlags.character];
+        s->variant = ModChar_LifeIconVariant(p->charFlags.character);
         s->oamFlags = SPRITE_OAM_ORDER(5);
         s->animCursor = 0;
         s->qAnimDelay = 0;
@@ -768,7 +671,7 @@ Task *sub_8021EE8(void)
     s = &strc->sprite2E0;
     s->tiles = tiles;
     s->anim = 0x58C;
-    s->variant = patternsCharType[p->charFlags.character][partner->charFlags.character];
+    s->variant = ModChar_TeamTypeVariant(p->charFlags.character, partner->charFlags.character);
     s->oamFlags = 0x180;
     s->animCursor = 0;
     s->qAnimDelay = 0;
@@ -874,9 +777,7 @@ void sub_8022234(void)
     const Strc_80D1874 *temp_r0_5;
     StageUi2 *strc = TASK_DATA(gCurTask);
 
-#if PORTABLE
     Platform_BeginHudPass();
-#endif
 
     baseY = strc->base.unk0;
     timer = gStageData.levelTimer;
@@ -1052,9 +953,7 @@ void sub_8022234(void)
     s->y = DISPLAY_HEIGHT - 10;
     UpdateSpriteAnimation(s);
     DisplaySprite(s);
-#if PORTABLE
     Platform_EndHudPass();
-#endif
 }
 
 void sub_8022664(s16 pid, Sprite *s)

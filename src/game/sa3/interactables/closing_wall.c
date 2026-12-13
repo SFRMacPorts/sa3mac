@@ -70,12 +70,7 @@ void Task_ClosingWall(void)
     s16 j = 0;
     s16 sp4, sp8, spC, sp10;
     s16 worldX;
-#ifndef NON_MATCHING
-    // TODO: Fake-match (keep wy in r5 without shifting p/wy allocation)
-    register s16 wy asm("r5");
-#else
     s16 wy;
-#endif
     s16 worldY;
 
     if (wall->state != WALLSTATE_2) {

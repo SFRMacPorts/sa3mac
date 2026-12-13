@@ -1,7 +1,5 @@
 #include "global.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
 #include "core.h"
 #include "color.h"
 #include "trig.h"
@@ -267,9 +265,7 @@ static void TaskDestructor_220_sub_8053128(struct Task *t)
         strc->data160 = NULL;
     }
     gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
-#if PORTABLE
     VideoConfig_SetForceNativeViewport(FALSE);
-#endif
 }
 
 void sub_8053128(s16 character1, s16 character2)
@@ -277,9 +273,7 @@ void sub_8053128(s16 character1, s16 character2)
     Strc_220_sub_8053128 *strc220;
     ScreenFade *fade;
 
-#if PORTABLE
     VideoConfig_SetForceNativeViewport(TRUE);
-#endif
     strc220 = TASK_DATA(TaskCreate(Task_220_8053904, sizeof(Strc_220_sub_8053128), 0x100U, 0U, TaskDestructor_220_sub_8053128));
 
     if (character1 == CREAM) {
@@ -443,12 +437,6 @@ void sub_80534DC(Strc_220_sub_8053128 *strc220, s16 character1, s16 character2)
     s->animSpeed = 0x10;
     s->palId = 0;
     s->hitboxes[0].index = -1;
-#ifndef BUG_FIX
-    // NOTE: strc220->sprite0 only has 1 hitbox...
-    //       Technically this doesn't matter, since it's overwritten below,
-    //       But it is important to highlight, in case code gets edited.
-    s->hitboxes[1].index = -1;
-#endif
     tf->rotation = 0;
     tf->qScaleX = -Q(0.25);
     tf->qScaleY = +Q(0.25);
@@ -507,11 +495,7 @@ void sub_805365C(Strc_220_sub_8053128 *strc220)
     void *temp_r0;
     void *var_r4;
     DmaIoData sp00 = { 0x100, 0, 0, 0x100, 0, 0, 0, 0 };
-#if PORTABLE
     const s32 countA = MAX_DISPLAY_HEIGHT;
-#else
-    const s32 countA = DISPLAY_HEIGHT;
-#endif
     const s32 countB = 256;
 
     strc220->data15C = EwramMalloc(countA * sizeof(sp00));
@@ -531,19 +515,13 @@ void sub_80536F0(Strc_220_sub_8053128 *strc220)
 {
     Sprite *var_r2 = &strc220->sprites17C[0];
     s16 i;
-#ifdef BUG_FIX
     const u8 offsets[] = { 0, 0, 0, 12 };
     u8 *tiles = VramMalloc(16);
-#endif
 
     for (i = 0; i < 4; i++, var_r2++) {
-#ifndef BUG_FIX
-        var_r2->tiles = NULL;
-#else
         // NOTE(Jace): I know this is a debug graphic
         //             but not assigning it a VRAM pointer is weird...
         var_r2->tiles = tiles + (offsets[i] * TILE_SIZE_4BPP);
-#endif
         var_r2->frameFlags |= 0x80000;
         var_r2->anim = ANIM_DEBUG_CONV_TEXT;
         var_r2->x = 0;
@@ -556,21 +534,13 @@ void sub_80536F0(Strc_220_sub_8053128 *strc220)
         var_r2->animSpeed = 0x10;
         var_r2->palId = 0;
         var_r2->hitboxes[0].index = -1;
-#ifndef BUG_FIX
-        // Only has 1 hitbox (not even, actually...)
-        var_r2->hitboxes[1].index = -1;
-#endif
     }
 }
 
 // TODO: Fake-match
 void Task_220_805374C(void)
 {
-#ifndef NON_MATCHING
-    register DmaIoData *ioData asm("r5");
-#else
     DmaIoData *ioData;
-#endif
     s16 line;
     s16 diff;
     u16 var_r4;
@@ -1221,11 +1191,7 @@ void Task_274_80548E0(Strc_274_8053284 *strc)
 {
     u8 sp00[7];
     u32 charPlayer, charPartner;
-#ifndef NON_MATCHING
-    register u32 charDup asm("r1");
-#else
     u32 charDup;
-#endif
     s32 levelTimer;
     Player *p;
     Sprite *s;
@@ -1466,14 +1432,10 @@ void Task_274_80548E0(Strc_274_8053284 *strc)
     s->hitboxes[0].index = -1;
 
     {
-#ifndef BUG_FIX
-        u8 level = CURRENT_LEVEL;
-#else
         // While we don't have > 255 levels,
         // currentIndex is u16 in gStageData, so we should account for that.
         // TODO: Declare a type for map IDs?
         u16 level = CURRENT_LEVEL;
-#endif
         if ((u32)levelTimer <= gMedalTimes[level][0]) {
             act = matchingZero;
         } else if ((u32)levelTimer <= gMedalTimes[level][1]) {
@@ -1776,12 +1738,6 @@ void Task_2A4_8055378(void)
 
             CreateCredRelatedStrc90(0);
         } else if (gStageData.currentLevel == 71) {
-#ifndef NON_MATCHING
-            // NOTE: This has to be declared here to match,
-            //       because var_r4 gets set afterwards...
-            //       But you cannot use the variable directly to match as it is.
-            u8 isSonic = gPlayers[PLAYER_1].charFlags.character == SONIC;
-#endif
             var_r4 = 0;
             if ((gPlayers[PLAYER_1].charFlags.character == SONIC) && (LOADED_SAVE->collectedEmeralds == EMERALD_COLLECTED_ALL)
                 && (LOADED_SAVE->unlockedCharacters == ALL_CHARACTERS)) {
@@ -2085,14 +2041,10 @@ void sub_8055614(Strc_2A4_8053284 *strc)
     s->hitboxes[0].index = -1;
 
     {
-#ifndef BUG_FIX
-        u8 level = CURRENT_LEVEL;
-#else
         // While we don't have > 255 levels,
         // currentIndex is u16 in gStageData, so we should account for that.
         // TODO: Declare a type for map IDs?
         u16 level = CURRENT_LEVEL;
-#endif
         if ((u32)levelTimer <= gMedalTimes[level][0]) {
             act = 0;
         } else if ((u32)levelTimer <= gMedalTimes[level][1]) {
@@ -2821,20 +2773,14 @@ void Task_8056A20(void)
 void Task_10_8056A58(void)
 {
     Strc_10_8056120 *strc10 = TASK_DATA(gCurTask);
-#ifdef BUG_FIX
     // BUG: Use-after-free.
     //      Retrieve the value before destroying the task.
     s16 levelId = strc10->levelId;
-#endif
 
     TasksDestroyAll();
     PAUSE_BACKGROUNDS_QUEUE();
     gBgSpritesCount = 0;
     PAUSE_GRAPHICS_QUEUE();
 
-#ifndef BUG_FIX
-    WarpToMap(strc10->levelId, 0);
-#else
     WarpToMap(levelId, 0);
-#endif
 }

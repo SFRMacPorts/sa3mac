@@ -328,21 +328,6 @@ void *sub_80C4C60(const UnknownColorStruct **param0, u8 hitboxCount)
         iwramDat->unk20 = (s32 *)temp_r5;
         temp_r1_3 = temp_r5->unk4;
 
-#if PLATFORM_GBA
-        if ((0xF0000000 & temp_r5->unk4)) {
-            iwramB->s.tiles = (void *)(temp_r5->unk4 & 0x0FFFFFFF);
-            iwramB->s.oamFlags = (s16)(((u32)(iwramDat->unk4 << 10) >> 0x17) << 6);
-            iwramDat->spr14->anim = (u16)temp_r5->anim;
-            iwramDat->spr14->variant = (u8)temp_r5->variant;
-            iwramDat->spr14->qAnimDelay = 0;
-            iwramDat->spr14->prevVariant = 0xFF;
-            iwramDat->spr14->animSpeed = 0x10;
-            iwramDat->spr14->palId = 0;
-            iwramDat->spr14->x = 0;
-            iwramDat->spr14->y = 0;
-            iwramDat->spr14->frameFlags = (((u32)(iwramDat->unk4 & 0xC00000) >> 10) | ((((u32)iwramDat->unk20[1] >> 28) - 1) << 15));
-        } else
-#endif
         {
             if (temp_r5->unk4 == 0) {
                 iwramDat->spr14->tiles = VramMalloc(temp_r5->unk3);
@@ -358,11 +343,7 @@ void *sub_80C4C60(const UnknownColorStruct **param0, u8 hitboxCount)
                 iwramDat->spr14->y = 0;
                 iwramDat->spr14->frameFlags = (iwramDat->unk4 & 0xC00000) >> 10;
             } else {
-#if PLATFORM_GBA
-                iwramB->s.tiles = (void *)temp_r5->unk4;
-#else
                 iwramDat->spr14->tiles = VramMalloc(temp_r5->unk3);
-#endif
                 iwramB->s.oamFlags = (s16)(((u32)(iwramDat->unk4 << 10) >> 0x17) << 6);
 
                 // TODO: Is iwramDat actually the correct base poiter here?
@@ -431,216 +412,6 @@ void sub_80C4E24(UnknownIwramData **param0, u8 param1, s32 **param2)
 s32 sub_80C4EB0(UnknownIwramData **param0, u8 param1, u32 mask)
 {
     u8 flags = 0;
-#ifndef NON_MATCHING // TODO: Fake-match
-    s16 i;
-    {
-        register s32 z asm("r1") = 0;
-        register s32 iCmp asm("r2");
-        asm volatile("str %1, [sp, #0x2c]\n\tadd %0, %1, #0" : "=l"(iCmp) : "l"(z));
-        i = z;
-        if (iCmp < param1) {
-            do {
-                UnknownIwramData *data = param0[i];
-                AnimKeyframe *kfBase;
-                AnimKeyframe *kf;
-                u16 frame;
-                u16 lastFrame;
-                u8 j;
-                s32 found = 0;
-
-                if (data->unk2 != 0) {
-                    sub_80C4EB0(data->unk30, data->unk2, mask);
-                }
-
-                kf = (AnimKeyframe *)data->unk1C;
-                frame = ++data->unk8;
-                lastFrame = kf[data->unk0 - 1].frame;
-                kfBase = kf;
-                if (frame > lastFrame) {
-                    frame = 0;
-                    data->unk1 = 0;
-                } else if (frame == lastFrame) {
-                    s32 m1 = -1;
-                    asm volatile("str %0, [sp, #0x2c]" :: "l"(m1));
-                }
-
-                kf += data->unk1;
-                j = data->unk1;
-                for (; j < data->unk0; kf++, j++) {
-                    if (kf->frame == frame) {
-                        DmaCopy32(3, kf, &data->unk4, 0x10);
-                        data->unk1 = j;
-                        data->unk28 = (s32)((u32 *)((u8 *)kfBase + data->unk0 * 16) + j * data->unk3 + 1);
-                        if (data->spr14 != NULL) {
-                            sub_80C5294(data);
-                        }
-                        goto nextIter;
-                    } else if (kf->frame > frame) {
-                        if (j != 0) {
-                            DmaCopy32(3, --kf, &data->unk4, 0x10);
-                            data->unk8 = frame;
-                        }
-                        break;
-                    }
-                }
-
-                if (!found) {
-                    u8 idx[2];
-                    s16 tmpScale[2];
-                    s32 startIdx = (u8)(j - 1);
-                    s16 prevAngle;
-                    Vec2_32 pos;
-                    Vec2_32 delta;
-                    s32 retSlot;
-                    u8 k;
-                    asm volatile("" : "=g"(retSlot));
-
-                    data->unk1 = startIdx;
-                    data->unk28 = (s32)((u32 *)((u8 *)kfBase + data->unk0 * 16) + startIdx * data->unk3 + 1);
-
-                    idx[0] = startIdx + 1;
-                    if (idx[0] < data->unk0) {
-                        asm volatile("" :: "g"(j));
-                        if ((s32)idx[0] < startIdx + 3) {
-                            while (1) {
-                                u8 i0 = idx[0];
-                                register u32 base asm("r1") = (u32)data->unk1C;
-                                register u32 off asm("r0");
-                                AnimKeyframe *cur;
-                                AnimKeyframe *prev;
-                                asm("lsl %0, %1, #4" : "=l"(off) : "l"(i0), "l"(base));
-                                cur = (AnimKeyframe *)(off + base);
-                                prev = cur - 1;
-                                if (prev->pos.raw != cur->pos.raw) {
-                                    flags |= 2;
-                                }
-                                if (prev->scale.raw != cur->scale.raw) {
-                                    flags |= 4;
-                                }
-                                if (prev->rotation != cur->rotation) {
-                                    flags |= 1;
-                                }
-                                if (++idx[0] >= data->unk0) break;
-                                if ((s32)idx[0] >= startIdx + 3) break;
-                            }
-                        }
-                    }
-
-                    if (flags != 0) {
-                        k = 0;
-                        if (flags & 4) {
-                            data->unk12 = 0;
-                            data->unk10 = 0;
-                        }
-                        if (flags & 2) {
-                            pos.y = 0;
-                            pos.x = 0;
-                        }
-                        if (flags & 1) {
-                            data->unkA = 0;
-                        }
-
-                        idx[0] = startIdx;
-                        if ((u8)startIdx < data->unk0) {
-                            while (1) {
-                                s16 weight = Q(1);
-                                u8 l = 0;
-                                asm("" :: "r"(k));
-                                asm("" :: "r"(k));
-                                asm("" :: "r"(k));
-                                asm("" :: "r"(k));
-                                asm("" :: "r"(k));
-                                asm("" :: "r"(k));
-                                idx[1] = startIdx;
-                                if ((u8)startIdx < data->unk0) {
-                                    while (1) {
-                                        if (idx[0] != idx[1]) {
-                                            weight = (s16)((u32)((weight * (s16)Div(
-                                                (data->unk8 - ((AnimKeyframe *)data->unk1C)[idx[1]].frame) << 16,
-                                                (((AnimKeyframe *)data->unk1C)[idx[0]].frame - ((AnimKeyframe *)data->unk1C)[idx[1]].frame) << 8)) << 8) >> 16);
-                                        }
-                                        if (++l == 3) break;
-                                        if (++idx[1] >= data->unk0) break;
-                                    }
-                                }
-
-                                if (flags & 1) {
-                                    u16 angle = ((AnimKeyframe *)data->unk1C)[idx[0]].rotation & 0x3FF;
-                                    if (k != 0) {
-                                        const s16 *tbl = gSineTable;
-                                        s32 aS;
-                                        u32 tmp;
-                                        s16 diff;
-                                        asm("lsl %0, %2, #16\n\tasr %1, %0, #16" : "=&l"(tmp), "=l"(aS) : "l"(angle));
-                                        diff = (aS - prevAngle) & 0x3FF;
-                                        if (tbl[diff] >= 0) {
-                                            angle = prevAngle + diff;
-                                        } else {
-                                            angle = prevAngle - ((prevAngle - aS) & 0x3FF);
-                                        }
-                                    }
-                                    {
-                                        u16 aU;
-                                        u32 aShifted;
-                                        u32 tmp2;
-                                        asm("lsl %0, %3, #16\n\tlsr %1, %0, #16\n\tadd %2, %0, #0"
-                                            : "=&l"(tmp2), "=l"(aU), "=l"(aShifted)
-                                            : "l"(angle));
-                                        data->unkA += ((s32)((s16)aU * weight) << 8) >> 16;
-                                        prevAngle = (u16)(aShifted >> 16);
-                                    }
-                                }
-
-                                if (flags & 4) {
-                                    tmpScale[0] = (((AnimKeyframe *)data->unk1C)[idx[0]].scale.v.x * weight) >> 8;
-                                    tmpScale[1] = (((AnimKeyframe *)data->unk1C)[idx[0]].scale.v.y * weight) >> 8;
-                                    data->unk10 += tmpScale[0];
-                                    data->unk12 += tmpScale[1];
-                                }
-
-                                if (flags & 2) {
-                                    register u32 off2 asm("r1") = idx[0];
-                                    register u32 base2 asm("r0") = (u32)data->unk1C;
-                                    register AnimKeyframe *kf2 asm("r1");
-                                    asm("lsl %0, %0, #4\n\tadd %0, %0, %1" : "+l"(off2) : "l"(base2));
-                                    kf2 = (AnimKeyframe *)off2;
-                                    delta.x = ((kf2->pos.v.x << 8) * weight) >> 8;
-                                    delta.y = ((kf2->pos.v.y << 8) * weight) >> 8;
-                                    pos.x += delta.x;
-                                    pos.y += delta.y;
-                                    asm volatile("" :: "g"(retSlot));
-                                }
-
-                                if (++k == 3) break;
-                                if (++idx[0] >= data->unk0) break;
-                            }
-                        }
-                    }
-
-                    if (flags & 2) {
-                        data->unkC = pos.x >> 8;
-                        data->unkE = pos.y >> 8;
-                    }
-
-                    if ((data->spr14 != NULL) && !(data->unk4 & 4) && !(mask & 1)) {
-                        if (data->spr14->frameFlags & 0x18000) {
-                            UpdateSpriteAnimation_BG(data->spr14);
-                        } else {
-                            UpdateSpriteAnimation(data->spr14);
-                        }
-                    }
-                }
-            nextIter:;
-            } while (++i < param1);
-        }
-    }
-
-    {
-        s32 rv;
-        asm volatile("ldr %0, [sp, #0x2c]" : "=l"(rv));
-        return rv;
-    }
-#else
     s32 ret = 0;
     s16 i;
 
@@ -797,7 +568,6 @@ s32 sub_80C4EB0(UnknownIwramData **param0, u8 param1, u32 mask)
     }
 
     return ret;
-#endif
 }
 
 void sub_80C5294(UnknownIwramData *data)
@@ -844,211 +614,6 @@ void sub_80C5294(UnknownIwramData *data)
 s32 sub_80C5334(UnknownIwramData **param0, u8 param1, u32 mask, u16 frame)
 {
     u8 flags = 0;
-#ifndef NON_MATCHING // TODO: Fake-match
-    s16 i;
-    {
-        register s32 z asm("r1") = 0;
-        register s32 iCmp asm("r2");
-        asm volatile("str %1, [sp, #0x30]\n\tadd %0, %1, #0" : "=l"(iCmp) : "l"(z));
-        i = z;
-        if (iCmp < param1) {
-            do {
-                UnknownIwramData *data = param0[i];
-                AnimKeyframe *kfBase;
-                AnimKeyframe *kf;
-                u16 lastFrame;
-                u8 j;
-                s32 found = 0;
-
-                if (data->unk2 != 0) {
-                    sub_80C5334(data->unk30, data->unk2, mask, frame);
-                }
-
-                kf = (AnimKeyframe *)data->unk1C;
-                data->unk8 = frame;
-                lastFrame = kf[data->unk0 - 1].frame;
-                kfBase = kf;
-                if (frame > lastFrame) {
-                    frame = 0;
-                    data->unk1 = 0;
-                } else if (frame == lastFrame) {
-                    s32 m1 = -1;
-                    asm volatile("str %0, [sp, #0x30]" :: "l"(m1));
-                }
-
-                j = 0;
-                for (; j < data->unk0; kf++, j++) {
-                    if (kf->frame == frame) {
-                        DmaCopy32(3, kf, &data->unk4, 0x10);
-                        data->unk1 = j;
-                        data->unk28 = (s32)((u32 *)((u8 *)kfBase + data->unk0 * 16) + j * data->unk3 + 1);
-                        if (data->spr14 != NULL) {
-                            sub_80C5294(data);
-                        }
-                        goto nextIter;
-                    } else if (kf->frame > frame) {
-                        if (j != 0) {
-                            DmaCopy32(3, --kf, &data->unk4, 0x10);
-                            data->unk8 = frame;
-                        }
-                        break;
-                    }
-                }
-
-                if (!found) {
-                    u8 idx[2];
-                    s16 tmpScale[2];
-                    s32 startIdx = (u8)(j - 1);
-                    s16 prevAngle;
-                    Vec2_32 pos;
-                    Vec2_32 delta;
-                    s32 retSlot;
-                    u8 k;
-                    asm volatile("" : "=g"(retSlot));
-
-                    data->unk1 = startIdx;
-                    data->unk28 = (s32)((u32 *)((u8 *)kfBase + data->unk0 * 16) + startIdx * data->unk3 + 1);
-
-                    idx[0] = startIdx + 1;
-                    if (idx[0] < data->unk0) {
-                        asm volatile("" :: "g"(j));
-                        if ((s32)idx[0] < startIdx + 3) {
-                            while (1) {
-                                u8 i0 = idx[0];
-                                register u32 base asm("r1") = (u32)data->unk1C;
-                                register u32 off asm("r0");
-                                AnimKeyframe *cur;
-                                AnimKeyframe *prev;
-                                asm("lsl %0, %1, #4" : "=l"(off) : "l"(i0), "l"(base));
-                                cur = (AnimKeyframe *)(off + base);
-                                prev = cur - 1;
-                                if (prev->pos.raw != cur->pos.raw) {
-                                    flags |= 2;
-                                }
-                                if (prev->scale.raw != cur->scale.raw) {
-                                    flags |= 4;
-                                }
-                                if (prev->rotation != cur->rotation) {
-                                    flags |= 1;
-                                }
-                                if (++idx[0] >= data->unk0) break;
-                                if ((s32)idx[0] >= startIdx + 3) break;
-                            }
-                        }
-                    }
-
-                    if (flags != 0) {
-                        k = 0;
-                        if (flags & 4) {
-                            data->unk12 = 0;
-                            data->unk10 = 0;
-                        }
-                        if (flags & 2) {
-                            pos.y = 0;
-                            pos.x = 0;
-                        }
-                        if (flags & 1) {
-                            data->unkA = 0;
-                        }
-
-                        idx[0] = startIdx;
-                        if ((u8)startIdx < data->unk0) {
-                            while (1) {
-                                s16 weight = Q(1);
-                                u8 l = 0;
-                                asm("" :: "r"(k));
-                                asm("" :: "r"(k));
-                                asm("" :: "r"(k));
-                                asm("" :: "r"(k));
-                                idx[1] = startIdx;
-                                if ((u8)startIdx < data->unk0) {
-                                    while (1) {
-                                        if (idx[0] != idx[1]) {
-                                            weight = (s16)((u32)((weight * (s16)Div(
-                                                (data->unk8 - ((AnimKeyframe *)data->unk1C)[idx[1]].frame) << 16,
-                                                (((AnimKeyframe *)data->unk1C)[idx[0]].frame - ((AnimKeyframe *)data->unk1C)[idx[1]].frame) << 8)) << 8) >> 16);
-                                        }
-                                        if (++l == 3) break;
-                                        if (++idx[1] >= data->unk0) break;
-                                    }
-                                }
-
-                                if (flags & 1) {
-                                    u16 angle = ((AnimKeyframe *)data->unk1C)[idx[0]].rotation & 0x3FF;
-                                    if (k != 0) {
-                                        const s16 *tbl = gSineTable;
-                                        s32 aS;
-                                        u32 tmp;
-                                        s16 diff;
-                                        asm("lsl %0, %2, #16\n\tasr %1, %0, #16" : "=&l"(tmp), "=l"(aS) : "l"(angle));
-                                        diff = (aS - prevAngle) & 0x3FF;
-                                        if (tbl[diff] >= 0) {
-                                            angle = prevAngle + diff;
-                                        } else {
-                                            angle = prevAngle - ((prevAngle - aS) & 0x3FF);
-                                        }
-                                    }
-                                    {
-                                        u16 aU;
-                                        u32 aShifted;
-                                        u32 tmp2;
-                                        asm("lsl %0, %3, #16\n\tlsr %1, %0, #16\n\tadd %2, %0, #0"
-                                            : "=&l"(tmp2), "=l"(aU), "=l"(aShifted)
-                                            : "l"(angle));
-                                        data->unkA += ((s32)((s16)aU * weight) << 8) >> 16;
-                                        prevAngle = (u16)(aShifted >> 16);
-                                    }
-                                }
-
-                                if (flags & 4) {
-                                    tmpScale[0] = (((AnimKeyframe *)data->unk1C)[idx[0]].scale.v.x * weight) >> 8;
-                                    tmpScale[1] = (((AnimKeyframe *)data->unk1C)[idx[0]].scale.v.y * weight) >> 8;
-                                    data->unk10 += tmpScale[0];
-                                    data->unk12 += tmpScale[1];
-                                }
-
-                                if (flags & 2) {
-                                    register u32 off2 asm("r1") = idx[0];
-                                    register u32 base2 asm("r0") = (u32)data->unk1C;
-                                    register AnimKeyframe *kf2 asm("r1");
-                                    asm("lsl %0, %0, #4\n\tadd %0, %0, %1" : "+l"(off2) : "l"(base2));
-                                    kf2 = (AnimKeyframe *)off2;
-                                    delta.x = ((kf2->pos.v.x << 8) * weight) >> 8;
-                                    delta.y = ((kf2->pos.v.y << 8) * weight) >> 8;
-                                    pos.x += delta.x;
-                                    pos.y += delta.y;
-                                    asm volatile("" :: "g"(retSlot));
-                                }
-
-                                if (++k == 3) break;
-                                if (++idx[0] >= data->unk0) break;
-                            }
-                        }
-                    }
-
-                    if (flags & 2) {
-                        data->unkC = pos.x >> 8;
-                        data->unkE = pos.y >> 8;
-                    }
-
-                    if (data->spr14 != NULL) {
-                        sub_80C5294(data);
-                        if ((data->spr14 != NULL) && !((data->unk4 | mask) & 4) && !(mask & 1)) {
-                            sub_80BF540(data->spr14, frame);
-                        }
-                    }
-                }
-            nextIter:;
-            } while (++i < param1);
-        }
-    }
-
-    {
-        s32 rv;
-        asm volatile("ldr %0, [sp, #0x30]" : "=l"(rv));
-        return rv;
-    }
-#else
     s32 ret = 0;
     s16 i;
 
@@ -1202,7 +767,6 @@ s32 sub_80C5334(UnknownIwramData **param0, u8 param1, u32 mask, u16 frame)
     }
 
     return ret;
-#endif
 }
 
 s32 sub_80C571C(UnknownIwramData **param0, u8 param1, u32 mask)
@@ -1255,60 +819,23 @@ s32 sub_80C571C(UnknownIwramData **param0, u8 param1, u32 mask)
             u8 prevIdx = j - 1;
             AnimKeyframe *base;
             AnimKeyframe *cur;
-#ifndef NON_MATCHING // TODO: Fake-match
-            register AnimKeyframe *prev asm("ip");
-#else
             AnimKeyframe *prev;
-#endif
 
             data->unk1 = prevIdx;
             data->unk28 = (intptr_t)((u32 *)((u8 *)data->unk1C + data->unk0 * 16) + prevIdx * data->unk3 + 1);
             base = (AnimKeyframe *)data->unk1C;
 
             cur = (AnimKeyframe *)((j * sizeof(AnimKeyframe)) + (uintptr_t)base);
-#ifndef NON_MATCHING // TODO: Fake-match
-            {
-                u32 prevPos;
-                asm("mov %1, #16\n\t"
-                    "neg %1, %1\n\t"
-                    "add %1, %1, %2\n\t"
-                    "mov %0, %1\n\t"
-                    "ldr %1, [%1, #8]"
-                    : "=&h"(prev), "=&l"(prevPos)
-                    : "l"(cur)
-                    : "cc");
-                if (prevPos != cur->pos.raw) {
-                    flags |= 2;
-                }
-                asm("" :: "r"(prevPos));
-            }
-#else
             prev = cur - 1;
             if (prev->pos.raw != cur->pos.raw) {
                 flags |= 2;
             }
-#endif
             if (prev->scale.raw != cur->scale.raw) {
                 flags |= 4;
             }
-#ifndef NON_MATCHING // TODO: Fake-match
-            {
-                register s32 prevRot asm("r1");
-                asm("mov r4, %1\n\t"
-                    "mov r0, #6\n\t"
-                    "ldrsh %0, [r4, r0]"
-                    : "=l"(prevRot)
-                    : "h"(prev)
-                    : "cc");
-                if (prevRot != cur->rotation) {
-                    flags |= 1;
-                }
-            }
-#else
             if (prev->rotation != cur->rotation) {
                 flags |= 1;
             }
-#endif
 
             if (flags != 0) {
                 u16 t = Div((data->unk8 - ((AnimKeyframe *)((prevIdx * sizeof(AnimKeyframe)) + (uintptr_t)base))->frame) << 16,
@@ -1328,26 +855,6 @@ s32 sub_80C571C(UnknownIwramData **param0, u8 param1, u32 mask)
                 }
                 if (flags & 1) {
                     AnimKeyframe *p0 = (AnimKeyframe *)((prevIdx * sizeof(AnimKeyframe)) + (uintptr_t)data->unk1C);
-#ifndef NON_MATCHING // TODO: Fake-match
-                    u16 a0 = p0->rotation & 0x3FF;
-                    register u16 raw1 asm("r0") = p0[1].rotation;
-                    const s16 *tbl = gSineTable;
-                    u16 a1;
-                    u16 a0b = a0;
-                    s32 target;
-                    asm("" : "+l"(tbl) : "r"(raw1));
-                    a1 = raw1 & 0x3FF;
-                    asm("" : "+l"(a0b));
-                    if (tbl[(a1 - a0b) & 0x3FF] >= 0) {
-                        target = a0b + (u16)((a1 - a0b) & 0x3FF);
-                    } else {
-                        target = (u16)(a0b - ((a0b - a1) & 0x3FF));
-                    }
-                    {
-                        s16 a0s = a0;
-                        data->unkA = (a0s + ((((s16)target - a0s) * t) >> 8)) & 0x3FF;
-                    }
-#else
                     u16 a0 = p0->rotation & 0x3FF;
                     u16 a1 = p0[1].rotation & 0x3FF;
                     u16 target;
@@ -1357,7 +864,6 @@ s32 sub_80C571C(UnknownIwramData **param0, u8 param1, u32 mask)
                         target = a0 - ((a0 - a1) & 0x3FF);
                     }
                     data->unkA = (a0 + ((((s16)target - (s16)a0) * t) >> 8)) & 0x3FF;
-#endif
                 }
             }
 

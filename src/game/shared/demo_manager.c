@@ -11,6 +11,7 @@
 #include "game/sa3/stage/stage.h"
 #include "constants/animations.h"
 #include "constants/zones.h"
+#include "platform/shared/mod_characters.h"
 
 #define TXT_POS_DEMO_PLAY_X DISPLAY_CENTER_X
 #define TXT_POS_DEMO_PLAY_Y (DISPLAY_CENTER_Y + 16)
@@ -72,6 +73,8 @@ void DemoPlay_Init(void)
     CURRENT_LEVEL = LEVEL_INDEX(ZONE_1, ACT_1);
     sub_800214C();
 
+    ModChar_ClearSelectPicks();
+    ModChar_ClearPlayerChars();
     gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
     gPlayers[PLAYER_1].charFlags.character = SONIC;
     gPlayers[PLAYER_1].charFlags.someIndex = 4;

@@ -7,14 +7,6 @@
 #include <stdint.h>
 #endif
 
-#if defined(_MSC_VER)
-#define PACKED(name, struct_body)                                                       \
-    __pragma(pack(push, 1)) typedef struct struct_body name;                            \
-    __pragma(pack(pop))
-#define PACKED_UNION(name, struct_body)                                                       \
-    __pragma(pack(push, 1)) typedef union struct_body name;                            \
-    __pragma(pack(pop))
-#else
 // NOTE: Please make sure NOT to add a ; to the end
 //       of the structs you enclose with this macro.
 //       PACKED(struct test { char a; int b; }); - good
@@ -23,7 +15,6 @@
     typedef struct __attribute__((packed)) name struct_body name;
 #define PACKED_UNION(name, struct_body)                                                       \
     typedef union __attribute__((packed)) name struct_body name;
-#endif
 
 typedef uint8_t   u8;
 typedef uint16_t u16;
@@ -34,29 +25,12 @@ typedef int16_t  s16;
 typedef int32_t  s32;
 typedef int64_t  s64;
 
-#if (GAME == GAME_SA1)
-typedef u8 MetatileIndexType;
-#else
 typedef u16 MetatileIndexType;
-#endif
 
 // If the DISPLAY_HEIGHT was >255, scanline effects would break,
 // so we have to make this variable bigger.
 // (u16 should be plenty for screen coordinates, right?)
-#if PORTABLE
 typedef u16 int_vcount;
-#else
-#if !defined(DISPLAY_HEIGHT)
-#error DISPLAY_HEIGHT not defined.
-#endif
-/// TODO: Technically this should only be #if (DISPLAY_HEIGHT > 255),
-//        we should probably replace uses of int_vcount with a different type where a high DISPLAY_WIDTH necessitates u16.
-#if ((DISPLAY_WIDTH > 255) || (DISPLAY_HEIGHT > 255))
-typedef u16 int_vcount;
-#else
-typedef u8 int_vcount;
-#endif
-#endif
 
 typedef volatile u8   vu8;
 typedef volatile u16 vu16;
@@ -74,11 +48,7 @@ typedef u8  bool8;
 typedef u16 bool16;
 typedef u32 bool32;
 
-#if PORTABLE
 typedef u16 oam_index_t;
-#else
-typedef u8 oam_index_t;
-#endif
 
 struct BgCnt
 {

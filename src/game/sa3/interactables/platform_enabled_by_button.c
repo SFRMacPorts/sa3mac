@@ -51,19 +51,11 @@ static void CreateButtonPlatform(u16 sharedKind, MapEntity *me, u16 regionX, u16
     platform->base.meX = me->x;
     platform->base.id = id;
 
-#ifndef BUG_FIX
-    // NOTE/BUG?: qWorldX/Y set to integer value, but Task_ButtonPlatformInit
-    //            and other procs apply I(...) to them.
-    platform->qWorldX = worldX = TO_WORLD_POS(me->x, regionX);
-    platform->qWorldY = worldY = TO_WORLD_POS(me->y, regionY);
-    platform->unk3C = sub_804DC38(sharedKind, worldX, worldY, me);
-#else
     worldX = TO_WORLD_POS(me->x, regionX);
     worldY = TO_WORLD_POS(me->y, regionY);
     platform->qWorldX = Q(worldX);
     platform->qWorldY = Q(worldY);
     platform->unk3C = sub_804DC38(sharedKind, worldX, worldY, me);
-#endif
 
     platform->theta = 0;
     platform->unk40 = 0;
@@ -84,14 +76,8 @@ static void CreateButtonPlatform(u16 sharedKind, MapEntity *me, u16 regionX, u16
         platform->isActive = FALSE;
     }
 
-#ifndef BUG_FIX
-    // NOTE: Once again the game sets the Sprite pos to a world- instead of a screen pos on init.
-    s->x = platform->qWorldX;
-    s->y = platform->qWorldY;
-#else
     s->x = worldX - gCamera.x;
     s->y = worldY - gCamera.y;
-#endif
 
     SET_MAP_ENTITY_INITIALIZED(me);
 
@@ -209,11 +195,6 @@ static void sub_8038988(void)
     s32 qWorldX, qWorldY; // BUG: uninitialized, copy-paste error?
     s16 i, j;
 
-#ifndef BUG_FIX
-    s16 spawnX, spawnY;
-    spawnX = TO_WORLD_POS(platform->base.meX, platform->base.regionX);
-    spawnY = TO_WORLD_POS(me->y, platform->base.regionY);
-#else
     s32 spawnX, spawnY;
     spawnX = TO_WORLD_POS(platform->base.meX, platform->base.regionX);
     spawnY = TO_WORLD_POS(me->y, platform->base.regionY);
@@ -221,7 +202,6 @@ static void sub_8038988(void)
     // BUG: These are uninitialized usually
     qWorldX = Q(spawnX);
     qWorldY = Q(spawnY);
-#endif
 
     s->x = I(platform->qWorldX) - gCamera.x;
     s->y = I(platform->qWorldY) - gCamera.y;

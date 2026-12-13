@@ -1,7 +1,5 @@
 #include "global.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
 #include "core.h"
 #include "trig.h"
 #include "flags.h"
@@ -259,7 +257,6 @@ const SpStagePlayerAnimData sOnTornadoAnimList_Knuckles[22] = {
     { 0x0285, 0, 0x0040, 0x10, 0x00 }, { -1, -1, -1, 0, 0 },
 };
 
-#if PORTABLE
 static void SpStage_UpdateProjectionLayout(SpStgContext *ctx, Arg2Task0 *task0)
 {
     s16 var_r2 = 1;
@@ -306,15 +303,12 @@ static inline s32 SpStage_GetCameraHorizonShiftY(s32 camUnk54)
 {
     return ((120 - (camUnk54 >> 8)) * (s32)DISPLAY_HEIGHT) / (4 * 160);
 }
-#endif
 
 void sub_80B1AF4(s16 character, s16 zone, u8 collectedEmeralds)
 {
-#if PORTABLE
     VideoConfig_SetInGameplayStage(FALSE);
     VideoConfig_SetForceNativeViewport(FALSE);
     VideoConfig_SetInSpecialStage(TRUE);
-#endif
     s32 *temp_r0;
     s32 temp_r0_3;
     SpStgContext *temp_r2;
@@ -361,34 +355,14 @@ void sub_80B1AF4(s16 character, s16 zone, u8 collectedEmeralds)
     temp_r2->unk8D8 = DISPLAY_CENTER_X;
     temp_r2->unk8DA = DISPLAY_HEIGHT - 20;
     temp_r2->unk8DC = 64;
-#if PORTABLE
     SpStage_UpdateProjectionLayout(temp_r2, NULL);
     temp_r2->unk8C9 = collectedEmeralds;
-#else
-    temp_r2->unk8DE = 40;
-    temp_r2->unk8DF = 60;
-    temp_r2->unk8C9 = collectedEmeralds;
-    temp_r2->unk8E0 = (u8)((s32)(0x9F - temp_r2->unk8DF) >> 1);
-
-    var_r2 = 1;
-    while (var_r2 < temp_r2->unk8E0) {
-        var_r2 *= 2;
-    }
-
-    temp_r2->unk8E0 = (u8)var_r2;
-    temp_r1 = temp_r2->unk8DF;
-    temp_r2->unk8E1 = (s8)(temp_r1 + ((s32)(0x9F - temp_r1) >> 1));
-#endif
 }
 
 void sub_80B1D30(void)
 {
     gDispCnt = 0x1C42;
-#if PORTABLE
     gBgCntRegs[2] = 0xD086 | BGCNT_WRAP;
-#else
-    gBgCntRegs[2] = 0xD086;
-#endif
     gBgCntRegs[3] = 0x1C80;
     gBldRegs.bldCnt = 0xAF;
     gBldRegs.bldY = 0x10;
@@ -415,10 +389,8 @@ void Task_8E8_80B1DA0(void)
 
     if ((gStageData.unkD == 0) || (strc->zone == 0)) {
         Sprite *s = &strc->sprite14;
-#if PORTABLE
         s->x = DISPLAY_CENTER_X;
         s->y = DISPLAY_CENTER_Y;
-#endif
         DisplaySprite(s);
 
         gBldRegs.bldCnt = 0xAF;
@@ -476,14 +448,9 @@ void Task_8E8_80B1EC8(void)
         temp_r2->unk8BE++;
     }
 
-#if PORTABLE
     if (temp_r2->unk8D8 != (s16)DISPLAY_CENTER_X || temp_r2->unk8DA != (s16)(DISPLAY_HEIGHT - 20)) {
         SpStage_UpdateProjectionLayout(temp_r2, (temp_r2->task0 != NULL) ? TASK_DATA(temp_r2->task0) : NULL);
     }
-#else
-    temp_r2->unk8DF = 0x3C;
-    temp_r2->unk8DA = 0x8C;
-#endif
     temp_r2->unk8B0 = 0x02000000;
     temp_r2->unk8B4 = 0x3C0000;
 
@@ -630,12 +597,10 @@ static bool8 HasOtherSpecialStageTask(const Task *ignoreTask)
 
 void TaskDestructor_80B2224(Task *arg0)
 {
-#if PORTABLE
     if (!HasOtherSpecialStageTask(arg0)) {
         VideoConfig_SetForceNativeViewport(FALSE);
         VideoConfig_SetInSpecialStage(FALSE);
     }
-#endif
 }
 
 void Task_InitSpecialStageTxtAndMusic(void)
@@ -753,11 +718,7 @@ void sub_80B24AC(SpStage2A4 *strc2A4)
 {
     SpStgContext *temp_r5 = strc2A4->unk0;
     const TileInfo3 *tiles = &sTileInfo_SpStageDigits[(s8)temp_r5->unk8CE];
-#if PORTABLE
     s16 xOff = (s16)DISPLAY_CENTER_X - 120;
-#else
-    s16 xOff = 0;
-#endif
 
     sub_80B6BB8(&strc2A4->sprite4, 0, tiles->numTiles, tiles->anim, 0x1000U, 0x64 + xOff, 0x10, 1, tiles->variant, 0U);
     tiles = &sTileInfo_SpStageDigits[(s8)temp_r5->unk8CF];
@@ -782,7 +743,6 @@ void sub_2A4_80B2640(void)
     SpStage2A4 *strc = TASK_DATA(gCurTask);
     SpStgContext *temp_r6 = strc->unk0;
     Sprite *s;
-#if PORTABLE
     s16 xOff = (s16)DISPLAY_CENTER_X - 120;
     strc->sprite4.x = 0x64 + xOff;
     strc->sprite2C.x = 0x6C + xOff;
@@ -791,7 +751,6 @@ void sub_2A4_80B2640(void)
     strc->spriteA4.x = 0x7C + xOff;
     strc->spriteCC.x = 0x84 + xOff;
     strc->spriteF4.x = 0x8C + xOff;
-#endif
 
     if (temp_r6->unk8C8 == 0) {
         UpdateRingCounterSprites();
@@ -894,14 +853,9 @@ void sub_80B28AC(SpStage2A4 *strc2A4)
     strc2A4->unk28E = (u16)strc2A4->unk28E + 0xC0;
     a = sa3__sub_80B1560(gUnknown_080DBF68, strc2A4->unk28E) >> 1;
     s = &strc2A4->sprite144;
-#if PORTABLE
     s->x = gUnknown_080DBF94[0][1] + a + ((s16)DISPLAY_CENTER_X - 120);
     s->y = DISPLAY_CENTER_Y;
     if (s->x > (s16)(DISPLAY_WIDTH + 60)) {
-#else
-    s->x = gUnknown_080DBF94[0][1] + a;
-    if (s->x > 0x012B) {
-#endif
         sub_80B2DF4(strc2A4);
         return;
     }
@@ -927,15 +881,11 @@ void sub_80B292C(SpStage2A4 *strc2A4)
     memcpy(&sp18, &gUnknown_080DBFA8, sizeof(sp18));
 
     ptr = (void *)sp18;
-#ifndef NON_MATCHING
-    sub_80B6BB8(s, 1, *ptr++, *ptr++, r4, DISPLAY_CENTER_X, DISPLAY_CENTER_Y, 0, *(ptr2 = &sp18[0][2]), 0);
-#else
     {
         u16 arg2 = *ptr++;
         u16 arg3 = *ptr++;
         sub_80B6BB8(s, 1, arg2, arg3, r4, DISPLAY_CENTER_X, DISPLAY_CENTER_Y, 0, *(ptr2 = &sp18[0][2]), 0);
     }
-#endif
     DmaCopy16(3, &gObjPalette[15 * PALETTE_LEN_4BPP + 9], strc2A4->pal298, sizeof(strc2A4->pal298));
     DmaCopy16(3, &gObjPalette[15 * PALETTE_LEN_4BPP + 12], strc2A4->pal29E, sizeof(strc2A4->pal29E));
 
@@ -1019,12 +969,8 @@ void sub_80B2B38(SpStage2A4 *strc2A4)
 
         s = &strc2A4->sprites194[i];
         if ((var_r0 != 2) || (i != 1)) {
-#if PORTABLE
             s->x = sp00[var_sb] + gUnknown_080DBF94[var_r0 - 1][i] + ((s16)DISPLAY_CENTER_X - 120);
             s->y = gUnknown_080DBFCC[i] + (((s32)DISPLAY_HEIGHT - 160) / 2);
-#else
-            s->x = sp00[var_sb] + gUnknown_080DBF94[var_r0 - 1][i];
-#endif
             if (strc2A4->unk290[var_sb] >= 0x7340 && ((u32)(u16)(strc2A4->unk290[var_sb] + 0x7F40) > 0x2340U)) {
                 UpdateSpriteAnimation(s);
             }
@@ -1064,15 +1010,9 @@ void sub_80B2D0C(SpStage2A4 *strc2A4)
     strc2A4->unk28C += 0xC0;
     x = (sa3__sub_80B1560(gUnknown_080DBF68, strc2A4->unk28C) >> 1);
     s = &strc2A4->sprite25C;
-#if PORTABLE
     s->x = x + (u16)gUnknown_080DBF94[0][1] + ((s16)DISPLAY_CENTER_X - 120);
     s->y = DISPLAY_CENTER_Y;
     if (s->x > (s16)(DISPLAY_WIDTH + 60)) {
-#else
-    s->x = x;
-    s->x += (u16)gUnknown_080DBF94[0][1];
-    if (s->x > 0x012C) {
-#endif
         sub_80B2ED4(strc2A4);
         return;
     }
@@ -1271,7 +1211,6 @@ void Task_80B3080(void)
     gHBlankCopyTarget = (void *)&REG_BG2PA;
     gBgOffsetsHBlankPrimary = strc->unk4;
     strc->unk10 += 0x55000;
-#if PORTABLE
     {
         u8 *bgMap = (u8 *)BG_SCREEN_ADDR(16);
         if (bgMap[64 * 128 + 16] != 9 && bgMap[64 * 128 + 0] == 9) {
@@ -1289,7 +1228,6 @@ void Task_80B3080(void)
     if (ctx->unk8D8 != (s16)DISPLAY_CENTER_X || ctx->unk8DA != (s16)(DISPLAY_HEIGHT - 20)) {
         SpStage_UpdateProjectionLayout(ctx, strc);
     }
-#endif
 
     // TODO: CLAMP macro to match?
     var_r6 = I(taskC->unk54);
@@ -1308,7 +1246,6 @@ void Task_80B3080(void)
         DmaIoData bgAffine;
         DmaIoData *pBgAffine = &bgAffine;
         memset(&bgAffine, 0, sizeof(bgAffine));
-#if PORTABLE
         s16 gbaHorizon = ((s32)(120 - var_r6) >> 2) + 60;
         temp_r0_4 = (s16)(((s32)gbaHorizon * (s32)DISPLAY_HEIGHT) / 160);
         gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
@@ -1351,30 +1288,10 @@ void Task_80B3080(void)
                 var_r6++;
             }
         }
-#else
-        pBgAffine->bg2pa = 0x100;
-        pBgAffine->bg2pd = 0x100;
-        temp_r0_4 = ((s32)(120 - var_r6) >> 2) + 60;
-        gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-
-        var_r4 = 90 - temp_r0_4;
-        var_r6 = 0;
-        while ((var_r6 < temp_r0_4)) {
-            CpuSet(&bgAffine, ioData, 8U);
-            ((DmaIoData *)ioData)->bg2y_l = (s16)(var_r4 << 8);
-            ioData = ((DmaIoData *)ioData) + 1;
-            var_r6++;
-            var_r4++;
-        }
-#endif
     }
 
     ioData = gBgOffsetsHBlankPrimary;
-#if PORTABLE
     var_r4_2 = ctx->unk8DF;
-#else
-    var_r4_2 = 0x3C;
-#endif
     ioData = (void *)&((DmaIoData *)ioData)[temp_r0_4];
     while (var_r6 < DISPLAY_HEIGHT) {
         s32 vx, vy;
@@ -1389,14 +1306,6 @@ void Task_80B3080(void)
         v = ((var_r6 - ctx->unk8DA) * temp_r1_3) * 2;
         temp_r2_2 = temp_r2 >> 0x10;
         temp_r1_4 = (s32)(temp_r2_2 * temp_sl) >> 0x10;
-#ifndef NON_MATCHING
-        // NOTE: Modern compilers don't like this.
-        // TODO: Use a macro instead!
-        /* bg2pa */ *((s16 *)ioData)++ = (s16)temp_r1_4;
-        /* bg2pb */ *((s16 *)ioData)++ = (s16)((s32)(sp10 * temp_r2_2) >> 0x10);
-        /* bg2pc */ *((s16 *)ioData)++ = (s16)((s32)(temp_r2_2 * temp_r3) >> 0x10);
-        /* bg2pd */ *((s16 *)ioData)++ = (s16)temp_r1_4;
-#else
         {
             s16 *ioDataS16 = ioData;
             /* bg2pa */ *ioDataS16++ = (s16)temp_r1_4;
@@ -1405,7 +1314,6 @@ void Task_80B3080(void)
             /* bg2pd */ *ioDataS16++ = (s16)temp_r1_4;
             ioData = ioDataS16;
         }
-#endif
         temp_r3_2 = (s32)(v) >> 0x10;
         vx = sp10 * temp_r3_2;
         temp_r5 = sp2C >> 0x10;
@@ -1658,13 +1566,8 @@ void sub_80B37F0(void)
     }
     sp8 = var_r0_2;
     if (sub_80B47C4()) {
-#ifndef NON_MATCHING
-        register s32 a asm("r1");
-        register s32 b asm("r0");
-#else
         s32 a;
         s32 b;
-#endif
         b = taskC->unk4C;
         a = task8->unk88;
         b -= a;
@@ -1686,10 +1589,8 @@ void sub_80B37F0(void)
     }
 
     task8->unkA4 = var_r8;
-#if PORTABLE
     sp4 += ((s16)DISPLAY_CENTER_X - 120);
     var_r8 += ((s16)DISPLAY_HEIGHT - 160);
-#endif
     if (task8->unkB9 != 0) {
         task8->unkB9 -= 1;
         s = &task8->spriteE8;
@@ -2259,11 +2160,7 @@ void sub_80B4508(Arg2Task8 *task8)
     unk88 = task8->unk88;
     temp_r5 = 0xFE1B0000;
     temp_r5 = (s32)((unk88 + temp_r5) * 0x47) >> 0x14;
-#if PORTABLE
     temp_r3 = (s16)(DISPLAY_CENTER_X + 120);
-#else
-    temp_r3 = 0xF0;
-#endif
     a = (temp_r0->unk4C - unk88) * 5;
     s0 = SIN(((s32)temp_r0->unk58 >> 8) & 0x3FF);
     b = ((a >> 0x11) * s0) * 4;
@@ -2283,9 +2180,7 @@ void sub_80B4508(Arg2Task8 *task8)
     temp_r3 = (s16)temp_r3 + ((s32)(temp_r4 * temp_r5_3) >> 0xC);
     x = (s16)temp_r3 - ((s32)(temp_r4 * 9) >> 1);
     y = (s16)temp_r1 + ((s32)(temp_r4 * temp_r5_2) >> 0xE);
-#if PORTABLE
     y += ((s16)DISPLAY_HEIGHT - 160);
-#endif
     s->x = x;
     s->y = y;
     tf->qScaleX = (s16)((u32)temp_r0->unk48 >> 8);
@@ -2591,11 +2486,7 @@ void sub_80B4B68(Arg2TaskC *arg0)
     s16 var_r5;
     SpStgContext *temp_r7 = arg0->ctx;
     Arg2Task8 *temp_r2 = TASK_DATA(temp_r7->task8);
-#if PORTABLE
     u16 temp_r8 = (u16)((s32)(DISPLAY_CENTER_X + 70) - ((s32)((arg0->unk4C + 0xFE100000) * 0x47) >> 0x14));
-#else
-    u16 temp_r8 = 0xBE - ((s32)((arg0->unk4C + 0xFE100000) * 0x47) >> 0x14);
-#endif
     const s32 charBase = 0;
     const s32 screenBase = 28;
 
@@ -2645,13 +2536,8 @@ void sub_80B4B68(Arg2TaskC *arg0)
     sub_80B6B3C(&arg0->bg8, charBase, screenBase, var_r3, 0x10, 0x10, 0, 0x13, 0, 0);
 
     temp_r2_2 = (s16)var_r5;
-#if PORTABLE
     sa2__sub_8003EE4((u16)((u32)(arg0->unk58 << 0xE) >> 0x16), temp_r2_2, temp_r2_2, 0x40, 0x40, (s16)(s32)(s16)temp_r8,
                      (s16)(((s32)arg0->unk54 >> 8) + (((s32)arg0->unk60 >> 9) + 0x19) + ((s32)DISPLAY_HEIGHT - 160)), &gBgAffineRegs[1]);
-#else
-    sa2__sub_8003EE4((u16)((u32)(arg0->unk58 << 0xE) >> 0x16), temp_r2_2, temp_r2_2, 0x40, 0x40, (s16)(s32)(s16)temp_r8,
-                     (s16)(s32)(s16)(((s32)arg0->unk54 >> 8) + (((s32)arg0->unk60 >> 9) + 0x19)), &gBgAffineRegs[1]);
-#endif
     temp_r7->unk8B0 = (s32)arg0->unk4C;
 }
 
@@ -3145,24 +3031,14 @@ void sub_80B59E4(void)
         (void *)sub_80B60E0, (void *)sub_80B60E0, (void *)NULL,
     };
 
-#if PORTABLE
     temp_r6 = SpStage_GetCameraHorizonShiftY(temp_r4->unk54);
-#else
-    temp_r6 = 30 - ((s32)temp_r4->unk54 >> 10);
-#endif
     for (var_r1 = 0, var_r5 = &sp00[0]; var_r1 < 20; var_r1++, var_r5++) {
         var_r5->unk0 = 0;
     }
     strc4->unk8DE = sub_80B5944((temp_r8->unk8C >> 16), strc4->unk8DE);
 
     {
-#ifndef NON_MATCHING
-        register s32 var_r0 asm("r0");
-        var_r0 = 0;
-        asm("" : "=r"(var_r0) : "r"(var_r0));
-#else
         s32 var_r0 = 0;
-#endif
         temp_r0_2 = sub_80B5AD4(sub_80B65FC(var_r0, sp00, temp_r6), &temp_sb[strc4->unk8DE], sp00, temp_r6);
     }
     for (var_r1 = 0, var_r5 = sp00; var_r1 < temp_r0_2; var_r1++, var_r5++) {
@@ -3370,11 +3246,7 @@ void sub_80B5EBC(s16 arg0, u16 *arg1)
     sprDest->frameFlags = 0x1060 | arg0 | 0xC0000;
     sprDest->oamFlags = ((s16)arg1[2] < (s32)(ctx->unk8DA - 0xF)) ? 0x340 : 0x180;
 
-#if PORTABLE
     sp34 = SpStage_GetCameraHorizonShiftY(sp2C->unk54);
-#else
-    sp34 = 30 - (sp2C->unk54 >> 10);
-#endif
     sp00.unkC = 8;
     sp00.unkE = 8;
     sp00.unk10 = 0;
@@ -3441,146 +3313,6 @@ void sub_80B60E0(s16 arg0, u16 *arg1)
 // (89.66%) https://decomp.me/scratch/HH5Dp
 void sub_80B6198(SpStgContext *ctx, s16 arg1)
 {
-#ifndef NON_MATCHING // TODO: Fake-match
-    s32 sp0[2];
-    s16 var_r2;
-    register u32 temp_r0_3 asm("r3");
-    s16 var_r0;
-    s16 var_r1;
-    register Arg2Task4_x744 *temp_r2 asm("r2");
-    Arg2Task4 *task4 = TASK_DATA(ctx->task4);
-    register u32 t8d asm("r4") = ctx->task8->data;
-    Arg2TaskC *taskC = TASK_DATA(ctx->taskC);
-    s32 some0;
-    register s32 some1 asm("r5");
-    sp0[0] = *(s32 *)(t8d + (s32)IWRAM_START + 0x8C);
-    {
-        s32 u90 = *(s32 *)(t8d + (s32)IWRAM_START + 0x90);
-        some0 = 0x7900 - ((u90 - Q(20)) * 2);
-        {
-            s32 diff = ((s16)(taskC->unk54 - u90) >> 8);
-            register s32 c8e0 asm("r3") = (s32)IWRAM_START + 0x8E0;
-            asm("" : "+r"(c8e0));
-            *(s16 *)(ctx->task4->data + c8e0) = diff;
-        }
-    }
-    some1 = ctx->unk8B0;
-    {
-        register s32 c0a0 asm("r3") = (s32)IWRAM_START + 0xA0;
-        asm("" : "+r"(c0a0));
-        t8d += c0a0;
-        some1 += ((120 - *(s32 *)t8d) << 0xE);
-    }
-    if (arg1 == -1) {
-        var_r1 = (u16)ctx->unk8C0;
-        if (ctx->unk8C0 > 8) {
-            var_r1 = 8;
-        }
-        var_r0 = var_r1;
-    } else {
-        var_r0 = arg1;
-    }
-
-    var_r2 = 0;
-    if (var_r2 < var_r0) {
-        register u16 *unk8E2 asm("r8");
-        const s16 *sinTbl;
-        register s32 idx asm("r4");
-        register s32 unk18 asm("sl");
-        {
-            register s32 o8e2 asm("r3") = 0x8E2;
-            asm("" :: "r"(o8e2));
-            o8e2 += (s32)task4;
-            unk8E2 = (u16 *)o8e2;
-        }
-        sinTbl = gSineTable;
-        {
-            s32 u18v = (u16)-0xA0;
-            unk18 = u18v;
-            asm("" ::"r"(unk18));
-        }
-        sp0[1] = var_r0;
-        do {
-            register s32 sinVal asm("r1");
-            s32 cosVal;
-            {
-                register s32 sh asm("r0") = (s32)var_r2 << 16;
-                idx = sh >> 16;
-            }
-            {
-                register s32 off asm("r0") = (idx * 7) * 4;
-                register s32 c5f4 asm("r1") = 0x5F4;
-                asm("" :: "r"(c5f4));
-                off += c5f4;
-                asm("" :: "r"(off));
-                {
-                    register s32 t4 asm("r3") = (s32)task4;
-                    asm("" :: "r"(t4));
-                    temp_r2 = (Arg2Task4_x744 *)(t4 + off);
-                    temp_r2->unk0 = some1;
-                    temp_r2->unk4 = sp0[0];
-                    asm("" :: "r"(off), "r"(c5f4), "r"(t4));
-                }
-            }
-            {
-                register s32 x8 asm("r0") = (s32)(some0);
-                asm("" :: "r"(x8));
-                temp_r2->unk8 = x8;
-            }
-            {
-                register s32 sh7 asm("r0") = idx << 7;
-                asm("" :: "r"(sh7));
-                {
-                    register s32 val asm("r1") = *unk8E2;
-                    register s32 raw asm("r0") = sh7 + val;
-                    register s32 m asm("r3") = 0x3FF;
-                    asm("" :: "r"(m));
-                    {
-                        register s32 tmp asm("r1") = m;
-                        asm("" :: "r"(tmp));
-                        asm("and %0, %1" : "+l"(raw) : "l"(tmp));
-                        temp_r0_3 = raw;
-                    }
-                }
-            }
-            sinVal = sinTbl[temp_r0_3];
-            {
-                s32 ci = temp_r0_3 + 0x100;
-                cosVal = sinTbl[ci];
-            }
-            sinVal >>= 7;
-            asm("" ::"r"(cosVal));
-            temp_r2->unkC = sinVal;
-            temp_r2->unk10 = 0xA0;
-            {
-                register s32 u14 asm("r0") = (s32)(temp_r0_3 + 0x500);
-                temp_r2->unk14 = u14;
-            }
-            {
-                register s32 u18 asm("r3") = unk18;
-                temp_r2->unk18 = u18;
-            }
-            temp_r2->unk1A = 1;
-            temp_r2->unk1B = 0;
-            {
-                register s32 nxt asm("r0") = idx + 1;
-                asm("" :: "r"(idx));
-                nxt <<= 16;
-                var_r2 = (u32)nxt >> 16;
-                nxt >>= 16;
-                if (nxt >= sp0[1]) {
-                    break;
-                }
-            }
-        } while (1);
-    }
-
-    while (var_r2 < 8) {
-        Arg2Task4_x744 *ptr = &task4->unk5F4[var_r2];
-        ptr->unk1A = 0;
-        var_r2++;
-    }
-#else
     s32 sp0[2];
     s16 var_r2;
     u16 temp_r0_3;
@@ -3639,7 +3371,6 @@ void sub_80B6198(SpStgContext *ctx, s16 arg1)
         ptr->unk1A = 0;
         var_r2++;
     }
-#endif
 }
 
 void sub_80B62FC(SpStgContext *ctx)
@@ -3700,11 +3431,7 @@ void sub_80B6370(s16 arg0, Arg2Task4_x744 *arg1)
         temp_r4 = arg0 + 0x18;
         sprDest->frameFlags = 0xC0060 | temp_r4;
         sprDest->x = temp_r6;
-#if PORTABLE
         sprDest->y = strc4->unk8E0 + temp_r5 + ((s16)DISPLAY_HEIGHT - 160);
-#else
-        sprDest->y = strc4->unk8E0 + temp_r5;
-#endif
         sprDest->oamFlags = 0x180;
         sub_8E8_80B69B4(sprDest);
 
@@ -3732,11 +3459,7 @@ void sub_80B6464(s16 arg0, Arg2Task4_x744 *arg1)
     SpStgContext *ctx = strc4->unk0;
     Sprite *s = &strc4->spriteF4;
     Arg2TaskC *taskC = TASK_DATA(ctx->taskC);
-#if PORTABLE
     s32 value = SpStage_GetCameraHorizonShiftY(taskC->unk54);
-#else
-    s32 value = 30 - (taskC->unk54 >> 10);
-#endif
 
     sp00.unk0 = arg1->unk0;
     sp00.unk4 = arg1->unk4;
@@ -3952,11 +3675,7 @@ s16 sub_80B67C4(Strc_8E2EF8C_2 *arg0, Strc_8E2EF8C_3 *arg1, SpStgContext *arg2, 
     temp_r1_2 = (((temp_r2 >> 8) * (temp_r3 >> 8)) + ((temp_r5 >>= 6) * (temp_r4 >> 8))) >> 2;
     temp_r3_2 = ((((-temp_r2) >> 8) * (temp_r4 >> 8)) + (temp_r5 * (temp_r3 >> 8))) >> 1;
 
-#if PORTABLE
     yMin = arg2->unkB0[DISPLAY_HEIGHT - 1].y;
-#else
-    yMin = arg2->unkB0[0x9F].y;
-#endif
     {
         u8 *p8DF = &arg2->unk8DF;
         yMax = arg2->unkB0[*p8DF].y;
@@ -3966,11 +3685,7 @@ s16 sub_80B67C4(Strc_8E2EF8C_2 *arg0, Strc_8E2EF8C_3 *arg1, SpStgContext *arg2, 
         var_r5 = arg2->unk8E0;
         var_r6 = arg2->unk8E1;
         while (var_r5 != 0) {
-#if PORTABLE
             if (var_r6 > (s16)(DISPLAY_HEIGHT - 1)) {
-#else
-            if (var_r6 > 0x9F) {
-#endif
                 var_r6 = var_r6 - (var_r5 >> 1);
             } else if (var_r6 < *p8DF) {
                 var_r6 = var_r6 + (var_r5 >> 1);
@@ -3992,11 +3707,7 @@ s16 sub_80B67C4(Strc_8E2EF8C_2 *arg0, Strc_8E2EF8C_3 *arg1, SpStgContext *arg2, 
         }
         arg0->unkA = (s16)var_r6;
         arg0->unk4 = (s16)((((u16)var_r6 - arg1->unkE) - ((arg1->unk12 << 0x10) / ((s32 *)sp4->unkC)[var_r6])) + sp0);
-#if PORTABLE
         temp_r1_4 = (s32)DISPLAY_CENTER_X - ((temp_r1_2 * (s32)((DISPLAY_CENTER_X * 9) >> 3)) / temp_r7);
-#else
-        temp_r1_4 = 0x78 - ((temp_r1_2 * 0x87) / temp_r7);
-#endif
         arg0->unk8 = temp_r1_4;
         arg0->unk2 = (s16)(temp_r1_4 - arg1->unkC);
 
@@ -4052,26 +3763,18 @@ void sub_8E8_80B69B4(Sprite *s)
         temp_r2 = temp_r0->all.attr1 & 0x1FF;
         {
             u32 origY = temp_r0->all.attr0 & 0xFF;
-#if PORTABLE
             s32 signedX = (temp_r2 > 0xFF) ? ((s32)temp_r2 - 0x200) : (s32)temp_r2;
             s32 signedY = (origY > 0x7F) ? ((s32)origY - 0x100) : (s32)origY;
-#endif
             temp_r0->all.attr0 = (y + origY) & 0xFF;
             temp_r0->all.attr0 |= 0x300;
             temp_r0->all.attr1 &= 0xFE00;
             temp_r0->all.attr1 |= (s->frameFlags & 0x1F) << 9;
             temp_r0->all.attr1 |= (x + temp_r2) & 0x1FF;
-#if PORTABLE
             OamSetExtXY(temp_r0, x + signedX, y + signedY);
-#endif
         }
         temp_r0->all.attr2 += s->palId << 0xC;
         temp_r0->all.attr2 |= (s->frameFlags & 0x3000) >> 2;
-#if PORTABLE
         OamAddTileOffset(temp_r0, s->tiles);
-#else
-        temp_r0->all.attr2 += GET_TILE_NUM(s->tiles);
-#endif
     }
 }
 
@@ -4200,9 +3903,7 @@ void Task_80B6D78(void)
     gBgCntRegs[1] = BGCNT_SCREENBASE(screenBase) | BGCNT_CHARBASE(charBase) | BGCNT_PRIORITY(3);
     gBgScrollRegs[1][0] = 0;
     gBgScrollRegs[1][1] = 0;
-#if PORTABLE
     DmaFill16(3, 0, BG_SCREEN_ADDR(screenBase), 0x800);
-#endif
     sub_80B6B3C(&strc288->bgC, charBase, screenBase, TM_UNKNOWN_427, MIN(30, DISPLAY_WIDTH / TILE_WIDTH),
                 MIN(20, DISPLAY_HEIGHT / TILE_WIDTH), 0, BACKGROUND_FLAGS_BG_ID(1), 0, 0);
     gBldRegs.bldY = 0;
@@ -4211,13 +3912,8 @@ void Task_80B6D78(void)
     gUnknown_03001EA0 = (void *)OBJ_VRAM0;
     gUnknown_03001E9C = NULL;
 
-#if PORTABLE
     s16 resOffsetX = (s16)(DISPLAY_CENTER_X - 120);
     s16 resOffsetY = (s16)(((s32)DISPLAY_HEIGHT - 160) / 2);
-#else
-    s16 resOffsetX = 0;
-    s16 resOffsetY = 0;
-#endif
 
     if (gStageData.unkD == 0) {
         if (strc288->unk27E != 0) {
@@ -4343,10 +4039,8 @@ void sub_80B7074(void)
         y = res2 + 0x5D;
         y -= (COS(((i * 0x91) + temp_r4) & 0x3FF) * 5) >> 11;
         y += yOffset;
-#if PORTABLE
         x += (s16)(DISPLAY_CENTER_X - 120);
         y += (s16)(((s32)DISPLAY_HEIGHT - 160) / 2);
-#endif
 
         if (GetBit(strc288->unk27F, i)) {
             s = &strc288->sprites13C[i];
@@ -4461,12 +4155,10 @@ void Task_80B7470(void)
 
 void TaskDestructor_SpStage288(Task *t)
 {
-#if PORTABLE
     if (!HasOtherSpecialStageTask(t)) {
         VideoConfig_SetForceNativeViewport(FALSE);
         VideoConfig_SetInSpecialStage(FALSE);
     }
-#endif
 }
 
 void Task_80B75A0(void)
@@ -4480,7 +4172,6 @@ void Task_80B75A0(void)
     }
 }
 
-#if PORTABLE
 bool8 Test_GetSpecialStageStatus(bool8 *outMode2Active, bool8 *outCanPause, u16 *outBg2PaNonZeroRows, s16 *outSampleBg2Pa)
 {
     bool8 mode2 = FALSE;
@@ -4549,4 +4240,3 @@ bool8 Test_HasSpecialStageResultScreen(void)
     }
     return FALSE;
 }
-#endif

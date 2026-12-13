@@ -88,10 +88,8 @@ static void InitSprite(Sprite *s, Vec2_16 *inPositions)
     for (i = 0; i < NUM_CORD_SEGMENTS - 1; i++) {
         inPositions->x = 0;
         inPositions->y = 0;
-#ifdef BUG_FIX
         // BUG: Without this, it just sets the same target 7 times
         inPositions++;
-#endif
     }
 }
 

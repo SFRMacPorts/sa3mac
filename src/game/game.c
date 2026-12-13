@@ -13,9 +13,8 @@
 #include "game/sa3/stage/stage.h"
 #include "game/sa3/title_screen.h"
 #include "game/shared/stage/tilemap_table.h"
-#if PORTABLE
 #include "platform/shared/mod_loader.h"
-#endif
+#include "platform/shared/mod_sprites.h"
 
 void sub_80001EC(void);
 void Task_8000284(void);
@@ -60,11 +59,7 @@ void sub_80001EC(void)
     gTask_03001CFC = NULL;
     maxTileSlots = &gVramHeapMaxTileSlots;
     vram = OBJ_VRAM0 + (620 * TILE_SIZE_4BPP);
-#if PORTABLE
     tileSlots = OBJ_VRAM_EXT_TILES - 620;
-#else
-    tileSlots = 1616 / VRAM_TILE_SLOTS_PER_SEGMENT;
-#endif
     *maxTileSlots = tileSlots;
     gVramHeapStartAddr = vram;
     sub_8001DDC(0);
@@ -74,23 +69,17 @@ void sub_80001EC(void)
         TaskCreate(Task_8000284, 0U, 0x100U, 0U, NULL);
     } else if (sub_8001E94()) {
         sub_8001E84();
-#if PORTABLE
         if (ModLoader_ApplySavePatchesOnBoot(LOADED_SAVE)) {
             sub_8001FD4();
         }
-#endif
         TaskCreate(Task_8000284, 0U, 0x100U, 0U, NULL);
     } else {
-#if PORTABLE
         if (ModLoader_ApplySavePatchesOnBoot(LOADED_SAVE)) {
             sub_8001FD4();
             TaskCreate(Task_8000284, 0U, 0x100U, 0U, NULL);
         } else {
             LaunchLanguageOptions();
         }
-#else
-        LaunchLanguageOptions();
-#endif
     }
 }
 
@@ -107,16 +96,12 @@ void Task_8000284(void)
     gBgScrollRegs[2][1] = 0;
     gStageData.timer = 0;
     SetDefaultDisplaySettings();
-#if (!PLATFORM_GBA || DEBUG)
     // REG_KEYINPUT = KEYS_MASK ^ input, so we need to invert here to create the editor on SELECT.
     if (!(REG_KEYINPUT & SELECT_BUTTON)) {
         CreateAnimationEd();
     } else {
         CreateGameIntroState(1);
     }
-#else
-    CreateGameIntroState(1);
-#endif
 
     TaskDestroy(gCurTask);
 }
@@ -174,7 +159,7 @@ void SetDefaultDisplaySettings(void)
     gDispCnt = DISPCNT_BG2_ON | DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_0;
     gBgCntRegs[2] = BGCNT_SCREENBASE(30) | BGCNT_CHARBASE(0) | BGCNT_TXT256x256 | BGCNT_16COLOR | BGCNT_PRIORITY(1);
     gTilemapsRef = (Tilemap **)&gTilemaps;
-    gRefSpriteTables = &gSpriteTables;
+    gRefSpriteTables = ModSprite_GetTables();
     gBgPalette[1] = RGB16(31, 31, 31);
     gBgPalette[(1 * 16) + 1] = RGB16(0, 31, 0);
     gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
@@ -186,12 +171,8 @@ void sub_8000414(u16 stageId)
     u8 actType;
     s32 zoneAcc;
     u32 var_r4;
-#ifndef NON_MATCHING
-    u32 var_r5;
-#else
     // TODO: Fake-match
     u8 var_r5;
-#endif
     u32 levelTimer;
     s32 contZone;
 
@@ -223,30 +204,6 @@ void sub_8000414(u16 stageId)
             }
         }
 
-#ifndef NON_MATCHING
-        {
-            register u32 r5 asm("r5");
-            switch (actType) {
-                case 1:
-                    r5 = 0;
-                    break;
-                case 2:
-                    r5 = 1;
-                    break;
-                case 4:
-                    r5 = 2;
-                    break;
-                case 8:
-                    r5 = 3;
-                    break;
-                default:
-                    r5 = 0xFF;
-                    break;
-            }
-            var_r5 = r5;
-        }
-        if (var_r5 != 0xFF) {
-#else
         switch (actType) {
             case 1:
                 var_r5 = 0;
@@ -265,7 +222,6 @@ void sub_8000414(u16 stageId)
                 break;
         }
         if (var_r5 != (u8)-1) {
-#endif
             if (levelTimer <= gMedalTimes[stageId][0]) {
                 var_r4 = 0;
             } else {
@@ -365,7 +321,6 @@ void sub_8000538(u16 stageId)
 
 bool16 GetZoneAndActTypeFromStageID(s16 stageID, u8 *zone, u8 *actType)
 {
-#ifdef BUG_FIX
     u8 dummyZone, dummyAct;
     if (zone == NULL) {
         zone = &dummyZone;
@@ -373,7 +328,6 @@ bool16 GetZoneAndActTypeFromStageID(s16 stageID, u8 *zone, u8 *actType)
     if (actType == NULL) {
         actType = &dummyAct;
     }
-#endif
     if (stageID == STAGE_ALTAR_EMERALD) {
         *zone = 7;
         *actType = ACT_TYPE_BOSS;

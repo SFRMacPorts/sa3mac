@@ -89,8 +89,10 @@ libagbsyscall/*.s
 *.so
 *.sdl
 
-# third party deps
-/ext
+# third party deps (vendored Lua / stb sources are tracked)
+/ext/*
+!/ext/lua/
+!/ext/stb/
 
 # Tier B/C extracted assets & Python cache
 baserom*.gba
@@ -104,9 +106,13 @@ __pycache__/
 docs/*.md
 FORK_POLICY.md
 LUA_MOD_PLAN.md
+STEP_3C_REMAINING.md
+PROGRESS.md
+AUDIO_PLAN.md
 
 # Local mod runtime state & generated mod archives
 /mod_cache/
+/mod_data/
 /mods_order.json
 /settings.json
 mods/.sa3mac_seeded

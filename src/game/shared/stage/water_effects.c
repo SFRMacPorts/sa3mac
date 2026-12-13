@@ -8,18 +8,12 @@
 #include "game/sa3/stage/stage.h"
 #include "constants/anim_commands.h"
 #include "constants/animations.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
+#include "platform/shared/mod_sprites.h"
 
 /* This module is certainly based on the SA2 code, but heavily modified in SA3. */
 
-#ifndef NON_MATCHING
-// NOTE: CopyNColorsFromAnimPalette() only matches using a constant 2
-#define COLOR_SIZE 2
-#else
 #define COLOR_SIZE sizeof(ColorRaw)
-#endif
 
 #define BG_COPY_SIZE  (16 * (PALETTE_LEN_4BPP * COLOR_SIZE))
 #define OBJ_COPY_SIZE (15 * (PALETTE_LEN_4BPP * COLOR_SIZE))
@@ -33,8 +27,7 @@ void VCountCB_WaterEffectCopyPalettes(void);
 void sub_8052D2C(Water *water);
 void CopyNColorsFromAnimPalette(u16 *destPalette, AnimId anim, u16 numColors);
 
-extern AnimId gUnknown_080D1BC4[NUM_CHARACTERS][4];
-extern AnimId gUnknown_080D1BEC[5];
+#include "platform/shared/mod_characters.h"
 extern AnimId gUnknown_080D1BF6[5];
 
 #define WATER_MASK_COLOR_A 0x7BDE
@@ -52,29 +45,6 @@ extern AnimId gUnknown_080D1BF6[5];
         temp2 = ((temp2 & WATER_MASK_A) + (((temp1 & WATER_MASK_B) + (WATER_MASK_B & (waterMask))) >> 1));                                 \
         temp2 >>= 1;                                                                                                                       \
     })
-
-#if (GAME == GAME_SA2)
-static const u16 gUnknown_080D550C[NUM_CHARACTERS] = {
-    SA2_ANIM_UNDERWATER_1UP_SONIC,    SA2_ANIM_UNDERWATER_1UP_CREAM, SA2_ANIM_UNDERWATER_1UP_TAILS,
-    SA2_ANIM_UNDERWATER_1UP_KNUCKLES, SA2_ANIM_UNDERWATER_1UP_AMY,
-};
-
-static void inline CopyPalette(u32 *dst, u32 *src, s32 length)
-{
-    u32 r2 = length >> 4;
-
-    while (r2-- > 0) {
-        *dst++ = *src++;
-        *dst++ = *src++;
-        *dst++ = *src++;
-        *dst++ = *src++;
-        *dst++ = *src++;
-        *dst++ = *src++;
-        *dst++ = *src++;
-        *dst++ = *src++;
-    }
-}
-#endif
 
 static inline void MaskPaletteWithUnderwaterColor_inline(u32 *dst, u32 *src, u32 mask, s32 size)
 {
@@ -157,11 +127,7 @@ void Task_StageWaterTask(void)
 {
     u16 sp00[6];
     u16 sp0C[16];
-#if PORTABLE
     Vec2_16 surfaceSpritePositions[(MAX_DISPLAY_WIDTH + 31) / 16];
-#else
-    Vec2_16 surfaceSpritePositions[15];
-#endif
     struct Camera *sp68;
     Sprite *s;
     Water *water;
@@ -210,7 +176,6 @@ void Task_StageWaterTask(void)
             gHBlankCopySize = 2;
             var_r2 = gBgOffsetsHBlankPrimary;
 
-#if PORTABLE
             {
                 s32 bgWaterY = VideoConfig_WorldYToBgY(someY);
                 for (line = 0; line < BG_NATIVE_HEIGHT; line++) {
@@ -222,16 +187,6 @@ void Task_StageWaterTask(void)
                     var_r2++;
                 }
             }
-#else
-            for (line = 0; line < DISPLAY_HEIGHT; line++) {
-                if (someY < line) {
-                    *var_r2 = (SIN(((timer + (line * 2)) * 0x10) & ONE_CYCLE) >> 0xC) + 8;
-                } else {
-                    *var_r2 = (u16)gBgScrollRegs[3][0];
-                }
-                var_r2++;
-            }
-#endif
         }
     }
 
@@ -249,11 +204,12 @@ void Task_StageWaterTask(void)
     }
     CopyNColorsFromAnimPalette(water->wd.pal[0], gUnknown_080D1BF6[zone + var_sb], 0x100U);
     for (i = 0; i < var_r5; i++) {
-        CopyNColorsFromAnimPalette(&water->wd.pal[i][0], gUnknown_080D1BC4[gPlayers[i].charFlags.character][zone], PALETTE_LEN_4BPP);
+        CopyNColorsFromAnimPalette(&water->wd.pal[i][0], ModChar_WaterPalette(gPlayers[i].charFlags.character, zone), PALETTE_LEN_4BPP);
     }
 
     if (GAME_MODE_IS_SINGLE_PLAYER_OR_COOP(CURRENT_GAME_MODE)) {
-        CopyNColorsFromAnimPalette(&water->wd.pal[2][0], gUnknown_080D1BEC[gPlayers[gStageData.playerIndex].charFlags.character], 0x10U);
+        CopyNColorsFromAnimPalette(&water->wd.pal[2][0], ModChar_WaterSpecialPalette(gPlayers[gStageData.playerIndex].charFlags.character),
+                                   0x10U);
     }
 
     DmaCopy16(3, sp00, &water->wd.pal[15][9], ARRAY_COUNT(sp00) * COLOR_SIZE);
@@ -292,11 +248,7 @@ void Task_StageWaterTask(void)
         UpdateSpriteAnimation(s);
 
         if (gStageData.timer & 0x2) {
-#if PORTABLE
             s32 surfaceSpriteCount = MIN((s32)ARRAY_COUNT(surfaceSpritePositions), (s32)((DISPLAY_WIDTH + 23) / 16));
-#else
-            s32 surfaceSpriteCount = ARRAY_COUNT(surfaceSpritePositions);
-#endif
             var_r4 = &surfaceSpritePositions[0];
             DisplaySprite(s);
 
@@ -403,11 +355,11 @@ void CopyNColorsFromAnimPalette(u16 *destPalette, AnimId anim, u16 numColors)
     const ACmd **animData;
     s32 *animDataPattern0;
 
-    animData = gAnimations[anim];
+    animData = (const ACmd **)gRefSpriteTables->animations[anim];
     animDataPattern0 = (s32 *)*animData;
     if (*animDataPattern0++ == ANIM_CMD__PALETTE) {
         s32 paletteId = *animDataPattern0;
-        DmaCopy32(3, &gRefSpriteTables->palettes[paletteId * PALETTE_LEN_4BPP], destPalette, numColors * COLOR_SIZE);
+        DmaCopy32(3, ModSprite_Palette(paletteId), destPalette, numColors * COLOR_SIZE);
         gFlags |= FLAGS_UPDATE_SPRITE_PALETTES;
     }
 }

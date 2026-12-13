@@ -118,11 +118,9 @@ void Task_Spikes7(void)
                     mask = 0x40000;
                 } break;
 
-#ifdef BUG_FIX
                 default: {
                     mask = 0;
                 } break;
-#endif
             }
 
             res = sub_8020950(s, worldX, worldY, p, 0);

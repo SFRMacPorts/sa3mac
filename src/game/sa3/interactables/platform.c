@@ -235,10 +235,6 @@ void Task_Platform()
                         }
                     }
 
-#ifndef NON_MATCHING
-                    // NOTE: This is only here to prevent a jump from being optimized out
-                    asm("");
-#endif
                     if (sp10 == +1) {
                         if (qInitialWorldY < Q(2)) {
                             // TODO: Remove goto
@@ -415,14 +411,8 @@ void Task_802F368(void)
     Platform *platform = TASK_DATA(gCurTask);
     PlatformShared *shared = &platform->shared;
     Platform *platform2 = TASK_DATA(gCurTask);
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    register Sprite *s asm("sl") = &platform->s;
-    register s32 qWorldY asm("sb");
-#else
     Sprite *s = &platform->s;
     s32 qWorldY;
-#endif
     Player *p;
     s16 i;
 
@@ -539,14 +529,8 @@ void Task_802F698(void)
     Platform *platform = TASK_DATA(gCurTask);
     PlatformShared *shared = &platform->shared;
     Platform *platform2 = TASK_DATA(gCurTask);
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    register Sprite *s asm("sl") = &platform->s;
-    register s32 qWorldY asm("sb");
-#else
     Sprite *s = &platform->s;
     s32 qWorldY;
-#endif
     Player *p;
     s16 i;
 

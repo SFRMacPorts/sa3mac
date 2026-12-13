@@ -11,10 +11,9 @@
 #include "constants/tilemaps.h"
 #include "constants/zones.h"
 #include "animation_commands_bg.h"
-#if PORTABLE
 #include "platform/shared/mod_loader.h"
 #include "platform/shared/video_config.h"
-#endif
+#include "platform/shared/mod_events.h"
 
 // From SA2 - Start
 #define STGBG_SCRN_DIM(w, h, charBase, screenBase)                                                                                         \
@@ -31,15 +30,6 @@
 #define CAMBG_BACK_A_LAYER    2
 #define CAMBG_BACK_B_LAYER    3
 
-#if !WIDESCREEN_HACK
-#define SCREENBASE_SKY_CANYON_CLOUDS 27
-#define CAM_SCREENBASE_BACK_A        28
-#define CAM_SCREENBASE_BACK_B        29
-#define CAM_SCREENBASE_BACK_C        26
-#define CAM_SCREENBASE_MAP_FRONT     30
-#define CAM_SCREENBASE_MAP_BACK      31
-
-#else
 #define SCREENBASE_SKY_CANYON_CLOUDS 27
 
 #define CAM_SCREENBASE_BACK_A    48
@@ -47,7 +37,6 @@
 #define CAM_SCREENBASE_BACK_C    58
 #define CAM_SCREENBASE_MAP_FRONT 52
 #define CAM_SCREENBASE_MAP_BACK  56
-#endif
 // From SA2 - End
 
 enum {
@@ -198,11 +187,7 @@ const Background gStageCameraBgTemplates[4] = {
             .size = 0,  
             .anim = 0,
         },
-#if PORTABLE
         .layoutVram = (void*)gExtendedStageMaps[0],
-#else
-        .layoutVram = (void*)BG_SCREEN_ADDR(CAM_SCREENBASE_MAP_FRONT),
-#endif
         .layout = NULL,
         .xTiles = 0,
         .yTiles = 0,
@@ -213,16 +198,8 @@ const Background gStageCameraBgTemplates[4] = {
         .unk20 = 0,
         .unk22 = 0,
         .unk24 = 0,
-#if PORTABLE
         .targetTilesX = 0,
         .targetTilesY = 0,
-#elif (GAME <= GAME_SA2) || ((GAME == GAME_SA3) && WIDESCREEN_HACK)
-        .targetTilesX = (DISPLAY_WIDTH / TILE_WIDTH) + 1,
-        .targetTilesY = (DISPLAY_HEIGHT / TILE_WIDTH) + 1,
-#elif (GAME == GAME_SA3)
-        .targetTilesX = (256 / TILE_WIDTH),
-        .targetTilesY = (256 / TILE_WIDTH),
-#endif
         .paletteOffset = 0,
         .animFrameCounter = 0,
         .animDelayCounter = 0,
@@ -242,11 +219,7 @@ const Background gStageCameraBgTemplates[4] = {
             .size = 0,  
             .anim = 0,
         },
-#if PORTABLE
         .layoutVram = (void*)gExtendedStageMaps[1],
-#else
-        .layoutVram = (void*)BG_SCREEN_ADDR(CAM_SCREENBASE_MAP_BACK),
-#endif
         .layout = NULL,
         .xTiles = 0,
         .yTiles = 0,
@@ -257,16 +230,8 @@ const Background gStageCameraBgTemplates[4] = {
         .unk20 = 0,
         .unk22 = 0,
         .unk24 = 0,
-#if PORTABLE
         .targetTilesX = 0,
         .targetTilesY = 0,
-#elif (GAME <= GAME_SA2) || ((GAME == GAME_SA3) && WIDESCREEN_HACK)
-        .targetTilesX = (DISPLAY_WIDTH / TILE_WIDTH) + 1,
-        .targetTilesY = (DISPLAY_HEIGHT / TILE_WIDTH) + 1,
-#elif (GAME == GAME_SA3)
-        .targetTilesX = (256 / TILE_WIDTH),
-        .targetTilesY = (256 / TILE_WIDTH),
-#endif
         .paletteOffset = 0,
         .animFrameCounter = 0,
         .animDelayCounter = 0,
@@ -518,7 +483,6 @@ void InitCamera(s32 level, u8 UNUSED entryIndex)
     struct Camera *cam = &gCamera;
     StageData *sd = &gStageData;
 
-#if PORTABLE
     VideoConfig_SetInGameplayStage(TRUE);
     gIntroBg0Override = FALSE;
     gParallaxBgMask = 0;
@@ -526,12 +490,10 @@ void InitCamera(s32 level, u8 UNUSED entryIndex)
     gUiOverlayCenterY = FALSE;
     memset(gExtendedStageMaps, 0, sizeof(gExtendedStageMaps));
     memset(gExtendedStageMapValid, 0, sizeof(gExtendedStageMapValid));
-#endif
 
     gDispCnt = DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_0;
     sd->unk10 = 0x1600;
     if (gStageData.act != ACT_BOSS) {
-#if PORTABLE
         gParallaxBgMask = (1 << 3);
         if (gStageData.act == ACT_BONUS_CAPSULE || gStageData.act == ACT_BONUS_ENEMIES) {
             gUiOverlayBgMask = (1 << 0);
@@ -543,19 +505,11 @@ void InitCamera(s32 level, u8 UNUSED entryIndex)
                    && level != LEVEL_INDEX(ZONE_FINAL, ACT_ALTAR_EMERALD)) {
             gParallaxBgMask |= (1 << 0);
         }
-#endif
         /* Regular stages (non-boss) */
-#if !WIDESCREEN_HACK
-        gBgCntRegs[1]
-            = BGCNT_TXT256x256 | BGCNT_PRIORITY(0) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_FRONT) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-        gBgCntRegs[2]
-            = BGCNT_TXT256x256 | BGCNT_PRIORITY(1) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-#else
         gBgCntRegs[1]
             = BGCNT_TXT512x512 | BGCNT_PRIORITY(0) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_FRONT) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
         gBgCntRegs[2]
             = BGCNT_TXT512x512 | BGCNT_PRIORITY(1) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-#endif
         if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
             gBgSprites_Unknown1[0] = 0;
             gBgSprites_Unknown2[0][0] = 0;
@@ -633,19 +587,12 @@ void InitCamera(s32 level, u8 UNUSED entryIndex)
         // TODO: It's a bit odd, because Zone 7 Boss's higher stage-layer is empty.
         switch (gStageData.zone) {
             default: {
-#if PORTABLE
                 gParallaxBgMask = (1 << 0);
-#endif
                 gStageData.unk10 = 0x1301;
                 gBgCntRegs[0]
                     = BGCNT_TXT256x256 | BGCNT_PRIORITY(3) | BGCNT_SCREENBASE(CAM_SCREENBASE_BACK_B) | BGCNT_16COLOR | BGCNT_CHARBASE(2);
-#if !WIDESCREEN_HACK
-                gBgCntRegs[1]
-                    = BGCNT_TXT256x256 | BGCNT_PRIORITY(2) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-#else
                 gBgCntRegs[1]
                     = BGCNT_TXT512x512 | BGCNT_PRIORITY(2) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-#endif
                 gBgCntRegs[2] = BGCNT_TXT256x256 | BGCNT_PRIORITY(1) | BGCNT_SCREENBASE(26) | BGCNT_256COLOR | BGCNT_CHARBASE(1);
                 gBgSprites_Unknown1[0] = 0;
                 gBgSprites_Unknown2[0][0] = 0;
@@ -683,17 +630,10 @@ void InitCamera(s32 level, u8 UNUSED entryIndex)
             } break;
 
             case ZONE_5: {
-#if PORTABLE
                 gParallaxBgMask = 0;
-#endif
                 gStageData.unk10 = 0x1200;
-#if !WIDESCREEN_HACK
-                gBgCntRegs[1]
-                    = BGCNT_TXT256x256 | BGCNT_PRIORITY(2) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-#else
                 gBgCntRegs[1]
                     = BGCNT_TXT512x512 | BGCNT_PRIORITY(2) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-#endif
                 gBgSprites_Unknown1[0] = 0;
                 gBgSprites_Unknown2[0][0] = 0;
                 gBgSprites_Unknown2[0][1] = 0;
@@ -739,20 +679,11 @@ void InitCamera(s32 level, u8 UNUSED entryIndex)
             } break;
 
             case ZONE_7: {
-#if PORTABLE
                 gParallaxBgMask = (1 << 3);
-#endif
-#if !WIDESCREEN_HACK
-                gBgCntRegs[1]
-                    = BGCNT_TXT256x256 | BGCNT_PRIORITY(0) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_FRONT) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-                gBgCntRegs[2]
-                    = BGCNT_TXT256x256 | BGCNT_PRIORITY(1) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-#else
                 gBgCntRegs[1]
                     = BGCNT_TXT512x512 | BGCNT_PRIORITY(0) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_FRONT) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
                 gBgCntRegs[2]
                     = BGCNT_TXT512x512 | BGCNT_PRIORITY(1) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-#endif
                 gBgSprites_Unknown1[0] = 0;
                 gBgSprites_Unknown2[0][0] = 0;
                 gBgSprites_Unknown2[0][1] = 0;
@@ -861,13 +792,10 @@ void InitCamera(s32 level, u8 UNUSED entryIndex)
         cam->task4C = TaskCreate(Task_80516D8, 0U, 0x1001U, 0U, TaskDestructor_805116C);
     }
 
-#if PORTABLE
     Camera_UpdateStageBgTargetTiles();
     ModLoader_FireOnStageLoad((u16)level);
-#endif
 }
 
-#if PORTABLE
 void Camera_UpdateStageBgTargetTiles(void)
 {
     s32 i;
@@ -887,7 +815,6 @@ void Camera_UpdateStageBgTargetTiles(void)
         }
     }
 }
-#endif
 
 void UpdateCamera(s16 arg0)
 {
@@ -928,24 +855,26 @@ void UpdateCamera(s16 arg0)
     cam->shiftX = (p->qCamOffsetX >> 4);
     cam->shiftY = (p->qCamOffsetY >> 4);
 
-#if PORTABLE
     {
         s32 maxCamX1 = MAX(cam->minX, cam->maxX - (s32)(DISPLAY_WIDTH + 1));
         s32 maxCamY1 = MAX(cam->minY, cam->maxY - (s32)(DISPLAY_HEIGHT + 1));
         newX = CLAMP(newX, cam->minX, maxCamX1);
         newY = CLAMP(newY, cam->minY, maxCamY1);
     }
-#else
-    newX = CLAMP(newX, cam->minX, cam->maxX - (DISPLAY_WIDTH + 1));
-    newY = CLAMP(newY, cam->minY, cam->maxY - (DISPLAY_HEIGHT + 1));
-#endif
+
+    /* What the camera follows: the controlled player, unless a mod set another target
+     * (sa3.camera.follow / set_target). The easing below is the same either way. */
+    s32 targetX = I(p->qWorldX);
+    s32 targetY = I(p->qWorldY);
+    s16 targetSpeedX = p->qSpeedAirX;
+    bool32 pointTarget = ModCamera_GetTarget(&targetX, &targetY, &targetSpeedX);
 
     if (cam->SA2_LABEL(unk40) != 0) {
         cam->SA2_LABEL(unk40)--;
     } else {
         if (!(cam->SA2_LABEL(unk50) & 1)) {
-            s16 qSpeedX = p->qSpeedAirX;
-            cam->SA2_LABEL(unk10) = I(p->qWorldX) + cam->shiftX - DISPLAY_CENTER_X;
+            s16 qSpeedX = targetSpeedX;
+            cam->SA2_LABEL(unk10) = targetX + cam->shiftX - DISPLAY_CENTER_X;
             cam->SA2_LABEL(unk56) = (qSpeedX + (cam->SA2_LABEL(unk56) * 15)) >> 4;
             cam->SA2_LABEL(unk10) += (cam->SA2_LABEL(unk56) >> 5);
         }
@@ -954,6 +883,9 @@ void UpdateCamera(s16 arg0)
             s32 temp8 = p->spriteOffsetY - 4;
             if (p->moveState & MOVESTATE_GRAVITY_SWITCHED) {
                 temp8 = -temp8;
+            }
+            if (pointTarget) {
+                temp8 = 0; /* a fixed point has no sprite to centre on */
             }
             if (unk64 != temp8) {
                 if (unk64 < temp8) {
@@ -969,7 +901,7 @@ void UpdateCamera(s16 arg0)
                 }
                 cam->SA2_LABEL(unk64) = unk64;
             }
-            cam->SA2_LABEL(unk14) = I(p->qWorldY) + cam->shiftY - DISPLAY_CENTER_Y + cam->unk40 + unk64;
+            cam->SA2_LABEL(unk14) = targetY + cam->shiftY - DISPLAY_CENTER_Y + cam->unk40 + unk64;
         }
 
         if (cam->SA2_LABEL(unk10) - newX > cam->SA2_LABEL(unk44)) {
@@ -987,14 +919,10 @@ void UpdateCamera(s16 arg0)
             }
             newX += var_r0_3;
         }
-#if PORTABLE
         {
             s32 maxCamX = MAX(cam->minX, cam->maxX - (s32)DISPLAY_WIDTH);
             newX = CLAMP(newX, cam->minX, maxCamX);
         }
-#else
-        newX = CLAMP(newX, cam->minX, cam->maxX - DISPLAY_WIDTH);
-#endif
 
         if (cam->SA2_LABEL(qUnk8) < Q(16)) {
             cam->SA2_LABEL(qUnk8) += Q(0.125);
@@ -1023,7 +951,6 @@ void UpdateCamera(s16 arg0)
             newY += var_r0_7;
         }
 
-#if PORTABLE
         {
             s32 maxCamY = MAX(cam->minY, cam->maxY - (s32)DISPLAY_HEIGHT);
             newY = CLAMP(newY, cam->minY, maxCamY);
@@ -1036,18 +963,6 @@ void UpdateCamera(s16 arg0)
         newX = CLAMP(newX, cam->minX, maxCamX);
         newY = CLAMP(newY, cam->minY, maxCamY);
     }
-#else
-        // NOTE: HUH!?
-        if (arg0 == 0) {
-            newY = CLAMP(newY, cam->minY, cam->maxY - DISPLAY_HEIGHT);
-        } else {
-            newY = CLAMP(newY, cam->minY, cam->maxY - DISPLAY_HEIGHT);
-        }
-    }
-
-    newX = CLAMP(newX, cam->minX, cam->maxX - DISPLAY_WIDTH);
-    newY = CLAMP(newY, cam->minY, cam->maxY - DISPLAY_HEIGHT);
-#endif
 
     newX += cam->shakeOffsetX;
     newY += cam->shakeOffsetY;
@@ -1089,17 +1004,12 @@ void UpdateCameraMultiplayer()
     cam->shiftX = (p->qCamOffsetX >> 4);
     cam->shiftY = (p->qCamOffsetY >> 4);
 
-#if PORTABLE
     {
         s32 maxCamX1 = MAX(cam->minX, cam->maxX - (s32)(DISPLAY_WIDTH + 1));
         s32 maxCamY1 = MAX(cam->minY, cam->maxY - (s32)(DISPLAY_HEIGHT + 1));
         newX = CLAMP(newX, cam->minX, maxCamX1);
         newY = CLAMP(newY, cam->minY, maxCamY1);
     }
-#else
-    newX = CLAMP(newX, cam->minX, cam->maxX - (DISPLAY_WIDTH + 1));
-    newY = CLAMP(newY, cam->minY, cam->maxY - (DISPLAY_HEIGHT + 1));
-#endif
 
     if (cam->SA2_LABEL(unk40) != 0) {
         cam->SA2_LABEL(unk40)--;
@@ -1151,14 +1061,10 @@ void UpdateCameraMultiplayer()
             }
             newX += var_r0_3;
         }
-#if PORTABLE
         {
             s32 maxCamX = MAX(cam->minX, cam->maxX - (s32)DISPLAY_WIDTH);
             newX = CLAMP(newX, cam->minX, maxCamX);
         }
-#else
-        newX = CLAMP(newX, cam->minX, cam->maxX - DISPLAY_WIDTH);
-#endif
 
         if (cam->SA2_LABEL(qUnk8) < Q(16)) {
             cam->SA2_LABEL(qUnk8) += Q(0.125);
@@ -1187,7 +1093,6 @@ void UpdateCameraMultiplayer()
             newY += var_r0_7;
         }
 
-#if PORTABLE
         {
             s32 maxCamY = MAX(cam->minY, cam->maxY - (s32)DISPLAY_HEIGHT);
             newY = CLAMP(newY, cam->minY, maxCamY);
@@ -1200,13 +1105,6 @@ void UpdateCameraMultiplayer()
         newX = CLAMP(newX, cam->minX, maxCamX);
         newY = CLAMP(newY, cam->minY, maxCamY);
     }
-#else
-        newY = CLAMP(newY, cam->minY, cam->maxY - DISPLAY_HEIGHT);
-    }
-
-    newX = CLAMP(newX, cam->minX, cam->maxX - DISPLAY_WIDTH);
-    newY = CLAMP(newY, cam->minY, cam->maxY - DISPLAY_HEIGHT);
-#endif
 
     newX += cam->shakeOffsetX;
     newY += cam->shakeOffsetY;
@@ -1250,9 +1148,7 @@ void sub_8050440(void)
 
     bg0->graphics.dest = BG_CHAR_ADDR(2);
     bg0->layoutVram = BG_SCREEN_ADDR(28);
-#if PORTABLE
     DmaFill32(3, 0, BG_SCREEN_ADDR(28), 0x800);
-#endif
     gStageBackgroundsRam[0].tilemapId = TM_UNKNOWN_441 + gStageData.language;
     gBgCntRegs[0] = BGCNT_SCREENBASE(28) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(0);
     DrawBackground(&gStageBackgroundsRam[0]);
@@ -1264,37 +1160,24 @@ void sub_80504C0(void)
 {
     gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(2);
     gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(20);
-#if PORTABLE
     DmaFill32(3, 0, BG_SCREEN_ADDR(20), 0x800);
     gStageBackgroundsRam[0].targetTilesX = BG_NATIVE_WIDTH / TILE_WIDTH;
     gStageBackgroundsRam[0].targetTilesY = BG_NATIVE_HEIGHT / TILE_WIDTH;
-#else
-    gStageBackgroundsRam[0].targetTilesX = DISPLAY_WIDTH / TILE_WIDTH;
-    gStageBackgroundsRam[0].targetTilesY = DISPLAY_HEIGHT / TILE_WIDTH;
-#endif
     gBgCntRegs[0] = BGCNT_SCREENBASE(20) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(0);
 
     gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(3);
     gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(18);
     gStageBackgroundsRam[3].targetTilesX = 256 / TILE_WIDTH;
     gStageBackgroundsRam[3].targetTilesY = 256 / TILE_WIDTH;
-#if PORTABLE
     gBgCntRegs[3] = BGCNT_SCREENBASE(18) | BGCNT_CHARBASE(3) | BGCNT_TXT256x256 | BGCNT_PRIORITY(3);
-#else
-    gBgCntRegs[3] = BGCNT_SCREENBASE(18) | BGCNT_CHARBASE(3) | BGCNT_TXT512x512 | BGCNT_PRIORITY(3);
-#endif
 }
 
 void sub_8050518(void)
 {
     gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(2);
     gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(20);
-#if PORTABLE
     DmaFill32(3, 0, BG_SCREEN_ADDR(20), 0x800);
     gStageBackgroundsRam[0].targetTilesX = BG_NATIVE_WIDTH / TILE_WIDTH;
-#else
-    gStageBackgroundsRam[0].targetTilesX = DISPLAY_WIDTH / TILE_WIDTH;
-#endif
     gStageBackgroundsRam[0].targetTilesY = 64 / TILE_WIDTH;
     gBgCntRegs[0] = BGCNT_SCREENBASE(20) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(0);
 
@@ -1302,11 +1185,7 @@ void sub_8050518(void)
     gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(18);
     gStageBackgroundsRam[3].targetTilesX = 256 / TILE_WIDTH;
     gStageBackgroundsRam[3].targetTilesY = 256 / TILE_WIDTH;
-#if PORTABLE
     gBgCntRegs[3] = BGCNT_SCREENBASE(18) | BGCNT_CHARBASE(3) | BGCNT_TXT256x256 | BGCNT_PRIORITY(2);
-#else
-    gBgCntRegs[3] = 0xD20E;
-#endif
 }
 
 void sub_8050570(void)
@@ -1406,13 +1285,8 @@ void sub_8050748(void)
     var_r5 = gBgOffsetsHBlankPrimary;
     scrollY = gBgScrollRegs[3][1];
 
-#if PORTABLE
     for (var_r2 = 0; var_r2 < BG_NATIVE_HEIGHT; var_r2++) {
-#else
-    for (var_r2 = 0; var_r2 < DISPLAY_HEIGHT; var_r2++) {
-#endif
         temp_r3 = var_r2 + scrollY;
-#if PORTABLE
         {
             s32 spIdx = temp_r3 >> 3;
             if (spIdx < 0)
@@ -1421,9 +1295,6 @@ void sub_8050748(void)
                 spIdx = (s32)ARRAY_COUNT(sp) - 1;
             *var_r5 = (gCamera.x >> (7 - sp[spIdx])) & 0xFF;
         }
-#else
-        *var_r5 = (gCamera.x >> (7 - sp[temp_r3 >> 3])) & 0xFF;
-#endif
         if (temp_r3 > 0x90) {
             if (!(var_r4 & 1)) {
                 *var_r5 += 1;
@@ -1496,11 +1367,7 @@ void sub_8050920(void)
     gHBlankCopyTarget = (void *)&REG_BG3HOFS;
     gHBlankCopySize = 2;
     var_r2 = gBgOffsetsHBlankPrimary;
-#if PORTABLE
     for (var_r5 = 0; var_r5 < BG_NATIVE_HEIGHT; var_r5++) {
-#else
-    for (var_r5 = 0; var_r5 < DISPLAY_HEIGHT; var_r5++) {
-#endif
         *var_r2 = ((gCamera.x >> 3) & 0xFF);
         *var_r2 = ((gCamera.x >> 3) & 0xFF) + (SIN(var_r3 << 6) >> 13);
         var_r1 = (var_r3 + 1);
@@ -1568,7 +1435,6 @@ void sub_8050A78(void)
     var_r2 = gBgOffsetsHBlankPrimary;
     scrollY = gBgScrollRegs[0][1];
 
-#if PORTABLE
     {
         s16 hblankLines = (!(gParallaxBgMask & (1 << 0))) ? (s16)DISPLAY_HEIGHT : BG_NATIVE_HEIGHT;
         for (i = 0; i < hblankLines; i++) {
@@ -1576,12 +1442,6 @@ void sub_8050A78(void)
             *var_r2++ = ((SIN(temp_r4) * sp[(temp_r0 >> 3) & 0x1F]) >> 9);
         }
     }
-#else
-    for (i = 0; i < DISPLAY_HEIGHT; i++) {
-        temp_r0 = scrollY + i;
-        *var_r2++ = ((SIN(temp_r4) * sp[(temp_r0 >> 3) & 0x1F]) >> 9);
-    }
-#endif
 }
 
 void sub_8050B14(void)
@@ -1639,7 +1499,6 @@ void sub_8050C08(void)
     var_r2 = gBgOffsetsHBlankPrimary;
     scrollY = gBgScrollRegs[0][1];
 
-#if PORTABLE
     {
         s16 hblankLines = (!(gParallaxBgMask & (1 << 0))) ? (s16)DISPLAY_HEIGHT : BG_NATIVE_HEIGHT;
         for (line = 0; line < hblankLines; line++) {
@@ -1652,17 +1511,6 @@ void sub_8050C08(void)
             }
         }
     }
-#else
-    for (line = 0; line < DISPLAY_HEIGHT; line++) {
-        temp_r0_2 = (scrollY + line);
-        if (temp_r0_2 > 112) {
-            *var_r2++ = 8;
-        } else {
-            s16 sinVal = SIN(((timer + (temp_r0_2 * 2)) * 4) & 0x3FF) >> 11;
-            *var_r2++ = sinVal + 8;
-        }
-    }
-#endif
 }
 
 void sub_8050CA4(void)
@@ -1730,37 +1578,13 @@ void sub_8050D90(void)
     gHBlankCopySize = 2;
     var_r3 = gBgOffsetsHBlankPrimary;
 
-#ifndef NON_MATCHING
-    {
-        register s16 *regs asm("r0") = (s16 *)gBgScrollRegs;
-        var_r1 = 0;
-        scrollY0 = regs[7];
-    }
-
-    for (; var_r1 < DISPLAY_HEIGHT; var_r1++) {
-        s16 scrollY = (((scrollY0 + var_r1) << 16) >> 19);
-        s32 prod = timer * sp[scrollY];
-        register u32 mask asm("r1") = 0xFF;
-        *var_r3 = prod & mask;
-        var_r3++;
-    }
-#else
     // TODO: Fake-match
-#if PORTABLE
     for (var_r1 = 0, scrollY0 = gBgScrollRegs[3][1]; var_r1 < BG_NATIVE_HEIGHT; var_r1++) {
         s16 scrollY = (((scrollY0 + var_r1) << 16) >> 19);
         s32 spIdx = CLAMP(scrollY, 0, (s32)ARRAY_COUNT(sp) - 1);
         *var_r3 = (timer * sp[spIdx]) & 0xFF;
         var_r3++;
     }
-#else
-    for (var_r1 = 0, scrollY0 = gBgScrollRegs[3][1]; var_r1 < DISPLAY_HEIGHT; var_r1++) {
-        s16 scrollY = (((scrollY0 + var_r1) << 16) >> 19);
-        *var_r3 = (timer * sp[scrollY]) & 0xFF;
-        var_r3++;
-    }
-#endif
-#endif
 }
 
 void sub_8050E18(void)
@@ -1805,9 +1629,6 @@ void sub_8050EE4(void)
     gBgScrollRegs[3][0] = (gCamera.x >> 4) & 0xFF;
     gBgScrollRegs[3][1] = ((gCamera.y >> 0xA) < 0x60) ? (u32)gCamera.y >> 9 : 0x60;
     oldScrollY = gBgScrollRegs[3][1];
-#ifndef NON_MATCHING // TODO: Fake-match
-    asm("" :: "r"(oldScrollY));
-#endif
     gBgScrollRegs[3][1] += 256;
 
     gBgScrollRegs[0][0] = (gCamera.x >> 3) & 0xFF;
@@ -1821,33 +1642,12 @@ void sub_8050EE4(void)
     gHBlankCopySize = 2;
     var_r3 = gBgOffsetsHBlankPrimary;
 
-#if PORTABLE
     for (var_r1 = 0; var_r1 < BG_NATIVE_HEIGHT; var_r1++) {
         s16 index = (oldScrollY + var_r1);
         s8 val;
         index >>= 3;
         index = CLAMP(index, 0, (s32)ARRAY_COUNT(sp) - 1);
         val = sp[index];
-#else
-    for (var_r1 = 0; var_r1 < DISPLAY_HEIGHT; var_r1++) {
-        s16 index = (oldScrollY + var_r1);
-        s8 val;
-#ifndef NON_MATCHING // TODO: Fake-match
-        s32 v;
-#endif
-        index >>= 3;
-        val = sp[index];
-#endif
-#ifndef NON_MATCHING
-        v = val;
-        if ((s8)v == 0) {
-            *var_r3 = 0;
-        } else if ((s8)v == -1) {
-            *var_r3 = (gCamera.x >> 6) & 0xFF;
-        } else {
-            *var_r3 = (temp_r6 >> (4 - val)) & 0xFF;
-        }
-#else
         if (val == 0) {
             *var_r3 = 0;
         } else if (val == -1) {
@@ -1855,7 +1655,6 @@ void sub_8050EE4(void)
         } else {
             *var_r3 = (temp_r6 >> (4 - val)) & 0xFF;
         }
-#endif
 
         var_r3++;
     }
@@ -1879,7 +1678,6 @@ void sub_8050FF0(void)
         u16 ah = gBgScrollRegs[0][1];
         s32 oldScroll = gBgScrollRegs[0][1];
         s32 new0 = (oldScroll - 0x100);
-#if PORTABLE
         {
             s16 hblankLines = (!(gParallaxBgMask & (1 << 0))) ? (s16)DISPLAY_HEIGHT : BG_NATIVE_HEIGHT;
             for (var_r1 = 0; var_r1 < hblankLines; var_r1++) {
@@ -1893,18 +1691,6 @@ void sub_8050FF0(void)
                 var_r2++;
             }
         }
-#else
-        for (var_r1 = 0; var_r1 < DISPLAY_HEIGHT; var_r1++) {
-            s32 newScroll = oldScroll + var_r1;
-
-            if (newScroll >= 0x100) {
-                *var_r2 = new0;
-            } else {
-                *var_r2 = ah;
-            }
-            var_r2++;
-        }
-#endif
     }
 }
 
@@ -1965,9 +1751,7 @@ void TaskDestructor_805116C(struct Task *t)
 
     gFlags &= ~4;
 
-#if PORTABLE
     VideoConfig_SetInGameplayStage(FALSE);
-#endif
 }
 
 void TaskDestructor_80511A4(struct Task *t)

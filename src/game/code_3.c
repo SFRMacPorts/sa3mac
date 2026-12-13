@@ -108,11 +108,7 @@ void sub_80A1A4C(u8 errorCode)
 
 void sub_80A1B68(StrcCode3 *strc)
 {
-#ifndef BUG_FIX
-    typedef u8 numtiles_t;
-#else
     typedef u32 numtiles_t;
-#endif
 
     Sprite *s;
     u8 *vram = (u8 *)OBJ_VRAM0;

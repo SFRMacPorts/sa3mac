@@ -4,6 +4,7 @@
 #include "game/shared/stage/player.h" // MAX_PLAYER_NAME_LENGTH
 #include "game/save.h"
 #include "constants/tilemaps.h"
+#include "platform/shared/mod_events.h"
 
 typedef struct {
     /* 0x000 */ u8 language;
@@ -100,6 +101,7 @@ extern s32 gUnknown_080D6ED4[3];
 
 void CreateVsRecordScreen(void)
 {
+    ModEvent_Screen("vs_records");
     OptionsVsRecordScreen *vsRecScreen;
 
     gDispCnt = DISPCNT_OBJ_ON | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_0;
@@ -139,13 +141,11 @@ void sub_8096918(OptionsVsRecordScreen *vsRecScreen)
     u8 rivalIndex;
 
     for (rivalIndex = 0; rivalIndex < ARRAY_COUNT(vsRecScreen->nameList); rivalIndex++) {
-#ifdef BUG_FIX
         // BUG:  Missing array bounds check. It's 10 slots in LOADED_SAVE->vsRecords!
         // TOOD: It's a bit stupid to effectively do this check 11 times,
         //       but it's just once every time the VsRecords get opened (which most players don't constantly do, I think?).
         //       Alternatively, we could move the code into the proc's lowest else-block and check [rivalIndex-1].slotFilled
         if (rivalIndex < ARRAY_COUNT(LOADED_SAVE->vsRecords))
-#endif
         {
             if (LOADED_SAVE->vsRecords[rivalIndex].slotFilled) {
                 vsRecScreen->vsRecordPlayerCount += 1;
@@ -702,9 +702,7 @@ void sub_8097608(OptionsVsRecordScreen *vsRecScreen, u8 arg1)
     if ((u32)(vsRecScreen->unk2 + vsRecScreen->unk18) < 12) {
         var_r5 = vsRecScreen->unk2 - 1 + vsRecScreen->unk18;
     } else {
-#ifdef BUG_FIX
         var_r5 = 0;
-#endif
     }
     vsRecScreen->unkD[var_r5] = 0;
 

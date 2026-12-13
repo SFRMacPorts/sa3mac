@@ -83,6 +83,31 @@ def extract_pal_verified(raw_gbapal: bytes, out_pal: Path) -> bool:
     return True
 
 
+def _canonical_palette_gbapal(bpp: int) -> bytes:
+    """Build a canonical little-endian BGR555 palette so extracted PNGs are always indexed."""
+    import struct
+
+    if bpp == 4:
+        colors = [0]
+        for i in range(1, 16):
+            v = (i * 31 + 7) // 15
+            colors.append(v | (v << 5) | (v << 10))
+        return struct.pack("<16H", *colors)
+    colors = [0]
+    for i in range(1, 256):
+        bank = i >> 4
+        shade = i & 0xF
+        if shade == 0:
+            v = 2 + (bank & 0x7)
+            colors.append(v | ((31 - v) << 5) | (v << 10))
+        else:
+            r = min(31, (shade * 31 + 7) // 15)
+            g = min(31, ((shade * (16 + (bank & 3) * 5)) // 15))
+            b = min(31, ((shade * (16 + ((bank >> 2) & 3) * 5)) // 15))
+            colors.append(r | (g << 5) | (b << 10))
+    return struct.pack("<256H", *colors)
+
+
 def extract_tiles_png_verified(
     raw_tiles: bytes,
     out_png: Path,
@@ -90,7 +115,7 @@ def extract_tiles_png_verified(
     width: Optional[int] = None,
     palette_gbapal: Optional[bytes] = None,
 ) -> bool:
-    """Extract 4bpp/8bpp tiles to .png if gbagfx round-trips identically."""
+    """Extract 4bpp/8bpp tiles to an indexed .png if gbagfx round-trips identically."""
     if bpp not in (4, 8):
         return False
     tile_size = 32 if bpp == 4 else 64
@@ -101,16 +126,15 @@ def extract_tiles_png_verified(
     if num_tiles % chosen_width != 0:
         return False
     ext = f"{bpp}bpp"
+    effective_pal = palette_gbapal if palette_gbapal is not None else _canonical_palette_gbapal(bpp)
 
     def _extract(tmp: Path) -> Optional[bytes]:
         in_p = tmp / f"in.{ext}"
         out_p = tmp / "out.png"
+        pal_p = tmp / "pal.gbapal"
         in_p.write_bytes(raw_tiles)
-        cmd = [str(GBAGFX), str(in_p), str(out_p), "-width", str(chosen_width)]
-        if palette_gbapal is not None:
-            pal_p = tmp / "pal.gbapal"
-            pal_p.write_bytes(palette_gbapal)
-            cmd.extend(["-palette", str(pal_p)])
+        pal_p.write_bytes(effective_pal)
+        cmd = [str(GBAGFX), str(in_p), str(out_p), "-width", str(chosen_width), "-palette", str(pal_p)]
         res = subprocess.run(cmd, capture_output=True)
         if res.returncode != 0 or not out_p.is_file():
             return None

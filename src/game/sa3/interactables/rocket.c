@@ -211,17 +211,7 @@ void Task_8045F48(void)
     rocket->qWorldX = qWorldX;
     rocket->qWorldY = qWorldY;
 
-#ifndef NON_MATCHING // TODO: Fake-match
-    {
-        register u32 keep_r4 asm("r4");
-        asm("" : "=r"(keep_r4));
-        i = 0;
-        asm("" :: "r"(keep_r4));
-    }
-    for (; i < NUM_SINGLE_PLAYER_CHARS; i++) {
-#else
     for (i = 0; i < NUM_SINGLE_PLAYER_CHARS; i++) {
-#endif
         s32 mask;
         p = rocket->players[i];
 
@@ -265,9 +255,6 @@ void Task_8045F48(void)
                     p->moveState &= ~(MOVESTATE_10000000 | MOVESTATE_COLLIDING_ENT | MOVESTATE_8);
                     p->sprColliding = NULL;
                     p->qSpeedAirY = 0;
-#ifndef NON_MATCHING // TODO: Fake-match
-                    asm("" ::: "r0");
-#endif
                     p->qSpeedAirX = 0;
 
                     if (p->unkC & 0x40) {
@@ -286,18 +273,6 @@ void Task_8045F48(void)
             }
         }
 
-#ifndef NON_MATCHING // TODO: Fake-match
-        asm("" :: "r"(qWorldX), "r"(qWorldY));
-        asm("" :: "r"(qWorldX), "r"(qWorldY));
-        asm("" :: "r"(qWorldX), "r"(qWorldY));
-        asm("" :: "r"(qWorldX), "r"(qWorldY));
-        asm("" :: "r"(qWorldX), "r"(qWorldY));
-        asm("" :: "r"(qWorldX), "r"(qWorldY));
-        asm("" :: "r"(qWorldX), "r"(qWorldY));
-        asm("" :: "r"(qWorldX), "r"(qWorldY));
-        asm("" :: "r"(qWorldX));
-        asm("" :: "r"(qWorldX));
-#endif
     }
 
     {

@@ -60,11 +60,6 @@ void WarpToMap(s16 level, s16 warpId)
             act = (zone * 10) + 1;
             act = level - act;
             act++;
-#ifndef NON_MATCHING
-            // stageData->act is a byte anyway, so the cast is redundant.
-            act <<= 16;
-            act >>= 16;
-#endif
 
             if ((level != 1) && (level != 11)) {
                 stageData->zone = zone;
@@ -83,7 +78,6 @@ void WarpToMap(s16 level, s16 warpId)
     stageData->warpId = warpId;
     stageData->difficulty = LOADED_SAVE->difficulty;
     stageData->language = LOADED_SAVE->language;
-#if PORTABLE
     if (CURRENT_GAME_MODE != GAME_MODE_DEMO && CURRENT_GAME_MODE != GAME_MODE_CREDITS_DEMO) {
         ButtonConfig *bc = &LOADED_SAVE->buttonConfig;
         if ((u16)(bc->jump | bc->attack | bc->trick) != (A_BUTTON | B_BUTTON | R_BUTTON)
@@ -96,7 +90,6 @@ void WarpToMap(s16 level, s16 warpId)
         }
         stageData->buttonConfig = *bc;
     }
-#endif
     if ((gStageData.zone < 7) && ((gStageData.act == 1 || gStageData.act == 2) || (gStageData.act == 8) || (gStageData.act == 9))) {
         stageData->unk2 = 1;
     } else {
@@ -157,12 +150,6 @@ void sub_8002388(void)
 
     gStageData.unkB7 = 0;
     gStageData.unkB6 = 0;
-
-#ifndef BUG_FIX
-    // p is uninitialized here
-    // TODO: Should we move this into the loop inside an if (i == 0) block?
-    p->framesInvincible = 0;
-#endif // BUG_FIX
 
     for (i = 0; i < (s32)ARRAY_COUNT(gPlayers); i++) {
         p = &gPlayers[i];

@@ -1,0 +1,11 @@
+{
+  "id": "apitest.main",
+  "name": "API test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Exercises every core API group for HEADLESS_TEST_API.",
+  "api_version": 2,
+  "entry": "main.lua",
+  "dependencies": ["apitest.peer"],
+  "optional_dependencies": ["apitest.not_installed"]
+}

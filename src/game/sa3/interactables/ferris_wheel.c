@@ -249,13 +249,6 @@ void sub_8046EC0(void)
                 //            This leads to one segment of balls not getting
                 //            updated correctly. All others get their position
                 //            from the previous iteration
-#ifndef BUG_FIX
-                DisplaySprite(s);
-
-                s->x = centerX + ball->screenX0;
-                s->y = centerY + ball->screenY0;
-                DisplaySprite(s2);
-#else
                 DisplaySprite(s2);
 
                 // Fixed by calling DisplaySprite() with 's' immediately
@@ -263,7 +256,6 @@ void sub_8046EC0(void)
                 s->x = centerX + ball->screenX0;
                 s->y = centerY + ball->screenY0;
                 DisplaySprite(s);
-#endif
 
                 sp04 = TRUE;
             }

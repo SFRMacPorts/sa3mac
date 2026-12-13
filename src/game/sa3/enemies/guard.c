@@ -396,11 +396,7 @@ bool32 sub_805F89C(Guard *guard)
     temp_r0 = sub_805F958(guard, &sp00);
     if (temp_r0 == 1) {
         if (sp00 != 0) {
-#ifndef NON_MATCHING
-            register u8 *ptr asm("r2") = guard->mePos;
-#else
             u8 *ptr = guard->mePos;
-#endif
             u32 b = (1 << guard->unk10);
             ptr[7] |= b;
         }

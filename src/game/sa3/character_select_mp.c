@@ -8,6 +8,8 @@
 #include "game/save.h" // LOADED_SAVE
 #include "game/sa3/stage/stage.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_characters.h"
+#include "platform/shared/mod_events.h"
 
 void CharSelectMP_InitBackgrounds(CharacterSelectMP *cs);
 static void CharSelectMP_InitSprites(CharacterSelectMP *cs);
@@ -91,6 +93,9 @@ extern const ColorRaw gUnknown_08E2EEF0[16];
 // TODO: Fake-match!
 void CreateCharacterSelectMultiplayer(SDC_EC *strcEC)
 {
+    ModEvent_Screen("character_select_mp");
+    ModChar_ClearSelectPicks();
+    ModChar_ClearPlayerChars();
     CharacterSelectMP *cs;
     u8 i;
 
@@ -110,12 +115,7 @@ void CreateCharacterSelectMultiplayer(SDC_EC *strcEC)
     strcEC->unk16 = 1;
     cs->listIndex[CS_CHARID_PLAYER] = strcEC->unk12;
     {
-#ifndef NON_MATCHING
-        register s32 r0 asm("r0");
-        asm("mov %0, #1" : "=r"(r0));
-#else
         s32 r0 = 1;
-#endif
         cs->unk6 = r0;
     }
     cs->unk8 = 0;
@@ -1583,12 +1583,7 @@ s32 sub_80A1598(CharacterSelectMP *cs)
         }
     }
     {
-#ifndef NON_MATCHING
-        register s32 r0 asm("r0");
-        asm("mov %0, #120" : "=r"(r0));
-#else
         s32 r0 = 120;
-#endif
         max = Q(r0);
         r0 = cs->qUnk6C;
         if (r0 > max) {
@@ -1626,14 +1621,8 @@ s32 sub_80A15E8(CharacterSelectMP *cs)
     }
 
     {
-#ifndef NON_MATCHING
-        s32 r0;
-        s32 max;
-        asm("mov %0, #120" : "=r"(r0));
-#else
         s32 r0 = 120;
         s32 max;
-#endif
         max = Q(r0);
         if (cs->qUnk6C < max) {
             cs->qUnk6C += 0xE00;
@@ -1809,9 +1798,6 @@ s32 sub_80A182C(CharacterSelectMP *cs)
         return 1;
     } else {
         s32 three = 3;
-#ifndef NON_MATCHING
-        asm("" ::"r"(three));
-#endif
         cs->qUnk6C += Q(three);
         if (cs->qUnk6C < Q(201)) {
             return 0;
@@ -1937,12 +1923,7 @@ void sub_80A1A04(CharacterSelectMP *cs)
 void sub_80A1A28(CharacterSelectMP *cs)
 {
     Sprite *s = &cs->spr1CC;
-#ifndef NON_MATCHING
-    register s32 screenX asm("r0") = *(volatile u8 *)cs->unk18;
-    screenX = I(cs->qUnk4C);
-#else
     s32 screenX = I(cs->qUnk4C);
-#endif
     s->x = screenX;
     s->y = I(cs->qUnk50);
     DisplaySprite(s);

@@ -1,7 +1,5 @@
 #include "global.h"
 
-#if PORTABLE
-
 extern const u8 gPayload_08E2F418[];
 extern const u8 gPayload_08E31880[];
 extern const u8 gPayload_08E33C30[];
@@ -64,4 +62,3 @@ const u16 gUnknown_080CEF50[4] = {
 
 const u32 gUnknown_08358528[] = { 0 };
 
-#endif // PORTABLE

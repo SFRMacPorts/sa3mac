@@ -198,24 +198,11 @@ void sub_803F1D4(void)
 
     UpdateSpriteAnimation(s);
 
-#ifndef NON_MATCHING
-    // NOTE: This doesn't need to be a loop, but sure...
-    for (i = 0; i < 2; i++) {
-        if (i != 0) {
-            SPRITE_FLAG_SET(s, X_FLIP);
-            DisplaySprite(s);
-        } else {
-            SPRITE_FLAG_CLEAR(s, X_FLIP);
-            DisplaySprite(s);
-        }
-    }
-#else
     SPRITE_FLAG_CLEAR(s, X_FLIP);
     DisplaySprite(s);
 
     SPRITE_FLAG_SET(s, X_FLIP);
     DisplaySprite(s);
-#endif
 
     if ((cannon->unk74 > 0) && (--cannon->unk74 == 0)) {
         /* Setup water effect sprite and play sound */

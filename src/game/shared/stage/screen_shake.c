@@ -3,12 +3,8 @@
 #include "trig.h"
 
 // TODO: Consistency!
-#if ((GAME == GAME_SA1) || (GAME == GAME_SA2))
-#include "game/globals.h"
-#else
 #include "game/game.h"
 #include "game/sa3/stage/stage.h"
-#endif
 
 #include "game/shared/stage/player.h"
 #include "game/shared/stage/camera.h"

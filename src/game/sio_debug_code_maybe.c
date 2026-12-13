@@ -10,6 +10,7 @@
 #include "multi_sio_stuff.h"
 #include "constants/characters.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_events.h"
 
 typedef struct {
     /* 0x000 */ u8 filler0[0x10];
@@ -123,40 +124,6 @@ extern s32 sub_8024C68(u8);
 extern u8 gUnknown_080D6EE0[NUM_CHARACTERS];
 extern const u16 gCharacterSelectedVoices[NUM_CHARACTERS];
 
-#ifdef M2C
-void CreateMultiPakConnectionCheck(u8 arg0, SDC_EC *strcEC);
-void Task_FCC_808D00C(SDC_FCC *strcFCC);
-void Task_EC_808D214(SDC_EC *strcEC);
-void Task_EC_808D270(SDC_EC *strcEC);
-void Task_EC_808D45C(SDC_EC *strcEC);
-void Task_EC_808D718(SDC_EC *strcEC);
-void Task_EC_808D7F0(SDC_EC *strcEC);
-void Task_EC_808D988(SDC_EC *strcEC);
-void Task_EC_808DA44(SDC_EC *strcEC);
-void Task_EC_808DC38(SDC_EC *strcEC);
-void Task_EC_808DCFC(SDC_EC *strcEC);
-void Task_EC_808DD6C(SDC_EC *strcEC);
-void Task_EC_808DEB8(SDC_EC *strcEC);
-void Task_EC_808E068(SDC_EC *strcEC);
-void Task_EC_808E2E8(SDC_EC *strcEC);
-void Task_EC_808E430(SDC_EC *strcEC);
-void Task_EC_808E7B0(SDC_EC *strcEC);
-void Task_EC_808E864(SDC_EC *strcEC);
-void Task_EC_808E8FC(SDC_EC *strcEC);
-void Task_EC_808E9AC(SDC_EC *strcEC);
-void Task_EC_808EA6C(SDC_EC *strcEC);
-void Task_EC_808EB50(SDC_EC *strcEC);
-void Task_FCC_808ECC4(SDC_FCC *strcFCC);
-void Task_FCC_808ECF4(SDC_FCC *strcFCC);
-void Task_EC_808ED60(SDC_EC *strcEC);
-void Task_EC_808EDA8(SDC_EC *strcEC);
-void Task_EC_808EDE4(SDC_EC *strcEC);
-void Task_EC_808EE34(SDC_EC *strcEC);
-void Task_EC_808EE8C(SDC_EC *strcEC);
-void Task_EC_808EEB8(SDC_EC *strcEC);
-void Task_EC_808EF14(SDC_EC *strcEC);
-#endif
-
 void Task_FCC_808D00C(void)
 {
     SDC_FCC *strcFCC = TASK_DATA(gCurTask);
@@ -206,6 +173,7 @@ void Task_FCC_808D00C(void)
 
 void CreateMultiPakConnectionCheck(u8 arg0)
 {
+    ModEvent_Screen("multiplayer_link");
     s32 sp4;
     s16 temp_r0_2;
     s16 var_r1;
@@ -326,10 +294,8 @@ void Task_EC_808D270(void)
             for (i = 0; i < 4; i++) {
                 if (!GetBit(var_r0, i) && (((vu16 *)&REG_SIODATA32)[i] == 0)) {
                     var_r4 = 1;
-#ifdef BUG_FIX
                     // NOTE: Just a small performance bug, but a bug none-the-less
                     break;
-#endif
                 }
             }
 
@@ -693,17 +659,9 @@ void Task_EC_808DA44(void)
     }
     for (i = 0; i < 4; i++) {
         union MultiSioData *recv = gMultiSioRecv;
-#ifndef NON_MATCHING
-        // TODO: Fake-match
-        register s32 off asm("r0") = (s32)(&((union MultiSioData *)0)[i]);
-        register u8 *src asm("r3") = (u8 *)recv + off;
-        u8 *dst = (u8 *)strcEC->unkE;
-        dst[i] = src[4];
-#else
         u8 *src = &recv[i].raw[4];
         u8 *dst = (u8 *)strcEC->unkE;
         dst[i] = *src;
-#endif
     }
 
     if (var_r0 < 0) {
@@ -719,26 +677,6 @@ void Task_EC_808DA44(void)
             return;
         }
         if (playerIndex == 1) {
-#ifndef NON_MATCHING
-            Struct_03001060 *s = &gUnknown_03001060;
-            register u8 *unk4C0 asm("r5") = s->unk4C;
-            u8 *unk4C1;
-            u8 index;
-            const u16 *voices;
-            asm("" : "+r"(unk4C0));
-            unk4C1 = &s->unk4C[1];
-            if (*unk4C1 == gMultiSioRecv[0].pat3_0.unk4) {
-                strcEC->unk17 = 2;
-                *unk4C1 = 0xFF;
-                gCurTask->main = Task_EC_808D7F0;
-                return;
-            }
-            *unk4C1 = gCharSelect_DisplayOrder[strcEC->unk13];
-            *unk4C0 = strcEC->unkE[0];
-            index = *unk4C1;
-            voices = gCharacterSelectedVoices;
-            voice = &voices[gUnknown_080D6EE0[index]];
-#else
             if (gUnknown_03001060.unk4C[1] == gMultiSioRecv[0].pat3_0.unk4) {
                 strcEC->unk17 = 2;
                 gUnknown_03001060.unk4C[1] = 0xFF;
@@ -748,7 +686,6 @@ void Task_EC_808DA44(void)
             gUnknown_03001060.unk4C[1] = gCharSelect_DisplayOrder[strcEC->unk13];
             gUnknown_03001060.unk4C[0] = strcEC->unkE[0];
             voice = &gCharacterSelectedVoices[gUnknown_080D6EE0[gUnknown_03001060.unk4C[1]]];
-#endif
         } else {
             for (i = 0; i < 4; i++) {
                 gUnknown_03001060.unk4C[i] = strcEC->unkE[i];
@@ -762,14 +699,7 @@ void Task_EC_808DA44(void)
         if (playerIndex == 2) {
             strcEC->unk12 = gUnknown_080D6EE0[gMultiSioRecv[0].pat3_0.unk4];
         } else if (playerIndex == 3) {
-#ifndef NON_MATCHING
-            register union MultiSioData *recv asm("r3") = &gMultiSioRecv[1];
-            const u8 *tbl = gUnknown_080D6EE0;
-            u8 v = recv->pat3_0.unk4;
-            strcEC->unk12 = tbl[v];
-#else
             strcEC->unk12 = gUnknown_080D6EE0[gMultiSioRecv[1].pat3_0.unk4];
-#endif
         }
         if (playerIndex > 1) {
             UpdateScreenFade(fade);
@@ -906,95 +836,6 @@ void Task_EC_808DEB8(void)
         return;
     }
 
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    {
-        register u8 tc asm("r6");
-        if ((playerIndex << 0x10) == 0) {
-            tc = gCharSelect_DisplayOrder[strcEC->unk13];
-        } else {
-            tc = gMultiSioRecv->raw[4];
-        }
-        {
-            register Struct_03001060 *s_init asm("r2") = &gUnknown_03001060;
-            register u8 unk7 asm("r1") = s_init->unk7;
-            s = s_init;
-            asm("" : "+r"(s));
-            switch (unk7) { /* irregular */
-                case 3:
-                    tableIdx = 0;
-                    break;
-                case 7:
-                    tableIdx = 1;
-                    break;
-                case 15:
-                    tableIdx = 2;
-                    break;
-                default:
-                    sub_802613C();
-                    return;
-            }
-        }
-        targetChar = tc;
-    }
-
-    {
-        u32 recvBase = (u32)gMultiSioRecv;
-        register u32 r_sl asm("sl");
-        register u32 r_r8 asm("r8");
-        register s32 r_ip asm("ip");
-        u8 *r_r9;
-        s32 tc_slot;
-        i = 0;
-        {
-            register u32 tbl_r0 asm("r0") = (u32)gUnknown_080D6F00;
-            asm("" : "+r"(tbl_r0));
-            r_sl = tbl_r0;
-        }
-        r_r8 = (u32)(tableIdx << 2);
-        {
-            register s32 p_r2 asm("r2");
-            asm("asr %0, %1, #16" : "=r"(p_r2) : "r"(playerIndex << 16));
-            r_ip = p_r2;
-        }
-        {
-            register s32 tc_r0 asm("r0") = targetChar;
-            tc_slot = tc_r0;
-            asm("" : "+m"(tc_slot));
-        }
-        {
-            register u8 *unkAC_r6 asm("r6") = gUnknown_030010AC;
-            asm("" : "+r"(unkAC_r6));
-            r_r9 = unkAC_r6;
-            asm("" : "+r"(r_r9));
-        }
-        for (; i < 4;) {
-            slot = *(u8 *)(((s32)i + r_r8) + r_sl);
-            if (slot == r_ip) {
-                count += 1;
-            } else {
-                union MultiSioData *recv = (union MultiSioData *)((slot * 24) + recvBase);
-                register s32 _tc asm("r6");
-                recvChar = recv->raw[4];
-                _tc = tc_slot;
-                if (recvChar == _tc) {
-                    register u8 *p9 asm("r2") = r_r9;
-                    register u8 u0 asm("r2");
-                    asm("" : "+r"(p9));
-                    u0 = *p9;
-                    if ((recvChar != u0) && (recvChar != s->unk4C[1])) {
-                        count += 1;
-                    }
-                }
-            }
-            {
-                s32 next_i;
-                asm("mov r6, #128\n\tlsl r6, r6, #9\n\tadd %0, %1, r6" : "=l"(next_i) : "l"((s32)i << 16) : "r6");
-                i = (s16)((u32)next_i >> 16);
-            }
-        }
-    }
-#else
     if ((playerIndex << 0x10) == 0) {
         targetChar = gCharSelect_DisplayOrder[strcEC->unk13];
     } else {
@@ -1028,7 +869,6 @@ void Task_EC_808DEB8(void)
             }
         }
     }
-#endif
 
     if (count == 4) {
         if (strcEC->unk17 < 0xD) {
@@ -1036,16 +876,6 @@ void Task_EC_808DEB8(void)
         }
         if ((u32)strcEC->unk17 > 0xDU) {
             if ((playerIndex == 0) || (playerIndex == 2)) {
-#ifndef NON_MATCHING
-                if ((count &= s->unk7) && (playerIndex == 0)) {
-                    var_r2_2 = 0;
-                    var_r0_2 = -1;
-                    asm("");
-                } else {
-                    var_r2_2 = 1;
-                    var_r0_2 = 2;
-                }
-#else
                 if ((count & s->unk7) && (playerIndex == 0)) {
                     var_r2_2 = 0;
                     var_r0_2 = -1;
@@ -1053,7 +883,6 @@ void Task_EC_808DEB8(void)
                     var_r2_2 = 1;
                     var_r0_2 = 2;
                 }
-#endif
             } else if ((8 & s->unk7) && (playerIndex == 1)) {
                 var_r2_2 = 0;
                 var_r0_2 = -1;
@@ -1084,10 +913,6 @@ void Task_EC_808E068(void)
     s32 unk7 = gUnknown_03001060.unk7;
     union MultiSioData *recv;
 
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    asm("" :: "r"(unk7));
-#endif
     if (playerIndex == 0) {
         var_r0 = sub_80259F8(gCharSelect_DisplayOrder[strcEC->unk13]);
     } else {
@@ -1580,28 +1405,16 @@ void sub_808EBBC(void)
     temp_r4 = gUnknown_03001060.unk50;
     temp_r5 = Div((s32)temp_r4, 10) + 1;
     temp_r4_2 = Mod((s32)temp_r4, 10) - 1;
-#if PLATFORM_GBA
-    sprintf(buffer, gStringSelectStage);
-#else
     sprintf(buffer, "%s", gStringSelectStage);
-#endif
     RenderText(vram, Tileset_DebugAscii, 0xAU, 6U, 2U, buffer, 0U);
     vram += 12 * TILE_SIZE_4BPP;
     sprintf(buffer, gStringZoneNActN, (s16)temp_r5, (s16)temp_r4_2);
     RenderText(vram, Tileset_DebugAscii, 0xAU, 8U, 2U, buffer, 0U);
     vram += 13 * TILE_SIZE_4BPP;
     if (temp_sl == 0) {
-#if PLATFORM_GBA
-        sprintf(buffer, gStringPressABtn);
-#else
         sprintf(buffer, "%s", gStringPressABtn);
-#endif
     } else {
-#if PLATFORM_GBA
-        sprintf(buffer, gStringPleaseWait);
-#else
         sprintf(buffer, "%s", gStringPleaseWait);
-#endif
     }
     RenderText(vram, Tileset_DebugAscii, 0xAU, 0x10U, 2U, buffer, 0U);
 }

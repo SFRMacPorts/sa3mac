@@ -102,9 +102,7 @@ void Task_GoalRing(void)
             r3 -= (1 << p1->charFlags.partnerIndex * 2);
             gStageData.unk5 = r3;
 
-#ifdef BUG_FIX
             if (gStageData.task90 != NULL)
-#endif
             {
                 gStageData.task90->main = Task_800303C;
             }

@@ -4,21 +4,14 @@
 
 #include <stdio.h>
 
-#if !PLATFORM_GBA
 #include "platform/shared/audio/cgb_audio.h"
 #include "platform/shared/mod_loader.h"
-#endif
+#include "platform/shared/mod_audio.h"
 
-#if PLATFORM_GBA
-#define BSS_CODE __attribute__((section(".bss.code")))
-
-BSS_CODE ALIGNED(4) char SoundMainRAM_Buffer[0x400] = { 0 };
-#endif
-
-EWRAM_DATA struct MP2KTrack gMPlayTrack_BGM[16] = {};
-EWRAM_DATA struct MP2KTrack gMPlayTrack_SE1[16] = {};
-EWRAM_DATA struct MP2KTrack gMPlayTrack_SE2[16] = {};
-EWRAM_DATA struct MP2KTrack gMPlayTrack_SE3[16] = {};
+struct MP2KTrack gMPlayTrack_BGM[16] = {};
+struct MP2KTrack gMPlayTrack_SE1[16] = {};
+struct MP2KTrack gMPlayTrack_SE2[16] = {};
+struct MP2KTrack gMPlayTrack_SE3[16] = {};
 
 // TODO: convert sound_data to C
 // const struct MusicPlayer gMPlayTable[] = {
@@ -28,16 +21,16 @@ EWRAM_DATA struct MP2KTrack gMPlayTrack_SE3[16] = {};
 //     { &gMPlayInfo_SE3, gMPlayTrack_SE3, 16 },
 // };
 
-EWRAM_DATA struct SoundMixerState gSoundInfo = {};
-EWRAM_DATA void *gMPlayJumpTable[36] = {};
-EWRAM_DATA struct MixerSource gCgbChans[4] = {};
+struct SoundMixerState gSoundInfo = {};
+void *gMPlayJumpTable[36] = {};
+struct MixerSource gCgbChans[4] = {};
 
 // For some reason these were declared in this order
-EWRAM_DATA struct MP2KPlayerState gMPlayInfo_BGM = {};
-EWRAM_DATA struct MP2KPlayerState gMPlayInfo_SE1 = {};
-EWRAM_DATA struct MP2KPlayerState gMPlayInfo_SE2 = {};
-EWRAM_DATA u8 gMPlayMemAccArea[4 * sizeof(uintptr_t)] = {};
-EWRAM_DATA struct MP2KPlayerState gMPlayInfo_SE3 = {};
+struct MP2KPlayerState gMPlayInfo_BGM = {};
+struct MP2KPlayerState gMPlayInfo_SE1 = {};
+struct MP2KPlayerState gMPlayInfo_SE2 = {};
+u8 gMPlayMemAccArea[4 * sizeof(uintptr_t)] = {};
+struct MP2KPlayerState gMPlayInfo_SE3 = {};
 
 static void MP2K_event_null(void);
 
@@ -45,7 +38,7 @@ u32 MidiKeyToFreq(struct WaveData *wav, u8 key, u8 fineAdjust)
 {
     u32 val1;
     u32 val2;
-    u32 fineAdjustShifted = fineAdjust << 24;
+    u32 fineAdjustShifted = (u32)fineAdjust << 24;
 
     if (key > 178) {
         key = 178;
@@ -86,9 +79,6 @@ void MPlayFadeOut(struct MP2KPlayerState *mplayInfo, u16 speed)
 void m4aSoundInit(void)
 {
     s32 i;
-#if PLATFORM_GBA
-    CpuCopy32((void *)((s32)SoundMainRAM & ~1), SoundMainRAM_Buffer, sizeof(SoundMainRAM_Buffer));
-#endif
 
     SoundInit(&gSoundInfo);
     MPlayExtender(gCgbChans);
@@ -106,74 +96,100 @@ void m4aSoundMain(void) { SoundMain(); }
 
 void m4aSongNumStart(u16 n)
 {
-    const struct MusicPlayer *mplayTable = gMPlayTable;
-    const struct Song *songTable = gSongTable;
-#if !PLATFORM_GBA
-    n = ModAsset_ResolveSongId(n);
-#endif
-    const struct Song *song = &songTable[n];
-    const struct MusicPlayer *mplay = &mplayTable[song->ms];
+    // every start, stop and continue of a sound by number goes through the cue registry, which
+    // says which song (the game's or a mod's sequence) and which player
+    ModAudioRouted song;
+    if (!ModAudio_Route(&n, MOD_AUDIO_START, &song)) {
+        return;
+    }
+    MPlayStart(gMPlayTable[song.player].info, song.header);
+}
 
-    MPlayStart(mplay->info, song->header);
+bool32 m4aSongNumStartOn(struct MP2KPlayerState *mplayInfo, u16 n, s8 pan)
+{
+    int player = -1;
+    ModAudioRouted song;
+    for (int i = 0; i < NUM_MUSIC_PLAYERS; i++) {
+        if (gMPlayTable[i].info == mplayInfo) {
+            player = i;
+        }
+    }
+    if (player < 0 || !ModAudio_RouteOn(&n, player, (float)pan / 64.0f, &song)) {
+        return FALSE;
+    }
+    MPlayStart(mplayInfo, song.header);
+    return TRUE;
 }
 
 void m4aSongNumStartOrChange(u16 n)
 {
-    const struct MusicPlayer *mplayTable = gMPlayTable;
-    const struct Song *songTable = gSongTable;
-#if !PLATFORM_GBA
-    n = ModAsset_ResolveSongId(n);
-#endif
-    const struct Song *song = &songTable[n];
-    const struct MusicPlayer *mplay = &mplayTable[song->ms];
+    // every start, stop and continue of a sound by number goes through the cue registry
+    ModAudioRouted song;
+    if (!ModAudio_Route(&n, MOD_AUDIO_START_OR_CHANGE, &song)) {
+        return;
+    }
+    const struct MusicPlayer *mplay = &gMPlayTable[song.player];
 
-    if (mplay->info->songHeader != song->header) {
-        MPlayStart(mplay->info, song->header);
+    if (mplay->info->songHeader != song.header) {
+        MPlayStart(mplay->info, song.header);
     } else {
         if ((mplay->info->status & MUSICPLAYER_STATUS_TRACK) == 0 || (mplay->info->status & MUSICPLAYER_STATUS_PAUSE)) {
-            MPlayStart(mplay->info, song->header);
+            MPlayStart(mplay->info, song.header);
         }
     }
 }
 
 void m4aSongNumStartOrContinue(u16 n)
 {
-    const struct MusicPlayer *mplayTable = gMPlayTable;
-    const struct Song *songTable = gSongTable;
-#if !PLATFORM_GBA
-    n = ModAsset_ResolveSongId(n);
-#endif
-    const struct Song *song = &songTable[n];
-    const struct MusicPlayer *mplay = &mplayTable[song->ms];
+    // every start, stop and continue of a sound by number goes through the cue registry
+    ModAudioRouted song;
+    if (!ModAudio_Route(&n, MOD_AUDIO_START_OR_CONTINUE, &song)) {
+        return;
+    }
+    const struct MusicPlayer *mplay = &gMPlayTable[song.player];
 
-    if (mplay->info->songHeader != song->header)
-        MPlayStart(mplay->info, song->header);
+    if (mplay->info->songHeader != song.header)
+        MPlayStart(mplay->info, song.header);
     else if ((mplay->info->status & MUSICPLAYER_STATUS_TRACK) == 0)
-        MPlayStart(mplay->info, song->header);
+        MPlayStart(mplay->info, song.header);
     else if (mplay->info->status & MUSICPLAYER_STATUS_PAUSE)
         MPlayContinue(mplay->info);
 }
 
 void m4aSongNumStop(u16 n)
 {
-    const struct MusicPlayer *mplayTable = gMPlayTable;
-    const struct Song *songTable = gSongTable;
-    const struct Song *song = &songTable[n];
-    const struct MusicPlayer *mplay = &mplayTable[song->ms];
+    // every start, stop and continue of a sound by number goes through the cue registry
+    ModAudioRouted song;
+    if (!ModAudio_Route(&n, MOD_AUDIO_STOP, &song)) {
+        return;
+    }
+    const struct MusicPlayer *mplay = &gMPlayTable[song.player];
 
-    if (mplay->info->songHeader == song->header)
+    if (mplay->info->songHeader == song.header)
         MPlayStop(mplay->info);
 }
 
 void m4aSongNumContinue(u16 n)
 {
-    const struct MusicPlayer *mplayTable = gMPlayTable;
-    const struct Song *songTable = gSongTable;
-    const struct Song *song = &songTable[n];
-    const struct MusicPlayer *mplay = &mplayTable[song->ms];
+    // every start, stop and continue of a sound by number goes through the cue registry
+    ModAudioRouted song;
+    if (!ModAudio_Route(&n, MOD_AUDIO_CONTINUE, &song)) {
+        return;
+    }
+    const struct MusicPlayer *mplay = &gMPlayTable[song.player];
 
-    if (mplay->info->songHeader == song->header)
+    if (mplay->info->songHeader == song.header)
         MPlayContinue(mplay->info);
+}
+
+bool32 m4aSongNumIsOn(struct MP2KPlayerState *mplayInfo, u16 n)
+{
+    for (int i = 0; i < NUM_MUSIC_PLAYERS; i++) {
+        if (gMPlayTable[i].info == mplayInfo) {
+            return ModAudio_SongIsOn(i, n);
+        }
+    }
+    return FALSE;
 }
 
 void m4aMPlayAllStop(void)
@@ -182,6 +198,7 @@ void m4aMPlayAllStop(void)
 
     for (i = 0; i < NUM_MUSIC_PLAYERS; i++)
         MPlayStop(gMPlayTable[i].info);
+    ModAudio_StopAllVoices(); // sounds of mods stop with the game's
 }
 
 void m4aMPlayContinue(struct MP2KPlayerState *mplayInfo) { MPlayContinue(mplayInfo); }
@@ -257,12 +274,10 @@ void MPlayExtender(struct MixerSource *cgbChans)
     REG_NR30 = 0;
     REG_NR50 = 0x77;
 
-#if !PLATFORM_GBA
     for (u8 i = 0; i < 4; i++) {
         cgb_set_envelope(i, 8);
         cgb_trigger_note(i);
     }
-#endif
 
     soundInfo = SOUND_INFO_PTR;
 
@@ -303,10 +318,6 @@ void MPlayExtender(struct MixerSource *cgbChans)
     soundInfo->lockStatus = lockStatus;
 }
 
-#if PLATFORM_GBA
-void MusicPlayerJumpTableCopy(void) { asm("swi 0x2A"); }
-#endif
-
 void ClearChain(struct MixerSource *chan)
 {
     void (*func)(void *) = *(&gMPlayJumpTable[34]);
@@ -322,22 +333,6 @@ void Clear64byte(void *x)
 void SoundInit(struct SoundMixerState *soundInfo)
 {
     soundInfo->lockStatus = 0;
-#if !USE_NEW_DMA
-    if (REG_DMA1CNT & (DMA_REPEAT << 16))
-        REG_DMA1CNT = ((DMA_ENABLE | DMA_START_NOW | DMA_32BIT | DMA_SRC_INC | DMA_DEST_FIXED) << 16) | 4;
-    if (REG_DMA2CNT & (DMA_REPEAT << 16))
-        REG_DMA2CNT = ((DMA_ENABLE | DMA_START_NOW | DMA_32BIT | DMA_SRC_INC | DMA_DEST_FIXED) << 16) | 4;
-    REG_DMA1CNT_H = DMA_32BIT;
-    REG_DMA2CNT_H = DMA_32BIT;
-    REG_SOUNDCNT_X = SOUND_MASTER_ENABLE | SOUND_4_ON | SOUND_3_ON | SOUND_2_ON | SOUND_1_ON;
-    REG_SOUNDCNT_H = SOUND_B_FIFO_RESET | SOUND_B_TIMER_0 | SOUND_B_LEFT_OUTPUT | SOUND_A_FIFO_RESET | SOUND_A_TIMER_0
-        | SOUND_A_RIGHT_OUTPUT | SOUND_ALL_MIX_FULL;
-    REG_SOUNDBIAS_H = (REG_SOUNDBIAS_H & 0x3F) | 0x40;
-    REG_DMA1SAD = (intptr_t)soundInfo->pcmBuffer;
-    REG_DMA1DAD = (intptr_t)&REG_FIFO_A;
-    REG_DMA2SAD = (intptr_t)soundInfo->pcmBuffer + PCM_DMA_BUF_SIZE;
-    REG_DMA2DAD = (intptr_t)&REG_FIFO_B;
-#endif
 
     SOUND_INFO_PTR = soundInfo;
     CpuFill32(0, soundInfo, sizeof(struct SoundMixerState));
@@ -354,11 +349,7 @@ void SoundInit(struct SoundMixerState *soundInfo)
 
     soundInfo->MPlayJumpTable = gMPlayJumpTable;
 
-#if PLATFORM_GBA
-    SampleFreqSet(SOUND_MODE_FREQ_13379);
-#else
     SampleFreqSet(SOUND_MODE_FREQ_42048);
-#endif
 
     soundInfo->lockStatus = ID_NUMBER;
 }
@@ -370,21 +361,10 @@ void SampleFreqSet(u32 freq)
     freq = (freq & 0xF0000) >> 16;
     soundInfo->freqOption = freq;
 
-#if PLATFORM_GBA
-    soundInfo->samplesPerFrame = gPcmSamplesPerVBlankTable[freq - 1];
-    soundInfo->framesPerDmaCycle = PCM_DMA_BUF_SIZE / soundInfo->samplesPerFrame;
-
-    // LCD refresh rate 59.7275Hz
-    soundInfo->sampleRate = (597275 * soundInfo->samplesPerFrame + 5000) / 10000;
-
-    // CPU freq 16.78Mhz
-    soundInfo->sampleRateReciprocal = (0x1000000 / soundInfo->sampleRate + 1) >> 1;
-#else
     soundInfo->samplesPerFrame = 800;
     soundInfo->framesPerDmaCycle = PCM_DMA_BUF_SIZE / (soundInfo->samplesPerFrame);
     soundInfo->sampleRate = 60.0f * soundInfo->samplesPerFrame;
     soundInfo->sampleRateReciprocal = 1.0f / soundInfo->sampleRate;
-#endif
 
     // Turn off timer 0.
     REG_TM0CNT_H = 0;
@@ -393,13 +373,6 @@ void SampleFreqSet(u32 freq)
     REG_TM0CNT_L = -(280896 / soundInfo->samplesPerFrame);
 
     m4aSoundVSyncOn();
-#if PLATFORM_GBA
-    while (*(vu8 *)REG_ADDR_VCOUNT == 159)
-        ;
-
-    while (*(vu8 *)REG_ADDR_VCOUNT != 159)
-        ;
-#endif
     REG_TM0CNT_H = TIMER_ENABLE | TIMER_1CLK;
 }
 
@@ -501,10 +474,10 @@ void m4aSoundVSyncOff(void)
         soundInfo->lockStatus += 10;
 
         if (REG_DMA1CNT & (DMA_REPEAT << 16))
-            REG_DMA1CNT = ((DMA_ENABLE | DMA_START_NOW | DMA_32BIT | DMA_SRC_INC | DMA_DEST_FIXED) << 16) | 4;
+            REG_DMA1CNT = ((u32)(DMA_ENABLE | DMA_START_NOW | DMA_32BIT | DMA_SRC_INC | DMA_DEST_FIXED) << 16) | 4;
 
         if (REG_DMA2CNT & (DMA_REPEAT << 16))
-            REG_DMA2CNT = ((DMA_ENABLE | DMA_START_NOW | DMA_32BIT | DMA_SRC_INC | DMA_DEST_FIXED) << 16) | 4;
+            REG_DMA2CNT = ((u32)(DMA_ENABLE | DMA_START_NOW | DMA_32BIT | DMA_SRC_INC | DMA_DEST_FIXED) << 16) | 4;
 
         REG_DMA1CNT_H = DMA_32BIT;
         REG_DMA2CNT_H = DMA_32BIT;
@@ -589,14 +562,17 @@ void MPlayStart(struct MP2KPlayerState *mplayInfo, struct MP2KSongHeader *songHe
             && ((mplayInfo->status & MUSICPLAYER_STATUS_TRACK) == 0 || (mplayInfo->status & MUSICPLAYER_STATUS_PAUSE)))
         || (mplayInfo->priority <= songHeader->priority)) {
         mplayInfo->lockStatus++;
+        m4aSoundThawPlayer(mplayInfo);
         mplayInfo->status = 0;
         mplayInfo->songHeader = songHeader;
         mplayInfo->voicegroup = songHeader->voicegroup;
         mplayInfo->priority = songHeader->priority;
         mplayInfo->clock = 0;
         mplayInfo->tempoRawBPM = 150;
-        mplayInfo->tempoInterval = 150;
-        mplayInfo->tempoScale = 0x100;
+        // 0x100 and 150 unless a mod has set a tempo for the music (sa3.audio.music.tempo)
+        mplayInfo->tempoScale = ModAudio_TempoControl(mplayInfo, 0x100);
+        mplayInfo->tempoInterval = (150 * mplayInfo->tempoScale) >> 8;
+        ModAudio_NotePlayerStart(mplayInfo);
         mplayInfo->tempoCounter = 0;
         mplayInfo->fadeInterval = 0;
 
@@ -808,10 +784,8 @@ void CgbOscOff(u8 chanNum)
             REG_NR42 = 8;
             REG_NR44 = 0x80;
     }
-#if !PLATFORM_GBA
     cgb_set_envelope(chanNum - 1, 8);
     cgb_trigger_note(chanNum - 1);
-#endif
 }
 
 static inline int CgbPan(struct MixerSource *chan)
@@ -875,6 +849,14 @@ void CgbSound(void)
         if (!(channels->status & SOUND_CHANNEL_SF_ON))
             continue;
 
+        if (m4aSoundCgbIsHeld(ch - 1)) {
+            if (channels->status & SOUND_CHANNEL_SF_START) {
+                m4aSoundCgbTaken(ch - 1); // a new note took the channel
+            } else {
+                continue; // held while the overlay menu is open or the game is paused
+            }
+        }
+
         /* 1. determine hardware channel registers */
         switch (ch) {
             case 1:
@@ -919,9 +901,7 @@ void CgbSound(void)
                 switch (ch) {
                     case 1:
                         *nrx0ptr = channels->data.cgb.sweep;
-#if !PLATFORM_GBA
                         cgb_set_sweep(channels->data.cgb.sweep);
-#endif
                         // fallthrough
                     case 2:
                         *nrx1ptr = ((intptr_t)channels->wav << 6) + channels->data.cgb.length;
@@ -934,9 +914,7 @@ void CgbSound(void)
                             REG_WAVE_RAM2 = ((u32 *)channels->wav)[2];
                             REG_WAVE_RAM3 = ((u32 *)channels->wav)[3];
                             channels->current = channels->wav;
-#if !PLATFORM_GBA
                             cgb_set_wavram();
-#endif
                         }
                         *nrx0ptr = 0;
                         *nrx1ptr = channels->data.cgb.length;
@@ -956,9 +934,7 @@ void CgbSound(void)
                             channels->data.cgb.nrx4 = 0x00;
                         break;
                 }
-#if !PLATFORM_GBA
                 cgb_set_length(ch - 1, channels->data.cgb.length);
-#endif
                 channels->data.cgb.envelopeCtr = channels->data.cgb.attack;
                 if ((s8)(channels->data.cgb.attack & mask)) {
                     channels->data.cgb.envelopeVol = 0;
@@ -1106,11 +1082,9 @@ void CgbSound(void)
                 if (ch == 1 && !(*nrx0ptr & 0x08))
                     *nrx4ptr = channels->data.cgb.nrx4 | 0x80;
             }
-#if !PLATFORM_GBA
             cgb_set_envelope(ch - 1, *nrx2ptr);
             cgb_toggle_length(ch - 1, (*nrx4ptr & 0x40));
             cgb_trigger_note(ch - 1);
-#endif
         }
 
     channel_complete:
@@ -1122,6 +1096,7 @@ void m4aMPlayTempoControl(struct MP2KPlayerState *mplayInfo, u16 tempo)
 {
     if (mplayInfo->lockStatus == ID_NUMBER) {
         mplayInfo->lockStatus++;
+        tempo = ModAudio_TempoControl(mplayInfo, tempo); // the same number unless a mod has set a music tempo
         mplayInfo->tempoScale = tempo;
         mplayInfo->tempoInterval = (mplayInfo->tempoRawBPM * mplayInfo->tempoScale) >> 8;
         mplayInfo->lockStatus = ID_NUMBER;
@@ -1416,12 +1391,10 @@ void MP2K_event_xwave(struct MP2KPlayerState *mplayInfo, struct MP2KTrack *track
     u.d[1] = *(track->cmdPtr + 1);
     u.d[2] = *(track->cmdPtr + 2);
     u.d[3] = *(track->cmdPtr + 3);
-#if !PLATFORM_GBA && _LP64
     u.d[4] = *(track->cmdPtr + 4);
     u.d[5] = *(track->cmdPtr + 5);
     u.d[6] = *(track->cmdPtr + 6);
     u.d[7] = *(track->cmdPtr + 7);
-#endif
     track->voicegroup.data.sound.wav = (struct WaveData *)u.a;
     track->cmdPtr += sizeof(uintptr_t);
 }

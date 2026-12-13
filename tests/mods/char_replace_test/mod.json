@@ -1,0 +1,9 @@
+{
+  "id": "charreplace.test",
+  "name": "Char Replace Test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Verifies sa3.characters.replace('sonic', ...) modifies Sonic through the unified Lua character registry.",
+  "api_version": 2,
+  "entry": "main.lua"
+}

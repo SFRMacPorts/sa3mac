@@ -7,9 +7,7 @@
 
 typedef enum {
     SONIC, // 0
-#if (GAME > GAME_SA1)
     CREAM, // 1
-#endif
     TAILS, // 2
     KNUCKLES, // 3
     AMY, // 4
@@ -147,7 +145,6 @@ typedef struct PlayerUnkC4 {
 } PlayerUnkC4;
 
 // TODO: Could these be the character flags in SA3?
-#if PORTABLE
 /*
  * On 64-bit targets, keep union members explicitly padded so pointers
  * (PlayerUnk148_C::tiles, PlayerUnk148_D::s) do not overlap scalar fields
@@ -202,51 +199,6 @@ typedef struct PlayerUnk148_D {
     u16 padC;
     Sprite s;
 } PlayerUnk148_D;
-#else
-typedef struct PlayerUnk148_A {
-    s16 unk0;
-    s16 unk2;
-    u8 unk4;
-    u8 unk5;
-    u8 unk6;
-    u8 unk7;
-    s16 unk8;
-    u8 unkA;
-    u8 unkB;
-    s16 unkC;
-} PlayerUnk148_A;
-typedef struct PlayerUnk148_B {
-    s16 unk0;
-    u8 unk2;
-    u8 unk3;
-    u8 unk4;
-    u8 unk5;
-    u8 unk6;
-    u8 unk7;
-    u8 unk8;
-    u8 unk9;
-    u8 unkA;
-    u8 unkB;
-    s16 unkC;
-} PlayerUnk148_B;
-typedef struct PlayerUnk148_C {
-    s16 unk0;
-    u8 unk2;
-    u8 unk3;
-    u8 *tiles;
-    u8 unk8;
-    u8 unk9;
-    u8 unkA;
-    u8 unkB;
-    s16 unkC;
-} PlayerUnk148_C;
-typedef struct PlayerUnk148_D {
-    u8 unk0[0x8];
-    u16 unk8;
-    s16 someAnim0;
-    Sprite s;
-} PlayerUnk148_D;
-#endif
 typedef union PlayerUnk148 {
     PlayerUnk148_A a;
     PlayerUnk148_B b;
@@ -292,8 +244,8 @@ struct Player {
     struct {
         u8 unk28;
         u8 unk29;
-        /* 0x2A */ u8 character : 4; // CHARACTER_SONIC, ..., CHARACTER_AMY | 0x2A
-        /* 0x2A */ u8 playerIndex : 4; // NOTE: Basically only set in Character Select and then completely unused. SA3 uses
+        /* 0x2A */ u8 character;     // SONIC..AMY or custom Lua roster ID (0..255)
+        /*      */ u8 playerIndex : 4; // NOTE: Basically only set in Character Select and then completely unused. SA3 uses
                                        // gStageData.playerIndex instead everywhere.
 
         u8 partnerIndex : 2; // Index of the partner in gPlayers[] | 0x2B
@@ -512,11 +464,7 @@ typedef struct Strc_80E3254 {
 } Strc_80E3254;
 
 void InitializePlayer(s16 playerId);
-#ifndef NON_MATCHING
-bool16 IsInWater(s16 worldX, s16 worldY, s16 *outYPos);
-#else
 bool16 IsInWater(CamCoord worldX, CamCoord worldY, s16 *outYPos);
-#endif
 extern s16 sub_801480C(Player *p);
 void Call__Player_8014550(Player *p);
 void DemoPlayAlloc(Player *p, s16 zoneIndex);

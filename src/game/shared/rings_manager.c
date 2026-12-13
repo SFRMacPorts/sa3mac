@@ -5,6 +5,7 @@
 #include "trig.h"
 #include "sprite.h"
 #include "lib/m4a/m4a.h"
+#include "constants/songs.h"
 #include "game/shared/stage/camera.h"
 #include "game/shared/stage/entity.h"
 #include "game/shared/stage/player.h"
@@ -22,7 +23,6 @@ void sub_802AB10(s16 arg0, s16 arg1, Player *p);
 void Task_802AB8C();
 void Task_802ACF0();
 extern const u8 *const gSpritePosData_rings[];
-extern struct MP2KSongHeader song117;
 
 typedef struct RingsManager {
     /* 0x00 */ Sprite s;
@@ -61,7 +61,6 @@ typedef struct RingsMgrUnk30 {
         TO_REGION(b + a + offset);                                                                                                         \
     })
 
-#ifndef COLLECT_RINGS_ROM
 const u8 *const gSpritePosData_rings[NUM_LEVEL_IDS] = {
     NULL,
     sonic_factory_rings,
@@ -137,7 +136,6 @@ const u8 *const gSpritePosData_rings[NUM_LEVEL_IDS] = {
     altar_emerald_rings,
     nonaggression_rings,
 };
-#endif
 
 void CreateStageRingsManager(void)
 {
@@ -195,16 +193,21 @@ void PlayRingCollectSE(void)
     if ((CURRENT_GAME_MODE != GAME_MODE_CREDITS_DEMO)
         && (((gStageData.unk4 != 9) && (gStageData.unk4 != 4) && (gStageData.unk4 != 5) && (gStageData.unk4 != 6))
             || (gStageData.zone != 7))) {
+        // The original starts song117 (SE_RING_OLD_2) on the player directly. Here it goes
+        // through the cue registry like every other sound, so it can be replaced and reported;
+        // with nothing replacing it this is MPlayStart(player, &song117) as before.
         if (gStageData.rings & 1) {
-            MPlayStart(&gMPlayInfo_SE2, &song117);
-            m4aMPlayImmInit(&gMPlayInfo_SE2);
-            m4aMPlayVolumeControl(&gMPlayInfo_SE2, 0xFFFFU, 128);
-            m4aMPlayPanpotControl(&gMPlayInfo_SE2, 0xFFFFU, -64);
+            if (m4aSongNumStartOn(&gMPlayInfo_SE2, SE_RING_OLD_2, -64)) {
+                m4aMPlayImmInit(&gMPlayInfo_SE2);
+                m4aMPlayVolumeControl(&gMPlayInfo_SE2, 0xFFFFU, 128);
+                m4aMPlayPanpotControl(&gMPlayInfo_SE2, 0xFFFFU, -64);
+            }
         } else {
-            MPlayStart(&gMPlayInfo_SE1, &song117);
-            m4aMPlayImmInit(&gMPlayInfo_SE1);
-            m4aMPlayVolumeControl(&gMPlayInfo_SE1, 0xFFFFU, 128);
-            m4aMPlayPanpotControl(&gMPlayInfo_SE1, 0xFFFFU, +64);
+            if (m4aSongNumStartOn(&gMPlayInfo_SE1, SE_RING_OLD_2, +64)) {
+                m4aMPlayImmInit(&gMPlayInfo_SE1);
+                m4aMPlayVolumeControl(&gMPlayInfo_SE1, 0xFFFFU, 128);
+                m4aMPlayPanpotControl(&gMPlayInfo_SE1, 0xFFFFU, +64);
+            }
         }
     }
 }
@@ -309,21 +312,6 @@ void Task_RingsMgrStage(void)
     s = &mgr->s;
     rings = mgr->rings;
     drawCount = 0;
-#ifndef NON_MATCHING
-    // TODO: Fake-match — shift agbcc GCSE expr_hash_table_size (473 -> 479) so spill slots 0x34..0x44 match
-    rx = 0;
-    rx = 1;
-    rx = 2;
-    rx = 3;
-    rx = 4;
-    rx = 5;
-    rx = 6;
-    rx = 7;
-    rx = 8;
-    rx = 9;
-    rx = 10;
-    rx = 11;
-#endif
     UpdateSpriteAnimation(s);
     if ((s->frameNum >> 28) == 0) {
         // Default behavior from SA1 / SA2
@@ -386,10 +374,6 @@ void Task_RingsMgrStage(void)
                     regionY = TO_REGION(gCamera.y);
                     if (p->unk13C & 0x20) {
                         for (; TO_WORLD_POS(0, regionY) < gCamera.y + DISPLAY_HEIGHT && regionY < v_regionCount; regionY++) {
-#if (!defined(NON_MATCHING) && (GAME <= GAME_SA2))
-                            while (0)
-                                ;
-#endif
                             for (regionX = TO_REGION(gCamera.x); TO_WORLD_POS(0, regionX) < gCamera.x + DISPLAY_WIDTH; regionX++) {
                                 u32 offset = READ_START_INDEX(rings, h_regionCount, regionX, regionY);
 
@@ -432,19 +416,15 @@ void Task_RingsMgrStage(void)
                                                     return;
 
                                                 DmaCopy16(3, oamDat, oamAllocated, sizeof(OamDataShort));
-#if PORTABLE
                                                 OamCopyExtTile(oamAllocated, oamDat);
-#endif
 
 #if !EXTENDED_OAM
                                                 oamAllocated->all.attr1 &= 0xFE00;
                                                 oamAllocated->all.attr0 &= 0xFF00;
                                                 oamAllocated->all.attr0 += ((ry - gCamera.y) - dimensions->offsetY) & 0xFF;
                                                 oamAllocated->all.attr1 += ((rx - gCamera.x) - dimensions->offsetX) & 0x1FF;
-#if PORTABLE
                                                 OamSetExtXY(oamAllocated, (rx - gCamera.x) - dimensions->offsetX,
                                                             (ry - gCamera.y) - dimensions->offsetY);
-#endif
 #else
                                                 oamAllocated->split.x = ((rx - gCamera.x) - dimensions->offsetX);
                                                 oamAllocated->split.y = ((ry - gCamera.y) - dimensions->offsetY);
@@ -519,10 +499,6 @@ void Task_RingsMgrStage(void)
     }
 
     for (regionY = TO_REGION(gCamera.y); TO_WORLD_POS(0, regionY) < gCamera.y + DISPLAY_HEIGHT && regionY < v_regionCount; regionY++) {
-#if (!defined(NON_MATCHING) && (GAME <= GAME_SA2))
-        while (0)
-            ;
-#endif
         for (regionX = TO_REGION(gCamera.x); TO_WORLD_POS(0, regionX) < gCamera.x + DISPLAY_WIDTH && regionX < h_regionCount; regionX++) {
             u32 offset = READ_START_INDEX(rings, h_regionCount, regionX, regionY);
 
@@ -556,19 +532,15 @@ void Task_RingsMgrStage(void)
                                 return;
 
                             DmaCopy16(3, oamDat, oamAllocated, sizeof(OamDataShort));
-#if PORTABLE
                             OamCopyExtTile(oamAllocated, oamDat);
-#endif
 
 #if !EXTENDED_OAM
                             oamAllocated->all.attr1 &= 0xFE00;
                             oamAllocated->all.attr0 &= 0xFF00;
                             oamAllocated->all.attr0 += ((ry - gCamera.y) - dimensions->offsetY) & 0xFF;
                             oamAllocated->all.attr1 += ((rx - gCamera.x) - dimensions->offsetX) & 0x1FF;
-#if PORTABLE
                             OamSetExtXY(oamAllocated, (rx - gCamera.x) - dimensions->offsetX,
                                         (ry - gCamera.y) - dimensions->offsetY);
-#endif
 #else
                             oamAllocated->split.x = ((rx - gCamera.x) - dimensions->offsetX);
                             oamAllocated->split.y = ((ry - gCamera.y) - dimensions->offsetY);
@@ -637,14 +609,10 @@ void Task_RingsMgrExtraZone(void)
     for (pid = 0; pid < NUM_SINGLE_PLAYER_CHARS; pid++) {
         p = GET_SP_PLAYER_V0(pid);
 
-#if (GAME == GAME_SA3)
         if (p->moveState & MOVESTATE_DEAD)
             continue;
-#endif
 
-#if (GAME == GAME_SA3)
         if ((p->charFlags.anim0 != 0x66) && (p->unk48 == 0))
-#endif // (GAME == GAME_SA3)
         {
             // Handle collisions
             for (regionY = REGION_LOWER(I(p->qWorldY), rect[1], 0);
@@ -669,36 +637,9 @@ void Task_RingsMgrExtraZone(void)
                             ry = TO_WORLD_POS(meRing->y, regionY);
 
                             if (sp08 != FALSE
-#if (GAME == GAME_SA2)
-                                || (gCurrentLevel != LEVEL_INDEX(ZONE_FINAL, ACT_TRUE_AREA_53) && !(p->moveState & MOVESTATE_2))
-#endif
                             ) {
                                 if (RECT_TOUCHING_RING(I(p->qWorldX), I(p->qWorldY), rx, ry, (Rect8 *)rect)) {
-#if (GAME == GAME_SA3)
                                     AddRings(1);
-#else
-#ifndef COLLECT_RINGS_ROM
-                                    INCREMENT_RINGS(1);
-#else
-                                    {
-                                        s32 prevLives, newLives;
-                                        s32 oldRings = gRingCount;
-                                        gRingCount += 1;
-                                        if (!(IS_EXTRA_STAGE(CURRENT_LEVEL(0)))) {
-                                            newLives = Div(gRingCount, 100);
-                                            prevLives = Div(oldRings, 100);
-                                            if ((newLives != prevLives) && (gGameMode == GAME_MODE_SINGLE_PLAYER)) {
-                                                if (gNumLives < 255) {
-                                                    gNumLives++;
-                                                };
-                                            }
-                                        }
-                                    }
-#endif // COLLECT_RINGS_ROM
-                                    if (gGameMode == GAME_MODE_MULTI_PLAYER_COLLECT_RINGS && gRingCount > 255) {
-                                        gRingCount = 255;
-                                    }
-#endif // (GAME == GAME_SA3)
 
                                     CreateCollectRingEffect((s16)rx, (s16)ry);
                                     meRing->x = (u8)MAP_ENTITY_STATE_INITIALIZED;
@@ -714,10 +655,6 @@ void Task_RingsMgrExtraZone(void)
     }
 
     for (regionY = TO_REGION(gCamera.y); TO_WORLD_POS(0, regionY) < gCamera.y + DISPLAY_HEIGHT && regionY < v_regionCount; regionY++) {
-#if (!defined(NON_MATCHING) && (GAME <= GAME_SA2))
-        while (0)
-            ;
-#endif
         for (regionX = TO_REGION(gCamera.x); TO_WORLD_POS(0, regionX) < gCamera.x + DISPLAY_WIDTH && regionX < h_regionCount; regionX++) {
             u32 offset = READ_START_INDEX(rings, h_regionCount, regionX, regionY);
 
@@ -751,19 +688,15 @@ void Task_RingsMgrExtraZone(void)
                                 return;
 
                             DmaCopy16(3, oamDat, oamAllocated, sizeof(OamDataShort));
-#if PORTABLE
                             OamCopyExtTile(oamAllocated, oamDat);
-#endif
 
 #if !EXTENDED_OAM
                             oamAllocated->all.attr1 &= 0xFE00;
                             oamAllocated->all.attr0 &= 0xFF00;
                             oamAllocated->all.attr0 += ((ry - gCamera.y) - dimensions->offsetY) & 0xFF;
                             oamAllocated->all.attr1 += ((rx - gCamera.x) - dimensions->offsetX) & 0x1FF;
-#if PORTABLE
                             OamSetExtXY(oamAllocated, (rx - gCamera.x) - dimensions->offsetX,
                                         (ry - gCamera.y) - dimensions->offsetY);
-#endif
 #else
                             oamAllocated->split.x = ((rx - gCamera.x) - dimensions->offsetX);
                             oamAllocated->split.y = ((ry - gCamera.y) - dimensions->offsetY);

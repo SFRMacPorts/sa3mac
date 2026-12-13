@@ -10,9 +10,9 @@
 #include "animation_commands.h"
 #include "constants/anim_commands.h"
 #include "constants/move_states.h"
-#if PORTABLE
+#include "platform/shared/mod_characters.h"
 #include "platform/shared/mod_loader.h"
-#endif
+#include "platform/shared/mod_sprites.h"
 
 extern const AnimationCommandFunc animCmdTable[];
 
@@ -190,11 +190,7 @@ AnimCmdResult UpdateSpriteAnimation(Sprite *s)
             // TODO: make this const void*
             ret = animCmdTable[~cmd->id]((void *)cmd, s);
             if (ret != ACMD_RESULT__RUNNING) {
-#if (!defined(NON_MATCHING) && ((GAME == GAME_SA1) || (GAME == GAME_SA2)))
-                register const ACmd *newScript asm("r2");
-#else
                 const ACmd *newScript;
-#endif
                 if (ret != ACMD_RESULT__ANIM_CHANGED) {
                     return ret;
                 }
@@ -216,20 +212,8 @@ AnimCmdResult UpdateSpriteAnimation(Sprite *s)
         s->qAnimDelay += Q_8_8(((ACmd_ShowFrame *)cmd)->delay);
         s->qAnimDelay -= s->animSpeed * 0x10;
         {
-#if ((GAME == GAME_SA1) || (GAME == GAME_SA2))
-            s32 frame = ((ACmd_ShowFrame *)cmd)->index;
-
-            if (frame != -1) {
-                const SpriteTables *sprTables = gRefSpriteTables;
-
-                s->dimensions = &sprTables->dimensions[GET_SPRITE_ANIM(s)][frame];
-            } else {
-                s->dimensions = (void *)-1;
-            }
-#else
             s->frameNum = cmd->show.index;
             s->frameFlags |= SPRITE_FLAG_MASK_26;
-#endif
         }
 
         s->animCursor += 2;
@@ -237,7 +221,6 @@ AnimCmdResult UpdateSpriteAnimation(Sprite *s)
     return ACMD_RESULT__RUNNING;
 }
 
-#if (GAME == GAME_SA3)
 AnimCmdResult sub_80BF540(Sprite *s, u16 param1)
 {
     s32 r6 = param1;
@@ -309,7 +292,6 @@ AnimCmdResult sub_80BF540(Sprite *s, u16 param1)
 
     return ACMD_RESULT__RUNNING;
 }
-#endif // (GAME == GAME_SA3)
 
 // (-1)
 static AnimCmdResult animCmd_GetTiles(void *cursor, Sprite *s)
@@ -323,22 +305,16 @@ static AnimCmdResult animCmd_GetTiles(void *cursor, Sprite *s)
         s32 tileIndex = cmd->tileIndex;
 
         if (tileIndex < 0) {
-#ifdef BUG_FIX
             // Compilers *should* optimize the multiplication with a '<< 6', clearing the
             // high-bit. But if they don't, it could underflow.
             tileIndex &= ~0x80000000;
-#endif
-            src = (void *)&gRefSpriteTables->tiles_8bpp[tileIndex * TILE_SIZE_8BPP];
+            src = (void *)ModSprite_Tiles8bpp(tileIndex);
             copySize = cmd->numTilesToCopy * TILE_SIZE_8BPP;
-#if PORTABLE
             src = (void *)ModAsset_ResolveSpriteTiles(tileIndex, TRUE, copySize, src);
-#endif
         } else {
-            src = (void *)&gRefSpriteTables->tiles_4bpp[tileIndex * TILE_SIZE_4BPP];
+            src = (void *)ModSprite_Tiles4bpp(tileIndex);
             copySize = cmd->numTilesToCopy * TILE_SIZE_4BPP;
-#if PORTABLE
             src = (void *)ModAsset_ResolveSpriteTiles(tileIndex, FALSE, copySize, src);
-#endif
         }
 
         ADD_TO_GRAPHICS_QUEUE(src, s->tiles, copySize);
@@ -348,7 +324,6 @@ static AnimCmdResult animCmd_GetTiles(void *cursor, Sprite *s)
 }
 
 // Reordered in SA3
-#if (ENGINE >= ENGINE_3)
 // (-2)
 static AnimCmdResult animCmd_GetPalette(void *cursor, Sprite *s)
 {
@@ -357,10 +332,8 @@ static AnimCmdResult animCmd_GetPalette(void *cursor, Sprite *s)
 
     if (!(s->frameFlags & SPRITE_FLAG_MASK_18)) {
         s32 paletteIndex = cmd->palId;
-        const u16 *palSrc = &gRefSpriteTables->palettes[paletteIndex * PALETTE_LEN_4BPP];
-#if PORTABLE
+        const u16 *palSrc = ModSprite_Palette(paletteIndex);
         palSrc = ModAsset_ResolveSpritePalette(paletteIndex, palSrc);
-#endif
 
         if (gFlags & FLAGS_20000) {
             CopyObjPaletteMasked(palSrc, s->palId * PALETTE_LEN_4BPP + cmd->insertOffset, cmd->numColors);
@@ -373,7 +346,6 @@ static AnimCmdResult animCmd_GetPalette(void *cursor, Sprite *s)
 
     return ACMD_RESULT__RUNNING;
 }
-#endif
 
 // (-6)
 // TODO: Remove volatile pointer
@@ -384,11 +356,7 @@ static AnimCmdResult animCmd_AddHitbox(void *cursor, Sprite *s)
     s->animCursor += AnimCommandSizeInWords(ACmd_Hitbox);
 
     DmaCopy32(3, &cmd->hitbox, &s->hitboxes[hitboxId].index, sizeof(Hitbox));
-#if (GAME == GAME_SA3)
     if (((u8)cmd->hitbox.b.left == (u8)cmd->hitbox.b.right) && (*(volatile u8 *)&cmd->hitbox.b.top == (u8)cmd->hitbox.b.bottom))
-#else
-    if ((cmd->hitbox.b.left == 0) && (cmd->hitbox.b.top == 0) && (cmd->hitbox.b.right == 0) && (cmd->hitbox.b.bottom == 0))
-#endif
     {
         s->hitboxes[hitboxId].index = -1;
     } else {
@@ -772,13 +740,8 @@ void DisplaySprite(Sprite *s)
         // Default behavior from SA1 / SA2
         dimensions = (const SpriteOffset2 *)&((const SpriteOffset *)gRefSpriteTables->dimensions[s->anim])[s->frameNum];
     } else {
-#ifndef NON_MATCHING
-        // TODO: WTF!?!?
-        dimensions = &((const SpriteOffset2 *)gRefSpriteTables->dimensions[s->anim])[s->frameNum];
-#else
         // NOTE(Jace): Using the regular / SA1|SA2 code is the only way to make this not crash. Idk what is going on...
         dimensions = (const SpriteOffset2 *)&((const SpriteOffset *)gRefSpriteTables->dimensions[s->anim])[s->frameNum];
-#endif
     }
 
     s->numSubFrames = (u8)dimensions->base.numSubframes;
@@ -847,50 +810,10 @@ void DisplaySprite(Sprite *s)
                 return;
             }
 
-#ifndef NON_MATCHING
-            {
-                vu32 *dmaRegs = (vu32 *)&REG_DMA3SAD;
-                dmaRegs[0] = (vu32)(oamData + (((dimensions->base.oamIndex & 0x3FFF) + i) * 3));
-                dmaRegs[1] = (vu32)oam;
-                new_var2 = 0x0000;
-                dmaRegs[2] = (vu32)((u32)((((((0x8000 | new_var2)))) << 16) | ((sizeof(OamDataShort)) / (16 / 8))));
-                dmaRegs[2];
-            }
-
-            sprX = oam->all.attr1 & 0x1FF;
-            sprY = oam->all.attr0 & 0xFF;
-            oam->all.attr1 &= 0xFE00;
-            oam->all.attr0 &= 0xFE00;
-            if ((yFlip | xFlip) != 0) {
-                new_var = (oam->all.attr0 & 0xC000) >> 12;
-                shapeAndSize = new_var;
-                shapeAndSize |= ((oam->all.attr1 & 0xC000) >> 14);
-
-                if (yFlip != 0) {
-                    oam->all.attr1 = oam->all.attr1 ^ 0x2000;
-                    sprY = (sprHeight - gOamShapesSizes[shapeAndSize][1]) - sprY;
-                }
-                if (xFlip != 0) {
-                    oam->all.attr1 ^= 0x1000;
-                    sprX = (sprWidth - gOamShapesSizes[shapeAndSize][0]) - sprX;
-                }
-            }
-            oam->all.attr0 += ((y + sprY) & 0xFF);
-            oam->all.attr1 += ((x + sprX) & 0x1FF);
-            oam->all.attr0 |= sp14;
-            oam->all.attr1 |= sp18;
-            oam->all.attr2 |= sp1C;
-            if (oam->all.attr0 & 0x2000) {
-                oam->all.attr2 += (oam->all.attr2 & 0x3FF);
-            }
-
-            oam->all.attr2 += GET_TILE_NUM(s->tiles);
-#else
             DmaCopy16(3, (oamData + (((dimensions->base.oamIndex & 0x3FFF) + i) * 3)), oam, sizeof(OamDataShort));
 
             sprX = oam->split.x;
             sprY = oam->split.y;
-#if PORTABLE
             {
                 s32 signedX = (sprX > 0xFF) ? ((s32)sprX - 0x200) : (s32)sprX;
                 s32 signedY = (sprY > 0x7F) ? ((s32)sprY - 0x100) : (s32)sprY;
@@ -915,23 +838,6 @@ void DisplaySprite(Sprite *s)
                 oam->split.y = (u32)(y + signedY);
                 OamSetExtXY(oam, x + signedX, y + signedY);
             }
-#else
-            if ((yFlip | xFlip) != 0) {
-                shapeAndSize = (oam->split.shape << 2);
-                shapeAndSize |= oam->split.size;
-
-                if (yFlip != 0) {
-                    oam->split.matrixNum ^= 0x10; // v-flip
-                    sprY = (sprHeight - gOamShapesSizes[shapeAndSize][1]) - sprY;
-                }
-                if (xFlip != 0) {
-                    oam->split.matrixNum ^= 0x08; // h-flip
-                    sprX = (sprWidth - gOamShapesSizes[shapeAndSize][0]) - sprX;
-                }
-            }
-            oam->split.x = (x + sprX);
-            oam->split.y = (y + sprY);
-#endif
             oam->all.attr0 |= sp14;
             oam->all.attr1 |= sp18;
             oam->all.attr2 |= sp1C;
@@ -940,12 +846,7 @@ void DisplaySprite(Sprite *s)
                 oam->all.attr2 += (oam->all.attr2 & 0x3FF);
             }
 
-#if PORTABLE
             OamAddTileOffset(oam, s->tiles);
-#else
-            oam->all.attr2 += GET_TILE_NUM(s->tiles);
-#endif
-#endif
         }
 
         if ((s->frameNum >> 28) == 1) {
@@ -1122,7 +1023,6 @@ void sub_80C07E0(Sprite *s)
                     oamPtr->all.attr2 += (oamPtr->all.attr2 & 0x3FF);
                 }
 
-#if PORTABLE
                 {
                     u32 fullTile = (u32)oamPtr->split.tileNum + (u32)GET_TILE_NUM(s->tiles);
                     oamPtr->split.tileNum = fullTile & 0x3FFu;
@@ -1137,17 +1037,6 @@ void sub_80C07E0(Sprite *s)
                         OamSetExtTileNum(oam, fullTile);
                     }
                 }
-#else
-                oamPtr->all.attr2 += GET_TILE_NUM(s->tiles);
-
-                {
-                    OamData *oam = OamMalloc(GET_SPRITE_OAM_ORDER(s));
-                    if (iwram_end == oam) {
-                        return;
-                    }
-                    DmaCopy16(3, &oamLocal, oam, sizeof(OamDataShort));
-                }
-#endif
             }
         }
 
@@ -1250,7 +1139,6 @@ void DisplaySprites(Sprite *sprite, Vec2_16 *positions, u8 numPositions)
 
                 x1 = oam->all.attr1 & 0x1FF;
                 y1 = oam->all.attr0 & 0xFF;
-#if PORTABLE
                 {
                     s32 signedX1 = (x1 > 0xFF) ? ((s32)x1 - 0x200) : (s32)x1;
                     s32 signedY1 = (y1 > 0x7F) ? ((s32)y1 - 0x100) : (s32)y1;
@@ -1293,48 +1181,10 @@ void DisplaySprites(Sprite *sprite, Vec2_16 *positions, u8 numPositions)
                     x1 = (u32)signedX1;
                     y1 = (u32)signedY1;
                 }
-#else
-                oam->all.attr1 &= 0xFE00;
-                oam->all.attr0 &= 0xFE00;
-                oam->all.attr2 += sprite->palId << 12;
-                frameFlags = sprite->frameFlags;
-                if (frameFlags & SPRITE_FLAG_MASK_ROT_SCALE_ENABLE) {
-                    oam->all.attr0 |= 0x100;
-                    if (sprite->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE_DOUBLE_SIZE) {
-                        oam->all.attr0 |= 0x200;
-                    }
-                    oam->all.attr1 |= (sprite->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE) << 9;
-                } else {
-                    u32 shapeAndSize = ((oam->all.attr0 & 0xC000) >> 12);
-                    u32 a, b;
-
-                    shapeAndSize |= ((oam->all.attr1 & 0xC000) >> 14);
-
-                    // y-flip
-                    if (((sprite->frameFlags >> 11) & 1) != (sprDims->oamIndex >> 15)) {
-                        oam->all.attr1 ^= 0x2000;
-                        y1 = sprHeight - gOamShapesSizes[shapeAndSize][1] - y1;
-                    }
-
-                    a = (sprite->frameFlags >> 10);
-                    b = (sprDims->oamIndex >> 14);
-                    // x-flip
-                    if ((b ^ a) & 1) {
-                        oam->all.attr1 ^= 0x1000;
-                        x1 = sprWidth - gOamShapesSizes[shapeAndSize][0] - x1;
-                    }
-                }
-
-                oam->all.attr0 |= (sprite->frameFlags & SPRITE_FLAG_MASK_OBJ_MODE) * 8;
-                oam->all.attr2 |= (sprite->frameFlags & SPRITE_FLAG_MASK_PRIORITY) >> 2;
-                oam->all.attr0 += ((y + y1) & 0xFF);
-                oam->all.attr1 += ((x + x1) & 0x1FF);
-#endif
 
                 if (oam->all.attr0 & (ST_OAM_8BPP << 13)) {
                     oam->all.attr2 += oam->all.attr2 & 0x3FF;
                 }
-#if PORTABLE
                 {
                     u32 fullTile = (u32)oam->split.tileNum + (u32)GET_TILE_NUM(sprite->tiles);
                     oam->split.tileNum = fullTile & 0x3FFu;
@@ -1354,21 +1204,6 @@ void DisplaySprites(Sprite *sprite, Vec2_16 *positions, u8 numPositions)
                         OamSetExtTileNum(r5, fullTile);
                     }
                 }
-#else
-                oam->all.attr2 += GET_TILE_NUM(sprite->tiles);
-
-                for (i = 0; i < numPositions; ++i) {
-                    OamData *r5 = OamMalloc(GET_SPRITE_OAM_ORDER(sprite));
-
-                    if (iwram_end == oam)
-                        return;
-                    DmaCopy16(3, oam, r5, sizeof(OamDataShort));
-                    r5->all.attr1 &= 0xFE00;
-                    r5->all.attr0 &= 0xFF00;
-                    r5->all.attr0 += (positions[i].y + centerOffsetY + y1) & 0xFF;
-                    r5->all.attr1 += (positions[i].x + centerOffsetX + x1) & 0x1FF;
-                }
-#endif
             }
         }
     }
@@ -1396,7 +1231,6 @@ OamData *OamMalloc(u8 order)
     if (gOamFreeIndex > OAM_ENTRY_COUNT - 1) {
         result = (OamData *)iwram_end;
     } else {
-#if PORTABLE
         oam_index_t slot = gOamFreeIndex;
         gOamMallocExtFlags[slot] = 0;
         if (gOamMallocOrders_StartIndex[order] == OAM_INDEX_NONE) {
@@ -1408,17 +1242,6 @@ OamData *OamMalloc(u8 order)
             gOamMallocNext[gOamMallocOrders_EndIndex[order]] = slot;
             gOamMallocOrders_EndIndex[order] = slot;
         }
-#else
-        if (gOamMallocOrders_StartIndex[order] == 0xFF) {
-            gOamMallocBuffer[gOamFreeIndex].split.fractional = 0xFF;
-            gOamMallocOrders_StartIndex[order] = gOamFreeIndex;
-            gOamMallocOrders_EndIndex[order] = gOamFreeIndex;
-        } else {
-            gOamMallocBuffer[gOamFreeIndex].split.fractional = 0xFF;
-            gOamMallocBuffer[gOamMallocOrders_EndIndex[order]].split.fractional = gOamFreeIndex;
-            gOamMallocOrders_EndIndex[order] = gOamFreeIndex;
-        }
-#endif
 
         gOamFreeIndex++;
         result = &gOamMallocBuffer[gOamFreeIndex - 1];
@@ -1434,7 +1257,6 @@ void ProcessOamBuffers(void)
     s32 r3;
 
     for (r3 = 0; r3 < 32; r3++) {
-#if PORTABLE
         oam_index_t index = gOamMallocOrders_StartIndex[r3];
 
         while (index != OAM_INDEX_NONE) {
@@ -1452,21 +1274,6 @@ void ProcessOamBuffers(void)
             *byteArray = newI;
             index = gOamMallocNext[index];
         };
-#else
-        s8 index = gOamMallocOrders_StartIndex[r3];
-
-        while (index != -1) {
-            u8 newI;
-            u8 *byteArray = gOamMallocCopiedOrder;
-            DmaCopy16(3, &gOamMallocBuffer[index], dstOam, sizeof(OamDataShort));
-            dstOam++;
-
-            byteArray += index;
-            newI = i++;
-            *byteArray = newI;
-            index = gOamMallocBuffer[index].split.fractional;
-        };
-#endif
     }
 
     if (gFlags & FLAGS_800) {
@@ -1475,9 +1282,7 @@ void ProcessOamBuffers(void)
 
         while (r3 < gOamFirstPausedIndex) {
             DmaFill16(3, 0x200, dstOam, sizeof(OamDataShort));
-#if PORTABLE
             gOamBufferExtFlags[r3] = 0;
-#endif
             dstOam++;
             r3++;
         }
@@ -1491,12 +1296,10 @@ void ProcessOamBuffers(void)
         for (k = l = 0; r3 >= 0;) {
             s32 size = sizeof(OamDataShort);
             DmaCopy16(3, dstOam - k, &gOamBuffer[OAM_ENTRY_COUNT - 1 - l], size);
-#if PORTABLE
             gOamBufferExtX[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtX[r3];
             gOamBufferExtY[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtY[r3];
             gOamBufferExtFlags[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtFlags[r3];
             gOamBufferExtTileNum[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtTileNum[r3];
-#endif
             k++, r3--, l++;
         }
 
@@ -1506,15 +1309,7 @@ void ProcessOamBuffers(void)
 
         for (r3 = 0; r3 < gOamFirstPausedIndex; r3++) {
             DmaFill16(3, 0x200, &gOamBuffer[r3], sizeof(OamDataShort));
-#if PORTABLE
             gOamBufferExtFlags[r3] = 0;
-#endif
-#ifndef NON_MATCHING
-            // unlike when using --, using ++ changes the condition to something entirely
-            // different unless we tell the compiler that we want to use r3's values
-            // (without actually doing so)
-            asm("" ::"r"(r3));
-#endif
         }
 
     } else {
@@ -1532,24 +1327,6 @@ void ProcessOamBuffers(void)
 }
 
 // Reordered in SA3
-#if (ENGINE <= ENGINE_2)
-// (-2)
-static AnimCmdResult animCmd_GetPalette(void *cursor, Sprite *s)
-{
-    ACmd_GetPalette *cmd = (ACmd_GetPalette *)cursor;
-    s->animCursor += AnimCommandSizeInWords(*cmd);
-
-    if (!(s->frameFlags & SPRITE_FLAG_MASK_18)) {
-        s32 paletteIndex = cmd->palId;
-
-        DmaCopy32(3, &gRefSpriteTables->palettes[paletteIndex * 16], &gObjPalette[s->palId * 16 + cmd->insertOffset], cmd->numColors * 2);
-
-        gFlags |= FLAGS_UPDATE_SPRITE_PALETTES;
-    }
-
-    return ACMD_RESULT__RUNNING;
-}
-#endif
 
 // (-3)
 static AnimCmdResult animCmd_JumpBack(void *cursor, Sprite *s)
@@ -1574,7 +1351,13 @@ static AnimCmdResult animCmd_PlaySoundEffect(void *cursor, Sprite *s)
     ACmd_PlaySoundEffect *cmd = cursor;
     s->animCursor += AnimCommandSizeInWords(*cmd);
 
-    m4aSongNumStart(cmd->songId);
+    {
+        /* R8: a step of a player's animation plays that player's anim_step entry for this cue */
+        u16 cue = ModChar_AnimStepCue(s, cmd->songId);
+        if (cue != 0 || cmd->songId == 0) { /* 0 from an override is silence; a step that names 0 plays it as before */
+            m4aSongNumStart(cue);
+        }
+    }
 
     return ACMD_RESULT__RUNNING;
 }
@@ -1619,11 +1402,7 @@ static AnimCmdResult animCmd_10(void *cursor, Sprite *s)
     ACmd_10 *cmd = cursor;
     s->animCursor += AnimCommandSizeInWords(*cmd);
 
-#ifdef BUG_FIX
     return ACMD_RESULT__RUNNING; // I think this should be the correct behavior?
-#else
-    return (s32)cursor;
-#endif
 }
 
 // (-11)

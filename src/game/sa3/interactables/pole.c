@@ -35,11 +35,7 @@ static void Task_Interactable094Main(void)
     if (!IsWorldPtActive(worldX, worldY)) {
         p = &gPlayers[gStageData.playerIndex];
 
-#ifdef BUG_FIX
         if (p->charFlags.anim0 != CHAR_ANIM_POLE_DANCE)
-#else
-        if (p->callback != (void *)CHAR_ANIM_POLE_DANCE)
-#endif
         {
             Player_StopSong(p, SE_290);
         }

@@ -69,7 +69,7 @@ static const u16 sIdent[4] ALIGNED(4) = { 0x494E, 0x544E, 0x4E45, 0x4F44 }; // s
 extern const u8 Tileset_DebugAscii[];
 
 extern const ColorRaw sPalette_082B5344[0x100];
-extern const u8 gUnknown_082B5544[0x4000];
+extern u8 gUnknown_082B5544[0x4000];
 extern const u16 gUnknown_082B9544[0x280];
 
 void sub_80C625C(void);
@@ -163,13 +163,8 @@ void GBPlayerSioInterrupt(void)
     s32 prevRecvLo;
     u16 temp_r2;
     u16 var_r0;
-#ifndef NON_MATCHING
-    register u32 r0 asm("r0");
-    register u32 r1 asm("r1");
-#else
     u32 r0;
     u32 r1;
-#endif
     bool8 applyHwordShift; // always 0
     s32 sioCntValue;
 
@@ -340,11 +335,7 @@ s32 GBPReponseFromStateIndex(EGBPInterruptState stateIndex)
     u32 var_r3;
     u32 var_r4;
 
-#ifndef BUG_FIX
-    s32 result;
-#else
     s32 result = 0;
-#endif
 
     switch (stateIndex) {
         case GBPIS_1:
@@ -359,14 +350,7 @@ s32 GBPReponseFromStateIndex(EGBPInterruptState stateIndex)
         case GBPIS_2:
             var_r4 = ((gUnknown_300043C & 0xFFFFFF) << 4) | 0x20000000;
             var_r0 = (var_r4 >> 28);
-#ifndef NON_MATCHING
-            asm("lsl %1, %1, #24\n"
-                "lsr %0, %1, #24\n"
-                : "=r"(var_r3)
-                : "r"(var_r0));
-#else
             var_r3 = (u8)var_r0;
-#endif
             for (var_r2 = 6; var_r2 != 0; var_r2--) {
                 var_r3 ^= (var_r4 >> (var_r2 * 4)) & 0xF;
             }
@@ -375,14 +359,7 @@ s32 GBPReponseFromStateIndex(EGBPInterruptState stateIndex)
         case GBPIS_3:
             var_r4 = (gUnknown_0300620C << 4) | 0x40000000;
             var_r0 = var_r4 >> 28;
-#ifndef NON_MATCHING
-            asm("lsl %1, %1, #24\n"
-                "lsr %0, %1, #24\n"
-                : "=r"(var_r3)
-                : "r"(var_r0));
-#else
             var_r3 = (u8)var_r0;
-#endif
             for (var_r2 = 6; var_r2 != 0; var_r2--) {
                 var_r3 ^= (var_r4 >> (var_r2 * 4)) & 0xF;
             }
@@ -397,10 +374,8 @@ s32 GBPReponseFromStateIndex(EGBPInterruptState stateIndex)
             }
             result = (0xF & var_r3) | var_r4;
             break;
-#ifdef NON_MATCHING
         case GBPIS_HANDSHAKE:
             break;
-#endif
     }
     return result;
 }

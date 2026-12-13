@@ -34,6 +34,10 @@ void OverlayMenu_SetPauseConfigTabForTest(int tab);
 
 void Platform_RequestSoftReset(void);
 bool32 Platform_ConsumeSoftResetRequest(void);
+/* Reset Game in the Mods menu: a soft reset that also applies the enabled mods (LUA_MOD_PLAN.md
+ * 0.0 rule 10). The main loop asks for it once the stage's tasks and every sound are stopped. */
+void Platform_RequestSoftResetApplyingMods(void);
+bool32 Platform_ConsumeApplyModsRequest(void);
 void Platform_RequestReturnToTitle(void);
 bool32 Platform_ConsumeReturnToTitleRequest(void);
 

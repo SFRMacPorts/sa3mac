@@ -13,9 +13,8 @@
 #include "game/sa3/stage/stage.h"
 #include "constants/animations.h"
 #include "constants/move_states.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
+#include "platform/shared/mod_characters.h"
 
 #define ACT_EMBLEM_INIT_X (DISPLAY_WIDTH - 40)
 #define ACT_EMBLEM_INIT_Y (DISPLAY_HEIGHT - 10)
@@ -55,11 +54,7 @@ typedef struct {
     /* 0x003 */ EAnimPatternSA3 pattPlayer;
     /* 0x004 */ EAnimPatternSA3 pattPartner;
     /* 0x005 */ int_vcount unk5;
-#if PORTABLE
     u16 unk6;
-#else
-    /* 0x006 */ u8 unk6;
-#endif
     /* 0x007 */ u8 unk7[3];
     /* 0x00A */ u16 unkA;
     /* 0x00C */ u16 unkC;
@@ -159,11 +154,6 @@ void sub_8056AFC(u8 param0)
 
 void CreateStageIntro(void)
 {
-    const u8 mapPatternFromCharIndex[NUM_CHARACTERS + 1]
-        = { [SONIC] = ANIM__PATTERN(SA3, CHARACTER_NAMES, SONIC), [CREAM] = ANIM__PATTERN(SA3, CHARACTER_NAMES, CREAM),
-            [TAILS] = ANIM__PATTERN(SA3, CHARACTER_NAMES, TAILS), [KNUCKLES] = ANIM__PATTERN(SA3, CHARACTER_NAMES, KNUCKLES),
-            [AMY] = ANIM__PATTERN(SA3, CHARACTER_NAMES, AMY),     [DR_EGGMAN_TEMP] = ANIM__PATTERN(SA3, CHARACTER_NAMES, DR_EGGMAN) };
-
     u8 *sp1C;
     Player *temp_r1;
     Sprite *s;
@@ -195,15 +185,15 @@ void CreateStageIntro(void)
         u8 gameMode = CURRENT_GAME_MODE;
         if (gameMode != GAME_MODE_SINGLE_PLAYER) {
             if (gameMode == GAME_MODE_MP_STORY_COOP) {
-                pattPlayer = mapPatternFromCharIndex[gPlayers[PLAYER_1].charFlags.character];
-                pattPartner = mapPatternFromCharIndex[gPlayers[PLAYER_2].charFlags.character];
+                pattPlayer = ModChar_IntroNameVariant(gPlayers[PLAYER_1].charFlags.character);
+                pattPartner = ModChar_IntroNameVariant(gPlayers[PLAYER_2].charFlags.character);
             } else {
-                pattPlayer = mapPatternFromCharIndex[gPlayers[playerIndex].charFlags.character];
-                pattPartner = mapPatternFromCharIndex[gPlayers[gPlayers[playerIndex].charFlags.partnerIndex].charFlags.character];
+                pattPlayer = ModChar_IntroNameVariant(gPlayers[playerIndex].charFlags.character);
+                pattPartner = ModChar_IntroNameVariant(gPlayers[gPlayers[playerIndex].charFlags.partnerIndex].charFlags.character);
             }
         } else {
-            pattPlayer = mapPatternFromCharIndex[gPlayers[playerIndex].charFlags.character];
-            pattPartner = mapPatternFromCharIndex[gPlayers[gPlayers[playerIndex].charFlags.partnerIndex].charFlags.character];
+            pattPlayer = ModChar_IntroNameVariant(gPlayers[playerIndex].charFlags.character);
+            pattPartner = ModChar_IntroNameVariant(gPlayers[gPlayers[playerIndex].charFlags.partnerIndex].charFlags.character);
         }
         zone = ZONE_FINAL;
         act = ACT_BOSS; // NOTE: We're only *pretending* to be a "Boss" Act! Actual stage ID is not! (71)
@@ -221,22 +211,22 @@ void CreateStageIntro(void)
             return;
         }
         if (CURRENT_GAME_MODE == GAME_MODE_SINGLE_PLAYER) {
-            pattPlayer = mapPatternFromCharIndex[gPlayers[playerIndex].charFlags.character];
-            pattPartner = mapPatternFromCharIndex[gPlayers[gPlayers[gStageData.playerIndex].charFlags.partnerIndex].charFlags.character];
+            pattPlayer = ModChar_IntroNameVariant(gPlayers[playerIndex].charFlags.character);
+            pattPartner = ModChar_IntroNameVariant(gPlayers[gPlayers[gStageData.playerIndex].charFlags.partnerIndex].charFlags.character);
         } else if (CURRENT_GAME_MODE == GAME_MODE_MP_STORY_COOP) {
-            pattPlayer = mapPatternFromCharIndex[gPlayers[PLAYER_1].charFlags.character];
-            pattPartner = mapPatternFromCharIndex[gPlayers[PLAYER_2].charFlags.character];
+            pattPlayer = ModChar_IntroNameVariant(gPlayers[PLAYER_1].charFlags.character);
+            pattPartner = ModChar_IntroNameVariant(gPlayers[PLAYER_2].charFlags.character);
         } else if (CURRENT_GAME_MODE == GAME_MODE_MP_MULTI_PACK) {
             if ((playerIndex == PLAYER_1) || (playerIndex == PLAYER_3)) {
-                pattPlayer = mapPatternFromCharIndex[gUnknown_03001060.unk4C[0]];
-                pattPartner = mapPatternFromCharIndex[gUnknown_03001060.unk4C[2]];
+                pattPlayer = ModChar_IntroNameVariant(gUnknown_03001060.unk4C[0]);
+                pattPartner = ModChar_IntroNameVariant(gUnknown_03001060.unk4C[2]);
             } else {
-                pattPlayer = mapPatternFromCharIndex[gUnknown_03001060.unk4C[1]];
-                pattPartner = mapPatternFromCharIndex[gUnknown_03001060.unk4C[3]];
+                pattPlayer = ModChar_IntroNameVariant(gUnknown_03001060.unk4C[1]);
+                pattPartner = ModChar_IntroNameVariant(gUnknown_03001060.unk4C[3]);
             }
         } else {
-            pattPlayer = mapPatternFromCharIndex[gPlayers[gStageData.playerIndex].charFlags.character];
-            pattPartner = mapPatternFromCharIndex[gPlayers[gPlayers[gStageData.playerIndex].charFlags.partnerIndex].charFlags.character];
+            pattPlayer = ModChar_IntroNameVariant(gPlayers[gStageData.playerIndex].charFlags.character);
+            pattPartner = ModChar_IntroNameVariant(gPlayers[gPlayers[gStageData.playerIndex].charFlags.partnerIndex].charFlags.character);
         }
         zone = gStageData.zone;
         act = gStageData.act;
@@ -953,9 +943,7 @@ void Task_84_8057B70()
     UpdateSpriteAnimation(s);
 
     gBgCntRegs[0] = 0x140B;
-#if PORTABLE
     gIntroBg0Override = TRUE;
-#endif
     gBgScrollRegs[0][0] = 120 - (s16)DISPLAY_CENTER_X;
     gBgScrollRegs[0][1] = (temp_r6 * 24) - (DISPLAY_CENTER_Y - 12);
     bg = &strc84->bg;
@@ -1188,9 +1176,7 @@ void Task_170_8058094()
 
 void TaskDestructor_84_80580EC(Task *t)
 {
-#if PORTABLE
     gIntroBg0Override = FALSE;
-#endif
 }
 
 void Task_84_80580F0()

@@ -42,12 +42,7 @@ void Task_8065FAC(void)
     sp0 = mgr->unk1;
 
     for (var_r8 = 0; var_r8 < gUnknown_080D5248[sp0]; var_r8++) {
-#ifndef NON_MATCHING
-        // TODO: Fake-match
-        register u32 idx asm("r6");
-#else
         u32 idx;
-#endif
         temp_r5 = gUnknown_08E2EC98[sp0];
         temp_r0 = gUnknown_08E2EC98[sp0][var_r8].unk0;
         temp_r1 = temp_r5[var_r8].unk2;
@@ -60,10 +55,6 @@ void Task_8065FAC(void)
             gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
             var_r4 += 1 + temp_r5[var_r8].unk2;
             next = (s32)idx + 1;
-#ifndef NON_MATCHING
-            // TODO: Fake-match
-            asm("" : : "r"(idx));
-#endif
             if (next >= sp4) {
                 var_r4 = 0;
             }

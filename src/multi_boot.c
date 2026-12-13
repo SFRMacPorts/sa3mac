@@ -504,23 +504,6 @@ static inline void MultiBootWaitCycles(u32 cycles)
      * (If V blank interrupt is processed during this, actual wait is longer)
      */
 
-#if PLATFORM_GBA
-    asm("mov r2, pc\n\t"
-        "lsr r2, #24\n\t"
-        "mov r1, #12\n\t"
-        "cmp r2, #0x02\n\t"
-        "beq MultiBootWaitCyclesLoop\n\t"
-        "mov r1, #13\n\t"
-        "cmp r2, #0x08\n\t"
-        "beq MultiBootWaitCyclesLoop\n\t"
-        "mov r1, #4\n\t"
-        "MultiBootWaitCyclesLoop:\n\t"
-        "sub r0, r1\n\t"
-        "bgt MultiBootWaitCyclesLoop\n\t"
-        :
-        :
-        : "r0", "r1", "r2");
-#endif
 }
 
 /*------------------------------------------------------------------*/

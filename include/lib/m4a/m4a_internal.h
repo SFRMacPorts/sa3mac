@@ -36,15 +36,7 @@
 #define SOUND_MODE_DA_BIT       0x00B00000
 #define SOUND_MODE_DA_BIT_SHIFT 20
 
-#if COLLECT_RINGS_ROM
-#define DEFAULT_SOUND_MODE (SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_07884 | (15 << SOUND_MODE_MASVOL_SHIFT) | (4 << SOUND_MODE_MAXCHN_SHIFT))
-#else
-#if (ENGINE == ENGINE_3)
 #define DEFAULT_SOUND_MODE (SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_10512 | (10 << SOUND_MODE_MASVOL_SHIFT) | (6 << SOUND_MODE_MAXCHN_SHIFT))
-#else
-#define DEFAULT_SOUND_MODE (SOUND_MODE_DA_BIT_8 | SOUND_MODE_FREQ_10512 | (15 << SOUND_MODE_MASVOL_SHIFT) | (5 << SOUND_MODE_MAXCHN_SHIFT))
-#endif
-#endif
 
 #define TONEDATA_TYPE_CGB 0x07
 #define TONEDATA_TYPE_FIX 0x08
@@ -92,19 +84,10 @@
 
 #define MAX_DIRECTSOUND_CHANNELS 12
 
-#if PLATFORM_GBA
-#define PCM_DMA_BUF_SIZE 1584 // size of Direct Sound buffer
-#else
 #define PCM_DMA_BUF_SIZE 4907 // size of Direct Sound buffer
-#endif
 
-#if PLATFORM_GBA
-#define NUM_MUSIC_PLAYERS ((u16)gNumMusicPlayers)
-#define MAX_LINES         ((u32)gMaxLines)
-#else
 #define NUM_MUSIC_PLAYERS 4
 #define MAX_LINES         0
-#endif
 
 struct MP2KTrack;
 struct MP2KPlayerState;
@@ -221,11 +204,7 @@ struct SoundMixerState {
     u8 gap[3];
     s32 samplesPerFrame;
     s32 sampleRate;
-#if PLATFORM_GBA
-    s32 sampleRateReciprocal;
-#else
     float sampleRateReciprocal;
-#endif
     struct MixerSource *cgbChans;
     MPlayMainFunc MPlayMainHead;
     struct MP2KPlayerState *musicPlayerHead;
@@ -240,11 +219,7 @@ struct SoundMixerState {
     void *reversed4;
     void *reserved5;
     struct MixerSource chans[MAX_DIRECTSOUND_CHANNELS];
-#if PLATFORM_GBA
-    s8 pcmBuffer[PCM_DMA_BUF_SIZE * 2];
-#else
     float pcmBuffer[PCM_DMA_BUF_SIZE * 2];
-#endif
 };
 
 struct MP2KVoiceGroup {
@@ -374,8 +349,10 @@ extern u8 gMPlayMemAccArea[];
 extern void *gMPlayJumpTable[];
 extern struct MixerSource gCgbChans[];
 
-extern const struct MusicPlayer gMPlayTable[];
-extern const struct Song gSongTable[];
+// Built in RAM at start from the extracted sound files (platform/shared/audio/sound_store.c).
+extern struct MusicPlayer gMPlayTable[];
+extern struct Song *gSongTable;
+extern u16 gSongCount; // entries in gSongTable
 extern const XcmdFunc gXcmdTable[];
 
 extern const u8 gClockTable[];
@@ -388,11 +365,6 @@ extern const u8 gCgbScaleTable[];
 extern const s16 gCgbFreqTable[];
 extern const u8 gNoiseTable[];
 extern const u8 gCgb3Vol[];
-
-#if PLATFORM_GBA
-extern char gNumMusicPlayers[];
-extern char gMaxLines[];
-#endif
 
 u32 MidiKeyToFreq(struct WaveData *wav, u8 key, u8 fineAdjust);
 u32 umul3232H32(u32 multiplier, u32 multiplicand);
@@ -421,6 +393,10 @@ void CgbModVol(struct MixerSource *chan);
 u32 MidiKeyToCgbFreq(u8, u8, u8);
 void MPlayJumpTableCopy(void **mplayJumpTable);
 void SampleFreqSet(u32 freq);
+// Engine side of m4aSoundSetFrozen (m4a.h): see m4a_sound_mixer.c.
+void m4aSoundThawPlayer(void *player);
+bool32 m4aSoundCgbIsHeld(u32 channel);
+void m4aSoundCgbTaken(u32 channel);
 void m4aSoundVSyncOn(void);
 void m4aSoundVSyncOff(void);
 

@@ -18,6 +18,7 @@
 #include "constants/move_states.h"
 #include "constants/interactables.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_events.h"
 
 typedef struct {
     /* 0x0C */ s32 unk0;
@@ -458,11 +459,7 @@ void Task_CreatePlatformButton()
     u16 regionY = (boss->unk4 >> 16);
     u8 *pByte0 = &boss->me.x;
     u8 *pByte;
-#ifndef NON_MATCHING
-    register u8 *pByteR3 asm("r3");
-#else
     u8 *pByteR3;
-#endif
     s32 newY;
     s32 worldY;
     s32 zero = 0;
@@ -624,11 +621,7 @@ void sub_806B144(EggWheeler *boss, Vec2_32 *pos)
 
     temp_r5 = SA2_LABEL(sub_801F07C)(pos->x + 0, pos->y, 0, 8, &boss->unk1E, SA2_LABEL(sub_801ED24));
     var_r0 = SA2_LABEL(sub_801F07C)(pos->x - 8, pos->y, 0, 8, &boss->unk1E, SA2_LABEL(sub_801ED24));
-#ifndef NON_MATCHING
-    asm("mov %0, %1" : "=r"(var_r2) : "r"(var_r0));
-#else
     var_r2 = var_r0;
-#endif
     if (var_r0 << 24 > temp_r5 << 24) {
         var_r2 = temp_r5;
     }
@@ -704,11 +697,7 @@ void sub_806B23C(EggWheeler *boss, Vec2_32 *pos)
     boss->unk44 = 0;
     boss->unk3C = 0;
     boss->unk20 = 1;
-#ifndef NON_MATCHING
-    asm("mov %0, #0xFF" : "=r"(var));
-#else
     var = -1;
-#endif
     if (var != 0) {
         if (var > 0) {
             boss->unk4 += Q_8_8(temp_r2);
@@ -754,11 +743,7 @@ void sub_806B2F4(EggWheeler *boss, Vec2_32 *vec)
     boss->unk38 = 0;
     boss->unk40 = 0;
     boss->unk20 = 2;
-#ifndef NON_MATCHING
-    asm("mov %0, #0xFF" : "=r"(temp_r0));
-#else
     temp_r0 = -1;
-#endif
     if (temp_r0 != 0) {
         if (temp_r0 > 0) {
             boss->unk0 = boss->unk0 + (s16)(temp_r3 << 8);
@@ -782,11 +767,7 @@ u8 sub_806B3A4(EggWheeler *boss, Vec2_32 *pos)
     u8 var_r5 = 0;
     u8 temp_r3 = (u8)sa2__sub_801F07C(pos->y, pos->x, 0, 8, &boss->unk1E, sa2__sub_801EE64);
     s32 r7 = 1;
-#ifndef NON_MATCHING
-    register s32 r0 asm("r0");
-#else
     s32 r0;
-#endif
 
     if (boss->unk1E == 0x80) {
         boss->unk1E = 0;
@@ -990,47 +971,6 @@ void sub_806B788(void)
 {
     s32 points[4];
     Player *p;
-#ifndef NON_MATCHING
-    // TODO: Fake-match (global-alloc spills &gCurTask to r8, boss->unk2E to ip, x to r4, and pushes unused r5)
-    register s32 r5_unused asm("r5");
-    register u16 unk2E asm("ip");
-    register Task **r8_cur asm("r8");
-    Task **curTaskPtr = &gCurTask;
-    u8 var_r2;
-    EggWheeler *boss = TASK_DATA(*curTaskPtr);
-
-    asm("" : "=r"(r5_unused));
-    unk2E = boss->unk2E;
-    r8_cur = curTaskPtr;
-    {
-        register u16 cmpVal asm("r1") = unk2E;
-        if (cmpVal == 0) {
-            register s32 diff asm("r0") = (I(boss->unk0) - gCamera.x);
-            register s32 x asm("r4");
-            s32 px;
-            asm("" : "+r"(diff));
-            x = diff;
-            x += 10;
-            boss->unk2E = unk2E + 1;
-            px = gCamera.x + x;
-            points[0] = px;
-            points[1] = gCamera.maxY - 50;
-            points[2] = px;
-            points[3] = gCamera.maxY - 27;
-            sub_8078E34(points, EnablePlayerMovement);
-        }
-    }
-    if ((u8)boss->unk1C == 4) {
-        register Task **tPtr asm("r1");
-        for (var_r2 = 0; var_r2 < 2; var_r2++) {
-            p = GET_SP_PLAYER_V0(var_r2);
-            p->layer = 1;
-        }
-        tPtr = r8_cur;
-        (*tPtr)->main = sub_806CEB8;
-    }
-    asm("" : : "r"(r5_unused));
-#else
     u8 var_r2;
     EggWheeler *boss = TASK_DATA(gCurTask);
 
@@ -1051,19 +991,14 @@ void sub_806B788(void)
 
         gCurTask->main = sub_806CEB8;
     }
-#endif
 }
 
 bool32 sub_806B844(EggWheeler *boss)
 {
     u8 sp0;
     s32 sp4;
-#ifndef BUG_FIX
-    Sprite *sprEggman;
-#else
     // Prevent potential use of uninitted var
     Sprite *sprEggman = (Sprite *)&boss->sprEggman;
-#endif
     PlayerSpriteInfo *temp_r0_6;
     PlayerSpriteInfo *temp_r0_9;
     PlayerSpriteInfo *temp_r1;
@@ -1146,6 +1081,7 @@ bool32 sub_806B844(EggWheeler *boss)
         m4aSongNumStart(SE_143);
         PlayVoiceEggmanHit();
         boss->lives--;
+        ModEvent_BossHit(boss->lives);
         if (CURRENT_GAME_MODE == GAME_MODE_MP_STORY_COOP) {
             if (gStageData.playerIndex == 0) {
                 if (boss->lives != 0) {
@@ -1558,16 +1494,9 @@ void sub_806C1C8(void)
         boss->unk40 = 0;
         boss->unk38 = 0x200;
         boss->unk3C = 0;
-#ifndef NON_MATCHING // TODO: Fake-match
-        boss->unk24 = 1;
-        asm("mov r3, #0" :: "r"(boss) : "r3");
-        boss->unk2A = 0;
-        asm("strb r3, [%0, #0x17]" :: "r"(boss) : "r3");
-#else
         boss->unk24 = 1;
         boss->unk2A = 0;
         boss->unk17 = 0;
-#endif
         x = (((s32)boss->unk0 >> 8) - gCamera.x);
         y = (((s32)boss->unk4 >> 8) - gCamera.y);
         boss->unk48.x = Q(x);
@@ -1727,44 +1656,6 @@ void sub_806C5D4(EggWheeler *boss)
 
 u32 sub_806C6FC(EggWheeler *boss)
 {
-#ifndef NON_MATCHING
-    // TODO: Fake-match (global-alloc register pinning matching sub_806CF70 idiom)
-    register u32 var_r6 asm("r6") = 0;
-    register s32 r4 asm("r4") = boss->unk4;
-    register s32 r3 asm("r3");
-    register s32 r0 asm("r0");
-    register struct Camera *cam asm("r5");
-    s32 temp_r0;
-    asm("mov %0, %1" : "=r"(r3) : "r"(r4));
-    r3 >>= 8;
-    r0 = r4 >> 8;
-    cam = &gCamera;
-    r0 -= cam->y;
-    if (r0 > 0x14) {
-        register s32 r1 asm("r1");
-        r0 = cam->maxY;
-        r1 = r3;
-        r1 += 0x30;
-        var_r6 = (u8)(r0 - r1);
-    }
-    r0 = var_r6 << 24;
-    asm("" : : "r"(var_r6));
-    temp_r0 = r0 >> 24;
-    if (temp_r0 < -1) {
-        s32 val;
-        r0 = r4 + (temp_r0 << 8);
-        boss->unk4 = r0;
-        boss->unk24 = 1;
-        val = gUnknown_080D57C0[boss->unk2A];
-        boss->unk3C = (val << 8) - (val << 9);
-        boss->unk44 = 0;
-        if (boss->unk2A < 4) {
-            boss->unk2A++;
-        }
-        CreateScreenShake(0x800U, 0x20U, 0U, -1U, 0x91);
-        return 1U;
-    }
-#else
     s32 temp_r0 = 0;
 
     if ((s32)(I(boss->unk4) - gCamera.y) > 0x14) {
@@ -1783,7 +1674,6 @@ u32 sub_806C6FC(EggWheeler *boss)
         CreateScreenShake(0x800U, 0x20U, 0U, -1U, 0x91);
         return 1U;
     }
-#endif
     boss->unk44 += ((s8)(u8)boss->unk24 * 4);
     boss->unk3C += boss->unk44;
     if (boss->unk3C > 0x600) {
@@ -1926,12 +1816,7 @@ void sub_806CA28(EggWheeler *boss)
 
 s32 sub_806CAA4(Strc_806CAA4 *inArg0)
 {
-#ifndef NON_MATCHING
-    // TODO: Fake-match (global-alloc puts arg0 in r7 instead of r5)
-    register Strc_806CAA4 *arg0 asm("r5") = inArg0;
-#else
     Strc_806CAA4 *arg0 = inArg0;
-#endif
     Sprite *temp_r8;
     u8 var_sl;
     Player *p = NULL;
@@ -2058,11 +1943,7 @@ void sub_806CCB0(Player *p)
 void sub_806CDB8(u8 *arg0, s16 unused)
 {
     EggWheeler *boss = TASK_DATA(gStageData.taskBoss);
-#ifndef NON_MATCHING
-    register s32 temp_r2 asm("r2") = arg0[2];
-#else
     s32 temp_r2 = arg0[2];
-#endif
     s32 temp_r1;
     u16 someLivesVal;
     temp_r1 = 0x7F;
@@ -2186,20 +2067,12 @@ bool32 sub_806CF38(EggWheeler *boss)
 bool32 sub_806CF70(EggWheeler *boss)
 {
     s32 var_r6 = 0;
-#ifndef NON_MATCHING
-    register s32 r1 asm("r1");
-    register s32 r3 asm("r3");
-    register struct Camera *cam asm("r5");
-    r1 = boss->unk4;
-    asm("mov %0, %1" : "=r"(r3) : "r"(r1));
-#else
     s32 r1;
     s32 r3;
     struct Camera *cam;
     r1 = boss->unk4;
     r3 = r1;
     ;
-#endif
     r3 >>= 8;
     r1 >>= 8;
     cam = &gCamera;
@@ -2227,29 +2100,6 @@ bool32 sub_806CF70(EggWheeler *boss)
 
 bool32 sub_806CFD4(EggWheeler *inBoss)
 {
-#ifndef NON_MATCHING
-    // TODO: Fake-match (global-alloc register order r4/r1/r3/r0/r5 skipping r2)
-    register EggWheeler *boss asm("r4") = inBoss;
-    register s32 r0 asm("r0");
-    register s32 camY asm("r1");
-    register s32 y asm("r3");
-
-    r0 = I(boss->unk4);
-    camY = gCamera.y;
-    y = r0 - camY;
-    y <<= 8;
-    r0 = -Q(120);
-    if ((y <= r0) || (y += ({ register s32 step asm("r5") = -Q(4); asm("" : "+r"(step)); step; }), (y < r0))) {
-        y = r0;
-        asm("" : "+r"(y));
-        r0 = Q(camY) + y;
-        boss->unk4 = r0;
-        return 1U;
-    }
-    r0 = Q(camY) + y;
-    boss->unk4 = r0;
-    return 0U;
-#else
     EggWheeler *boss = inBoss;
     s32 y = (((s32)boss->unk4 >> 8) - gCamera.y);
 
@@ -2261,7 +2111,6 @@ bool32 sub_806CFD4(EggWheeler *inBoss)
     }
     boss->unk4 = Q(gCamera.y) + y;
     return 0U;
-#endif
 }
 
 void sub_806D01C(EggWheeler *boss)

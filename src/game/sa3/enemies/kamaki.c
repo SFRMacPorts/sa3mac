@@ -237,11 +237,7 @@ void sub_8064C18(s32 arg0, s32 arg1, u16 arg2, u16 arg3, u8 arg4, u8 arg5)
 {
     s32 temp_r1_2;
     KamakiProj *proj;
-#ifndef NON_MATCHING
-    register s32 var_r0 asm("r0");
-#else
     s32 var_r0;
-#endif
 
     proj = TASK_DATA(TaskCreate(Task_8064E10, sizeof(KamakiProj), 0x4040U, 0U, TaskDestructor_80651BC));
     proj->region[0] = arg2;

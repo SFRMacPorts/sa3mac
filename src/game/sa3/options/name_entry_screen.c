@@ -1,7 +1,5 @@
 #include "global.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
 #include "core.h"
 #include "flags.h"
 #include "lib/m4a/m4a.h"
@@ -10,6 +8,7 @@
 #include "code_0_1.h" // sub_8001E58
 #include "constants/songs.h"
 #include "constants/tilemaps.h"
+#include "platform/shared/mod_events.h"
 
 typedef struct {
     /* 0x000 */ u8 language;
@@ -129,11 +128,10 @@ extern s32 gUnknown_080D6ED4[];
 
 void CreateNameEntryScreen(u8 arg0)
 {
+    ModEvent_Screen("name_entry");
     NameEntryScreen *nes;
 
-#if PORTABLE
     VideoConfig_SetInGameplayStage(FALSE);
-#endif
 
     gDispCnt = DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_0;
 
@@ -376,22 +374,12 @@ void sub_8091E84(NameEntryScreen *nes)
     }
 
     for (i = 0; i < 6; i++) {
-#ifndef NON_MATCHING
-        // TODO: Fake-match
-        register u16 c asm("r2");
-#endif
         s = &nes->spr1DC[i];
         s->tiles = nes->vram28;
         nes->vram28 += gUnknown_080D7458.numTiles * TILE_SIZE_4BPP;
 
-#ifndef NON_MATCHING
-        c = LOADED_SAVE->playerName[i];
-        if (c != 0xFFFF) {
-            s->variant = c;
-#else
         if (LOADED_SAVE->playerName[i] != 0xFFFF) {
             s->variant = LOADED_SAVE->playerName[i];
-#endif
             if (LOADED_SAVE->playerName[i] > 0xFFU) {
                 s->anim = gUnknown_080D7460.anim;
             } else {
@@ -548,11 +536,7 @@ void Task_NameEntryScreen(void)
     sub_80938B4(nes);
     sub_8093904(nes);
 
-#if PORTABLE
     gWinRegs[WINREG_WIN0V] = WIN_RANGE(42, 42 + ((u16)nes->unkC >> 8));
-#else
-    gWinRegs[WINREG_WIN0V] = WIN_RANGE(42, 42) + nes->unkC;
-#endif
     if (gBldRegs.bldY != 0) {
         gBldRegs.bldY = (u16)((u16)nes->unk20 >> 8);
         nes->unk20 -= Q(1);
@@ -634,11 +618,7 @@ void sub_8092604(void)
     sub_80938B4(nes);
     sub_8093904(nes);
 
-#if PORTABLE
     gWinRegs[WINREG_WIN0V] = WIN_RANGE(I(nes->unk30), I(nes->unk30) + ((u16)nes->unkC >> 8));
-#else
-    gWinRegs[2] = nes->unk30 + (nes->unk30 >> 8) + ((u16)nes->unkC >> 8);
-#endif
     if (var_r5 == 2) {
         gCurTask->main = Task_8092AC8;
     }
@@ -1216,61 +1196,6 @@ void sub_80932E0(NameEntryScreen *nes, u8 arg1)
     u8 temp_r4;
     u8 temp_r5;
     u8 var_r3;
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    register const u16 (*tbl1)[2] asm("r6") = gUnknown_080D7470;
-    register s32 c1 asm("ip") = 0x100;
-    const u16 (*tbl2)[2] = tbl1;
-    register s32 c2 asm("r9") = c1;
-
-    while (var_r0 == 0) {
-        if (arg1 == 0) {
-            if (nes->unk40 == 0x34) {
-                if (nes->unk12 == 0) {
-                    nes->unk40 = 0x84;
-                    nes->unk12 = c1;
-                } else {
-                    nes->unk12 -= 0x10;
-                }
-            } else {
-                nes->unk40 -= 0x10;
-            }
-        } else {
-            if (nes->unk40 == 0x84) {
-                s32 unk12 = nes->unk12;
-                if (unk12 == c2) {
-                    nes->unk40 = 0x34;
-                    nes->unk12 = 0;
-                } else {
-                    nes->unk12 += 0x10;
-                }
-            } else {
-                nes->unk40 += 0x10;
-            }
-        }
-        temp_r5 = ((s32)(nes->unk40 - 0x34) >> 4) + (nes->unk12 >> 4);
-        temp_r4 = (u8)((s32)(nes->unk3C - 0x1A) >> 4);
-        var_r3 = 0;
-        if ((tbl2[0][0] != temp_r4) || (tbl1[0][1] != temp_r5)) {
-        loop_15:
-            var_r3 += 1;
-            if ((u32)var_r3 <= 0xDU) {
-                if (*tbl2[var_r3] != temp_r4) {
-                    goto loop_15;
-                } else {
-                    register u32 p asm("r0") = (u32)tbl1 + 2;
-                    if (*(const u16 *)((var_r3 << 2) + p) != temp_r5) {
-                        goto loop_15;
-                    }
-                }
-            }
-        }
-        var_r0 = 0;
-        if (var_r3 == 0xE) {
-            var_r0 = 1;
-        }
-    }
-#else
     while (var_r0 == 0) {
         if (arg1 == 0) {
             if (nes->unk40 == 0x34) {
@@ -1313,7 +1238,6 @@ void sub_80932E0(NameEntryScreen *nes, u8 arg1)
             var_r0 = 1;
         }
     }
-#endif
 }
 
 void sub_80933B0(NameEntryScreen *nes)
@@ -1341,33 +1265,6 @@ void sub_80933B0(NameEntryScreen *nes)
     gHBlankCopySize = sizeof(winreg_t);
     ptr = gBgOffsetsHBlankPrimary;
     i = 0;
-#ifndef NON_MATCHING
-    tbl = (u32)gUnknown_080D74CE;
-    zero = i;
-    two = 2;
-    for (; i < DISPLAY_HEIGHT; i++) {
-        if ((i >= temp_r5) && ((s32)i < (s32)(temp_r5 + 0xC))) {
-            u32 off = (i - temp_r5) * 4;
-            u32 a = *(u16 *)(zero + off + tbl);
-            u32 b;
-            var_r3 = temp_r2_2 + a;
-            b = *(u16 *)(off + two + tbl);
-            var_r0 = temp_r2_2 + b;
-        } else if (((s32)i >= (s32)(temp_r2 - 12)) && (i < temp_r2)) {
-            u32 off = (i - sp0) * 4;
-            u32 a = *(u16 *)(zero + off + tbl);
-            u32 b;
-            var_r3 = temp_r2_2 + a;
-            b = *(u16 *)(off + two + tbl);
-            var_r0 = temp_r2_2 + b;
-        } else {
-            var_r3 = (temp_r2_2 + 30);
-            var_r0 = (temp_r2_2 + 0xD3);
-        }
-        *ptr = WIN_RANGE(var_r3 & 0xFF, var_r0 & 0xFF);
-        ptr += 1;
-    }
-#else
     (void)tbl;
     (void)zero;
     (void)two;
@@ -1387,7 +1284,6 @@ void sub_80933B0(NameEntryScreen *nes)
         *ptr = WIN_RANGE(var_r3 & 0xFF, var_r0 & 0xFF);
         ptr += 1;
     }
-#endif
 }
 
 void sub_80934B0(NameEntryScreen *nes)
@@ -1562,11 +1458,7 @@ void Task_8093710(void)
     sub_80938B4(arg0);
     sub_8093904(arg0);
 
-#if PORTABLE
     gWinRegs[WINREG_WIN0V] = WIN_RANGE(I(arg0->unk30), I(arg0->unk30) + ((u16)arg0->unkC >> 8));
-#else
-    gWinRegs[2] = arg0->unk30 + (arg0->unk30 >> 8) + ((u16)arg0->unkC >> 8);
-#endif
 
     if (var_r5 != 0) {
         gCurTask->main = Task_80924DC;

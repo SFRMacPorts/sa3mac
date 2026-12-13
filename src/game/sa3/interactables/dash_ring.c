@@ -68,29 +68,17 @@ void CreateDashRing(u8 kind, MapEntity *me, u16 regionX, u16 regionY, u8 id)
     ring->unk76[PLAYER_1] = 0;
     ring->unk76[PLAYER_2] = 0;
 
-#ifndef BUG_FIX
-    ring->qWorldX = TO_WORLD_POS(me->x, regionX);
-    ring->qWorldY = TO_WORLD_POS(me->y, regionY);
-    ring->unk6E = sub_804DC38(kind, ring->qWorldX, ring->qWorldY, ring->base.me);
-#else
     ring->qWorldX = Q(TO_WORLD_POS(me->x, regionX));
     ring->qWorldY = Q(TO_WORLD_POS(me->y, regionY));
     ring->unk6E = sub_804DC38(kind, I(ring->qWorldX), I(ring->qWorldY), ring->base.me);
-#endif
 
     ring->unk6C = 0;
     ring->kind = kind;
     ring->unk71 = me->d.uData[4];
     ring->unk72 = 4;
 
-#ifndef BUG_FIX
-    // NOTE: Sets Sprite position to world position, not screen pos
-    s->x = ring->qWorldX;
-    s->y = ring->qWorldY;
-#else
     s->x = I(ring->qWorldX) - gCamera.x;
     s->y = I(ring->qWorldY) - gCamera.y;
-#endif
     s2->x = s->x;
     s2->y = s->y;
 
@@ -321,31 +309,6 @@ void sub_80358A0(void)
     qRight = qLeft + qWidth;
     qBottom = qTop + qHeight;
 
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    {
-        s32 v = ((SIN(ring->unk6C) * qWidth) >> 14);
-        register s32 res;
-        if (ring->kind & 0x2) {
-            res = qRight - v;
-        } else {
-            asm("");
-            res = qRight + v;
-        }
-        ring->qWorldX = res;
-    }
-
-    {
-        s32 *qy = &ring->qWorldY;
-        s32 v = ((qHeight * SIN(ring->unk6C)) >> 14);
-        if (ring->kind & 0x1) {
-            *qy = qBottom - v;
-        } else {
-            asm("");
-            *qy = qBottom + v;
-        }
-    }
-#else
     ring->qWorldX = ({
         s32 v = ((SIN(ring->unk6C) * qWidth) >> 14);
         (ring->kind & 0x2) ? (qRight - v) : (qRight + v);
@@ -355,7 +318,6 @@ void sub_80358A0(void)
         s32 v = ((qHeight * SIN(ring->unk6C)) >> 14);
         (ring->kind & 0x1) ? (qBottom - v) : (qBottom + v);
     });
-#endif
 }
 
 void sub_803598C(u8 type, Sprite *s, Sprite *s2)

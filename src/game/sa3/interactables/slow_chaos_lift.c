@@ -193,15 +193,9 @@ void Task_803E0D8(void)
     u8 arr[4];
     s16 i;
 
-#ifndef NON_MATCHING
-    register s32 r0 asm("r0") = r4;
-    register s32 r1 asm("r1");
-    register s32 r2 asm("r2");
-#else
     s32 r0 = r4;
     s32 r1;
     s32 r2;
-#endif
 
     switch (r0) {
         case 0: {
@@ -304,16 +298,11 @@ static void UpdateAnimOrDestroy(void)
         for (i = 0; i < NUM_SINGLE_PLAYER_CHARS; i++) {
             Player *p = GET_SP_PLAYER_V1(i);
 
-#ifdef BUG_FIX
             s = &lift->s;
             ResolvePlayerSpriteCollision(s, p);
 
             s2 = &lift->s2;
             ResolvePlayerSpriteCollision(s2, p);
-#else
-            // BUG: ResolvePlayerSpriteCollision gets called with an uninitialized Sprite pointer without the fix
-            ResolvePlayerSpriteCollision(s, p);
-#endif
         }
 
         SET_MAP_ENTITY_NOT_INITIALIZED(me, lift->base.meX);

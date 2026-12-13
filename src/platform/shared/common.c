@@ -36,7 +36,6 @@ void IntrMain(void)
         return;
     }
 
-#if (GAME == GAME_SA3)
     CHECK_INTR(flag, flags, INTR_FLAG_SERIAL);
     CHECK_INTR(flag, flags, INTR_FLAG_VBLANK);
     CHECK_INTR(flag, flags, INTR_FLAG_HBLANK);
@@ -53,21 +52,6 @@ void IntrMain(void)
     CHECK_INTR(flag, flags, INTR_FLAG_GAMEPAK);
 
     return;
-#else
-    CHECK_INTR(flag, flags, (INTR_FLAG_TIMER3 | INTR_FLAG_SERIAL));
-    CHECK_INTR(flag, flags, INTR_FLAG_VBLANK);
-    CHECK_INTR(flag, flags, INTR_FLAG_HBLANK);
-    CHECK_INTR(flag, flags, INTR_FLAG_VCOUNT);
-    CHECK_INTR(flag, flags, INTR_FLAG_TIMER0);
-    CHECK_INTR(flag, flags, INTR_FLAG_TIMER1);
-    CHECK_INTR(flag, flags, INTR_FLAG_TIMER2);
-    CHECK_INTR(flag, flags, INTR_FLAG_DMA0);
-    CHECK_INTR(flag, flags, INTR_FLAG_DMA1);
-    CHECK_INTR(flag, flags, INTR_FLAG_DMA2);
-    CHECK_INTR(flag, flags, INTR_FLAG_DMA3);
-    CHECK_INTR(flag, flags, INTR_FLAG_KEYPAD);
-    CHECK_INTR(flag, flags, INTR_FLAG_GAMEPAK);
-#endif
 
 found_instr:
     REG_IF &= ~flag;

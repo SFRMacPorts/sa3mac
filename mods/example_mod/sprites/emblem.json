@@ -1,0 +1,12 @@
+{
+  "sheet": "sprites/emblem.png",
+  "bpp": 4,
+  "grid": { "w": 48, "h": 48, "anchor_x": 24, "anchor_y": 24, "duration": 6 },
+  "frames": [
+    0,
+    1,
+    2,
+    { "cell": 3, "hitbox": { "left": -16, "top": -16, "right": 16, "bottom": 16 } }
+  ],
+  "loop_frame": 0
+}

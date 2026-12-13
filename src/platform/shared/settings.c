@@ -8,6 +8,8 @@
 
 UserSettings gUserSettings;
 
+static const char *const kAudioBusKeys[5] = { "music", "sfx", "voice", "jingle", "master" };
+
 void Settings_InitDefaults(void)
 {
     memset(&gUserSettings, 0, sizeof(gUserSettings));
@@ -16,6 +18,11 @@ void Settings_InitDefaults(void)
     gUserSettings.hudScaleMode = HUD_SCALE_FIXED_1X;
     gUserSettings.menuPillarbox = TRUE;
     gUserSettings.vsync = TRUE;
+    gUserSettings.audioSmoothing = FALSE;
+    for (int i = 0; i < 5; i++) {
+        gUserSettings.audioBusVolume[i] = 1.0f;
+        gUserSettings.audioBusMuted[i] = FALSE;
+    }
     gUserSettings.fullscreen = FALSE;
     gUserSettings.controllerLeftStick = TRUE;
     gUserSettings.controllerDeadzone = 8000;
@@ -68,7 +75,21 @@ bool32 Settings_Load(void)
 
     gUserSettings.menuPillarbox = Json_GetBool(root, "menu_pillarbox", TRUE) ? TRUE : FALSE;
     gUserSettings.vsync = Json_GetBool(root, "vsync", TRUE) ? TRUE : FALSE;
+    gUserSettings.audioSmoothing = Json_GetBool(root, "audio_smoothing", FALSE) ? TRUE : FALSE;
     gUserSettings.fullscreen = Json_GetBool(root, "fullscreen", FALSE) ? TRUE : FALSE;
+    {
+        JsonValue *buses = Json_Get(root, "audio_buses");
+        if (buses != NULL && buses->type == JSON_OBJECT) {
+            for (int i = 0; i < 5; i++) {
+                JsonValue *bus = Json_Get(buses, kAudioBusKeys[i]);
+                if (bus != NULL && bus->type == JSON_OBJECT) {
+                    double v = Json_GetNumber(bus, "volume", 1.0);
+                    gUserSettings.audioBusVolume[i] = (v >= 0.0 && v <= 1.0) ? (f32)v : 1.0f;
+                    gUserSettings.audioBusMuted[i] = Json_GetBool(bus, "muted", FALSE) ? TRUE : FALSE;
+                }
+            }
+        }
+    }
     gUserSettings.controllerLeftStick = Json_GetBool(root, "controller_left_stick", TRUE) ? TRUE : FALSE;
     gUserSettings.controllerDeadzone = Json_GetInt(root, "controller_deadzone", 8000);
     if (gUserSettings.controllerDeadzone < 2000)
@@ -167,7 +188,22 @@ bool32 Settings_Save(void)
                    Json_NewString((gUserSettings.hudScaleMode == HUD_SCALE_WITH_ZOOM) ? "scale_with_zoom" : "fixed_1x"));
     Json_ObjectSet(root, "menu_pillarbox", Json_NewBool(gUserSettings.menuPillarbox));
     Json_ObjectSet(root, "vsync", Json_NewBool(gUserSettings.vsync));
+    Json_ObjectSet(root, "audio_smoothing", Json_NewBool(gUserSettings.audioSmoothing));
     Json_ObjectSet(root, "fullscreen", Json_NewBool(gUserSettings.fullscreen));
+    {
+        JsonValue *buses = Json_NewObject();
+        if (buses != NULL) {
+            for (int i = 0; i < 5; i++) {
+                JsonValue *bus = Json_NewObject();
+                if (bus != NULL) {
+                    Json_ObjectSet(bus, "volume", Json_NewNumber((double)gUserSettings.audioBusVolume[i]));
+                    Json_ObjectSet(bus, "muted", Json_NewBool(gUserSettings.audioBusMuted[i]));
+                    Json_ObjectSet(buses, kAudioBusKeys[i], bus);
+                }
+            }
+            Json_ObjectSet(root, "audio_buses", buses);
+        }
+    }
     Json_ObjectSet(root, "controller_left_stick", Json_NewBool(gUserSettings.controllerLeftStick));
     Json_ObjectSet(root, "controller_deadzone", Json_NewNumber((double)gUserSettings.controllerDeadzone));
     Json_ObjectSet(root, "input_schema_version",

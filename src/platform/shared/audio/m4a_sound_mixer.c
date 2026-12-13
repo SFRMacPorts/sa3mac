@@ -1,15 +1,33 @@
+#include "platform/shared/mod_audio.h"
+#include <math.h>
 #include "global.h"
 
 #include "lib/m4a/m4a_internal.h"
 
 #include "platform/platform.h"
 #include "platform/shared/audio/cgb_audio.h"
-#if PORTABLE
 #include "platform/shared/mod_loader.h"
-#endif
+#include "platform/shared/settings.h"
+
+// Playback rate of a sampled channel, in stored samples per second.
+// A fixed-rate voice (TONEDATA_TYPE_FIX) ignores key, bend and tune: the original mixer plays one
+// stored sample per sample it mixes, so its rate is the game's own mixing rate (the mode set
+// through m4aSoundMode, 10512 Hz by default), not the rate this mixer runs at.
+static u32 SampledChannelFreq(const struct MixerSource *chan, s32 key, u8 fineAdjust)
+{
+    if (chan->type & TONEDATA_TYPE_FIX) {
+        const struct SoundMixerState *mixer = SOUND_INFO_PTR;
+        u32 option = mixer->freqOption;
+        if (option >= 1 && option <= 12) {
+            return (597275 * (u32)gPcmSamplesPerVBlankTable[option - 1] + 5000) / 10000;
+        }
+    }
+    return MidiKeyToFreq(chan->wav, key, fineAdjust);
+}
+
 
 static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSource *chan, struct WaveData *wav, float *pcmBuffer,
-                                 u16 samplesPerFrame, float sampleRateReciprocal);
+                                 u16 samplesPerFrame, float sampleRateReciprocal, float gainFrom, float gainTo);
 static void SampleMixer(struct SoundMixerState *mixer, u32 scanlineLimit, u16 samplesPerFrame, float *pcmBuffer, u8 dmaCounter,
                         u16 maxBufSize);
 static inline bool32 TickEnvelope(struct MixerSource *chan, struct WaveData *wav);
@@ -29,8 +47,166 @@ static void ChnVolSetAsm(struct MixerSource *chan, struct MP2KTrack *track);
 #endif
 
 static float audioBuffer[PCM_DMA_BUF_SIZE];
+static void TrackGain(const struct MP2KTrack *track, float *from, float *to);
 static struct SoundMixerState sSoundInfo = { 0 };
 struct SoundMixerState *SOUND_INFO_PTR = &sSoundInfo;
+
+// ---- Holding the sound (overlay menu, pause) --------------------------------------------------
+// See m4aSoundSetFrozen in m4a.h. What was playing when the hold began is held: its players do not
+// advance, its channels are not mixed. Anything started during the hold is not held.
+enum { HOLD_NONE, HOLD_FADE_OUT, HOLD_SILENT, HOLD_FADE_IN };
+#define MAX_HELD_PLAYERS 16
+static bool8 sFrozen;
+static u8 sChanHold[MAX_DIRECTSOUND_CHANNELS];
+static bool8 sCgbHeld[4];
+static struct MP2KPlayerState *sHeldPlayers[MAX_HELD_PLAYERS];
+static u32 sHeldPlayerCount;
+
+bool32 m4aSoundIsFrozen(void) { return sFrozen; }
+
+// A sample is about to be freed (one a mod put in place of one of the game's, see
+// ModAsset_ResolveWaveData, or an instrument of a mod's song): a channel still reading from it is
+// cut off.
+void m4aSoundReleaseWave(const void *wave, size_t size)
+{
+    struct SoundMixerState *mixer = SOUND_INFO_PTR;
+    if (wave == NULL || mixer == NULL || mixer->lockStatus != ID_NUMBER) {
+        return;
+    }
+    for (int i = 0; i < mixer->numChans; i++) {
+        struct MixerSource *chan = &mixer->chans[i];
+        if ((chan->status & 0xC7) != 0
+            && ((const void *)chan->wav == wave
+                || ((const u8 *)chan->current >= (const u8 *)wave && (const u8 *)chan->current <= (const u8 *)wave + size))) {
+            chan->status = 0;
+        }
+    }
+    // A programmable-wave note copies its 16 bytes when it starts. One that has not started yet
+    // is let go without starting, and the copy already made is forgotten, so that another wave
+    // at the same address later is copied again.
+    for (int i = 0; mixer->cgbChans != NULL && i < 4; i++) {
+        struct MixerSource *chan = &mixer->cgbChans[i];
+        if ((const void *)chan->wav == wave && (chan->status & SOUND_CHANNEL_SF_START) != 0) {
+            chan->status |= SOUND_CHANNEL_SF_STOP;
+        }
+        if ((const void *)chan->current == wave) {
+            chan->current = NULL;
+        }
+    }
+}
+
+void m4aSoundSetFrozen(bool32 frozen)
+{
+    struct SoundMixerState *mixer = SOUND_INFO_PTR;
+    frozen = frozen ? TRUE : FALSE;
+    if (frozen == sFrozen) {
+        return;
+    }
+    sFrozen = frozen;
+    ModAudio_SetFrozen(frozen);
+    if (frozen) {
+        sHeldPlayerCount = 0;
+        for (struct MP2KPlayerState *p = mixer->musicPlayerHead; p != NULL && sHeldPlayerCount < MAX_HELD_PLAYERS; p = p->nextPlayer) {
+            sHeldPlayers[sHeldPlayerCount++] = p;
+        }
+        for (u32 i = 0; i < MAX_DIRECTSOUND_CHANNELS; i++) {
+            sChanHold[i] = (mixer->chans[i].status & 0xC7) ? HOLD_FADE_OUT : HOLD_NONE;
+        }
+        for (u32 ch = 0; ch < 4; ch++) {
+            sCgbHeld[ch] = mixer->cgbChans != NULL && (mixer->cgbChans[ch].status & SOUND_CHANNEL_SF_ON) != 0;
+            if (sCgbHeld[ch]) {
+                cgb_set_hold(ch, TRUE, TRUE);
+            }
+        }
+    } else {
+        sHeldPlayerCount = 0;
+        for (u32 i = 0; i < MAX_DIRECTSOUND_CHANNELS; i++) {
+            sChanHold[i] = (sChanHold[i] == HOLD_SILENT) ? HOLD_FADE_IN : HOLD_NONE;
+        }
+        for (u32 ch = 0; ch < 4; ch++) {
+            if (sCgbHeld[ch]) {
+                sCgbHeld[ch] = FALSE;
+                cgb_set_hold(ch, FALSE, TRUE);
+            }
+        }
+    }
+}
+
+// A new song was started on this player: it is no longer one of the held ones.
+void m4aSoundThawPlayer(void *player)
+{
+    for (u32 i = 0; i < sHeldPlayerCount; i++) {
+        if (sHeldPlayers[i] == player) {
+            sHeldPlayers[i] = sHeldPlayers[--sHeldPlayerCount];
+            return;
+        }
+    }
+}
+
+static bool32 PlayerIsHeld(struct MP2KPlayerState *player)
+{
+    for (u32 i = 0; i < sHeldPlayerCount; i++) {
+        if (sHeldPlayers[i] == player) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+bool32 m4aSoundCgbIsHeld(u32 channel) { return sCgbHeld[channel]; }
+
+// A new note took this square / wave / noise channel: it is no longer held.
+bool32 m4aSoundPlayerIsHeld(struct MP2KPlayerState *player) { return PlayerIsHeld(player); }
+
+// sa3.audio.music.position = t on a song of the game: the song is started again and the sequencer
+// run for `frames` frames at the song's own tempo with every note cut as soon as it starts, so
+// tempo, instruments, volumes and loops are where they would be and nothing is heard. The
+// caller sets the tempo scale again afterwards.
+void m4aMPlaySeekFrames(struct MP2KPlayerState *player, u32 frames)
+{
+    struct MP2KSongHeader *header = player->songHeader;
+    MPlayMainFunc nextFunc = player->nextPlayerFunc;
+    bool8 checkPriority = player->checkSongPriority;
+    u16 fadeInterval = player->fadeInterval, fadeCounter = player->fadeCounter, fadeOV = player->fadeOV;
+    u8 volPublic[MAX_MUSICPLAYER_TRACKS];
+    if (header == NULL || player->lockStatus != ID_NUMBER) {
+        return;
+    }
+    for (u32 i = 0; i < player->trackCount && i < MAX_MUSICPLAYER_TRACKS; i++) {
+        volPublic[i] = (player->tracks[i].status & MPT_FLG_START) ? 64 : player->tracks[i].volPublic;
+    }
+    player->checkSongPriority = FALSE;
+    MPlayStart(player, header);
+    player->checkSongPriority = checkPriority;
+    player->tempoScale = 0x100;
+    player->tempoInterval = 150;
+    player->nextPlayerFunc = NULL; // only this player runs
+    for (u32 f = 0; f < frames; f++) {
+        MP2KPlayerMain(player);
+        if (player->status & MUSICPLAYER_STATUS_PAUSE) {
+            break; // the song is over before that point
+        }
+        for (u32 i = 0; i < player->trackCount; i++) {
+            TrackStop(player, &player->tracks[i]);
+        }
+    }
+    player->nextPlayerFunc = nextFunc;
+    for (u32 i = 0; i < player->trackCount && i < MAX_MUSICPLAYER_TRACKS; i++) {
+        if ((player->tracks[i].status & MPT_FLG_EXIST) && !(player->tracks[i].status & MPT_FLG_START)) {
+            player->tracks[i].volPublic = volPublic[i];
+            player->tracks[i].status |= MPT_FLG_VOLCHG;
+        }
+    }
+    player->fadeInterval = fadeInterval;
+    player->fadeCounter = fadeCounter;
+    player->fadeOV = fadeOV;
+}
+
+void m4aSoundCgbTaken(u32 channel)
+{
+    sCgbHeld[channel] = FALSE;
+    cgb_set_hold(channel, FALSE, FALSE);
+}
 
 void SoundMain(void)
 {
@@ -50,6 +226,9 @@ void SoundMain(void)
         }
     }
 
+    // Bus volumes and sa3.audio.play handles on game cues: one gain per music player for this frame.
+    ModAudio_BeginFrame();
+
     if (mixer->MPlayMainHead != NULL) {
         mixer->MPlayMainHead(mixer->musicPlayerHead);
     }
@@ -65,7 +244,30 @@ void SoundMain(void)
     }
 
     SampleMixer(mixer, maxScanlines, samplesPerFrame, pcmBuffer, dmaCounter, PCM_DMA_BUF_SIZE);
+    for (u32 ch = 0; ch < 4; ch++) {
+        float from = 1.0f, to = 1.0f;
+        if (mixer->cgbChans != NULL) {
+            TrackGain(mixer->cgbChans[ch].track, &from, &to);
+        }
+        cgb_set_gain(ch, from, to);
+    }
     cgb_audio_generate(samplesPerFrame);
+}
+
+// The gain of the music player a track belongs to (mod_audio.c): exactly 1 unless a bus is turned
+// down or a script holds a handle on the song.
+static void TrackGain(const struct MP2KTrack *track, float *from, float *to)
+{
+    *from = *to = 1.0f;
+    if (track == NULL) {
+        return;
+    }
+    for (int p = 0; p < NUM_MUSIC_PLAYERS; p++) {
+        if (track >= gMPlayTable[p].track && track < gMPlayTable[p].track + gMPlayTable[p].numTracks) {
+            ModAudio_PlayerGain(p, from, to);
+            return;
+        }
+    }
 }
 
 static void SampleMixer(struct SoundMixerState *mixer, u32 scanlineLimit, u16 samplesPerFrame, float *pcmBuffer, u8 dmaCounter,
@@ -106,9 +308,7 @@ static void SampleMixer(struct SoundMixerState *mixer, u32 scanlineLimit, u16 sa
 
     for (int i = 0; i < numChans; i++, chan++) {
         struct WaveData *wav = chan->wav;
-#if PORTABLE
         wav = ModAsset_ResolveWaveData(wav);
-#endif
 
         if (scanlineLimit != 0) {
             u16 vcount = REG_VCOUNT;
@@ -120,8 +320,30 @@ static void SampleMixer(struct SoundMixerState *mixer, u32 scanlineLimit, u16 sa
             }
         }
 
+        float gainFrom = 1.0f, gainTo = 1.0f;
+        if (sChanHold[i] != HOLD_NONE) {
+            if (chan->status & 0x80) {
+                sChanHold[i] = HOLD_NONE; // a new note took this channel
+            } else if (sChanHold[i] == HOLD_SILENT) {
+                continue;
+            } else if (sChanHold[i] == HOLD_FADE_OUT) {
+                gainTo = 0.0f;
+                sChanHold[i] = HOLD_SILENT;
+            } else {
+                gainFrom = 0.0f;
+                sChanHold[i] = HOLD_NONE;
+            }
+        }
+
+        {
+            float busFrom, busTo;
+            TrackGain(chan->track, &busFrom, &busTo);
+            gainFrom *= busFrom;
+            gainTo *= busTo;
+        }
+
         if (TickEnvelope(chan, wav)) {
-            GenerateAudio(mixer, chan, wav, pcmBuffer, samplesPerFrame, sampleRateReciprocal);
+            GenerateAudio(mixer, chan, wav, pcmBuffer, samplesPerFrame, sampleRateReciprocal, gainFrom, gainTo);
         }
     }
 returnEarly:
@@ -232,8 +454,11 @@ static inline bool32 TickEnvelope(struct MixerSource *chan, struct WaveData *wav
 }
 
 static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSource *chan, struct WaveData *wav, float *pcmBuffer,
-                                 u16 samplesPerFrame, float sampleRateReciprocal)
+                                 u16 samplesPerFrame, float sampleRateReciprocal, float gainFrom, float gainTo)
 { /*, [[[]]]) {*/
+    // gainFrom / gainTo: 1 and 1 normally; a one-frame fade when the channel is being held or let go.
+    float gain = gainFrom;
+    float gainStep = (gainTo - gainFrom) / samplesPerFrame;
     u8 v = chan->data.sound.envelopeVol * (mixer->masterVol + 1) / 16U;
     chan->data.sound.envelopeVolR = chan->rightVol * v / 256U;
     chan->data.sound.envelopeVolL = chan->leftVol * v / 256U;
@@ -253,8 +478,9 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
         for (u16 i = 0; i < samplesPerFrame; i++, pcmBuffer += 2) {
             s8 c = *(current++);
 
-            pcmBuffer[1] += (c * envR) / 32768.0f;
-            pcmBuffer[0] += (c * envL) / 32768.0f;
+            pcmBuffer[1] += gain * ((c * envR) / 32768.0f);
+            pcmBuffer[0] += gain * ((c * envL) / 32768.0f);
+            gain += gainStep;
             if (--samplesLeftInWav == 0) {
                 samplesLeftInWav = loopLen;
                 if (loopLen != 0) {
@@ -269,6 +495,7 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
         chan->data.sound.ct = samplesLeftInWav;
         chan->current = current;
     } else {
+        bool32 smoothing = gUserSettings.audioSmoothing;
         float finePos = chan->data.sound.fw;
         float romSamplesPerOutputSample = chan->data.sound.freq * sampleRateReciprocal;
 
@@ -277,12 +504,13 @@ static inline void GenerateAudio(struct SoundMixerState *mixer, struct MixerSour
         current += 1;
 
         for (u16 i = 0; i < samplesPerFrame; i++, pcmBuffer += 2) {
-            // Use linear interpolation to calculate a value between the current sample in the wav
-            // and the next sample. Also cancel out the 9.23 stuff
-            float sample = (finePos * m) + b;
+            // The original hardware plays the stored sample that the position falls on. With the
+            // "audio smoothing" setting on, interpolate linearly towards the next sample instead.
+            float sample = smoothing ? (finePos * m) + b : b;
 
-            pcmBuffer[1] += (sample * envR) / 32768.0f;
-            pcmBuffer[0] += (sample * envL) / 32768.0f;
+            pcmBuffer[1] += gain * ((sample * envR) / 32768.0f);
+            pcmBuffer[0] += gain * ((sample * envL) / 32768.0f);
+            gain += gainStep;
 
             finePos += romSamplesPerOutputSample;
             u32 newCoarsePos = finePos;
@@ -375,7 +603,7 @@ void MP2K_event_fine(struct MP2KPlayerState *unused, struct MP2KTrack *track)
 }
 
 // Sets the track's cmdPtr to the specified address.
-void MP2K_event_goto(struct MP2KPlayerState *unused, struct MP2KTrack *track)
+static void TrackJump(struct MP2KTrack *track)
 {
     u8 *cmdPtr = track->cmdPtr;
     uintptr_t addr = 0;
@@ -387,6 +615,24 @@ void MP2K_event_goto(struct MP2KPlayerState *unused, struct MP2KTrack *track)
     track->cmdPtr = (u8 *)addr;
 }
 
+// A track that jumps (GOTO, or REPT "forever") is a song that loops: the cue registry is told,
+// for the "audio_loop" event. It changes nothing about what is played.
+static void NoteTrackLoop(struct MP2KPlayerState *player)
+{
+    for (int p = 0; p < NUM_MUSIC_PLAYERS; p++) {
+        if (gMPlayTable[p].info == player) {
+            ModAudio_NoteSequencerLoop(p);
+            return;
+        }
+    }
+}
+
+void MP2K_event_goto(struct MP2KPlayerState *player, struct MP2KTrack *track)
+{
+    TrackJump(track);
+    NoteTrackLoop(player);
+}
+
 // Sets the track's cmdPtr to the specified address after backing up its current position.
 void MP2K_event_patt(struct MP2KPlayerState *unused, struct MP2KTrack *track)
 {
@@ -394,7 +640,7 @@ void MP2K_event_patt(struct MP2KPlayerState *unused, struct MP2KTrack *track)
     if (level < 3) {
         track->patternStack[level] = track->cmdPtr + sizeof(u8 *);
         track->patternLevel++;
-        MP2K_event_goto(unused, track);
+        TrackJump(track);
     } else {
         // Stop playing this track, as an indication to the music programmer that they need to quit
         // nesting patterns so darn much.
@@ -418,11 +664,12 @@ void MP2K_event_rept(struct MP2KPlayerState *unused, struct MP2KTrack *track)
     if (*track->cmdPtr == 0) {
         // "Repeat 0 times" == loop forever
         track->cmdPtr++;
-        MP2K_event_goto(unused, track);
+        TrackJump(track);
+        NoteTrackLoop(unused);
     } else {
         u8 repeatCount = ++track->repeatCount;
         if (repeatCount < ConsumeTrackByte(track)) {
-            MP2K_event_goto(unused, track);
+            TrackJump(track);
         } else {
             track->repeatCount = 0;
             track->cmdPtr += sizeof(u8) + sizeof(u8 *);
@@ -520,6 +767,9 @@ void MP2KPlayerMain(struct MP2KPlayerState *player)
     if (player->status & MUSICPLAYER_STATUS_PAUSE) {
         goto returnEarly;
     }
+    if (PlayerIsHeld(player)) {
+        goto returnEarly;
+    }
     FadeOutBody(player);
     if (player->status & MUSICPLAYER_STATUS_PAUSE) {
         goto returnEarly;
@@ -554,6 +804,7 @@ void MP2KPlayerMain(struct MP2KPlayerState *player)
                 currentTrack->volPublic = 64;
                 currentTrack->lfoSpeed = 22;
                 currentTrack->voicegroup.type = 1;
+                ModAudio_TrackStarted(player, currentTrack); /* only what a script set before this tick */
             }
 
             while (currentTrack->wait == 0) {
@@ -656,7 +907,7 @@ void MP2KPlayerMain(struct MP2KPlayerState *player)
                     chan->data.cgb.freq = mixer->MidiKeyToCgbFreq(cgbType, key, track->pitchCalculated);
                     chan->data.cgb.cgbStatus |= 0x2;
                 } else {
-                    chan->data.sound.freq = MidiKeyToFreq(chan->wav, key, track->pitchCalculated);
+                    chan->data.sound.freq = SampledChannelFreq(chan, key, track->pitchCalculated);
                 }
             }
         }
@@ -863,7 +1114,7 @@ void MP2K_event_nxx(u8 clock, struct MP2KPlayerState *player, struct MP2KTrack *
 
         chan->data.cgb.freq = mixer->MidiKeyToCgbFreq(cgbType, transposedKey, track->pitchCalculated);
     } else {
-        chan->data.sound.freq = MidiKeyToFreq(chan->wav, transposedKey, track->pitchCalculated);
+        chan->data.sound.freq = SampledChannelFreq(chan, transposedKey, track->pitchCalculated);
     }
 
     chan->status = SOUND_CHANNEL_SF_START;
@@ -916,23 +1167,37 @@ void m4aSoundVSync(void)
         float *m4aBuffer = mixer->pcmBuffer;
         float *cgbBuffer = cgb_get_buffer();
         s32 dmaCounter = mixer->dmaCounter;
-        bool8 shouldQueue = FALSE;
 
         if (dmaCounter > 1) {
             m4aBuffer += samplesPerFrame * (mixer->framesPerDmaCycle - (dmaCounter - 1));
         }
 
+        // The square, wave and noise channels are one-sided (cgb_audio.c), so while one sounds the
+        // mix sits off centre. The console's output is AC-coupled and the reference (mGBA) removes
+        // the offset the same way: a one-pole high-pass, time constant 512 / 44100 s (about 14 Hz).
+        // Without it a note leaves a constant offset in the output for as long as it lasts.
+        static float sDcIn[2], sDcOut[2];
+        static float sDcKeep = 0.0f;
+        if (sDcKeep == 0.0f) {
+            sDcKeep = expf(-44100.0f / (512.0f * 48000.0f));
+        }
         for (u32 i = 0; i < samplesPerFrame; i++) {
-            audioBuffer[i] = (m4aBuffer[i] + cgbBuffer[i]) * MASTER_VOLUME_REDUCE;
-            if (audioBuffer[i] != 0) {
-                shouldQueue = TRUE;
-            }
+            float in = (m4aBuffer[i] + cgbBuffer[i]) * MASTER_VOLUME_REDUCE;
+            float out = sDcKeep * (sDcOut[i & 1] + in - sDcIn[i & 1]);
+            sDcIn[i & 1] = in;
+            sDcOut[i & 1] = (out > -1e-12f && out < 1e-12f) ? 0.0f : out;
+            audioBuffer[i] = sDcOut[i & 1];
         }
 
-        if (shouldQueue) {
+        // Sounds of mods, the master volume and the limiter (mod_audio.c). Adds nothing and changes
+        // nothing while no mod sound plays and the master is at 1.
+        ModAudio_MixVoices(audioBuffer, samplesPerFrame / 2);
 
-            Platform_QueueAudio(audioBuffer, samplesPerFrame * 4);
-        }
+        Platform_CaptureAudio(audioBuffer, samplesPerFrame);
+
+        // Every frame is handed on, silent ones included, so the output stage sees an unbroken
+        // stream (it used to get only frames with sound in them, which left it nothing to keep time by).
+        Platform_QueueAudio(audioBuffer, samplesPerFrame * 4);
         if ((s8)(--mixer->dmaCounter) <= 0)
             mixer->dmaCounter = mixer->framesPerDmaCycle;
     }

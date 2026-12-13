@@ -15,6 +15,7 @@
 #include "constants/animations.h"
 #include "constants/move_states.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_events.h"
 
 typedef struct {
     /* 0x000 */ s32 qWorldX;
@@ -299,11 +300,7 @@ void Task_Boss_807391C(void)
     s32 var_r0;
     Player *p = &gPlayers[gStageData.playerIndex];
     s32 temp_r3 = I(p->qWorldX);
-#ifndef NON_MATCHING
-    register struct Camera *cam asm("r4") = &gCamera;
-#else
     struct Camera *cam = &gCamera;
-#endif
     var_r0 = 1368 + 0x30;
     if ((temp_r3 <= var_r0) || (var_r0 = 1608 - 0x30, (temp_r3 >= var_r0))) {
         p->qWorldX = var_r0 << 8;
@@ -520,9 +517,6 @@ void Task_Boss_8073D98(void)
     temp_sl = I(boss->qWorldX);
     temp_r8 = I(boss->qWorldY);
 
-#ifndef NON_MATCHING // TODO: Fake-match
-    asm("" :: "r"(temp_r8), "r"(temp_r8));
-#endif
     if (1 & boss->unk44) {
         var_r6 = 0;
     } else {
@@ -532,40 +526,11 @@ void Task_Boss_8073D98(void)
         s32 y, x;
         u16 *unk5C = (u16 *)boss->unk5C;
         u16 *ptr = &unk5C[var_r6];
-#ifndef NON_MATCHING // TODO: Fake-match
-        u16 v = *ptr;
-        u32 mask;
-        u16 *p2;
-        asm("" :: "r"(v), "r"(ptr));
-        if (var_r6 & 1) {
-            asm("add r1, %0, #0\n\tsub r1, #0x3e" :: "r"(v) : "r1");
-        } else {
-            asm("add r1, %0, #0\n\tadd r1, #0x3e" :: "r"(v) : "r1");
-        }
-        mask = 0x3FF;
-        asm("" :: "r"(mask) : "r2");
-        asm("and r1, %0\n\t"
-            "strh r1, [%1]"
-            :
-            : "r"(mask), "r"(ptr)
-            : "r1", "memory");
-        asm("add %0, %1, %2" : "=r"(p2) : "r"(unk5C), "r"(var_r6 * 2));
-        temp_r4 = *p2;
-#else
         *ptr = (*ptr + ((var_r6 & 1) ? -0x3E : 0x3E)) & 0x3FF;
         temp_r4 = unk5C[var_r6];
-#endif
         y = (SIN(temp_r4) * 5) >> 0xC;
         x = (COS(temp_r4) * 5) >> 0xC;
-#ifndef NON_MATCHING // TODO: Fake-match
-        {
-            s32 ax = temp_sl + x;
-            s32 ay = temp_r8 + y;
-            sub_8079758(7U, ax, ay, 0x200, temp_r4, 0x14U, 0, boss->vram4C);
-        }
-#else
         sub_8079758(7U, (s16)(temp_sl + x), (s16)(temp_r8 + y), 0x200, temp_r4, 0x14U, 0, boss->vram4C);
-#endif
     }
     if (!(0x3F & boss->unk44)) {
         m4aSongNumStart(SE_545);
@@ -908,12 +873,7 @@ void sub_807467C(EggPinballBall *ball, Player *inPlayer)
     temp_r5 = (u16)sa2__sub_8004418((s16)((s32)((inPlayer->qWorldY - ball->unk8) << 8) >> 0x10),
                                     (s16)((s32)((inPlayer->qWorldX - ball->unk4) << 8) >> 0x10));
     if ((sa2__sub_808558C((u16)ball->unk14, temp_r5, 0xAU) << 0x10) < 0) {
-#ifndef NON_MATCHING
-        // TODO: Fake-match (prevent jump.c tail-merge and force r1/r0 operand polarity)
-        register s32 u14 asm("r1") = ball->unk14;
-#else
         s32 u14 = ball->unk14;
-#endif
         temp_r0_2 = u14 - temp_r5;
         if (temp_r0_2 >= 0) {
             var_r1 = u14 - temp_r0_2;
@@ -924,23 +884,6 @@ void sub_807467C(EggPinballBall *ball, Player *inPlayer)
         }
         ball->unk14 = var_r0 & var_r1;
     } else {
-#ifndef NON_MATCHING
-        // TODO: Fake-match (prevent jump.c tail-merge across if/else)
-        register s32 r1 asm("r1");
-        register s32 r0 asm("r0");
-        temp_r0_3 = ball->unk14 - temp_r5;
-        if (temp_r0_3 >= 0) {
-            r1 = ball->unk14 + temp_r0_3;
-            r0 = 0x3FF;
-            asm("" : "+r"(r0), "+r"(r1));
-        } else {
-            r0 = 0x3FF;
-            r1 = temp_r5;
-            asm("" : "+r"(r0), "+r"(r1));
-        }
-        r1 &= r0;
-        ball->unk14 = r1;
-#else
         s32 val;
         temp_r0_3 = ball->unk14 - temp_r5;
         if (temp_r0_3 >= 0) {
@@ -949,7 +892,6 @@ void sub_807467C(EggPinballBall *ball, Player *inPlayer)
             val = temp_r5;
         }
         ball->unk14 = val & 0x3FF;
-#endif
     }
     ball->unkC = (-(gSineTable[ball->unk14 + 0x100] * ball->unk10)) >> 8;
     ball->unkE = (-(gSineTable[ball->unk14] * ball->unk10)) >> 8;
@@ -1030,10 +972,6 @@ void Task_Platform_OuterPlat(void)
     }
 
     for (var_r5 = 0; var_r5 < 2; var_r5++) {
-#ifndef NON_MATCHING
-        // TODO: Fake-match (prevent 1 << var_r5 from outranking &platform->unk20 in r8/r9)
-        asm("");
-#endif
         p = platform->players[var_r5];
         temp_r0 = sub_8020950(sp8, I(platform->unkC), I(platform->unk10), p, 0);
         if (0x10000 & temp_r0) {
@@ -1124,6 +1062,7 @@ void sub_Boss_8074AF0(EggPinball *boss)
     if (boss->unk3E == 0) {
         if (boss->unk3D != 0) {
             boss->unk3D -= 1;
+            ModEvent_BossHit(boss->unk3D);
         }
         if (gStageData.difficulty == 0) {
             if (boss->unk3D == 4) {

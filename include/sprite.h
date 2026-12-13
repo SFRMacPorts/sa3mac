@@ -96,18 +96,10 @@ typedef struct {
 } Background; /* size = 0x40 */
 
 typedef struct {
-#if (ENGINE >= ENGINE_3)
     // In SA3 flip-bits are integrated into the oamIndex.
     // X-Flip: Bit 14
     // Y-Flip: Bit 15
     /* 0x00 */ u16 oamIndex;
-#else
-    /* 0x00 */ u8 flip;
-
-    // every animation has an associated oamData pointer, oamIndex starts at
-    // 0 for every new animation and ends at variantCount-1
-    /* 0x01 */ u8 oamIndex;
-#endif
 
     // some sprite frames consist of multiple images (of the same size
     // as GBA's Object Attribute Memory, e.g. 8x8, 8x32, 32x64, ...)
@@ -310,9 +302,7 @@ typedef struct {
     /* 0x00 */ AnimId anim;
     /* 0x02 */ u8 variant;
     /* 0x04 */ u16 numTiles;
-#if PORTABLE
     /* 0x06 */ u16 unk6;
-#endif
 } TileInfo3;
 
 extern const u8 gOamShapesSizes[12][2];
@@ -329,9 +319,7 @@ typedef enum {
 AnimCmdResult UpdateSpriteAnimation(Sprite *s);
 AnimCmdResult UpdateSpriteAnimation_BG(Sprite *s); // NOTE: Move into background.h, like SA2!
 
-#if (ENGINE == ENGINE_3)
 void sub_80C07E0(Sprite *s);
-#endif
 void DisplaySprite(Sprite *s);
 void DisplaySprites(Sprite *s, Vec2_16 *positions, u8 count);
 void DrawBackground(Background *);
@@ -362,11 +350,7 @@ s32 sa2__sub_8004418(s16 x, s16 y);
 
 extern u8 gNextFreeAffineIndex; // related to Sprite.frameFlags
 
-#if ((GAME == GAME_SA1) || (GAME == GAME_SA2))
-#define GET_SPRITE_ANIM(s) ((s)->graphics.anim)
-#else
 #define GET_SPRITE_ANIM(s) ((s)->anim)
-#endif
 
 #define SpriteShouldUpdate(sprite) (((sprite)->prevVariant != (sprite)->variant) || ((sprite)->prevAnim != (sprite)->anim))
 
@@ -379,43 +363,9 @@ extern u8 gNextFreeAffineIndex; // related to Sprite.frameFlags
         SPRITE_FLAG_CLEAR(_sprite, ANIM_OVER);                                                                                             \
     }
 
-#ifndef NON_MATCHING
-#define SPRITE_FLIP_X_DIR(sprite)                                                                                                          \
-    if ((sprite)->frameFlags & SPRITE_FLAG_MASK_X_FLIP) {                                                                                  \
-        SPRITE_FLAG_CLEAR(sprite, X_FLIP);                                                                                                 \
-    } else {                                                                                                                               \
-        SPRITE_FLAG_SET(sprite, X_FLIP);                                                                                                   \
-    }
-
-#define SPRITE_FLIP_Y_DIR(sprite)                                                                                                          \
-    if ((sprite)->frameFlags & SPRITE_FLAG_MASK_Y_FLIP) {                                                                                  \
-        SPRITE_FLAG_CLEAR(sprite, Y_FLIP);                                                                                                 \
-    } else {                                                                                                                               \
-        SPRITE_FLAG_SET(sprite, Y_FLIP);                                                                                                   \
-    }
-#else
 #define SPRITE_FLIP_X_DIR(sprite) (sprite)->frameFlags ^= SPRITE_FLAG_MASK_X_FLIP;
 #define SPRITE_FLIP_Y_DIR(sprite) (sprite)->frameFlags ^= SPRITE_FLAG_MASK_Y_FLIP;
-#endif
 
-#if (ENGINE >= ENGINE_1 && ENGINE <= ENGINE_2)
-// TODO: Maybe rename this and move if out?
-#define SPRITE_MAYBE_SWITCH_ANIM(_sprite)                                                                                                  \
-    if (SpriteShouldUpdate(_sprite)) {                                                                                                     \
-        (_sprite)->graphics.size = 0;                                                                                                      \
-        (_sprite)->prevVariant = (_sprite)->variant;                                                                                       \
-        (_sprite)->prevAnim = (_sprite)->graphics.anim;                                                                                    \
-        (_sprite)->animCursor = 0;                                                                                                         \
-        (_sprite)->qAnimDelay = 0;                                                                                                         \
-        SPRITE_FLAG_CLEAR(_sprite, ANIM_OVER);                                                                                             \
-    }
-
-#define SPRITE_INIT_ANIM(_sprite, _anim, _variant, _order)                                                                                 \
-    _sprite->graphics.anim = _anim;                                                                                                        \
-    _sprite->variant = _variant;                                                                                                           \
-    _sprite->unk1A = SPRITE_OAM_ORDER(_order);                                                                                             \
-    _sprite->graphics.size = 0;
-#else
 // TODO: Maybe rename this and move if out?
 #define SPRITE_MAYBE_SWITCH_ANIM(_sprite)                                                                                                  \
     if (SpriteShouldUpdate(_sprite)) {                                                                                                     \
@@ -430,7 +380,6 @@ extern u8 gNextFreeAffineIndex; // related to Sprite.frameFlags
     _sprite->anim = _anim;                                                                                                                 \
     _sprite->variant = _variant;                                                                                                           \
     _sprite->oamFlags = SPRITE_OAM_ORDER(_order);
-#endif
 
 #define SPRITE_INIT_SCRIPT(_sprite, _speed)                                                                                                \
     _sprite->animCursor = 0;                                                                                                               \

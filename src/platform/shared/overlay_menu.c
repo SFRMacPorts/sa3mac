@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "platform/shared/mod_audio.h"
 #include "global.h"
 #include "constants/songs.h"
 #include "game/save.h"
@@ -12,9 +13,10 @@
 #include "platform/shared/input_config.h"
 #include "platform/shared/mod_loader.h"
 #include "platform/shared/overlay_menu.h"
+#include "platform/shared/sa3_ui_assets.h"
 #include "platform/shared/settings.h"
+#include "platform/shared/ui_draw.h"
 #include "platform/shared/video_config.h"
-#include "sa3_ui_assets.h"
 
 extern s32 sub_8001E58(void);
 
@@ -24,6 +26,10 @@ extern s32 sub_8001E58(void);
 #define PARITY_TAB_COUNT  4 /* 0=Display, 1=Keyboard, 2=Gamepad, 3=Actions (NO Mods) */
 #define BTN_TAB_COUNT     3 /* 0=Keyboard, 1=Controller, 2=In-Game Actions */
 #define DISPLAY_TAB_COUNT 1 /* 0=Display / FOV (NO Mods) */
+/* Rows of the Display tab: 0-5 display, 6 audio smoothing, then the sound buses, then the buttons. */
+#define DISPLAY_ROW_BUS_FIRST 7
+#define DISPLAY_ROW_SAVE      12
+static const int kDisplayRowBus[5] = { MOD_AUDIO_BUS_MASTER, MOD_AUDIO_BUS_MUSIC, MOD_AUDIO_BUS_SFX, MOD_AUDIO_BUS_VOICE, MOD_AUDIO_BUS_JINGLE };
 #define MODS_TAB_COUNT    1 /* 0=Mod Loader (Options ONLY) */
 
 typedef enum {
@@ -88,76 +94,6 @@ static const char *const sModsTabNames[MODS_TAB_COUNT] = { "Mod Loader" };
 
 /* ---------- Low-level BGR555 SA3 PPU Drawing Primitives ---------- */
 
-static inline void PutPx(u16 *fb, int fbW, int fbH, int x, int y, u16 bgr555, u16 opaqueMask)
-{
-    if (x >= 0 && x < fbW && y >= 0 && y < fbH) {
-        fb[y * fbW + x] = (u16)(bgr555 | opaqueMask);
-    }
-}
-
-static inline void PutPxBlend50(u16 *fb, int fbW, int fbH, int x, int y, u16 bgr555, u16 opaqueMask)
-{
-    if (x >= 0 && x < fbW && y >= 0 && y < fbH) {
-        u16 dst = fb[y * fbW + x] & 0x7FFFu;
-        u32 r = ((dst & 0x1Fu) + (bgr555 & 0x1Fu)) >> 1;
-        u32 g = (((dst >> 5) & 0x1Fu) + ((bgr555 >> 5) & 0x1Fu)) >> 1;
-        u32 b = (((dst >> 10) & 0x1Fu) + ((bgr555 >> 10) & 0x1Fu)) >> 1;
-        fb[y * fbW + x] = (u16)((r | (g << 5) | (b << 10)) | opaqueMask);
-    }
-}
-
-static int MeasureSa3Text(const char *str)
-{
-    int total = 0;
-    if (str == NULL) {
-        return 0;
-    }
-    for (const char *p = str; *p != '\0'; p++) {
-        unsigned char c = (unsigned char)*p;
-        if (c < SA3_UI_FONT_FIRST || c > SA3_UI_FONT_LAST) {
-            c = ' ';
-        }
-        total += kSa3UiFont[c - SA3_UI_FONT_FIRST].advance;
-    }
-    return total;
-}
-
-static void DrawSa3TextClipped(u16 *fb, int fbW, int fbH, int x, int y, int maxRightX, const char *str, u16 bodyTop, u16 bodyBot,
-                               u16 outlineCol, bool drawOutline, u16 opaqueMask)
-{
-    if (str == NULL || maxRightX <= x) {
-        return;
-    }
-    int cx = x;
-    for (const char *p = str; *p != '\0'; p++) {
-        unsigned char c = (unsigned char)*p;
-        if (c < SA3_UI_FONT_FIRST || c > SA3_UI_FONT_LAST) {
-            c = ' ';
-        }
-        const Sa3UiGlyph *g = &kSa3UiFont[c - SA3_UI_FONT_FIRST];
-        if (cx + g->width > maxRightX) {
-            break;
-        }
-        for (int ry = 0; ry < SA3_UI_FONT_HEIGHT; ry++) {
-            u16 body = g->bodyRows[ry];
-            u16 outl = g->outlineRows[ry];
-            if (body == 0 && (!drawOutline || outl == 0)) {
-                continue;
-            }
-            u16 bodyCol = (ry >= 5) ? bodyBot : bodyTop;
-            for (int rx = 0; rx < g->width; rx++) {
-                u16 bit = (u16)(1u << rx);
-                if (body & bit) {
-                    PutPx(fb, fbW, fbH, cx + rx, y + ry, bodyCol, opaqueMask);
-                } else if (drawOutline && (outl & bit)) {
-                    PutPx(fb, fbW, fbH, cx + rx, y + ry, outlineCol, opaqueMask);
-                }
-            }
-        }
-        cx += g->advance;
-    }
-}
-
 static void FormatFittingUpper(const char *raw, int maxWidthPx, char *outBuf, size_t outSize)
 {
     if (raw == NULL || outSize == 0) {
@@ -168,13 +104,13 @@ static void FormatFittingUpper(const char *raw, int maxWidthPx, char *outBuf, si
         outBuf[len] = (char)toupper((unsigned char)raw[len]);
     }
     outBuf[len] = '\0';
-    if (maxWidthPx <= 0 || MeasureSa3Text(outBuf) <= maxWidthPx) {
+    if (maxWidthPx <= 0 || UiDraw_MeasureText(outBuf) <= maxWidthPx) {
         return;
     }
-    int dotsW = MeasureSa3Text("..");
+    int dotsW = UiDraw_MeasureText("..");
     while (len > 0) {
         outBuf[len] = '\0';
-        if (MeasureSa3Text(outBuf) + dotsW <= maxWidthPx && len + 2 < outSize) {
+        if (UiDraw_MeasureText(outBuf) + dotsW <= maxWidthPx && len + 2 < outSize) {
             outBuf[len] = '.';
             outBuf[len + 1] = '.';
             outBuf[len + 2] = '\0';
@@ -190,7 +126,7 @@ static void DrawUpperFitted(u16 *fb, int fbW, int fbH, int x, int y, int maxRigh
 {
     char buf[96];
     FormatFittingUpper(raw, maxRightX - x, buf, sizeof(buf));
-    DrawSa3TextClipped(fb, fbW, fbH, x, y, maxRightX, buf, topC, botC, kSa3UiPal.black, outline, opaqueMask);
+    UiDraw_Text(fb, fbW, fbH, x, y, maxRightX, buf, topC, botC, kSa3UiPal.black, outline, opaqueMask);
 }
 
 static void DrawSa3SlantedPill(u16 *fb, int fbW, int fbH, int x, int y, int w, int h, u16 fillCol, bool highlightBorder,
@@ -201,9 +137,9 @@ static void DrawSa3SlantedPill(u16 *fb, int fbW, int fbH, int x, int y, int w, i
         int sx = x + skew;
         for (int rx = 0; rx < w; rx++) {
             if (highlightBorder && (ry == 0 || ry == h - 1 || rx == 0 || rx == w - 1)) {
-                PutPx(fb, fbW, fbH, sx + rx, y + ry, (ry == 0 || rx == 0) ? kSa3UiPal.cyanOuter : kSa3UiPal.cyanInner, opaqueMask);
+                UiDraw_PutPx(fb, fbW, fbH, sx + rx, y + ry, (ry == 0 || rx == 0) ? kSa3UiPal.cyanOuter : kSa3UiPal.cyanInner, opaqueMask);
             } else {
-                PutPx(fb, fbW, fbH, sx + rx, y + ry, fillCol, opaqueMask);
+                UiDraw_PutPx(fb, fbW, fbH, sx + rx, y + ry, fillCol, opaqueMask);
             }
         }
     }
@@ -212,21 +148,21 @@ static void DrawSa3SlantedPill(u16 *fb, int fbW, int fbH, int x, int y, int w, i
 static void DrawSa3CyanFrame(u16 *fb, int fbW, int fbH, int x, int y, int w, int h, u16 opaqueMask)
 {
     for (int rx = 2; rx < w - 2; rx++) {
-        PutPx(fb, fbW, fbH, x + rx, y, kSa3UiPal.cyanOuter, opaqueMask);
-        PutPx(fb, fbW, fbH, x + rx, y + h - 1, kSa3UiPal.cyanInner, opaqueMask);
-        PutPx(fb, fbW, fbH, x + rx, y + 1, kSa3UiPal.cyanInner, opaqueMask);
-        PutPx(fb, fbW, fbH, x + rx, y + h - 2, kSa3UiPal.cyanOuter, opaqueMask);
+        UiDraw_PutPx(fb, fbW, fbH, x + rx, y, kSa3UiPal.cyanOuter, opaqueMask);
+        UiDraw_PutPx(fb, fbW, fbH, x + rx, y + h - 1, kSa3UiPal.cyanInner, opaqueMask);
+        UiDraw_PutPx(fb, fbW, fbH, x + rx, y + 1, kSa3UiPal.cyanInner, opaqueMask);
+        UiDraw_PutPx(fb, fbW, fbH, x + rx, y + h - 2, kSa3UiPal.cyanOuter, opaqueMask);
     }
     for (int ry = 2; ry < h - 2; ry++) {
-        PutPx(fb, fbW, fbH, x, y + ry, kSa3UiPal.cyanOuter, opaqueMask);
-        PutPx(fb, fbW, fbH, x + 1, y + ry, kSa3UiPal.cyanInner, opaqueMask);
-        PutPx(fb, fbW, fbH, x + w - 2, y + ry, kSa3UiPal.cyanOuter, opaqueMask);
-        PutPx(fb, fbW, fbH, x + w - 1, y + ry, kSa3UiPal.cyanInner, opaqueMask);
+        UiDraw_PutPx(fb, fbW, fbH, x, y + ry, kSa3UiPal.cyanOuter, opaqueMask);
+        UiDraw_PutPx(fb, fbW, fbH, x + 1, y + ry, kSa3UiPal.cyanInner, opaqueMask);
+        UiDraw_PutPx(fb, fbW, fbH, x + w - 2, y + ry, kSa3UiPal.cyanOuter, opaqueMask);
+        UiDraw_PutPx(fb, fbW, fbH, x + w - 1, y + ry, kSa3UiPal.cyanInner, opaqueMask);
     }
-    PutPx(fb, fbW, fbH, x + 1, y + 1, kSa3UiPal.cyanOuter, opaqueMask);
-    PutPx(fb, fbW, fbH, x + w - 2, y + 1, kSa3UiPal.cyanOuter, opaqueMask);
-    PutPx(fb, fbW, fbH, x + 1, y + h - 2, kSa3UiPal.cyanInner, opaqueMask);
-    PutPx(fb, fbW, fbH, x + w - 2, y + h - 2, kSa3UiPal.cyanInner, opaqueMask);
+    UiDraw_PutPx(fb, fbW, fbH, x + 1, y + 1, kSa3UiPal.cyanOuter, opaqueMask);
+    UiDraw_PutPx(fb, fbW, fbH, x + w - 2, y + 1, kSa3UiPal.cyanOuter, opaqueMask);
+    UiDraw_PutPx(fb, fbW, fbH, x + 1, y + h - 2, kSa3UiPal.cyanInner, opaqueMask);
+    UiDraw_PutPx(fb, fbW, fbH, x + w - 2, y + h - 2, kSa3UiPal.cyanInner, opaqueMask);
 }
 
 static void DrawSa3RedDots(u16 *fb, int fbW, int fbH, int x, int y, int count, u16 opaqueMask)
@@ -239,9 +175,9 @@ static void DrawSa3RedDots(u16 *fb, int fbW, int fbH, int x, int y, int count, u
             for (int rx = 0; rx < 5; rx++) {
                 u8 bit = (u8)(1u << (4 - rx));
                 if (kDotRows[ry] & bit) {
-                    PutPx(fb, fbW, fbH, dx + rx, y + ry, kSa3UiPal.redDot, opaqueMask);
+                    UiDraw_PutPx(fb, fbW, fbH, dx + rx, y + ry, kSa3UiPal.redDot, opaqueMask);
                 } else if (kFillRows[ry] & bit) {
-                    PutPx(fb, fbW, fbH, dx + rx, y + ry, kSa3UiPal.white, opaqueMask);
+                    UiDraw_PutPx(fb, fbW, fbH, dx + rx, y + ry, kSa3UiPal.white, opaqueMask);
                 }
             }
         }
@@ -254,9 +190,9 @@ static void DrawSa3Arrow(u16 *fb, int fbW, int fbH, int x, int y, int dir, u16 f
         int half = 3 - ((ry > 3) ? (ry - 3) : (3 - ry));
         for (int s = 0; s <= half; s++) {
             int px = (dir < 0) ? (x + 3 - s) : (x + s);
-            PutPx(fb, fbW, fbH, px, y + ry, (s == half) ? kSa3UiPal.black : fillCol, opaqueMask);
+            UiDraw_PutPx(fb, fbW, fbH, px, y + ry, (s == half) ? kSa3UiPal.black : fillCol, opaqueMask);
         }
-        PutPx(fb, fbW, fbH, (dir < 0) ? (x + 4) : (x - 1), y + ry, kSa3UiPal.black, opaqueMask);
+        UiDraw_PutPx(fb, fbW, fbH, (dir < 0) ? (x + 4) : (x - 1), y + ry, kSa3UiPal.black, opaqueMask);
     }
 }
 
@@ -271,32 +207,32 @@ static void DrawSa3YellowCard(u16 *fb, int fbW, int fbH, int x, int y, int w, in
         u16 rowCol = (ry & 1) ? kSa3UiPal.yellowStripeDark : kSa3UiPal.yellowStripeLight;
         for (int rx = inset; rx < w - inset; rx++) {
             bool isEdge = (ry == 0 || ry == h - 1 || rx == inset || rx == w - inset - 1);
-            PutPx(fb, fbW, fbH, x + rx, y + ry, isEdge ? kSa3UiPal.cardBorderDark : rowCol, opaqueMask);
+            UiDraw_PutPx(fb, fbW, fbH, x + rx, y + ry, isEdge ? kSa3UiPal.cardBorderDark : rowCol, opaqueMask);
         }
     }
 }
 
 static void DrawPauseSelectBanner(u16 *fb, int fbW, int fbH, int y, const char *label)
 {
-    int tw = MeasureSa3Text(label);
+    int tw = UiDraw_MeasureText(label);
     int w = tw + 16;
     int x = (fbW - w) / 2;
     u16 navyFill = RGB16(2, 5, 14);
     DrawSa3SlantedPill(fb, fbW, fbH, x, y, w, 13, navyFill, TRUE, 0x8000u);
-    DrawSa3TextClipped(fb, fbW, fbH, x + 8, y + 1, x + w - 4, label, kSa3UiPal.white, kSa3UiPal.yellowStripeLight, kSa3UiPal.black, TRUE,
+    UiDraw_Text(fb, fbW, fbH, x + 8, y + 1, x + w - 4, label, kSa3UiPal.white, kSa3UiPal.yellowStripeLight, kSa3UiPal.black, TRUE,
                        0x8000u);
 }
 
 static void DrawPillText(u16 *fb, int fbW, int fbH, int x, int y, int maxRightX, const char *str, bool selected, u16 opaqueMask)
 {
     if (selected) {
-        DrawSa3TextClipped(fb, fbW, fbH, x, y, maxRightX, str, kSa3UiPal.activePillTextTop, kSa3UiPal.activePillTextBot, kSa3UiPal.black,
+        UiDraw_Text(fb, fbW, fbH, x, y, maxRightX, str, kSa3UiPal.activePillTextTop, kSa3UiPal.activePillTextBot, kSa3UiPal.black,
                            TRUE, opaqueMask);
     } else {
         /* 2px bold dark-green stroke on unselected green pills matching SA3 button style */
-        DrawSa3TextClipped(fb, fbW, fbH, x, y, maxRightX, str, kSa3UiPal.darkGreenText, kSa3UiPal.darkGreenText, kSa3UiPal.black, FALSE,
+        UiDraw_Text(fb, fbW, fbH, x, y, maxRightX, str, kSa3UiPal.darkGreenText, kSa3UiPal.darkGreenText, kSa3UiPal.black, FALSE,
                            opaqueMask);
-        DrawSa3TextClipped(fb, fbW, fbH, x + 1, y, maxRightX, str, kSa3UiPal.darkGreenText, kSa3UiPal.darkGreenText, kSa3UiPal.black,
+        UiDraw_Text(fb, fbW, fbH, x + 1, y, maxRightX, str, kSa3UiPal.darkGreenText, kSa3UiPal.darkGreenText, kSa3UiPal.black,
                            FALSE, opaqueMask);
     }
 }
@@ -479,7 +415,8 @@ static int GetRowCount(ActiveUiMode mode, TabKind kind)
 {
     switch (kind) {
         case TAB_KIND_DISPLAY:
-            return (mode == UI_MODE_DISPLAY_CONFIG) ? 7 : 8; /* 6 display/FOV settings + Save/Back (+ Return to Title in-game) */
+            /* 6 display/FOV settings + audio smoothing + 5 sound buses + Save/Back (+ Return to Title in-game) */
+            return (mode == UI_MODE_DISPLAY_CONFIG) ? DISPLAY_ROW_SAVE + 1 : DISPLAY_ROW_SAVE + 2;
         case TAB_KIND_KEYBOARD:
             return INPUT_ACT_COUNT + 2; /* 11 actions + Reset Defaults + Save/Back */
         case TAB_KIND_GAMEPAD:
@@ -859,6 +796,33 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                     Settings_Save();
                 break;
             case 6:
+                gUserSettings.audioSmoothing = !gUserSettings.audioSmoothing;
+                m4aSongNumStart(SE_DPAD_SELECT);
+                if (saveImmediately)
+                    Settings_Save();
+                break;
+            case DISPLAY_ROW_BUS_FIRST:
+            case DISPLAY_ROW_BUS_FIRST + 1:
+            case DISPLAY_ROW_BUS_FIRST + 2:
+            case DISPLAY_ROW_BUS_FIRST + 3:
+            case DISPLAY_ROW_BUS_FIRST + 4: {
+                /* left / right: volume in steps of 10%; confirm: mute on / off */
+                int bus = kDisplayRowBus[cursor - DISPLAY_ROW_BUS_FIRST];
+                if (dir != 0) {
+                    int step = (int)(ModAudio_BusVolume(bus) * 10.0f + 0.5f) + dir;
+                    ModAudio_SetBusVolume(bus, (float)((step < 0) ? 0 : (step > 10) ? 10 : step) / 10.0f);
+                    ModAudio_SetBusMuted(bus, FALSE);
+                } else if (isConfirm) {
+                    ModAudio_SetBusMuted(bus, !ModAudio_BusMuted(bus));
+                } else {
+                    break;
+                }
+                m4aSongNumStart(SE_DPAD_SELECT);
+                if (saveImmediately)
+                    Settings_Save();
+                break;
+            }
+            case DISPLAY_ROW_SAVE:
                 if (isConfirm) {
                     if (isEmbeddedInOptions) {
                         Settings_Save();
@@ -869,7 +833,7 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                     }
                 }
                 break;
-            case 7:
+            case DISPLAY_ROW_SAVE + 1:
                 if (isConfirm && !isEmbeddedInOptions) {
                     m4aSongNumStart(SE_SELECT);
                     Settings_Save();
@@ -971,10 +935,14 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
         if (count > 0 && cursor < count) {
             if (isConfirm || dir != 0) {
                 const ModInfo *m = ModLoader_GetMod(cursor);
-                if (m != NULL) {
+                if (m != NULL && m->missing) {
+                    SetToast("FILE MISSING: GONE ON RESET");
+                } else if (m != NULL) {
+                    /* only recorded here; the mods in force change on Reset Game */
                     m4aSongNumStart(SE_DPAD_SELECT);
                     ModLoader_SetModEnabled(cursor, !m->enabled);
                     ModLoader_SaveOrder();
+                    SetToast("APPLIES ON RESET GAME");
                 }
             }
         } else if (cursor == btnStart && isConfirm) {
@@ -992,11 +960,11 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
             }
         } else if (cursor == btnStart + 1 && isConfirm) {
             m4aSongNumStart(SE_SELECT);
+            /* the mods are applied by the reset itself, once nothing of the game is running */
             ModLoader_SaveOrder();
             Settings_Save();
-            ModLoader_Reload();
             OverlayMenu_Init();
-            Platform_RequestSoftReset();
+            Platform_RequestSoftResetApplyingMods();
         } else if (cursor == btnStart + 2 && isConfirm) {
             RequestExitForMode(mode);
         }
@@ -1083,7 +1051,7 @@ static void ComputeTabStripRects(const Sa3UiLayout *l, ActiveUiMode mode, int ou
     int gap = (mode == UI_MODE_BTN_CONFIG) ? 3 : 4;
     int totalW = 0;
     for (int i = 0; i < count; i++) {
-        outW[i] = MeasureSa3Text(names[i]) + padX;
+        outW[i] = UiDraw_MeasureText(names[i]) + padX;
         totalW += outW[i];
         if (i + 1 < count)
             totalW += gap;
@@ -1116,7 +1084,7 @@ static void RenderSa3UiView(u16 *fb, int fbW, int fbH, ActiveUiMode mode)
         bool active = (t == curTab);
         DrawSa3SlantedPill(fb, fbW, fbH, tx[t], l.tabY, tw[t], 12, active ? kSa3UiPal.activePillFill : kSa3UiPal.greenPillFill, active,
                            l.opaqueMask);
-        int textW = MeasureSa3Text(tabNames[t]);
+        int textW = UiDraw_MeasureText(tabNames[t]);
         int textX = tx[t] + (tw[t] - textW) / 2 + 1;
         DrawPillText(fb, fbW, fbH, textX, l.tabY, tx[t] + tw[t] - 1, tabNames[t], active, l.opaqueMask);
     }
@@ -1149,11 +1117,11 @@ static void RenderSa3UiView(u16 *fb, int fbW, int fbH, ActiveUiMode mode)
 
     int start = (cursor >= l.visibleRows) ? (cursor - l.visibleRows + 1) : 0;
     if (start > 0) {
-        DrawSa3TextClipped(fb, fbW, fbH, l.cardX + l.cardW - 10, l.listY - 2, l.cardX + l.cardW - 2, "^", kSa3UiPal.white, kSa3UiPal.goldBar,
+        UiDraw_Text(fb, fbW, fbH, l.cardX + l.cardW - 10, l.listY - 2, l.cardX + l.cardW - 2, "^", kSa3UiPal.white, kSa3UiPal.goldBar,
                            kSa3UiPal.black, TRUE, l.opaqueMask);
     }
     if (start + l.visibleRows < totalRows) {
-        DrawSa3TextClipped(fb, fbW, fbH, l.cardX + l.cardW - 10, l.listY + l.visibleRows * l.step - 10, l.cardX + l.cardW - 2, "v",
+        UiDraw_Text(fb, fbW, fbH, l.cardX + l.cardW - 10, l.listY + l.visibleRows * l.step - 10, l.cardX + l.cardW - 2, "v",
                            kSa3UiPal.white, kSa3UiPal.goldBar, kSa3UiPal.black, TRUE, l.opaqueMask);
     }
 
@@ -1174,8 +1142,10 @@ static void RenderSa3UiView(u16 *fb, int fbW, int fbH, ActiveUiMode mode)
         bool isInfoOnly = FALSE;
 
         if (kind == TAB_KIND_DISPLAY) {
-            static const char *const kDispLabels[6] = { "ASPECT RATIO", "FIELD OF VIEW", "HUD SCALE", "PILLARBOX", "VSYNC", "FULLSCREEN" };
-            if (i < 6) {
+            static const char *const kDispLabels[DISPLAY_ROW_SAVE] = { "ASPECT RATIO", "FIELD OF VIEW",   "HUD SCALE",    "PILLARBOX",
+                                                                      "VSYNC",        "FULLSCREEN",      "AUDIO SMOOTHING", "MASTER VOLUME",
+                                                                      "MUSIC VOLUME", "SFX VOLUME",      "VOICE VOLUME", "JINGLE VOLUME" };
+            if (i < DISPLAY_ROW_SAVE) {
                 leftLabel = kDispLabels[i];
                 hasArrows = TRUE;
                 switch (i) {
@@ -1197,8 +1167,20 @@ static void RenderSa3UiView(u16 *fb, int fbW, int fbH, ActiveUiMode mode)
                     case 5:
                         snprintf(rightVal, sizeof(rightVal), "%s", gUserSettings.fullscreen ? "ON" : "OFF");
                         break;
+                    case 6:
+                        snprintf(rightVal, sizeof(rightVal), "%s", gUserSettings.audioSmoothing ? "ON" : "OFF");
+                        break;
+                    default: {
+                        int bus = kDisplayRowBus[i - DISPLAY_ROW_BUS_FIRST];
+                        if (ModAudio_BusMuted(bus)) {
+                            snprintf(rightVal, sizeof(rightVal), "MUTED");
+                        } else {
+                            snprintf(rightVal, sizeof(rightVal), "%d%%", (int)(ModAudio_BusVolume(bus) * 100.0f + 0.5f));
+                        }
+                        break;
+                    }
                 }
-            } else if (i == 6) {
+            } else if (i == DISPLAY_ROW_SAVE) {
                 isFullActionBtn = TRUE;
                 leftLabel = isEmbeddedInOptions ? "BACK TO OPTIONS" : "SAVE SETTINGS";
             } else {
@@ -1260,13 +1242,13 @@ static void RenderSa3UiView(u16 *fb, int fbW, int fbH, ActiveUiMode mode)
             } else if (count > 0 && i < count) {
                 const ModInfo *m = ModLoader_GetMod(i);
                 leftLabel = (m != NULL) ? m->name : "MOD";
-                snprintf(rightVal, sizeof(rightVal), "%s", (m != NULL && m->enabled) ? "ON" : "OFF");
+                snprintf(rightVal, sizeof(rightVal), "%s", (m != NULL && m->missing) ? "GONE" : ((m != NULL && m->enabled) ? "ON" : "OFF"));
             } else if (i == btnStart) {
                 isFullActionBtn = TRUE;
                 leftLabel = "OPEN MOD FOLDER";
             } else if (i == btnStart + 1) {
                 isFullActionBtn = TRUE;
-                leftLabel = "RESET GAME";
+                leftLabel = "RESET GAME TO APPLY";
             } else {
                 isFullActionBtn = TRUE;
                 leftLabel = "BACK TO OPTIONS";
@@ -1283,7 +1265,7 @@ static void RenderSa3UiView(u16 *fb, int fbW, int fbH, ActiveUiMode mode)
                                l.opaqueMask);
             char fitted[48];
             FormatFittingUpper(leftLabel, btnW - 8, fitted, sizeof(fitted));
-            int tw = MeasureSa3Text(fitted);
+            int tw = UiDraw_MeasureText(fitted);
             DrawPillText(fb, fbW, fbH, btnX + (btnW - tw) / 2 + 1, ry, btnX + btnW - 2, fitted, sel, l.opaqueMask);
         } else {
             int pillW = (kind == TAB_KIND_MODS) ? 42
@@ -1304,7 +1286,7 @@ static void RenderSa3UiView(u16 *fb, int fbW, int fbH, ActiveUiMode mode)
             const char *dispVal = listening ? "PRESS..." : rightVal;
             char upVal[40];
             FormatFittingUpper(dispVal, pillW - 6, upVal, sizeof(upVal));
-            int vw = MeasureSa3Text(upVal);
+            int vw = UiDraw_MeasureText(upVal);
             DrawPillText(fb, fbW, fbH, pillX + (pillW - vw) / 2 + 1, ry, pillX + pillW - 1, upVal, sel, l.opaqueMask);
 
             if (sel && hasArrows) {
@@ -1515,13 +1497,13 @@ bool32 OverlayMenu_HandleKeyDown(SDL_Keycode key, bool32 isRepeat, SDL_Window *w
             break;
         case SDLK_a:
         case SDLK_LEFT:
-            if (!isRepeat || (kind == TAB_KIND_DISPLAY && *cursorPtr == 1) || (kind == TAB_KIND_GAMEPAD && *cursorPtr == 1)) {
+            if (!isRepeat || (kind == TAB_KIND_DISPLAY && (*cursorPtr == 1 || (*cursorPtr >= DISPLAY_ROW_BUS_FIRST && *cursorPtr < DISPLAY_ROW_SAVE))) || (kind == TAB_KIND_GAMEPAD && *cursorPtr == 1)) {
                 ActivateRow(mode, -1, FALSE, window, renderer, fullScreenFlags);
             }
             break;
         case SDLK_d:
         case SDLK_RIGHT:
-            if (!isRepeat || (kind == TAB_KIND_DISPLAY && *cursorPtr == 1) || (kind == TAB_KIND_GAMEPAD && *cursorPtr == 1)) {
+            if (!isRepeat || (kind == TAB_KIND_DISPLAY && (*cursorPtr == 1 || (*cursorPtr >= DISPLAY_ROW_BUS_FIRST && *cursorPtr < DISPLAY_ROW_SAVE))) || (kind == TAB_KIND_GAMEPAD && *cursorPtr == 1)) {
                 ActivateRow(mode, +1, FALSE, window, renderer, fullScreenFlags);
             }
             break;
@@ -1534,14 +1516,18 @@ bool32 OverlayMenu_HandleKeyDown(SDL_Keycode key, bool32 isRepeat, SDL_Window *w
             break;
         case SDLK_LEFTBRACKET:
             if (kind == TAB_KIND_MODS && *cursorPtr > 0 && *cursorPtr < ModLoader_GetModCount()) {
-                if (ModLoader_MoveMod(*cursorPtr, -1))
+                if (ModLoader_MoveMod(*cursorPtr, -1)) {
                     (*cursorPtr)--;
+                    SetToast("APPLIES ON RESET GAME");
+                }
             }
             break;
         case SDLK_RIGHTBRACKET:
             if (kind == TAB_KIND_MODS && *cursorPtr + 1 < ModLoader_GetModCount()) {
-                if (ModLoader_MoveMod(*cursorPtr, +1))
+                if (ModLoader_MoveMod(*cursorPtr, +1)) {
                     (*cursorPtr)++;
+                    SetToast("APPLIES ON RESET GAME");
+                }
             }
             break;
         case SDLK_k:
@@ -1742,12 +1728,16 @@ void OverlayMenu_PollGamepad(SDL_Window *window, SDL_Renderer *renderer, u32 *fu
         SetTabForMode(mode, GetCurrentTabIndex(mode) + 1);
     if (kind == TAB_KIND_MODS && *cursorPtr < ModLoader_GetModCount()) {
         if ((pressed & MENU_NAV_REORDER_UP) && *cursorPtr > 0) {
-            if (ModLoader_MoveMod(*cursorPtr, -1))
+            if (ModLoader_MoveMod(*cursorPtr, -1)) {
                 (*cursorPtr)--;
+                SetToast("APPLIES ON RESET GAME");
+            }
         }
         if ((pressed & MENU_NAV_REORDER_DOWN) && *cursorPtr + 1 < ModLoader_GetModCount()) {
-            if (ModLoader_MoveMod(*cursorPtr, +1))
+            if (ModLoader_MoveMod(*cursorPtr, +1)) {
                 (*cursorPtr)++;
+                SetToast("APPLIES ON RESET GAME");
+            }
         }
     }
 }

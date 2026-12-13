@@ -87,11 +87,7 @@ void Task_BlueRedButton(void)
 {
     struct Task *cheeseTask = gStageData.taskCheese;
     MapEntity *me;
-#ifdef BUG_FIX
     Cheese *cheese = (cheeseTask) ? TASK_DATA(cheeseTask) : NULL;
-#else
-    Cheese *cheese = TASK_DATA(cheeseTask);
-#endif // BUG_FIX
     BlueRedButton *button = TASK_DATA(gCurTask);
     Sprite *s = &button->s;
     Player *p;
@@ -103,9 +99,7 @@ void Task_BlueRedButton(void)
     worldY = TO_WORLD_POS(me->y, button->base.regionY);
 
     if ((s->variant == 3) || (s->variant == 7) || (s->variant == 15) || (s->variant == 19)) {
-#ifdef BUG_FIX
         if (cheese)
-#endif
         {
             if (cheese->moveState & 0x4) {
                 sub_8004DD8(Q(worldX), Q(worldY));
@@ -160,9 +154,7 @@ void Task_BlueRedButton(void)
                 p->qSpeedAirY = 0;
             }
         } else {
-#ifdef BUG_FIX
             if (cheese)
-#endif
             {
                 Player *p2 = cheese->player;
 

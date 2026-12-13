@@ -3,10 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
-#if PLATFORM_SDL
 #include <SDL.h>
-#endif
 
 #include "global.h"
 #include "platform/shared/platform_paths.h"
@@ -63,7 +62,6 @@ void Platform_GetPrefDir(char *outBuf, size_t outSize, bool32 portable)
         return;
     }
 
-#if PLATFORM_SDL
     {
         char *pref = SDL_GetPrefPath("sa3mac", "SonicAdvance3");
         if (pref != NULL) {
@@ -72,15 +70,10 @@ void Platform_GetPrefDir(char *outBuf, size_t outSize, bool32 portable)
             return;
         }
     }
-#endif
 
     home = getenv("HOME");
     if (home != NULL && home[0] != '\0') {
-#ifdef __APPLE__
         snprintf(outBuf, outSize, "%s/Library/Application Support/sa3mac/SonicAdvance3/", home);
-#else
-        snprintf(outBuf, outSize, "%s/.local/share/sa3mac/SonicAdvance3/", home);
-#endif
         Platform_EnsureDir(outBuf);
         return;
     }
@@ -103,5 +96,48 @@ void Platform_BuildPrefFilePath(char *outBuf, size_t outSize, const char *filena
         snprintf(outBuf, outSize, "%s%s", dir, filename);
     } else {
         snprintf(outBuf, outSize, "%s/%s", dir, filename);
+    }
+}
+
+bool32 Platform_IsRealDir(const char *path)
+{
+    struct stat st;
+    if (path == NULL) {
+        return FALSE;
+    }
+    /* Do not follow symlinks: a link to a directory is reported as "not a directory". */
+    if (lstat(path, &st) != 0) {
+        return FALSE;
+    }
+    return S_ISDIR(st.st_mode) ? TRUE : FALSE;
+}
+
+bool32 Platform_RemoveEmptyDir(const char *path) { return (path != NULL && rmdir(path) == 0) ? TRUE : FALSE; }
+
+bool32 Platform_OpenFolder(const char *dirPath)
+{
+    if (dirPath == NULL || dirPath[0] == '\0') {
+        return FALSE;
+    }
+    {
+        /* SDL hands the file:// URL to the OS file manager (Finder / Explorer / xdg-open). */
+        char absPath[1024];
+        char url[3200];
+        size_t o = 0;
+        const char *src = dirPath;
+        if (dirPath[0] != '/' && realpath(dirPath, absPath) != NULL) {
+            src = absPath;
+        }
+        o = (size_t)snprintf(url, sizeof(url), "file://");
+        for (const unsigned char *p = (const unsigned char *)src; *p != '\0' && o + 4 < sizeof(url); p++) {
+            if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '/' || *p == '-' || *p == '_'
+                || *p == '.' || *p == '~') {
+                url[o++] = (char)*p;
+            } else {
+                o += (size_t)snprintf(url + o, sizeof(url) - o, "%%%02X", (unsigned)*p);
+            }
+        }
+        url[o] = '\0';
+        return (SDL_OpenURL(url) == 0) ? TRUE : FALSE;
     }
 }

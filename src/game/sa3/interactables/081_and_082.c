@@ -82,12 +82,7 @@ void Task_IA081_082(void)
                                 if (p->qWorldX > qRight) {
                                     p->qUnk70 = qRight;
                                     p->qUnk74 = qBottom;
-#ifndef NON_MATCHING
-                                    asm("mov r3, #1");
-                                    goto lbl;
-#else
                                     r3 = TRUE;
-#endif
                                 }
                             } else {
                                 // _0803D956

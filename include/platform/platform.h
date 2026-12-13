@@ -22,5 +22,8 @@ extern void Platform_LZDecompressUnsafe(unsigned char *src, unsigned char *dest)
 extern void Platform_RLDecompressUnsafe(unsigned char *src, unsigned char *dest);
 
 extern void Platform_QueueAudio(const void *data, u32 numBytes);
+// Headless audio dump: receives every mixed frame (interleaved stereo floats), silent ones included.
+extern void Platform_CaptureAudio(const float *samples, u32 count);
+extern void Platform_SetAudioCapture(float *buffer, u32 capacity, u32 *count);
 
 #endif // GUARD_SA2_PLATFORM_H

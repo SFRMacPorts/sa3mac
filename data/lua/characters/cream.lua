@@ -1,0 +1,78 @@
+-- Built-in vanilla character definition: Cream.
+-- Loaded into slot 1 via the exact same sa3.characters.register() API as mods.
+
+sa3.characters.register("cream", {
+    name = "CREAM",
+    anim_base = 163,
+    unlocked = false,
+    select_group = 1,
+    select_order = 1,
+    hide_limbs = false,
+
+    physics = {
+        max_speed = 7.5,
+        boost_speed = 10.0,
+        top_speed_margin = 2.0,
+        ring_accel = { 8 / 256, 12 / 256, 14 / 256, 16 / 256, 18 / 256 },
+        accel = 12 / 256,
+        decel = 0.25,
+        jump_force = 4.875,
+        gravity = 0.1640625,
+        underwater_gravity = 0.046875,
+        underwater_jump_force = 2.625,
+        slope_factor = 3 / 32,
+        knockback = { 1.75, 3.5 },
+        death_impulse = 4.875,
+        underwater_death_impulse = 2.625,
+        spindash_initial = 2.0,
+        spindash_tap_boost = 2.0,
+        spindash_max = 8.0,
+        roll_friction = 8 / 256,
+        spindash_release = { 6.0, 6.375, 6.75, 7.125, 7.5, 7.875, 8.25, 8.625, 9.0 },
+    },
+
+    voices = {
+        hurt = 0x27A,
+        death = 0x27A,
+        trick = 0x279,
+        victory = 0x27B,
+        victory_gold = 0x27B,
+    },
+
+    abilities = {
+        can_fly = true,
+        has_attack_companion = true,
+        can_air_trick = true,
+        jump_air_allow_underwater = false,
+        jump_air_cancels_tag_charge = true,
+        fly_sound = 0xE3,
+        partner_fly_launch_anim0 = 0xC6,
+        attack_ground_variants = { "cream.cheese_attack", "cream.cheese_attack_alt", "cream.cheese_attack_variant_c", "shared.tag_attack" },
+        attack_air_down = "cream.trick_down",
+        attack_air_variants = { "", "cream.cheese_attack_air", "cream.cheese_attack_air_alt", "cream.cheese_attack_air_variant_c" },
+        jump_air_variants = { "", "cream.umbrella_glide", "cream.fly", "cream.fly" },
+        trick_up = "cream.trick_up",
+        trick_down = "cream.trick_down",
+        trick_neutral = "cream.trick_forward",
+        trick_up_followup_anim0 = 197,
+        trick_down_followup_anim0 = 187,
+        trick_down_followup_sound = 0xE6, -- SE_AIR_TRICK_SA2
+        land_reset_anims = { 0xC1, 0xC2, 0xC3, 0xC4 },
+        tag_start_anim0 = 184,
+        tag_effect = { 0x562, 0 },
+        tag_carry_start_anim0 = 0xC8,
+        tag_carry_hold_anim0 = 0xC9,
+        tag_carry_hold_anim2 = 0x102,
+        partner_carry_anim0 = { 0xC8, 0xC9 },
+        partner_carry_anim2 = { 0x101, 0x102 },
+    },
+
+    ui = {
+        life_icon_variant = 4,
+        intro_name_variant = 3,
+        itembox_icon = { 1315, 1 },
+        omochao_anim = 0x3D3,
+        water_palettes = { 0x54F, 0x550, 0x551, 0x552 },
+        water_special_palette = 0x012A,
+    },
+})

@@ -11,6 +11,7 @@
 #include "constants/animations.h"
 #include "constants/anim_sizes.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_events.h"
 
 typedef struct {
     SpriteBase base;
@@ -79,6 +80,7 @@ void Task_Checkpoint(void)
 
                     gStageData.respawnX = worldX - 16;
                     gStageData.respawnY = worldY - 12;
+                    ModEvent_Checkpoint(p, worldX, worldY);
 
                     if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) {
                         if (p->charFlags.someIndex == 1) {

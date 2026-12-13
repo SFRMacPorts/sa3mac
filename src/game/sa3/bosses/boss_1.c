@@ -17,6 +17,7 @@
 #include "constants/animations.h"
 #include "constants/move_states.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_events.h"
 
 #define GEMERL_TURN_MIN_X 1696
 #define GEMERL_TURN_MAX_X 1760
@@ -485,16 +486,8 @@ void UpdateGroundPlate(EggHammerTankIII *boss)
     } else if (worldX >= GEMERL_TURN_MAX_X) {
         gemerlTurnIndex = ARRAY_COUNT(gUnknown_080D575C) - 1;
     } else {
-#ifndef NON_MATCHING
-        register s32 dx asm("r0") = worldX - GEMERL_TURN_MIN_X;
-        if (dx < 0) {
-            dx += 7;
-        }
-        gemerlTurnIndex = (u8)(dx >> 3);
-#else
         s32 dx = (worldX - GEMERL_TURN_MIN_X) / 8;
         gemerlTurnIndex = (u8)dx;
-#endif
     }
 
     s->anim = gUnknown_080D575C[gemerlTurnIndex][0];
@@ -1248,6 +1241,7 @@ void sub_806A5DC(EggHammerTankIII *boss)
 
     if ((boss->lives != 0) && (boss->unkD == 0)) {
         boss->lives--;
+        ModEvent_BossHit(boss->lives);
         if (gStageData.difficulty == DIFFICULTY_NORMAL) {
             if (boss->lives == 4) {
                 sub_80299D4(MUS_VS__BOSS_PINCH);
@@ -1283,12 +1277,8 @@ void sub_806A69C(u8 *arg0)
     EggHammerTankIII *boss = TASK_DATA(gStageData.taskBoss);
     u16 temp_r1 = arg0[2] & 0x7F;
     u16 lives = (arg0[3] | (arg0[4] << 8));
-#ifdef BUG_FIX
     // Prevent potential uninitted pointer deref.
     Sprite *s = NULL;
-#else
-    Sprite *s;
-#endif
 
     switch (temp_r1) {
         case 1: {

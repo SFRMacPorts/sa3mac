@@ -490,14 +490,7 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
                 s32 unk9 = *(vu8 *)&strc->unk9;
                 switch (unk9) {
                     case 2: {
-#ifndef NON_MATCHING
-                        // TODO: Fake-match
-                        register u32 c asm("r0") = var_r8;
-                        asm("" : "+r"(c));
-                        if (c == 0) {
-#else
                         if (var_r8 == 0) {
-#endif
                             sp0 = gUnknown_080D943E[0];
                             var_sl = gUnknown_080D9404[0];
                         } else {
@@ -510,14 +503,7 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
                     } break;
 
                     case 3: {
-#ifndef NON_MATCHING
-                        // TODO: Fake-match
-                        register u32 c asm("r1") = var_r8;
-                        asm("" : "+r"(c));
-                        if (c == 0) {
-#else
                         if (var_r8 == 0) {
-#endif
                             sp0 = gUnknown_080D943E[1];
                             var_sl = gUnknown_080D9404[4];
                         } else {
@@ -529,14 +515,7 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
                     } break;
 
                     case 4: {
-#ifndef NON_MATCHING
-                        // TODO: Fake-match
-                        register u32 c asm("r2") = var_r8;
-                        asm("" : "+r"(c));
-                        if (c == 0) {
-#else
                         if (var_r8 == 0) {
-#endif
                             sp0 = gUnknown_080D943E[2];
                             var_sl = gUnknown_080D9404[2];
                         } else {
@@ -548,14 +527,7 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
                     } break;
 
                     case 5: {
-#ifndef NON_MATCHING
-                        // TODO: Fake-match
-                        register u32 c asm("r0") = var_r8;
-                        asm("" : "+r"(c));
-                        if (c == 1) {
-#else
                         if (var_r8 == 1) {
-#endif
                             sp0 = (u32)gUnknown_080D9444[0];
                             sp4 = (u32)gUnknown_080D9444[2];
                             var_sl = gUnknown_080D9404[7];
@@ -576,18 +548,8 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
         }
     } else if (*strc->unk4 == 0x19 || *strc->unk4 == 0x1A || *strc->unk4 == 0x1B) {
     block_41:
-#ifndef NON_MATCHING
-        // TODO: Fake-match
-        {
-            register u32 z asm("r0") = 0;
-            asm("" : "+r"(z));
-            strc->unk9 = z;
-            sp8 = z;
-        }
-#else
         strc->unk9 = 0;
         sp8 = 0;
-#endif
         {
             u32 unk4 = *strc->unk4;
             if (unk4 == 0x1B) {
@@ -597,14 +559,7 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
         goto block_46;
     } else {
         if (*strc->unk4 == 0x1C) {
-#ifndef NON_MATCHING
-            // TODO: Fake-match
-            register u32 z asm("r1") = 0;
-            asm("" : "+r"(z));
-            sp8 = z;
-#else
             sp8 = 0;
-#endif
             strc->unk9 = 1;
         }
 
@@ -1224,12 +1179,8 @@ void Task_60_809CB30(void)
     s16 playerIndex = gStageData.playerIndex;
     Code_2_0__60 *strc = TASK_DATA(gCurTask);
 
-#ifdef BUG_FIX
     // TODO: Should this be initted to 0 ?
     s16 var_r6 = -1;
-#else
-    s16 var_r6;
-#endif
 
     sub_809E384(strc);
 
@@ -2739,11 +2690,7 @@ void sub_809E85C(u8 arg0)
 // TODO: asm-fakematch
 void sub_809E978(Code_2_2 *strc)
 {
-#ifndef NON_MATCHING
-    register Sprite *s asm("r0");
-#else
     Sprite *s;
-#endif
     s32 temp_r2;
     s32 temp_r5_2;
     u32 temp_r5;
@@ -3439,9 +3386,6 @@ void Task_809F638(void)
 
 void Task_809F6D0(void)
 {
-#ifndef NON_MATCHING
-    u8 unused[0x20];
-#endif
     Code_2_2 *strc = TASK_DATA(gCurTask);
 
     TasksDestroyAll();

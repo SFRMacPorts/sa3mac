@@ -176,11 +176,7 @@ void sub_8038F28(Sprite *s)
             s->variant = 0;
         } break;
         case ZONE_5: {
-#ifdef BUG_FIX
             s->tiles = ALLOC_TILES(ANIM_PLATFORM_CRUMBLING_5);
-#else
-            s->tiles = VramMalloc(ANIM_PLATFORM_CRUMBLING_5);
-#endif
             s->anim = ANIM_PLATFORM_CRUMBLING_5;
             s->variant = 0;
         } break;

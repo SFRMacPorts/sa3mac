@@ -7,6 +7,7 @@
 #include "code_0_1.h"
 #include "constants/songs.h"
 #include "constants/tilemaps.h"
+#include "platform/shared/mod_events.h"
 
 typedef struct {
     u8 chars[5][2];
@@ -233,13 +234,6 @@ void sub_8094924(TimeRecordScreen *trs)
     u8 mins;
     u16 digitSecs;
     u8 rank;
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    // These unused locals only bump the pseudo-register number of 'act', which
-    // changes the order in which loop.c creates the hoisted (act << 2) / (act + 1)
-    // invariants and therefore which stack slots they get spilled to.
-    u8 unused0, unused1, unused2;
-#endif
     u8 act;
 
     for (zone = 0; zone < ARRAY_COUNT(LOADED_SAVE->timeRecords.table); zone++) {
@@ -379,11 +373,6 @@ void sub_8094A98(TimeRecordScreen *trs)
         s->frameFlags = 0;
         UpdateSpriteAnimation(s);
     }
-
-#ifndef NON_MATCHING
-    // NOTE(Jace): No idea why it is needed here to match... but it is needed (for now?).
-    s = &trs->sprA4[2];
-#endif
 
     for (i = 1; i < ARRAY_COUNT(trs->spr194); i++) {
         s = &trs->spr194[i];
@@ -599,11 +588,7 @@ void sub_809514C(void)
 void sub_80951B0(void)
 {
     TimeRecordScreen *trs = TASK_DATA(gCurTask);
-#ifndef NON_MATCHING
-    register u32 temp_r1 asm("r1");
-#else
     u32 temp_r1;
-#endif
 
     trs->unk4 = 0x20;
     trs->unk24 = 1;
@@ -1375,6 +1360,7 @@ void sub_80960B8(TimeRecordScreen *trs)
 
 void CreateTimeRecordScreen(u8 arg0)
 {
+    ModEvent_Screen("time_records");
     TimeRecordScreen *trs;
 
     gDispCnt = DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP;
@@ -1429,11 +1415,7 @@ void sub_80962B4(void)
 
 void Task_809630C(void)
 {
-#ifndef BUG_FIX
-    s32 undeclared;
-#else
     s32 undeclared = 0;
-#endif
     TimeRecordScreen *trs = TASK_DATA(gCurTask);
 
     if (((s32)trs->unk30 > 0x7BFF) && (trs->unk28 != 0)) {

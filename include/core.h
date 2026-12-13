@@ -21,21 +21,8 @@
 #define VRAM_TILE_SLOTS_PER_SEGMENT (VRAM_HEAP_SEGMENT_SIZE / VRAM_HEAP_TILE_SIZE)
 
 // TODO: Find out where these numbers come from
-#if (ENGINE == ENGINE_1)
-#define VRAM_TILE_SEGMENTS   156
-#define VRAM_HEAP_TILE_COUNT 112
-#elif (ENGINE == ENGINE_2)
-#if COLLECT_RINGS_ROM
-#define VRAM_TILE_SEGMENTS   128
-#define VRAM_HEAP_TILE_COUNT 0
-#else // !COLLECT_RINGS_ROM
-#define VRAM_TILE_SEGMENTS   140
-#define VRAM_HEAP_TILE_COUNT 48
-#endif
-#elif (ENGINE == ENGINE_3)
 #define VRAM_TILE_SEGMENTS   188
 #define VRAM_HEAP_TILE_COUNT 240
-#endif
 
 struct MultiSioData_0_0 {
     // id
@@ -208,11 +195,7 @@ union MultiSioData {
 // TODO: Have we defined this somewhere else already?
 #define MAP_LAYER_COUNT 2
 
-#if (GAME == GAME_SA1)
-typedef u16 collPxDim_t;
-#else
 typedef u32 collPxDim_t;
-#endif
 
 // Thanks @MainMemory_ for figuring out how collision is stored!
 typedef struct {
@@ -259,9 +242,7 @@ typedef struct {
     /* 0x0C */ const u16 *const palettes;
     /* 0x10 */ const u8 *const tiles_4bpp;
     /* 0x14 */ const u8 *const tiles_8bpp;
-#if (GAME == GAME_SA3)
     /* 0x18 */ const u32 *const unk18;
-#endif
 } SpriteTables;
 
 // No idea why this exists when there is a
@@ -335,11 +316,7 @@ extern u8 gNumHBlankIntrs;
 
 extern void *gVramHeapStartAddr;
 extern u16 gVramHeapMaxTileSlots;
-#if PORTABLE
 extern u16 gVramHeapState[OBJ_VRAM_EXT_TILES / VRAM_TILE_SLOTS_PER_SEGMENT];
-#else
-extern u16 gVramHeapState[256];
-#endif
 
 extern bool8 gExecSoundMain;
 
@@ -375,11 +352,7 @@ extern OamData gOamMallocBuffer[OAM_ENTRY_COUNT];
 extern OamData gOamBuffer[OAM_ENTRY_COUNT];
 
 // NOTE(Jace): This could be u16[2][DISPLAY_HEIGHT][2] (or unsigned Vec2_16?)
-#if PORTABLE
 extern int_vcount gBgOffsetsBuffer[2][MAX_DISPLAY_HEIGHT][4];
-#else
-extern int_vcount gBgOffsetsBuffer[2][DISPLAY_HEIGHT][4];
-#endif
 extern Background *gBackgroundsCopyQueue[16];
 
 // This is used to buffer the xy-shift for each background scanline
@@ -400,18 +373,14 @@ extern u8 gBgSprites_Unknown2[4][4];
 extern u8 gBgSprites_Unknown1[16];
 
 #define LOG_GRAPHICS_QUEUE !TRUE
-#if (!PLATFORM_GBA && LOG_GRAPHICS_QUEUE)
+#if LOG_GRAPHICS_QUEUE
 #define GFX_QUEUE_LOG_ADD(gfx)                                                                                                             \
     printf("GFX %d: src 0x%p, dst 0x%p, size 0x%04X\n", gVramGraphicsCopyQueueIndex, (gfx)->src,                                           \
            (void *)((intptr_t)(gfx)->dest - (intptr_t)VRAM), (gfx)->size);
 #else
 #define GFX_QUEUE_LOG_ADD(gfx)
 #endif
-#if ((ENGINE == ENGINE_1) || (ENGINE == ENGINE_2))
-extern struct GraphicsData *gVramGraphicsCopyQueue[32];
-#else
 extern struct GraphicsData gVramGraphicsCopyQueue[32];
-#endif
 extern u8 gVramGraphicsCopyQueueIndex;
 // Because the graphics in the queue only get copied if
 // (gVramGraphicsCopyCursor != gVramGraphicsCopyQueueIndex),
@@ -420,37 +389,11 @@ extern u8 gVramGraphicsCopyQueueIndex;
 
 #define INC_GRAPHICS_QUEUE_CURSOR(cursor) cursor = (cursor + 1) % ARRAY_COUNT(gVramGraphicsCopyQueue);
 
-#if (ENGINE <= ENGINE_2)
-#if PORTABLE
-// On the GBA we use a fixed heap to allocate memory
-// but on other OS's we malloc and free memory which
-// the graphics queue may be referring to. Instead we
-// make a separate copy of the graphics queue with the
-// pointers we need to copy so that a race condition
-// happens where sprite has been freed but the copy
-// has not happened we don't get invalid memory access
-extern GraphicsData gVramGraphicsCopyQueueBuffer[32];
-#define ADD_TO_GRAPHICS_QUEUE(gfx)                                                                                                         \
-    memcpy(&gVramGraphicsCopyQueueBuffer[gVramGraphicsCopyQueueIndex], gfx, sizeof(GraphicsData));                                         \
-    gVramGraphicsCopyQueue[gVramGraphicsCopyQueueIndex] = &gVramGraphicsCopyQueueBuffer[gVramGraphicsCopyQueueIndex];                      \
-    /* Log has to happen before gVramGraphicsCopyQueueIndex increment */                                                                   \
-    GFX_QUEUE_LOG_ADD(gfx)                                                                                                                 \
-    INC_GRAPHICS_QUEUE_CURSOR(gVramGraphicsCopyQueueIndex);
-#else
-#define ADD_TO_GRAPHICS_QUEUE(gfx)                                                                                                         \
-    gVramGraphicsCopyQueue[gVramGraphicsCopyQueueIndex] = gfx;                                                                             \
-    /* Log has to happen before gVramGraphicsCopyQueueIndex increment */                                                                   \
-    GFX_QUEUE_LOG_ADD(gfx)                                                                                                                 \
-    INC_GRAPHICS_QUEUE_CURSOR(gVramGraphicsCopyQueueIndex);
-#endif
-#else // (ENGINE == ENGINE_3)
 #define ADD_TO_GRAPHICS_QUEUE(_src, _dest, _size)                                                                                          \
     gVramGraphicsCopyQueue[gVramGraphicsCopyQueueIndex].src = _src;                                                                        \
     gVramGraphicsCopyQueue[gVramGraphicsCopyQueueIndex].dest = _dest;                                                                      \
     gVramGraphicsCopyQueue[gVramGraphicsCopyQueueIndex].size = _size;                                                                      \
     INC_GRAPHICS_QUEUE_CURSOR(gVramGraphicsCopyQueueIndex);
-
-#endif
 
 #define PAUSE_BACKGROUNDS_QUEUE() gBackgroundsCopyQueueCursor = gBackgroundsCopyQueueIndex;
 
@@ -462,26 +405,14 @@ extern GraphicsData gVramGraphicsCopyQueueBuffer[32];
 
 extern void *gBgOffsetsHBlankSecondary;
 extern void *sa2__gUnknown_030022C0; // gBgOffsetsSecondary
-#if (GAME == GAME_SA2)
-extern s16 gMosaicReg;
-extern u8 gUnknown_030026F4;
-#endif
-#if (ENGINE == ENGINE_3)
 typedef void (*Func3003C08)(ColorRaw *palette, u8 destObjPaletteOffset, u16 numColors);
 extern Func3003C08 gUnknown_03003C08;
-#endif
 extern s16 gSpriteTransformY;
-#if PORTABLE
 extern u16 SA2_LABEL(gUnknown_03002874); // gVCountSetting
 extern u16 gVCountCompare;
-#else
-extern u8 SA2_LABEL(gUnknown_03002874); // gVCountSetting
-#endif
 extern void *gHBlankCopyTarget;
-#if (ENGINE == ENGINE_3)
 // Name inferred from KATAM
 extern ColorRaw gRgbMap[RGB_CHANNEL_COUNT][2 * PALETTE_LEN_4BPP];
-#endif
 extern u8 gBackgroundsCopyQueueIndex;
 extern u8 gHBlankCopySize;
 extern u16 SA2_LABEL(gUnknown_03002A8C);
@@ -503,7 +434,6 @@ extern s32 gPseudoRandom;
 extern oam_index_t gOamMallocCopiedOrder[OAM_ENTRY_COUNT];
 extern struct MultiBootParam gMultiBootParam;
 
-#if PORTABLE
 #define OAM_EXT_FLAG_HAS_XY   (1 << 0)
 #define OAM_EXT_FLAG_IS_HUD   (1 << 1)
 #define OAM_EXT_FLAG_HAS_TILE (1 << 2)
@@ -529,7 +459,6 @@ void OamSetExtXY(OamData *oam, s32 x, s32 y);
 void OamSetExtTileNum(OamData *oam, u32 tileNum);
 void OamAddTileOffset(OamData *oam, const void *tiles);
 void OamCopyExtTile(OamData *dst, const OamData *src);
-#endif
 
 extern const SpriteTables *gRefSpriteTables;
 

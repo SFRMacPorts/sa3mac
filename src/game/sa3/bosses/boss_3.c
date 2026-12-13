@@ -16,6 +16,7 @@
 #include "constants/animations.h"
 #include "constants/move_states.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_events.h"
 
 #define SPRITE_ARR_1_COUNT 16
 #define SPRITE_ARR_2_COUNT 11
@@ -539,6 +540,7 @@ void sub_806DA20(EggFoot *boss)
 {
     if ((boss->lives != 0) && (boss->unk32 == 0)) {
         boss->lives--;
+        ModEvent_BossHit(boss->lives);
         if (gStageData.difficulty == 0) {
             if (boss->lives == 4) {
                 sub_80299D4(51);
@@ -851,13 +853,8 @@ void sub_806DED8(EggFoot *arg0)
                 temp_r0_4 = PseudoRandom32() % 80U;
                 dirX = (((u32)(temp_r0_4 * COS(angle)) >> 6));
                 sinVal = (temp_r0_4 * SIN(angle));
-#ifndef NON_MATCHING
-                sub_8079758(7, (arg0->unk0 + dirX) >> 8, gCamera.y + (sinVal = ((sinVal >>= 14) + 80)), 0x200, angle, 0x1E, 0,
-                            arg0->vram3C);
-#else
                 sinVal = (sinVal >> 14) + DISPLAY_CENTER_Y;
                 sub_8079758(7, (arg0->unk0 + dirX) >> 8, gCamera.y + sinVal, 0x200, angle, 0x1E, 0, arg0->vram3C);
-#endif
             }
 
             if ((0x3F & arg0->unk36) == 0) {

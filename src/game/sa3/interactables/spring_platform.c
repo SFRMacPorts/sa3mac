@@ -34,10 +34,6 @@ void CreateEntity_SpringPlatform(u16 kind, MapEntity *me, u16 regionX, u16 regio
 {
     struct Task *t = TaskCreate(Task_SpringPlatform, sizeof(SpringPlatform), 0x2100, 0, TaskDestructor_SpringPlatform);
     SpringPlatform *spring = TASK_DATA(t);
-#ifndef NON_MATCHING
-    // only needed for matching
-    SpringPlatform *spring2 = TASK_DATA(t);
-#endif
     Sprite *s;
     s32 qWorldX, qWorldY;
     s32 qLeft, qTop, qMiddleX, qMiddleY;
@@ -70,12 +66,7 @@ void CreateEntity_SpringPlatform(u16 kind, MapEntity *me, u16 regionX, u16 regio
         if (GetBit(me->d.uData[4], i))
             break;
     }
-#ifndef NON_MATCHING
-    // only needed for matching
-    spring2->shared.unk2A = i + 1;
-#else
     spring->shared.unk2A = i + 1;
-#endif
 
     spring->data4_bits67 = (me->d.uData[4] >> 6);
     spring->data4_bit5 = GetBit(me->d.uData[4], 5);
@@ -154,15 +145,9 @@ void Task_SpringPlatform(void)
 
             if (res & 0xC0000) {
                 if ((p->moveState & (MOVESTATE_40000 | MOVESTATE_IN_AIR)) == MOVESTATE_40000) {
-#ifndef NON_MATCHING
-                    register s32 r0 asm("r0");
-                    register s32 r1 asm("r1");
-                    register s32 r2 asm("r2");
-#else
                     s32 r0;
                     s32 r1;
                     s32 r2;
-#endif
                     r1 = I(spring->shared.qWorldX);
                     r0 = I(p->qWorldX);
                     r2 = r1 - r0;

@@ -43,11 +43,7 @@ void CreateEntity_Seesaw(MapEntity *me, u16 regionX, u16 regionY, u8 id)
     Seesaw *seesaw;
     Sprite *s2;
     Sprite *s;
-#ifndef NON_MATCHING
-    register SpriteTransform *tf asm("r5");
-#else
     SpriteTransform *tf;
-#endif
     struct Task *t;
     u32 temp_r0;
     u8 temp_r1_2;

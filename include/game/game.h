@@ -19,24 +19,12 @@
 #define GAME_MODE_MP_MULTI_PACK    6
 #define GAME_MODE_MP_SINGLE_PACK   7
 
-#if ((GAME == GAME_SA1) || (GAME == GAME_SA2))
-#define CURRENT_GAME_MODE gGameMode
-#define CURRENT_LEVEL     gCurrentLevel
-extern s8 CURRENT_LEVEL;
-// TODO: Consistent naming with SA3!
-#define STAGE_TIMER gStageTime
-u32 STAGE_TIMER;
-#define ENT_MGR_TASK gEntitiesManagerTask
-#define RING_COUNT   gRingCount
-#define LIFE_COUNT   gNumLives
-#elif (GAME == GAME_SA3)
 #define CURRENT_GAME_MODE (gStageData.gameMode)
 #define CURRENT_LEVEL     (gStageData.currentLevel)
 #define ENT_MGR_TASK      (gStageData.taskEntitiesManager)
 #define RING_COUNT        (gStageData.rings)
 #define LIFE_COUNT        (gStageData.lives)
 #define STAGE_TIMER       (gStageData.levelTimer)
-#endif
 
 // rodata
 extern const s16 gPlayerCharacterIdleAnims[NUM_CHARACTERS];
@@ -56,16 +44,6 @@ extern const s16 gPlayerCharacterIdleAnims[NUM_CHARACTERS];
 
 #define GAME_MODE_IS_SINGLE_PAK(mode) (!GAME_MODE_IS_SINGLE_PLAYER_OR_COOP(mode) && ((mode) != GAME_MODE_MP_MULTI_PACK))
 
-#if (GAME == GAME_SA1) && !defined(BUG_FIX)
-// NOTE: LIFE_COUNT is u8, so without the bounds-check,
-//       which SA1 did not have, 255 would overflow to 0.
-//       During regular gameplay you would not get that many 1UPs, though.
-#define LIVES_BOUND_CHECK_A(lives)            (lives)
-#define LIVES_BOUND_CHECK_B(lives)            (lives)
-#define NEW_LIVE_COUNT(_type, _varname, _inc) (LIFE_COUNT += 1)
-
-#define BOUND_CHK_VARNAME LIFE_COUNT
-#else
 #define LIVES_BOUND_CHECK_A(lives)                                                                                                         \
     ({                                                                                                                                     \
         if ((lives) > 255)                                                                                                                 \
@@ -87,7 +65,6 @@ extern const s16 gPlayerCharacterIdleAnims[NUM_CHARACTERS];
     _varname += _inc;
 
 #define BOUND_CHK_VARNAME lives
-#endif
 
 #define INCREMENT_SCORE_BASE(_inc, _restartMusic, BoundCheck)                                                                              \
     {                                                                                                                                      \
@@ -111,11 +88,7 @@ extern const s16 gPlayerCharacterIdleAnims[NUM_CHARACTERS];
 #define INCREMENT_SCORE(_inc)   INCREMENT_SCORE_BASE(_inc, TRUE, LIVES_BOUND_CHECK_A)
 #define INCREMENT_SCORE_B(_inc) INCREMENT_SCORE_BASE(_inc, TRUE, LIVES_BOUND_CHECK_B)
 
-#if ((GAME == GAME_SA1) || (GAME == GAME_SA2))
-#define SET_MUSIC_MGR_RESTART gMusicManagerState.unk3 = 0x10 | 0x0;
-#elif (GAME == GAME_SA3)
 #define SET_MUSIC_MGR_RESTART
-#endif
 
 #define INCREMENT_RINGS(_inc)                                                                                                              \
     {                                                                                                                                      \

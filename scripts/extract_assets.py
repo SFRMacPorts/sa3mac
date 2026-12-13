@@ -21,6 +21,9 @@ from extractors.trivial import TRIVIAL_TARGETS
 
 TargetFn = Callable[[bytes], str]
 
+# Targets that write portable asset files only and no C.
+ASSET_ONLY_TARGETS = ("sound",)
+
 TARGETS: Dict[str, TargetFn] = OrderedDict()
 TARGETS.update(TRIVIAL_TARGETS)
 TARGETS.update(GFX_DATA_0_TARGETS)
@@ -69,8 +72,10 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     if args.list:
+        # the targets that become a .c file; "sound" writes only files the game reads at run time
         for name in TARGETS:
-            print(name)
+            if name not in ASSET_ONLY_TARGETS:
+                print(name)
         return 0
 
     if not args.all and not args.target:
@@ -90,8 +95,9 @@ def main(argv=None) -> int:
             content = fn(rom, assets_dir)
         else:
             content = fn(rom)
-        out_path = out_dir / f"{name}.c"
-        write_if_changed(out_path, content)
+        if content is not None:
+            out_path = out_dir / f"{name}.c"
+            write_if_changed(out_path, content)
 
     return 0
 

@@ -17,6 +17,8 @@
 #include "constants/songs.h"
 #include "constants/tilemaps.h"
 #include "constants/zones.h"
+#include "platform/shared/mod_characters.h"
+#include "platform/shared/mod_events.h"
 
 // TODO: Do we have an enum for this already?
 typedef enum {
@@ -1377,9 +1379,7 @@ void Task_248_80A52DC(void)
             var_r7 += 1;
         }
 
-#ifdef BUG_FIX
         if (var_r5 >= 0 && var_r5 < sizeof(strc248->unkC) && var_r5 < sizeof(strc248->unk10))
-#endif
         {
             if ((strc248->unkC[(u8)var_r5] == 3) && (strc248->unk10[(u8)var_r5] == 0)) {
                 sub_80A4BF8(strc248, 6, 1, 1);
@@ -1394,9 +1394,7 @@ void Task_248_80A52DC(void)
             var_r7 += 1;
         }
 
-#ifdef BUG_FIX
         if (var_r8 >= 0 && var_r8 < sizeof(strc248->unkC) && var_r8 < sizeof(strc248->unk10))
-#endif
         {
             if ((strc248->unkC[(u8)var_r8] == 3) && (strc248->unk10[(u8)var_r8] == 0)) {
                 sub_80A4BF8(strc248, 6, 1, 4);
@@ -1412,9 +1410,7 @@ void Task_248_80A52DC(void)
             var_r7 += 1;
         }
 
-#ifdef BUG_FIX
         if (var_sb >= 0 && var_sb < sizeof(strc248->unkC) && var_sb < sizeof(strc248->unk10))
-#endif
         {
             if ((strc248->unkC[(u8)var_sb] == 3) && (strc248->unk10[(u8)var_sb] == 0)) {
                 sub_80A4BF8(strc248, 6, 1, 3);
@@ -1628,6 +1624,7 @@ bool32 sub_80A5824(CreditsRelated248 *strc248)
 
 void CreatePreCreditsCutscene(u8 param0)
 {
+    ModEvent_Screen("ending");
     Task *t;
     u32 charPlayer;
     u32 charPartner;
@@ -1645,6 +1642,8 @@ void CreatePreCreditsCutscene(u8 param0)
     if (param0 != 0) {
         param0 = 0x10;
         t = TaskCreate(Task_150_PreCreditsCutsceneTrueEndingInit, sizeof(CreditsRelated150), 0x100, 0, TaskDestructor_PreCreditsCutscene);
+        ModChar_ClearSelectPicks();
+        ModChar_ClearPlayerChars();
         gPlayers[charPlayer].charFlags.character = SONIC;
         gPlayers[charPartner].charFlags.character = TAILS;
     } else {
@@ -2035,11 +2034,6 @@ void Task_150_80A60F0(void)
     void (*var_r0)(CreditsRelated150 *);
     CreditsRelated150 *strc150 = TASK_DATA(gCurTask);
 
-#ifndef NON_MATCHING
-    u8 playerChar = gPlayers[PLAYER_1].charFlags.character;
-    asm("" ::"r"(playerChar));
-#endif
-
     sub_80A6A5C(strc150);
     if (strc150->initArg0 == 6) {
         strc150->unk14 += Q(1);
@@ -2064,11 +2058,6 @@ void Task_150_80A619C(void)
 {
     CreditsRelated150 *strc150 = TASK_DATA(gCurTask);
 
-#ifndef NON_MATCHING
-    u8 playerChar = gPlayers[PLAYER_1].charFlags.character;
-    asm("" ::"r"(playerChar));
-#endif
-
     sub_80A6A5C(strc150);
     if (strc150->initArg0 == 4) {
         strc150->vramC = sub_80A45B4(&strc150->initArg0, strc150->vramC);
@@ -2087,11 +2076,7 @@ void Task_150_80A6208(void)
     CreditsRelated150 *strc150 = TASK_DATA(gCurTask);
     u8 var_r6;
     u8 var_r7;
-#ifndef NON_MATCHING
-    register Sprite *s asm("r2");
-#else
     Sprite *s;
-#endif
     u8 var_r8 = 0;
 
     if (gPlayers->charFlags.character > 5) {
@@ -3877,11 +3862,7 @@ bool32 sub_80A8524(CreditsRelated28 *strc28)
 // TODO: Fake-matchcity!
 bool32 sub_80A8560(CreditsRelated28 *strc28)
 {
-#ifndef NON_MATCHING
-    register s32 unk24 asm("r2") = strc28->unk24;
-#else
     s32 unk24 = strc28->unk24;
-#endif
     if (unk24 <= 0) {
         strc28->unk24 = 0;
         return 1;
@@ -3889,26 +3870,12 @@ bool32 sub_80A8560(CreditsRelated28 *strc28)
         if (Q(gBgScrollRegs[1][1] - 80) > -90) {
             s32 r1 = unk24 - 0x10;
             s16 *scrollRegs = (s16 *)gBgScrollRegs;
-#ifndef NON_MATCHING
-            register s32 r0 asm("r0");
-            register s32 r2 asm("r2");
-            asm("mov %2, #6\n"
-                "ldrsh %0, [%1, %2]\n"
-                : "=r"(r0)
-                : "r"(scrollRegs), "r"(r2));
-#else
             s32 r0 = gBgScrollRegs[1][1];
-#endif
             r0 = Q(r0 - 80);
             r1 -= r0;
             strc28->unk24 = r1;
         } else {
-#ifndef NON_MATCHING
-            register s32 r0 asm("r0");
-            asm("mov %0, %1" : "=r"(r0) : "r"(unk24));
-#else
             s32 r0 = unk24;
-#endif
 
             r0 -= 0x40;
             strc28->unk24 = r0;
@@ -4007,11 +3974,7 @@ void CreateCredRelatedStrc90(u8 arg0)
     Task *t;
     u8 var_r0;
     u8 var_r2;
-#ifndef NON_MATCHING
-    register CreditsRelated90 *strc90 asm("r4");
-#else
     CreditsRelated90 *strc90;
-#endif
 
     gDispCnt = DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_0;
     if (arg0 == 0) {
@@ -4020,15 +3983,7 @@ void CreateCredRelatedStrc90(u8 arg0)
     } else {
         t = TaskCreate(Task_90_80A8AC4, sizeof(CreditsRelated90), 0x100, 0, TaskDestructor_90_80A98AC);
     }
-#ifndef NON_MATCHING
-    {
-        register u32 data asm("r0") = t->data;
-        register u32 iwramBase asm("r1") = IWRAM_START;
-        asm("add %0, %1, %2" : "=r"(strc90) : "r"(data), "r"(iwramBase));
-    }
-#else
     strc90 = TASK_DATA(t);
-#endif
     strc90->unk2 = 0;
     strc90->unk3 = 0;
     strc90->unk4 = 0;
@@ -4072,16 +4027,7 @@ void CreateCredRelatedStrc90(u8 arg0)
     bg->unk24 = 0;
     bg->targetTilesX = 64;
     bg->targetTilesY = 32;
-#ifndef NON_MATCHING
-    {
-        u8 *urgh = (u8 *)strc90;
-        urgh += offsetof(CreditsRelated90, bg10.paletteOffset);
-        asm("" ::"r"(strc90));
-        *urgh = 0;
-    }
-#else
     bg->paletteOffset = 0;
-#endif
     bg->flags = 4;
     DrawBackground(bg);
 }
@@ -4761,6 +4707,8 @@ void Task_48_B_80A9684(void)
     sub_800214C();
 
     gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
+    ModChar_ClearSelectPicks();
+    ModChar_ClearPlayerChars();
     gPlayers[PLAYER_1].charFlags.character = SONIC;
     gPlayers[PLAYER_1].charFlags.someIndex = 4;
     gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;

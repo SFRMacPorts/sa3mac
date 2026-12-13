@@ -152,10 +152,6 @@ void Task_UfoPlatform(void)
 
     if (r7 != 0) {
         // TODO: p doesn't make sense. Or it's always the partner here?
-#ifndef NON_MATCHING
-        u32 v = p->moveState & MOVESTATE_FACING_LEFT;
-        asm("" ::"r"(v));
-#endif
 
         if (ufo->unkA == 0) {
             sub_8003DF0(SE_UFO_PLATFORM);

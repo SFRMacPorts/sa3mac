@@ -58,23 +58,8 @@ typedef struct {
     /* 0x048 */ s32 unk48;
     /* 0x04C */ s32 unk4C;
     /* 0x050 */ u8 filler50[0x8];
-#if PORTABLE
     PlayerUnk148 sonicUnk148;
     PlayerUnk148 eggmanUnk148;
-#else
-    /* 0x050 */ u8 filler58[0x2];
-    /* 0x060 */ u16 unk5A;
-    /* 0x030 */ u8 filler5C[0x2];
-    /* 0x060 */ u8 unk5E;
-    /* 0x060 */ u8 unk5F;
-    /* 0x060 */ u8 filler60[0x8];
-    /* 0x060 */ u8 filler68[0x4];
-    /* 0x06C */ u8 *vram6C; // TODO: Is this memory unused? (If so, don't alloc/free, or repurpose it)
-    /* 0x072 */ u8 unk70;
-    /* 0x072 */ u8 unk71;
-    /* 0x072 */ s16 unk72;
-    /* 0x074 */ Sprite spr74;
-#endif
     /* 0x09C */ s32 qUnk9C;
     /* 0x09C */ s32 qUnkA0;
     /* 0x0A4 */ s32 unkA4;

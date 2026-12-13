@@ -4,9 +4,7 @@
 #include <string.h>
 
 #include "global.h"
-#if PLATFORM_SDL
 #include <SDL.h>
-#endif
 #include "platform/shared/mod_loader.h"
 #include "platform/shared/platform_paths.h"
 #include "platform/shared/rom_loader.h"
@@ -64,7 +62,6 @@ static const char *ResolveRomPath(int argc, char **argv, char *fallbackBuf, size
         return "baserom_sa3.gba";
     }
 
-#if PLATFORM_SDL
     {
         char *basePath = SDL_GetBasePath();
         if (basePath != NULL) {
@@ -80,7 +77,6 @@ static const char *ResolveRomPath(int argc, char **argv, char *fallbackBuf, size
             }
         }
     }
-#endif
 
     Platform_GetPrefDir(prefDir, sizeof(prefDir), FALSE);
     snprintf(fallbackBuf, fallbackBufSize, "%sbaserom_sa3.gba", prefDir);
@@ -93,15 +89,10 @@ static const char *ResolveRomPath(int argc, char **argv, char *fallbackBuf, size
 
 static void ShowRomErrorDialog(const char *title, const char *msg)
 {
-#if PLATFORM_SDL
     const char *headlessEnv = getenv("HEADLESS");
     if (headlessEnv == NULL || strcmp(headlessEnv, "true") != 0) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, msg, NULL);
     }
-#else
-    (void)title;
-    (void)msg;
-#endif
 }
 
 bool32 RomLoader_Init(int argc, char **argv)

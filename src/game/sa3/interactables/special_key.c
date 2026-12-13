@@ -68,11 +68,7 @@ void Task_SpecialKey(void)
     Player *p;
     s16 worldX, worldY;
     SpecialKey *key = TASK_DATA(gCurTask);
-#ifndef BUG_FIX
-    Cheese *cheese = TASK_DATA(gStageData.taskCheese);
-#else
     Cheese *cheese = (gStageData.taskCheese) ? TASK_DATA(gStageData.taskCheese) : NULL;
-#endif
 
     worldX = key->worldX;
     worldY = key->worldY;
@@ -80,7 +76,6 @@ void Task_SpecialKey(void)
 
     p = &gPlayers[gStageData.playerIndex];
 
-#ifdef BUG_FIX
     if (cheese) {
         if (cheese->moveState & 0x4) {
             sub_8004DD8(Q(worldX), Q(worldY));
@@ -115,31 +110,6 @@ void Task_SpecialKey(void)
             sub_804E8AC();
         }
     }
-#else
-    /* Matching code in the original game */
-    if (cheese->moveState & CMS_4) {
-        sub_8004DD8(Q(worldX), Q(worldY));
-    }
-
-    if (sub_8020700(s, worldX, worldY, 0, p, 0)) {
-        s->anim = ANIM_RING_COLLECT_EFFECT;
-        s->variant = 0;
-        gCurTask->main = Task_804E934;
-        gStageData.flagSpKey = 1;
-        sub_8003DF0(SE_SPECIAL_KEY);
-    } else {
-        Player *p2 = cheese->player;
-        if (((p2->charFlags.someIndex == 1) || (p2->charFlags.someIndex == 4)) && ((cheese->moveState & (CMS_4 | CMS_2)) == (CMS_4 | CMS_2))
-            && (sub_805C510(s) == TRUE)) {
-            TaskDestroy(gCurTask);
-            gStageData.flagSpKey = 1;
-            sub_8003DF0(SE_SPECIAL_KEY);
-            return;
-        } else {
-            sub_804E8AC();
-        }
-    }
-#endif
 }
 
 void sub_804E8AC(void)

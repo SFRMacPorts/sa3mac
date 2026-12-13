@@ -14,13 +14,7 @@
 // TODO: Unsure whether this is the same as SA1/SA2, but it is used the same way, kinda.
 //       If it is the same, rename this module to mp_event_mgr.c (but it seems *very* different)
 //       Maybe all the extra stuff is just for the Story Coop Mode?
-#if (GAME == GAME_SA1)
-#define MPEVTMGR_RECV_MASK 0x1000
-#elif (GAME == GAME_SA2)
-#define MPEVTMGR_RECV_MASK 0x5000
-#elif (GAME == GAME_SA3)
 #define MPEVTMGR_RECV(v) (0x6C00 | (v))
-#endif
 
 typedef struct {
     ScreenFade fade;
@@ -267,11 +261,7 @@ s16 sub_8023D60(void)
                 Struct_03001060 *unk3001060 = &gUnknown_03001060;
                 send->patStuffX.unk2 = unk2 = gMultiSioRecv->patStuffX.unk2;
 
-#ifndef NON_MATCHING
-                asm("mov %0, #0xFF" : "=r"(r0));
-#else
                 r0 = 0xFF;
-#endif
                 var_r4 = unk3001060->unk7 = r0 & unk2;
             }
             if (recv->patStuffX.unk0 == MPEVTMGR_RECV(3)) {
@@ -599,11 +589,7 @@ s16 sub_8024298(u8 arg0)
     if (var_r0 < 0) {
         return var_r0;
     } else {
-#ifndef BUG_FIX
-        s16 var_r5;
-#else
         s16 var_r5 = 0;
-#endif
         if (0xC0C & gMultiSioStatusFlags) {
             return -4;
         }
@@ -820,12 +806,7 @@ s16 sub_8024584(void)
         union MultiSioData *send = &gMultiSioSend;
         union MultiSioData *recv = &gMultiSioRecv[0];
         s16 result = 0;
-#ifndef NON_MATCHING
-        // TODO: Fake-match
-        register u16 unk0 asm("r3") = recv->pat0.unk0;
-#else
         u16 unk0 = recv->pat0.unk0;
-#endif
         if (((unk0 & 0xFF00) != 0x6600) && (unk0 != 0)) {
             return -5;
         }
@@ -833,11 +814,7 @@ s16 sub_8024584(void)
             send->pat0.unk2 = recv->pat0.unk2;
             result = recv->pat0.unk2;
         }
-#ifndef NON_MATCHING
-        if (((volatile union MultiSioData *)recv)->pat0.unk0 == 0x6602) {
-#else
         if (recv->pat0.unk0 == 0x6602) {
-#endif
             result |= 0x10;
         }
         sub_8025BA0();
@@ -908,21 +885,12 @@ u16 sub_80247D4(void)
 
     for (i = 0; i < 4; i++) {
         u8 *sendUnkF = send->pat3_0.unkF;
-#ifndef NON_MATCHING
-        // TODO: Fake-match
-        u32 unkAC = (u32)gUnknown_030010AC;
-#else
         u8 *unkAC = gUnknown_030010AC;
-#endif
         u32 mask = 0xFF;
         if ((sp0 >> i) & 1) {
             union MultiSioData *recv;
             u8 unk3;
-#ifndef NON_MATCHING
-            register u16 unk0 asm("r3");
-#else
             u16 unk0;
-#endif
             if (i == 0) {
                 recv = send;
             } else {
@@ -931,44 +899,12 @@ u16 sub_80247D4(void)
             unk3 = recv->pat0.unk3;
             unk0 = recv->pat0.unk0;
             if (unk0 == 0x6604 || unk0 == 0x6608) {
-#ifndef NON_MATCHING
-                u8 *dst = (u8 *)(unk3 + unkAC);
-                u8 *dst2 = &sendUnkF[unk3];
-                u8 *src = recv->pat3_0.unkF;
-                src += unk3;
-#else
                 u8 *dst = &unkAC[unk3];
                 u8 *dst2 = &sendUnkF[unk3];
                 u8 *src = &recv->pat3_0.unkF[unk3];
-#endif
                 *dst2 = *src;
                 *dst = mask & *src;
             } else {
-#ifndef NON_MATCHING
-                s32 idx = unk3;
-                u8 *unkF;
-                u8 *ptr;
-                asm("" : "+r"(idx));
-                unkF = recv->pat3_0.unkF;
-                ptr = &unkF[idx];
-                if (*ptr == 0xFF) {
-                    u8 *dst2 = &sendUnkF[idx];
-                    *dst2 |= mask;
-                } else {
-                    u8 val = *ptr;
-                    if (((s32)var_r7 >> val) & 1) {
-                        var_r5 |= 0x10 << idx;
-                    } else {
-                        u8 *dst;
-                        u8 *dst2;
-                        var_r5 |= 1 << idx;
-                        dst = (u8 *)(idx + unkAC);
-                        dst2 = &sendUnkF[idx];
-                        *dst2 = val;
-                        *dst = mask & *ptr;
-                    }
-                }
-#else
                 u8 *ptr = &recv->pat3_0.unkF[unk3];
                 if (*ptr == 0xFF) {
                     u8 *dst2 = &sendUnkF[unk3];
@@ -987,7 +923,6 @@ u16 sub_80247D4(void)
                         *dst = mask & *ptr;
                     }
                 }
-#endif
             }
         }
     }
@@ -1029,13 +964,7 @@ s16 sub_8024984(u8 arg0)
     gMultiSioSend.pat3_0.unkF[playerIndex] = arg0;
     gUnknown_03001060.unk4C[0] = arg0;
     for (i = 0; i < 4; i++) {
-#ifndef NON_MATCHING
-        u8 *p;
-        asm("add %0, %1, %2" : "=l"(p) : "l"(gMultiSioSend.pat3_0.unkF), "l"((s32)i));
-        *p = gUnknown_03001060.unk4C[i];
-#else
         gMultiSioSend.pat3_0.unkF[i] = gUnknown_03001060.unk4C[i];
-#endif
     }
     gMultiSioSend.pat0.unk8[2] = 0;
     gMultiSioSend.pat0.unk8[2] |= sub_80247D4();
@@ -1201,12 +1130,7 @@ s16 sub_8024C68(u16 arg0)
                 return 2;
             }
             {
-#ifndef NON_MATCHING
-                // TODO: Fake-match
-                register union MultiSioData *recv1 asm("r2") = &gMultiSioRecv[1];
-#else
                 union MultiSioData *recv1 = &gMultiSioRecv[1];
-#endif
                 if (recv1->pat0.unk0 == 0x6604 || recv1->pat0.unk0 == 0x6606) {
                     return 1;
                 }
@@ -1259,30 +1183,6 @@ s16 sub_8024E1C(u8 arg0)
         sub_8025874(arg0);
         if (unk7 == 3 || unk7 == 7 || unk7 == 0xF) {
             if (playerIndex <= 1 && var_r4 != playerIndex) {
-#ifndef NON_MATCHING
-                union MultiSioData *recv;
-                if (var_r4 == 2) {
-                    s32 bit = (unk7 >> 3) & 1;
-                    register union MultiSioData *r asm("r1") = &gMultiSioRecv[1];
-                    if (bit != 0) {
-                        r += 2;
-                    }
-                    recv = r;
-                } else {
-                    s32 bit = (unk7 >> 2) & 1;
-                    register union MultiSioData *r asm("r1") = &gMultiSioRecv[0];
-                    if (bit != 0) {
-                        r += 2;
-                    }
-                    recv = r;
-                }
-                {
-                    register u16 unk0 asm("r1") = recv->pat0.unk0;
-                    if (unk0 == 0x6608 || unk0 == 0x660B) {
-                        goto ret1;
-                    }
-                }
-#else
                 s32 bit;
                 union MultiSioData *recv;
                 if (var_r4 == 2) {
@@ -1298,26 +1198,7 @@ s16 sub_8024E1C(u8 arg0)
                 if (recv->pat0.unk0 == 0x6608 || recv->pat0.unk0 == 0x660B) {
                     return 1;
                 }
-#endif
             } else {
-#ifndef NON_MATCHING
-                register union MultiSioData *recv asm("r1") = &gMultiSioRecv[3];
-                register u16 unk0 asm("r2");
-                if (var_r4 == 0) {
-                    recv -= 1;
-                }
-                unk0 = recv->pat0.unk0;
-                if (unk0 == 0x660B) {
-                    s32 bit2 = (unk7 >> 3) & 1;
-                    register union MultiSioData *recv2 asm("r1") = &gMultiSioRecv[1];
-                    if (bit2) {
-                        recv2 += 2;
-                    }
-                    if (recv2->pat0.unk0 == unk0) {
-                        goto ret1;
-                    }
-                }
-#else
                 union MultiSioData *recv = &gMultiSioRecv[3];
                 u16 unk0;
                 if (var_r4 == 0) {
@@ -1333,14 +1214,9 @@ s16 sub_8024E1C(u8 arg0)
                         return 1;
                     }
                 }
-#endif
             }
         }
         return 0;
-#ifndef NON_MATCHING
-    ret1:
-        return 1;
-#endif
     }
 }
 
@@ -1369,13 +1245,8 @@ s16 sub_8024F1C(u8 arg0)
 
 s16 sub_8024F84(u8 arg0)
 {
-#ifndef NON_MATCHING
-    u8 playerIndex;
-    union MultiSioData *send;
-#else
     u8 playerIndex = gStageData.playerIndex;
     union MultiSioData *send = &gMultiSioSend;
-#endif
     s16 var_r0 = sub_802610C();
     s16 i;
 
@@ -1452,14 +1323,8 @@ s16 sub_80250EC(u8 arg0)
         }
         if (gMultiSioStatusFlags & 1) {
             if (var_r2 == 2 || var_r2 == 3) {
-#ifndef NON_MATCHING
-                register union MultiSioData *recv asm("r1");
-                u16 unk0;
-                register u16 unk0_2 asm("r2");
-#else
                 union MultiSioData *recv;
                 u16 unk0;
-#endif
                 if (var_r2 == 3) {
                     recv = &gMultiSioRecv[2];
                     if (playerIndex <= 1 && !(unk7 & (4 << playerIndex))) {
@@ -1475,21 +1340,13 @@ s16 sub_80250EC(u8 arg0)
                     }
                 }
                 unk0 = recv->pat0.unk0;
-#ifndef NON_MATCHING
-                if (unk0 == 0x6607 || unk0 == 0x6608 || (unk0_2 = unk0) == 0x660B || unk0_2 == 0x660A) {
-#else
                 if (unk0 == 0x6607 || unk0 == 0x6608 || unk0 == 0x660B || unk0 == 0x660A) {
-#endif
                     if (unk0 == 0x6608 || unk0 == 0x660B) {
                         result = 1;
                     }
                 }
             } else {
-#ifndef NON_MATCHING
-                register union MultiSioData *recv2 asm("r1");
-#else
                 union MultiSioData *recv2;
-#endif
                 if (playerIndex == 0) {
                     recv2 = &gMultiSioRecv[2];
                     if (recv2->pat0.unk0 == 0x660B) {
@@ -1774,16 +1631,7 @@ void MultiSio_SendPlayerName(void)
     send->pat0.unk0 = 0;
     send->pat0.unk2 = 0;
     send->pat0.unk4 = LOADED_SAVE->playerId;
-#ifndef NON_MATCHING
-    send->pat0.unk8[0] = LOADED_SAVE->playerName[0];
-    send->pat0.unk8[1] = LOADED_SAVE->playerName[1];
-    send->pat0.unk8[2] = LOADED_SAVE->playerName[2];
-    send->pat0.unk8[3] = LOADED_SAVE->playerName[3];
-    send->pat0.unk8[4] = LOADED_SAVE->playerName[4];
-    send->pat0.unk8[5] = LOADED_SAVE->playerName[5];
-#else
     memcpy(send->pat0.unk8, LOADED_SAVE->playerName, sizeof(LOADED_SAVE->playerName));
-#endif
 }
 
 void sub_8025714(u8 arg0)
@@ -2343,14 +2191,6 @@ void Task_90_802618C(void)
 // TODO: Fake-match
 void sub_80261B0(void)
 {
-    struct PlayerCharFlags2C {
-        u8 pad[0x28];
-        u32 unk28;
-        u32 unk2C_01 : 3;
-        u32 unk2C_08 : 3;
-        u32 unk2C_40 : 2;
-        u8 pad2[sizeof(Player) - 0x28 - 8];
-    };
     s16 i;
 
     gUnknown_03001CC0[0][0] = (gUnknown_03001CC0[0][0] + 1) & 3;
@@ -2359,18 +2199,13 @@ void sub_80261B0(void)
         gUnknown_03001CC0[i][2] |= 0xFF;
     }
     for (i = 0; i < 4; i++) {
-        ((struct PlayerCharFlags2C *)gPlayers)[i].unk2C_08 = 4;
+        gPlayers[i].charFlags.unk2C_08 = 0;
+        gPlayers[i].charFlags.unk2C_10 = 0;
+        gPlayers[i].charFlags.unk2C_20 = 1;
     }
     gMultiSioSend.pat4.unk12 = 0xFF;
     for (i = 0; i < 4; i++) {
-#ifndef NON_MATCHING
-        register s32 off asm("r1") = (s32)i * sizeof(union MultiSioData);
-        register union MultiSioData *recv asm("r2");
-        asm("" : "=r"(off) : "0"(off));
-        recv = (union MultiSioData *)((u8 *)gMultiSioRecv + off);
-#else
         union MultiSioData *recv = &gMultiSioRecv[i];
-#endif
         recv->pat4.unk12 |= 0xFF;
     }
 }

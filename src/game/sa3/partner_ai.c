@@ -114,7 +114,6 @@ const Strc_80E3254 gUnknown_080E3254[19] = {
 
 typedef void (*Proc_8E2F410)(Struc_3001150 *strc, Player *partner, Player *player);
 extern Proc_8E2F410 gUnknown_08E2F410[2];
-extern Struc_3001150 gUnknown_08E2EFA8; // some template
 
 void sub_80B75E4(Struc_3001150 *strc, Player *partner, Player *player)
 {
@@ -224,7 +223,13 @@ void sub_80B7878(Struc_3001150 *strc, Player *partner, Player *player)
 
 void sub_80B7914(Struc_3001150 *strc)
 {
-    DmaCopy32(3, &gUnknown_08E2EFA8, strc, sizeof(*strc));
+    /*
+     * The ROM copies a 0x468-byte template (gUnknown_08E2EFA8) here. That image has the 32-bit
+     * layout of this struct, and its only non-zero fields are these two.
+     */
+    memset(strc, 0, sizeof(*strc));
+    strc->unk0 = 1;
+    strc->unk14 = 1;
     sub_80B8C2C(&strc->unk1C);
     sub_80B9744(&strc->unk164);
 }
@@ -1390,25 +1395,6 @@ u32 sub_80B8F70(Struc_3001150_1C *strc, Player *partner, Player *p)
     u32 var_r1;
     u32 var_r3;
 
-#ifndef NON_MATCHING
-    temp_r0 = p->charFlags.anim0;
-    if (temp_r0 != 1) {
-        asm("");
-        goto check_6;
-    } else {
-        var_r3 = 0x1000;
-        goto skip;
-    }
-check_6:
-    if (temp_r0 == 6) {
-        var_r3 = 0x10;
-        asm("");
-        goto skip;
-    } else {
-        var_r3 = 0x20;
-    }
-skip:
-#else
     temp_r0 = p->charFlags.anim0;
     switch (temp_r0) {
         case 1: {
@@ -1423,7 +1409,6 @@ skip:
             var_r3 = 0x20;
         } break;
     }
-#endif
 
     temp_r0_2 = PseudoRandom32();
     var_r1 = 0;
@@ -1439,18 +1424,6 @@ bool32 sub_80B8FB8(Struc_3001150_1C *strc, Player *partner, Player *p)
     u32 var_r3;
     s32 r;
 
-#ifndef NON_MATCHING
-    if (anim0 == 1) {
-        var_r3 = 0x20;
-    } else if (anim0 == 0) {
-        var_r3 = 0x20;
-    } else if (anim0 == 2) {
-        var_r3 = 0x1000;
-        asm("");
-    } else {
-        var_r3 = (anim0 == 6) ? 0x10 : 0x20;
-    }
-#else
     // TODO: Fake-match
     switch (anim0) {
         case 0:
@@ -1467,7 +1440,6 @@ bool32 sub_80B8FB8(Struc_3001150_1C *strc, Player *partner, Player *p)
             var_r3 = 0x10;
             break;
     }
-#endif
 
     r = PseudoRandom32();
     return (var_r3 > (u32)((u32)(r << 8) >> 0x10)) ? 1 : 0;

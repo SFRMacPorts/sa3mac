@@ -177,11 +177,7 @@ void Task_BreakableWall(void)
 s16 sub_8034A20(Player *p)
 {
     if (p->charFlags.someIndex != 3) {
-#ifndef NON_MATCHING
-        switch (p->charFlags.anim0) {
-#else
         switch ((u32)p->charFlags.anim0) {
-#endif
             case 166:
             case 168:
             case 184:
@@ -200,11 +196,7 @@ s16 sub_8034A20(Player *p)
             } break;
         }
     } else {
-#ifndef NON_MATCHING
-        switch (p->charFlags.anim2) {
-#else
         switch ((u32)p->charFlags.anim2) {
-#endif
             case 526:
             case 527:
             case 570:

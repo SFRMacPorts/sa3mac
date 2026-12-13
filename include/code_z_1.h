@@ -72,11 +72,7 @@ typedef struct UnknownIwramData {
     s32 *unk1C;
     s32 *unk20;
     s32 *unk24;
-#if PLATFORM_GBA
-    s32 unk28;
-#else
     intptr_t unk28;
-#endif
     u16 unk2C;
     struct UnknownIwramData *unk30[0]; // array size either unk14 or unk18; allocated in sub_80C4C60
 } UnknownIwramData;

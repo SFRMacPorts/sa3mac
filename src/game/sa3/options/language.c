@@ -1,7 +1,5 @@
 #include "global.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
 #include "core.h"
 #include "flags.h"
 #include "lib/m4a/m4a.h"
@@ -57,11 +55,9 @@ void Options_Language(s16 highlitButton, u8 *vramBase, s16 *arg2, u8 *arg3)
 {
     u8 i;
     OptionsLanguage *lang;
-#if PORTABLE
     if (arg2 == NULL) {
         VideoConfig_SetInGameplayStage(FALSE);
     }
-#endif
     struct Task *t = TaskCreate(Task_Options_Language_Init, sizeof(OptionsLanguage), 0x100U, 0U, TaskDestructor_Options_Language);
 
     if (arg2 == NULL) {
@@ -88,13 +84,9 @@ void Options_Language(s16 highlitButton, u8 *vramBase, s16 *arg2, u8 *arg3)
     lang->unk4C.y = -gBgScrollRegs[1][1];
     lang->vram60 = vramBase;
     lang->unk0 = LOADED_SAVE->language;
-#if PORTABLE
     if (lang->initArg2 != NULL) {
         *lang->initArg2 = LOADED_SAVE->language;
     }
-#else
-    *lang->initArg2 = LOADED_SAVE->language;
-#endif
     lang->highlitButton = LOADED_SAVE->language;
 
     sub_808FDCC(lang);
@@ -272,39 +264,25 @@ void Task_Options_Language_Init(void)
         if (lang->initArg2 == NULL) {
             LOADED_SAVE->language = (u8)(u16)lang->highlitButton;
             CreateNameEntryScreen(0);
-#if PORTABLE
             lang->unk8 = 1;
             if (lang->initArg3 != NULL) {
                 *lang->initArg3 = 0;
             }
             TaskDestroy(gCurTask);
-#else
-            TaskDestroy(gCurTask);
-            lang->unk8 = 1;
-            *lang->initArg3 = 0;
-#endif
             return;
         }
     }
 
     if ((gBgScrollRegs[1][0] <= -200) && (lang->unk4C.x <= -gBgScrollRegs[1][0])) {
-#if PORTABLE
         if (lang->initArg3 != NULL) {
             *lang->initArg3 = 0;
         }
-#else
-        *lang->initArg3 = 0;
-#endif
         TaskDestroy(gCurTask);
         return;
     }
 
     lang->unk4C.x = 0 - gBgScrollRegs[1][0];
-#if PORTABLE
     if ((gBgScrollRegs[1][0] == 0) && (lang->initArg3 == NULL || *lang->initArg3 != 0) && (0xC0 & gRepeatedKeys)) {
-#else
-    if ((gBgScrollRegs[1][0] == 0) && (*lang->initArg3 != 0) && (0xC0 & gRepeatedKeys)) {
-#endif
         m4aSongNumStart(SE_DPAD_SELECT);
         if (0x40 & gRepeatedKeys) {
             if (lang->highlitButton == 0) {

@@ -1,0 +1,9 @@
+{
+  "id": "spritetest.main",
+  "name": "Step 3A Sprite Test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Exercises Step 3A sprites, 8bpp, recolor, full ACmd, instances across stage transitions, and ROM replacement.",
+  "api_version": 2,
+  "entry": "main.lua"
+}

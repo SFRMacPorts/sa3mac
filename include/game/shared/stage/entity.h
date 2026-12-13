@@ -13,20 +13,6 @@
 #define ENTITY_DATA_SIZE_SA3 5
 #define ENTITY_DATA_SIZE     ENTITY_DATA_SIZE_SA3
 
-#ifdef M2C
-// This keeps getting errors on generation,
-// so we have the temporary special case.
-typedef struct MapEntity {
-    u8 x;
-    u8 y;
-    u8 index;
-    union __attribute__((packed)) {
-        /* 0x03 */
-        s8 sData[ENTITY_DATA_SIZE];
-        u8 uData[ENTITY_DATA_SIZE];
-    } d;
-} MapEntity;
-#else
 PACKED(MapEntity, {
     /* 0x00 */ u8 x; // While an enemy is active, x gets repurposed as a "state"
                      // (e.g. indicating that it's active)
@@ -40,7 +26,6 @@ PACKED(MapEntity, {
         u8 uData[ENTITY_DATA_SIZE];
     } d;
 });
-#endif
 
 PACKED(MapEntity_Itembox, {
     /* 0x00 */ u8 x; // While an enemy is active, x gets repurposed as a "state"
@@ -60,10 +45,8 @@ typedef struct {
     /* 0x00 */ MapEntity *me;
     /* 0x04 */ u16 regionX;
     /* 0x06 */ u16 regionY;
-#if (GAME == GAME_SA3)
     /* 0x08 */ u8 unk8;
     /* 0x09 */ u8 unk9;
-#endif
     /* 0x0A */ u8 meX;
     /* 0x0B */ u8 id;
 } SpriteBase;

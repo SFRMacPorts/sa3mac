@@ -31,6 +31,11 @@ void cgb_set_length(u8 channel, u8 length);
 void cgb_set_envelope(u8 channel, u8 envelope);
 void cgb_trigger_note(u8 channel);
 void cgb_audio_generate(u16 samplesPerFrame);
+void cgb_set_gain(u32 channel, float from, float to);
+// Hold one channel (0-3) silent with its state kept, or let it go on. See m4aSoundSetFrozen.
+// hold: fades out over the next frame, then stays silent and its length / envelope / sweep stop.
+// release with fade: fades back in over the next frame. Release without: at once (a new note took it).
+void cgb_set_hold(u8 channel, bool8 hold, bool8 fade);
 float *cgb_get_buffer();
 
 #endif

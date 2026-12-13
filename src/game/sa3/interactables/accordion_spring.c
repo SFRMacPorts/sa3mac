@@ -82,9 +82,6 @@ void Task_AccordionSpringMain(void)
     if (r6) {
         spring->unk3C = 0;
         spring->unk3D = r6;
-#ifndef NON_MATCHING
-        spring->unk3C = 0;
-#endif
         s->variant = 1;
         s->prevVariant = -1;
 

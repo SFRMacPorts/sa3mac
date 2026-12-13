@@ -38,19 +38,6 @@ u8 UpdateScreenFade(ScreenFade *fade)
 {
     ScreenFadeUpdateValues_inline(fade);
 
-#if ((GAME == GAME_SA1) || (GAME == GAME_SA2))
-    {
-        // Almost the same as the else block in the SA3 version.
-        fade->brightness += fade->speed;
-
-        if (fade->brightness >= Q_8_8(SCREEN_FADE_BLEND_MAX)) {
-            fade->brightness = Q_8_8(SCREEN_FADE_BLEND_MAX);
-            return SCREEN_FADE_COMPLETE;
-        } else {
-            return SCREEN_FADE_RUNNING;
-        }
-    }
-#elif (GAME == GAME_SA3)
     if (fade->brightness >= Q(32)) {
         fade->brightness = Q(32);
 
@@ -70,7 +57,6 @@ u8 UpdateScreenFade(ScreenFade *fade)
 
         return SCREEN_FADE_RUNNING;
     }
-#endif
 }
 
 // static

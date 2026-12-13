@@ -8,6 +8,7 @@
 #include "game/sa3/stage/stage.h"
 #include "constants/animations.h"
 #include "constants/tilemaps.h"
+#include "platform/shared/mod_events.h"
 
 typedef struct {
     u8 unk0;
@@ -156,10 +157,6 @@ void ChaoMap_InitSprites(ChaoMap *chaomap)
         s->animSpeed = 0x10;
         s->palId = 0;
         s->hitboxes[0].index = -1;
-#ifndef BUG_FIX
-        // BUG: No space is reserved for a 2nd hitbox because chaomap->spritesC8 is type Sprite, not Sprite2!
-        s->hitboxes[1].index = -1;
-#endif
     }
 
     pos = chaomap->positions;
@@ -275,29 +272,10 @@ void sub_8023440(void)
     Vec2_16 *var_sl;
     ChaoMapPos *temp_r2;
     ChaoMap *chaomap = TASK_DATA(gCurTask);
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    s32 tmp;
-
-    var_r1 = (chaomap->unk0 > 4) ? 4 : chaomap->unk0;
-    {
-        register s32 r0 asm("r0") = (u16)var_r1 << 16;
-        asm("" : "+r"(r0));
-        tmp = r0 >> 16;
-    }
-
-    var_r4 = tmp * 10;
-    {
-        register s32 r0 asm("r0") = (s32)var_r2;
-        asm("" : : "r"(r0));
-    }
-    var_r2 = (tmp + 4) * 10;
-#else
     var_r1 = (chaomap->unk0 > 4) ? 4 : chaomap->unk0;
 
     var_r4 = var_r1 * 10;
     var_r2 = (var_r1 + 4) * 10;
-#endif
 
     if (var_r2 > 70) {
         var_r2 = 70;
@@ -367,6 +345,7 @@ void ChaoMap_DestroySprites(void)
 
 void CreateChaoMap(void)
 {
+    ModEvent_Screen("chao_map");
     ChaoMap *temp_r4 = TASK_DATA(TaskCreate(Task_ChaoMap, sizeof(ChaoMap), 0x100U, 0U, NULL));
     sub_802304C(temp_r4);
     ChaoMap_InitSprites(temp_r4);

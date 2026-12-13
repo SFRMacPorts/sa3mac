@@ -3,30 +3,8 @@
 
 #include "config.h"
 
-#if PLATFORM_GBA
-#define DmaSet(dmaNum, src, dest, control)        \
-{                                                 \
-    vu32 *dmaRegs = (vu32 *)REG_ADDR_DMA##dmaNum##SAD; \
-    dmaRegs[0] = (vu32)(src);                     \
-    dmaRegs[1] = (vu32)(dest);                    \
-    dmaRegs[2] = (vu32)(control);                 \
-    dmaRegs[2];                                   \
-}
-#else
 extern void DmaSet(int dmaNum, const void *src, void *dest, u32 control);
-#endif // PLATFORM_GBA
 
-#if PLATFORM_GBA
-#define DMA_FILL(dmaNum, value, dest, size, bit)                                              \
-{                                                                                             \
-    vu##bit tmp = (vu##bit)(value);                                                           \
-    DmaSet(dmaNum,                                                                            \
-           &tmp,                                                                              \
-           dest,                                                                              \
-           (u32)((DMA_ENABLE | DMA_START_NOW | DMA_##bit##BIT | DMA_SRC_FIXED | DMA_DEST_INC) << 16 \
-         | ((size)/(bit/8))));                                                                 \
-}
-#else
 #define DMA_FILL(dmaNum, value, dest, size, bit)                                              \
 {                                                                                             \
     u##bit tmp = (u##bit)(value);                                                           \
@@ -36,7 +14,6 @@ extern void DmaSet(int dmaNum, const void *src, void *dest, u32 control);
            (u32)((DMA_ENABLE | DMA_START_NOW | DMA_##bit##BIT | DMA_SRC_FIXED | DMA_DEST_INC) << 16 \
          | ((size)/(bit/8))));                                                                 \
 }
-#endif
 
 #define DmaFill16(dmaNum, value, dest, size) DMA_FILL(dmaNum, value, dest, size, 16)
 #define DmaFill32(dmaNum, value, dest, size) DMA_FILL(dmaNum, value, dest, size, 32)
@@ -66,28 +43,8 @@ extern void DmaSet(int dmaNum, const void *src, void *dest, u32 control);
 #define DmaCopy16(dmaNum, src, dest, size) DMA_COPY(dmaNum, src, dest, size, 16)
 #define DmaCopy32(dmaNum, src, dest, size) DMA_COPY(dmaNum, src, dest, size, 32)
 
-#if PLATFORM_GBA
-#define DmaStop(dmaNum)                                         \
-{                                                               \
-    vu16 *dmaRegs = (vu16 *)REG_ADDR_DMA##dmaNum##SAD;          \
-    dmaRegs[5] &= ~(DMA_START_MASK | DMA_DREQ_ON | DMA_REPEAT); \
-    dmaRegs[5] &= ~DMA_ENABLE;                                  \
-    dmaRegs[5];                                                 \
-}
-// Used in SA1, stage.c
-#define SlowDmaStop(dmaNum)                                     \
-{                                                               \
-    vu16 *dmaRegs = (vu16 *)REG_ADDR_DMA##dmaNum##SAD;          \
-    dmaRegs[5] &= ~(DMA_START_MASK | DMA_DREQ_ON | DMA_REPEAT); \
-    dmaRegs[5];                                                 \
-    dmaRegs[5] &= ~DMA_ENABLE;                                  \
-    dmaRegs[5];                                                 \
-    dmaRegs[5];                                                 \
-}
-#else
 extern void DmaStop(int dmaNum);
 static inline void SlowDmaStop(int dmaNum) { DmaStop(dmaNum); }
-#endif
 
 #define DmaCopyLarge(dmaNum, src, dest, size, block, bit) \
 {                                                         \
@@ -172,16 +129,7 @@ static inline void SlowDmaStop(int dmaNum) { DmaStop(dmaNum); }
 #define DmaFill16Defvars(dmaNum, fillval, dest, size) DmaFillDefvars(dmaNum, fillval, dest, size, 16)
 #define DmaFill32Defvars(dmaNum, fillval, dest, size) DmaFillDefvars(dmaNum, fillval, dest, size, 32)
 
-#if PLATFORM_GBA
-#define DmaWait(dmaNum)                           \
-{                                                 \
-    vu32 *dmaRegs = (vu32 *)REG_ADDR_DMA##dmaNum##SAD; \
-    while (dmaRegs[2] & (DMA_ENABLE << 16))       \
-        ;                                         \
-}
-#else
 extern void DmaWait(int dmaNum);
-#endif
 
 // from pokeemerald
 // Maximum amount of data we will transfer in one operation

@@ -1,0 +1,9 @@
+{
+  "id": "audioseq.main",
+  "name": "Sequenced Cue Test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Fixture of the AUDIOSEQ check: sequence cues (songs in the format of the game's own songs, as files and as Lua tables) and sa3.audio.player (the songs and the test sound are generated when the check runs, and the mod is loaded as a .zip).",
+  "api_version": 2,
+  "entry": "main.lua"
+}

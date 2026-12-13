@@ -10,6 +10,7 @@
 #include "game/shared/stage/terrain_collision.h"
 #include "constants/move_states.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_characters.h"
 
 void Task_802B71C(void);
 void Task_802B744(void);
@@ -110,7 +111,13 @@ void sub_802AE64(Player *p, s16 arg1)
     } else {
         arg1 = (arg1 > 0x20) ? 0x20 : arg1;
     }
-    m4aSongNumStart(SE_LOST_RINGS);
+    {
+        /* R8: the player's ring_loss sound; started for any player, as the game does */
+        u16 ringLossCue = ModChar_SoundCue(p, MOD_SND_RING_LOSS, SE_LOST_RINGS);
+        if (ringLossCue != 0) {
+            m4aSongNumStart(ringLossCue);
+        }
+    }
 
     var_r3 = 0x488;
     temp_sb->unk2B0 = GetBit(p->moveState, 16);

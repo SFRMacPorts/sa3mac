@@ -1,11 +1,11 @@
 {
   "id": "sa3mac.example_mod",
   "name": "Example Mod",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "author": "sa3mac",
-  "description": "Reference mod demonstrating asset overrides, JSON patches, and native dylib hooks.",
-  "api_version": 1,
+  "description": "Reference mod demonstrating asset overrides, JSON patches, Lua hooks, runtime sprites and a custom character (Bolt).",
+  "api_version": 2,
+  "entry": "main.lua",
   "assets_dir": "assets",
-  "native_lib": "libexample_mod.dylib",
   "patches_file": "patches.json"
 }

@@ -1,7 +1,5 @@
 #include "global.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
 #include "core.h"
 #include "trig.h"
 #include "flags.h"
@@ -15,6 +13,7 @@
 #include "code_0_1.h" // WarpToMap
 #include "constants/songs.h"
 #include "constants/tilemaps.h"
+#include "platform/shared/mod_events.h"
 
 typedef struct {
     /* 0x00 */ u8 language;
@@ -172,11 +171,10 @@ extern const TileInfo2 gUnknown_080D6828[];
 
 void CreateMainMenu(s16 highlitButton, u8 arg1)
 {
+    ModEvent_Screen("main_menu");
     MainMenu *menu;
 
-#if PORTABLE
     VideoConfig_SetInGameplayStage(FALSE);
-#endif
 
     gDispCnt = DISPCNT_MODE_1 | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP;
     menu = TASK_DATA(TaskCreate(Task_3F0_MainMenuInit, sizeof(MainMenu), 0x100U, 0U, TaskDestructor_MainMenu));
@@ -261,19 +259,7 @@ void sub_808738C(MainMenu *menu)
     menu->unk38[0].x = 0x18C00;
     menu->unk38[0].y = 0x1A00 + menu->unk18[0].y;
     menu->unk38[1].x = 0x18C00;
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    {
-        register s32 c4600 asm("r1") = 0x4600;
-        register s32 y0 asm("r2") = menu->unk18[0].y;
-        register s32 res asm("r0");
-        asm("" : "+r"(c4600));
-        res = y0 + c4600;
-        menu->unk38[1].y = res;
-    }
-#else
     menu->unk38[1].y = 0x4600 + menu->unk18[0].y;
-#endif
     menu->unk48 = 0x3C00;
     menu->unk4C = menu->unk18[0].y;
     menu->unk6 = 0;
@@ -281,22 +267,10 @@ void sub_808738C(MainMenu *menu)
     menu->unk54 = 0;
     menu->unk68 = 0x100;
     menu->unk6A = 0x100;
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    {
-        register s32 off asm("r7") = offsetof(SaveGame, language);
-        register s32 langVal = *((u8 *)LOADED_SAVE + off);
-        register MainMenu *m asm("r1") = menu;
-        m->language = langVal;
-        m->unk14 = -1;
-        m->vram78 = OBJ_VRAM0;
-    }
-#else
     lang = LOADED_SAVE->language;
     menu->language = lang;
     menu->unk14 = -1;
     menu->vram78 = OBJ_VRAM0;
-#endif
 }
 
 void sub_8087498(MainMenu *menu)
@@ -1448,11 +1422,7 @@ void Task_3F0_8088E74(void)
 {
     MainMenu *menu = TASK_DATA(gCurTask);
     Sprite *s;
-#ifndef NON_MATCHING
-    register u8 *vram asm("r5");
-#else
     u8 *vram;
-#endif
     u8 var_r6;
 
     var_r6 = 0;

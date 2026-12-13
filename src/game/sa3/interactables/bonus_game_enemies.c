@@ -19,9 +19,7 @@
 #include "constants/move_states.h"
 #include "constants/songs.h"
 #include "constants/zones.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
 
 #define NUM_DEFEATABLE_ENEMIES 8
 #define SIZEOF_BAR_FRAME       (MAX_TILES(ANIM_BONUS_UI_BAR) * TILE_SIZE_4BPP)
@@ -395,7 +393,6 @@ void sub_803C6F4(s16 param0)
     gHBlankCopyTarget = (void *)&REG_BG0VOFS;
     gHBlankCopySize = 2;
 
-#if PORTABLE
     {
         s16 nativeOffsets[BG_NATIVE_HEIGHT];
         int uiOffY = 0;
@@ -433,82 +430,6 @@ void sub_803C6F4(s16 param0)
             dst[i] = (srcY >= 0 && srcY < BG_NATIVE_HEIGHT) ? nativeOffsets[srcY] : 0;
         }
     }
-#else
-    ptr = (s16 *)gBgOffsetsHBlankPrimary;
-#ifdef BUG_FIX
-    if (ptr)
-#endif
-    {
-        for (i = 0; i < DISPLAY_HEIGHT; i += 2) {
-            *ptr++ = -i;
-        }
-    }
-
-    c72 = 72;
-    ptr = (s16 *)gBgOffsetsHBlankPrimary;
-    ptr = (s16 *)((void *)ptr + (c72 - r3) * 2);
-    for (i = 0; i < 6; i++, r6++) {
-        *ptr++ = r3 - 64;
-    }
-
-    for (i = c72 - r3; i < c72 + r3; i++, r6++) {
-        *ptr++ = (i % 4u) - (i - 32);
-    }
-
-    ptr = (s16 *)gBgOffsetsHBlankPrimary;
-    ptr = (s16 *)((void *)ptr + (c72 + r3) * 2);
-    for (i = 0; i < 6; i++, r6++) {
-        *ptr++ = -24 - r3;
-    }
-
-    if (sp00 == 0) {
-        for (; r6 < DISPLAY_HEIGHT; r6++) {
-            *ptr++ = 0;
-        }
-    } else {
-#ifndef NON_MATCHING
-        // TODO: Fake-match (2-reg swap r2/r3 in else loop)
-        asm volatile(
-            "mov r1, %1\n\t"
-            "ldr %0, [r1]\n\t"
-            "mov r3, %2\n\t"
-            "lsl r2, r3, #16\n\t"
-            "asr r1, r2, #16\n\t"
-            "mov r0, #94\n\t"
-            "sub r0, r0, r1\n\t"
-            "lsl r0, r0, #1\n\t"
-            "add %0, %0, r0\n\t"
-            "mov r3, #0\n\t"
-            "cmp r3, r1\n\t"
-            "bge 2f\n"
-            "1:\n\t"
-            "asr r1, r2, #16\n\t"
-            "add r0, r1, #0\n\t"
-            "sub r0, #80\n\t"
-            "strh r0, [%0]\n\t"
-            "add %0, #2\n\t"
-            "lsl r0, r3, #16\n\t"
-            "mov r3, #128\n\t"
-            "lsl r3, r3, #9\n\t"
-            "add r0, r0, r3\n\t"
-            "lsr r3, r0, #16\n\t"
-            "asr r0, r0, #16\n\t"
-            "cmp r0, r1\n\t"
-            "blt 1b\n"
-            "2:"
-            : "=&l"(ptr)
-            : "r"(&gBgOffsetsHBlankPrimary), "r"(sl)
-            : "r0", "r1", "r2", "r3"
-        );
-#else
-        ptr = (s16 *)gBgOffsetsHBlankPrimary;
-        ptr = (s16 *)((void *)ptr + (94 - sl) * 2);
-        for (i = 0; i < sl; i++) {
-            *ptr++ = sl - 80;
-        }
-#endif
-    }
-#endif
 }
 
 void Task_803C898(void)

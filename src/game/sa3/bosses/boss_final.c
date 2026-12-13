@@ -16,6 +16,7 @@
 #include "constants/move_states.h"
 #include "constants/songs.h"
 #include "constants/tilemaps.h"
+#include "platform/shared/mod_events.h"
 
 #define BOSS_F_PLATFORM_COUNT 4
 #define CHAOS_EMERALD_COUNT   7
@@ -339,21 +340,13 @@ void Task_358_807B808(void)
             prevKeyInput = player->keyInput;
             inputMask = sp0[0];
             player->keyInput = inputMask;
-#ifndef NON_MATCHING
-            asm("eor %0, %1, %2" : "=r"(prevKeyInput) : "r"(prevKeyInput), "r"(inputMask));
-#else
             prevKeyInput ^= inputMask;
-#endif
             prevKeyInput &= inputMask;
             player->keyInput2 = prevKeyInput;
             prevKeyInput = partner->keyInput;
             inputMask = sp0[1];
             partner->keyInput = inputMask;
-#ifndef NON_MATCHING
-            asm("eor %0, %1, %2" : "=r"(prevKeyInput) : "r"(prevKeyInput), "r"(inputMask));
-#else
             prevKeyInput ^= inputMask;
-#endif
             prevKeyInput &= inputMask;
             partner->keyInput2 = prevKeyInput;
             if ((I(player->qWorldX) > 0x68C) && (I(player->qWorldY) > 0xB2) && (I(partner->qWorldX) > 0x664)
@@ -1493,15 +1486,7 @@ bool32 sub_807D41C(HyperEggRobo *boss, u8 arg1)
             temp_r4 = &boss->unk194[i];
             if (temp_r4->unk18 != 0) {
                 u32 len;
-#ifndef NON_MATCHING
-                register s32 var_ip asm("ip");
-                register s32 r1 asm("r1") = temp_r5->qWorld.x;
-                r1 -= temp_r4->qWorld.x;
-                var_ip = r1;
-                asm("" ::"r"(r1));
-#else
                 s32 var_ip = temp_r5->qWorld.x - temp_r4->qWorld.x;
-#endif
                 temp_r6 = temp_r5->qWorld.y - temp_r4->qWorld.y;
                 len = Sqrt(SQUARE(var_ip) + SQUARE(temp_r6));
                 if (I(len) < 20u) {
@@ -1755,9 +1740,6 @@ void sub_807DA34(HyperEggRobo *boss, u8 param1)
 
     s2 = &boss->spr278[1];
     if (param1 != 0) {
-#ifndef NON_MATCHING // TODO: Fake-match
-        asm("" :: "r"(param1), "r"(temp_r6), "r"(boss));
-#endif
         s2->oamFlags = 0x4C0;
     } else {
         s2->oamFlags = 0x500;
@@ -1799,13 +1781,7 @@ void sub_807DB60(HyperEggRobo *boss)
             if (boss->unk11 != 0) {
                 sub_807C518(boss, (u8)i);
             } else {
-#ifndef NON_MATCHING
-                // TODO: Fake-match
-                s = (Sprite *)((u32)(i * sizeof(Sprite)) + (u32)boss);
-                s = (Sprite *)((u8 *)s + 0x278);
-#else
                 s = &boss->spr278[i];
-#endif
                 temp_sl = strc144->qWorld.x;
                 temp_r6_2 = strc144->qWorld.y;
                 boss2 = TASK_DATA(gCurTask);
@@ -1816,17 +1792,9 @@ void sub_807DB60(HyperEggRobo *boss)
                         if (p->moveState & MOVESTATE_COLLIDING_ENT) {
                             if ((p->sprColliding == &boss2->sprPlatforms[0]) || (p->sprColliding == &boss2->sprPlatforms[1])
                                 || (p->sprColliding == &boss2->sprPlatforms[2]) || (p->sprColliding == &boss2->sprPlatforms[3])) {
-#ifndef NON_MATCHING
-                                // TODO: Fake-match
-                                asm("" :: "r"(s));
-#endif
                                 sub_8020CE0(s, temp_sl >> 8, temp_r6_2 >> 8, 0, p);
                             }
                         } else {
-#ifndef NON_MATCHING
-                            // TODO: Fake-match
-                            asm("" :: "r"(s));
-#endif
                             sub_8020CE0(s, temp_sl >> 8, temp_r6_2 >> 8, 0, p);
                         }
                     }
@@ -2956,6 +2924,7 @@ void sub_807F434(HyperEggRobo *boss)
     sub_8078DB0(0x4F4, 0, boss->unk14, 0U);
     sub_8078DB0(0x4F5, 0, boss->unk14, 0U);
     boss->lives--;
+    ModEvent_BossHit(boss->lives);
     boss->unk16 = 1;
     if (gStageData.difficulty == DIFFICULTY_NORMAL) {
         if (boss->lives == 4) {
@@ -2981,12 +2950,7 @@ void sub_807F434(HyperEggRobo *boss)
 void sub_807F4F0(u8 *param0, s16 param1)
 {
     HyperEggRobo *boss = TASK_DATA(gStageData.taskBoss);
-#ifndef NON_MATCHING
-    register s32 r2 asm("r2") = param0[2];
-    register s32 temp_r1 asm("r1") = 0x7F & r2;
-#else
     s32 temp_r1 = 0x7F & param0[2];
-#endif
     u16 temp_r2 = param0[3] | (param0[4] << 8);
     Sprite *s;
 
@@ -3429,18 +3393,12 @@ void Task_1C0_ExtraChaosEmeraldsInit(void)
     temp_r0 = emeraldsCut->unk14;
     gPlayers[PLAYER_1].keyInput = emeraldsCut->unk14;
     temp_r1 ^= temp_r0;
-#ifndef NON_MATCHING
-    asm("" ::"r"(temp_r1));
-#endif
     temp_r1 &= temp_r0;
     gPlayers[PLAYER_1].keyInput2 = temp_r1;
     temp_r1 = p->keyInput;
     temp_r0 = emeraldsCut->unk16;
     p->keyInput = temp_r0;
     temp_r1 ^= temp_r0;
-#ifndef NON_MATCHING
-    asm("" ::"r"(temp_r1));
-#endif
     temp_r1 &= temp_r0;
     p->keyInput2 = (temp_r1);
     sub_1C0_8080548(emeraldsCut);
@@ -4864,14 +4822,10 @@ void TaskDestructor_AltarEmeraldPostBossCutscene(Task *t)
     }
     if (scene->vramC != NULL) {
         VramFree(scene->vramC);
-#ifdef BUG_FIX
         scene->vramC = NULL;
-#endif
     }
     if (scene->vram10 != NULL) {
         VramFree(scene->vram10);
-#ifdef BUG_FIX
         scene->vram10 = NULL;
-#endif
     }
 }

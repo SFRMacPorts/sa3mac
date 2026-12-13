@@ -169,13 +169,7 @@ void Task_80326D8(void)
     u32 temp_r6;
     u8 pid;
     Player *p;
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    register struct Task **pt0 asm("r3") = &gCurTask;
-    RotatingHandle *handle = TASK_DATA(*pt0);
-#else
     RotatingHandle *handle = TASK_DATA(gCurTask);
-#endif
     Sprite *s = &handle->s;
     MapEntity *me = handle->base.me;
 
@@ -186,16 +180,6 @@ void Task_80326D8(void)
     s->x = worldX - gCamera.x;
     s->y = worldY - gCamera.y;
     for (pid = 0; pid < 2; pid++) {
-#ifndef NON_MATCHING
-        // TODO: Fake-match
-        asm("" ::"r"(s));
-        asm("" ::"r"(s));
-        asm("" ::"r"(s));
-        asm("" ::"r"(s));
-        asm("" ::"r"(worldY));
-        asm("" ::"r"(temp_r6));
-        asm("" ::"r"(temp_r6));
-#endif
         p = GET_SP_PLAYER_V1(pid);
 
         if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) && (p->charFlags.someIndex == 3)) {
@@ -214,17 +198,7 @@ void Task_80326D8(void)
                 attachedPlayer->keyInput2 |= gStageData.buttonConfig.jump;
                 p->qSpeedAirX >>= 1;
                 p->qSpeedAirY >>= 1;
-#ifndef NON_MATCHING
-                // TODO: Fake-match
-                {
-                    register struct Task **pt asm("r2") = &gCurTask;
-                    register struct Task *t asm("r0") = *pt;
-                    register TaskMain fn asm("r1") = Task_8032A8C;
-                    t->main = fn;
-                }
-#else
                 gCurTask->main = Task_8032A8C;
-#endif
                 continue;
             } else if ((attachedPlayer->charFlags.someIndex == 1) && (p->charFlags.someIndex == 2)) {
                 sub_8032410(1);
@@ -236,31 +210,11 @@ void Task_80326D8(void)
                 temp_r2_2->keyInput2 |= gStageData.buttonConfig.jump;
                 p->qSpeedAirX >>= 1;
                 p->qSpeedAirY >>= 1;
-#ifndef NON_MATCHING
-                // TODO: Fake-match
-                {
-                    register struct Task **pt asm("r1") = &gCurTask;
-                    register struct Task *t asm("r0") = *pt;
-                    register TaskMain fn asm("r2") = Task_8032A8C;
-                    t->main = fn;
-                }
-#else
                 gCurTask->main = Task_8032A8C;
-#endif
                 return;
             }
             if ((u32)(u16)((u16)p->charFlags.anim0 - 120) > 1U) {
-#ifndef NON_MATCHING
-                // TODO: Fake-match
-                {
-                    register struct Task **pt asm("r1") = &gCurTask;
-                    register struct Task *t asm("r0") = *pt;
-                    register TaskMain fn asm("r2") = Task_8032A8C;
-                    t->main = fn;
-                }
-#else
                 gCurTask->main = Task_8032A8C;
-#endif
                 return;
             }
             p->qSpeedAirX = (s16)handle->base.qSpeedAirX;
@@ -269,179 +223,64 @@ void Task_80326D8(void)
 
         if ((0x01000100 & p->moveState) || (p->callback == Player_800D944)) {
             p->moveState &= ~0x10000000;
-#ifndef NON_MATCHING
-            // TODO: Fake-match
-            {
-                register struct Task **pt asm("r1") = &gCurTask;
-                register struct Task *t asm("r0") = *pt;
-                register TaskMain fn asm("r2") = Task_8032A8C;
-                t->main = fn;
-            }
-            asm("");
-#else
             gCurTask->main = Task_8032A8C;
-#endif
         } else {
             if (p->keyInput2 & gStageData.buttonConfig.jump) {
                 s32 var_r4;
                 p->charFlags.unk2C_04 = 1;
                 SetPlayerCallback(p, Player_800DB30);
                 p->moveState &= ~(MOVESTATE_10000000 | MOVESTATE_8);
-#ifndef NON_MATCHING
-                // TODO: Fake-match
-                {
-                    register struct Task **pt asm("r1") = &gCurTask;
-                    register struct Task *t asm("r0") = *pt;
-                    register TaskMain fn asm("r2") = Task_8032A8C;
-                    t->main = fn;
-                }
-#else
                 gCurTask->main = Task_8032A8C;
-#endif
                 Player_StopSong(p, SE_ROTATING_HANDLE);
 
                 switch (handle->unk3C) {
                     case 0:
                         var_r4 = (0x20 - temp_r6) & 0x3FF;
                         p->qWorldX += ({
-#ifndef NON_MATCHING
-                            // TODO: Fake-match
-                            register s32 sv asm("r1");
-                            register const s16 *pSin asm("r2");
-                            register s32 z asm("r0");
-                            asm("mov %1, %3\n\tmov %2, #0\n\tldrsh %0, [%1, %2]"
-                                : "=l"(sv), "=l"(pSin), "=l"(z)
-                                : "r"(&SIN(temp_r6)));
-#else
                             s32 sv = SIN(temp_r6);
-#endif
                             sv >> 1;
                         });
                         goto add_y;
                     case 1:
                         var_r4 = (temp_r6 + 0x20) & 0x3FF;
                         p->qWorldX += ({
-#ifndef NON_MATCHING
-                            // TODO: Fake-match
-                            register s32 sv asm("r1");
-                            register const s16 *pSin asm("r2");
-                            register s32 z asm("r0");
-                            asm("mov %1, %3\n\tmov %2, #0\n\tldrsh %0, [%1, %2]"
-                                : "=l"(sv), "=l"(pSin), "=l"(z)
-                                : "r"(&SIN(temp_r6)));
-#else
                             s32 sv = SIN(temp_r6);
-#endif
                             sv >> 1;
                         });
                         goto sub_y;
                     case 2:
-#ifndef NON_MATCHING
-                        // TODO: Fake-match
-                        {
-                            register s32 c480 = temp_r6 + 0x1E0;
-                            register s32 mask2 asm("r1");
-                            asm("" : "+r"(c480));
-                            mask2 = 0x3FF;
-                            var_r4 = c480 & mask2;
-                        }
-#else
                         var_r4 = (temp_r6 + 0x1E0) & 0x3FF;
-#endif
                         p->qWorldX -= ({
                             s32 sv = SIN(temp_r6);
                             sv >> 1;
                         });
                     add_y:
-#ifndef NON_MATCHING
-                        // TODO: Fake-match
-                        {
-                            register s32 c256 asm("r1") = 256;
-                            register s32 off asm("r0") = temp_r6 + c256;
-                            register const u8 *tbl asm("r2");
-                            s32 cv;
-                            off <<= 1;
-                            tbl = (const u8 *)gSineTable;
-                            cv = *(const s16 *)(off + (s32)tbl);
-                            p->qWorldY += cv >> 1;
-                        }
-#else
                         p->qWorldY += ({
                             s32 cv = COS(temp_r6);
                             cv >> 1;
                         });
-#endif
                         break;
                     case 3:
-#ifndef NON_MATCHING
-                        // TODO: Fake-match
-                        {
-                            register s32 c544 asm("r1") = 0x220;
-                            register s32 tmp asm("r0");
-                            register s32 mask3 asm("r2");
-                            asm("" : "+r"(c544));
-                            tmp = c544;
-                            asm("" : "+r"(tmp));
-                            var_r4 = tmp - temp_r6;
-                            asm("" : "+r"(var_r4));
-                            mask3 = 0x3FF;
-                            var_r4 &= mask3;
-                        }
-#else
                         var_r4 = (0x220 - temp_r6) & 0x3FF;
-#endif
                         p->qWorldX -= ({
                             s32 sv = SIN(temp_r6);
                             sv >> 1;
                         });
                     sub_y:
-#ifndef NON_MATCHING
-                        // TODO: Fake-match
-                        {
-                            register s32 c256 asm("r1") = 256;
-                            register s32 off asm("r0") = temp_r6 + c256;
-                            register const u8 *tbl asm("r2");
-                            s32 cv;
-                            off <<= 1;
-                            tbl = (const u8 *)gSineTable;
-                            cv = *(const s16 *)(off + (s32)tbl);
-                            p->qWorldY -= cv >> 1;
-                        }
-#else
                         p->qWorldY -= ({
                             s32 cv = COS(temp_r6);
                             cv >> 1;
                         });
-#endif
                         break;
                     default:
                         var_r4 = 0;
                         break;
                 }
-#ifndef NON_MATCHING
-                // TODO: Fake-match
-                asm("" ::"r"(var_r4));
-#endif
                 p->qSpeedAirX = (s16)Div(COS(var_r4) * 2, 17);
-#ifndef NON_MATCHING
-                // TODO: Fake-match
-                {
-                    register s32 off asm("r4") = var_r4 << 1;
-                    register const u8 *tbl asm("r2") = (const u8 *)gSineTable;
-                    off += (s32)tbl;
-                    p->qSpeedAirY = (s16)Div(*(const s16 *)off * 2, 17);
-                }
-#else
                 p->qSpeedAirY = (s16)Div(SIN(var_r4) * 2, 17);
-#endif
                 p->charFlags.someFlag1 = 1;
             } else {
                 u8 pattern;
-#ifndef NON_MATCHING
-                // TODO: Fake-match
-                s32 matchingVal = p->charFlags.anim0;
-                asm("" ::"r"(matchingVal));
-#endif
                 pattern = (u8)Div(temp_r6, 86);
                 if ((u32)pattern > 0xBU) {
                     pattern = 0xB;

@@ -3,6 +3,8 @@
 
 #include "global.h"
 
+extern u32 gVramHeapEpoch;
+
 void *VramMalloc(u32);
 void VramResetHeapState(void);
 void VramFree(void *);

@@ -1,7 +1,5 @@
 #include "global.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
 #include "core.h"
 #include "flags.h"
 #include "malloc_ewram.h"
@@ -15,6 +13,7 @@
 #include "game/sa3/stage/stage.h" // gStageData
 #include "game/special_stage.h" // sub_808ADF0
 #include "constants/songs.h"
+#include "platform/shared/mod_events.h"
 
 typedef struct {
     /* 0x00 */ s32 unk0;
@@ -330,11 +329,7 @@ void Task_B8_80ACDB8(void)
         if (temp_r3 == 1) {
             if (gUnknown_080DBC78[strcB8->unk18][strcB8->unk10] != 0) {
                 if (gUnknown_080DBC78[strcB8->unk18][strcB8->unk10] != 0xFE) {
-#ifndef NON_MATCHING
-                    register volatile NotificationText **notif asm("r2");
-#else
                     volatile NotificationText **notif;
-#endif
 
                     NotificationText *notif0;
                     strcB8->unk19 = gUnknown_080DBC78[strcB8->unk18][strcB8->unk10];
@@ -342,12 +337,7 @@ void Task_B8_80ACDB8(void)
                     temp_r1 = (volatile NotificationText *)*notif;
                     temp_r1->vram24 = temp_r1->vram28;
 
-#ifndef NON_MATCHING
-                    asm("ldr %0, [%1]" : "=r"(notif0) : "r"(notif));
-                    asm("" ::"r"(notif));
-#else
                     notif0 = (NotificationText *)*notif;
-#endif
                     sub_80AD7B4(notif0, strcB8->unk19, 0x48U, 0x28U, (notif0)->vram28);
                     strcB8->unk0 = 0;
                     strcB8->qY = 0;
@@ -694,11 +684,7 @@ void sub_80AD584(NewGameOpeningAC *strcAC)
     u8 *vram = VramMalloc(0x36U);
     Sprite *s = &strcAC->spr5C;
 
-#ifndef BUG_FIX
-    const s32 index_1st = 3, index_2nd = 2;
-#else
     s32 index_1st = 1, index_2nd = 0;
-#endif
 
     {
         s->tiles = vram;
@@ -852,9 +838,8 @@ void sub_80AD7B4(NotificationText *arg0, u8 arg1, u16 arg2, u16 arg3, u8 *vram)
 
 void CreateNewGamesaveOpening(void)
 {
-#if PORTABLE
+    ModEvent_Screen("new_game_opening");
     VideoConfig_SetInGameplayStage(FALSE);
-#endif
     s32 sp4;
     s32 sp8;
     NotificationText *temp_r0;
@@ -1443,11 +1428,7 @@ void sub_80AE300(u8 arg0, void **arg1, s32 *arg2, u8 *arg3, Sprite *arg4, Sprite
     strcB8->pSprAC = arg4;
     strcB8->pSprB0 = arg5;
     strcB8->unk30 = arg1;
-#if PORTABLE
     bufferSize = sizeof(NotificationText);
-#else
-    bufferSize = 0xCACU;
-#endif
     temp_r0 = EwramMalloc(bufferSize);
     strcB8->ewramDataB4 = temp_r0;
     temp_r0->unk6 = 0;

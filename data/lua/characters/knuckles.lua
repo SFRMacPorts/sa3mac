@@ -1,0 +1,71 @@
+-- Built-in vanilla character definition: Knuckles.
+-- Loaded into slot 3 via the exact same sa3.characters.register() API as mods.
+
+sa3.characters.register("knuckles", {
+    name = "KNUCKLES",
+    anim_base = 489,
+    unlocked = false,
+    select_group = 3,
+    select_order = 3,
+    hide_limbs = true,
+
+    physics = {
+        max_speed = 7.5,
+        boost_speed = 10.0,
+        top_speed_margin = 2.0,
+        ring_accel = { 8 / 256, 12 / 256, 14 / 256, 16 / 256, 18 / 256 },
+        accel = 12 / 256,
+        decel = 0.25,
+        jump_force = 4.875,
+        gravity = 0.1640625,
+        underwater_gravity = 0.046875,
+        underwater_jump_force = 2.625,
+        slope_factor = 3 / 32,
+        knockback = { 1.25, 2.5 },
+        death_impulse = 4.875,
+        underwater_death_impulse = 2.625,
+        spindash_initial = 2.0,
+        spindash_tap_boost = 2.0,
+        spindash_max = 8.0,
+        roll_friction = 8 / 256,
+        spindash_release = { 6.0, 6.375, 6.75, 7.125, 7.5, 7.875, 8.25, 8.625, 9.0 },
+    },
+
+    voices = {
+        hurt = 0x270,
+        death = 0x270,
+        trick = 0,
+        victory = 0x271,
+        victory_gold = 0x273,
+    },
+
+    abilities = {
+        can_glide = true,
+        can_climb = true,
+        can_glide_target_scan = true,
+        can_air_trick = false,
+        jump_air_allow_underwater = true,
+        jump_air_cancels_tag_charge = true,
+        attack_ground_variants = { "knuckles.punch", "knuckles.uppercut", "", "shared.tag_attack" },
+        attack_air_down = "knuckles.drill_claw",
+        attack_air_variants = { "", "shared.air_spin", "", "" },
+        jump_air_variants = { "", "knuckles.glide", "knuckles.knucklehead", "knuckles.rising_punch" },
+        underwater_action = "knuckles.swim",
+        land_reset_anims = { 0xF0, 0xF1, 0xF2 },
+        tag_start_anim0 = 230,
+        tag_effect = { 0x561, 0 },
+        tag_carry_start_anim0 = 0,
+        tag_carry_hold_anim0 = 0,
+        partner_carry_anim0 = { 0, 0 },
+        partner_carry_anim2 = { 0, 0 },
+    },
+
+    ui = {
+        life_icon_variant = 1,
+        intro_name_variant = 2,
+        itembox_icon = { 1315, 2 },
+        omochao_anim = 0x3D5,
+        water_palettes = { 0x553, 0x554, 0x555, 0x556 },
+        water_special_palette = 0x0270,
+    },
+})

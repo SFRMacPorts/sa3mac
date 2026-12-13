@@ -23,10 +23,8 @@
 #define SIO32ML_LINE_CLOCKS  1232 // Line Clocks
 
 // Comment out if no space in CPU internal Work RAM
-#ifdef MULTI_SIO_DI_FUNC_FAST
 // #define SIO32ML_DI_FUNC_FAST                // SIO Interrupt
 // Prohibit Function High Speed Flag (CPU Internal RAM Execution)
-#endif
 
 #define SIO32ML_TIMER_NO        3 // Timer No.
 #define SIO32ML_TIMER_INTR_FLAG (INTR_FLAG_TIMER0 << SIO32ML_TIMER_NO)

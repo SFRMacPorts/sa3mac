@@ -244,9 +244,7 @@ typedef struct {
     s16 unk8;
     s16 unkA;
     s8 unkC;
-#if PORTABLE
     u8 unkD[3];
-#endif
 } Strc_8E2EF8C;
 
 // Basically identical to Strc_8E2EF8C, just a couple more bytes (post 0x0C)

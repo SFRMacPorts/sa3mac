@@ -22,10 +22,9 @@
 #include "constants/move_states.h"
 #include "constants/songs.h"
 #include "constants/zones.h"
-#if PORTABLE
 #include "platform/shared/controls_bridge.h"
 #include "platform/shared/video_config.h"
-#endif
+#include "platform/shared/mod_events.h"
 
 typedef struct GameOver {
     /* 0x00 */ u16 unk0;
@@ -187,6 +186,7 @@ void sub_8002508(void)
     s8 character, characterPartner;
 
     if (sd->unk4 != 6) {
+        ModEvent_StageClear();
         p = GET_SP_PLAYER_V0(PLAYER_1);
         character = p->charFlags.character;
         characterPartner = GET_SP_PLAYER_V0(PLAYER_2)->charFlags.character;
@@ -211,6 +211,12 @@ void AddRings(s16 count)
     s32 oldLives, newLives;
     u16 oldRings;
 
+    if (count > 0) {
+        count = ModEvent_RingGain(count);
+        if (count == 0) {
+            return; /* a mod cancelled the pickup */
+        }
+    }
     oldRings = RING_COUNT;
     RING_COUNT = oldRings + count;
     if (!(IS_EXTRA_STAGE(CURRENT_LEVEL))) {
@@ -618,13 +624,7 @@ void Task_8002BBC(void)
             if (gStageData.unk4E[tid] != 0) {
                 temp_r3_4 = *temp_r1_4;
                 if (gStageData.unk6E[tid] == 0) {
-#ifndef NON_MATCHING
-                    register s32 v asm("r3") = -120;
-                    register s32 r0 asm("r0") = v;
-                    asm("" ::"r"(v));
-#else
                     s32 r0 = -120;
-#endif
                     gStageData.unk6E[tid] = r0;
                 } else if (gStageData.unk6E[tid] < 0) {
                     gStageData.unk6E[tid]++;
@@ -714,10 +714,6 @@ void Task_8003084(void)
             gStageData.unk5 = recv->unk12;
             gStageData.levelTimer = recv->levelTimer;
             send = &gMultiSioSend.patU;
-#ifndef NON_MATCHING
-            // TODO: Fake-match
-            asm("" ::: "memory");
-#endif
             send->unk0 = 0x68E8;
             send->unk12 = gStageData.unk5;
             send->levelTimer = gStageData.levelTimer;
@@ -726,14 +722,7 @@ void Task_8003084(void)
 
     for (var_r1 = 0; var_r1 < 4; var_r1++) {
         if (GetBit(gUnknown_03001060.unk7, var_r1)) {
-#ifndef NON_MATCHING
-            // TODO: Fake-match
-            register s32 off asm("r0") = var_r1 * sizeof(union MultiSioData);
-            register u32 base asm("r1") = (u32)gMultiSioRecv;
-            register union MultiSioData *recv asm("r1") = (union MultiSioData *)(off + base);
-#else
             union MultiSioData *recv = &gMultiSioRecv[var_r1];
-#endif
             if (recv->patU.unk0 != 0x68E8)
                 return;
         }
@@ -792,38 +781,6 @@ void Task_8003288(void)
 
     gPlayers[gStageData.playerIndex].moveState |= 0x08000000;
     gStageData.unk4 = 5;
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    if (gStageData.playerIndex == 0) {
-        register union MultiSioData *send asm("r2") = &gMultiSioSend;
-        send->pat0.unk0 = 0x600E;
-        send->pat0.unk2 = gUnknown_03001060.unk7;
-        send->pat0.unk3 = gStageData.mpOpponentPlayerIndex;
-    } else {
-        register union MultiSioData *recv0 asm("r2") = gMultiSioRecv;
-        register u16 unk0 asm("r3") = recv0->pat0.unk0;
-        if (unk0 == 0x600E) {
-            register union MultiSioData *send asm("r2");
-            gUnknown_03001060.unk7 = recv0->pat0.unk2;
-            gStageData.mpOpponentPlayerIndex = recv0->pat0.unk3;
-            send = &gMultiSioSend;
-            send->pat0.unk0 = unk0;
-            send->pat0.unk2 = *(vu8 *)&gUnknown_03001060.unk7;
-            send->pat0.unk3 = *(vu8 *)&gStageData.mpOpponentPlayerIndex;
-        }
-    }
-
-    for (var_r2 = 0; var_r2 < 4; var_r2++) {
-        if (GetBit(gUnknown_03001060.unk7, var_r2)) {
-            register s32 off asm("r0") = var_r2 * sizeof(union MultiSioData);
-            register union MultiSioData *base asm("r1") = gMultiSioRecv;
-            register union MultiSioData *recv asm("r2") = (union MultiSioData *)((u32)off + (u32)base);
-            if ((recv->pat0.unk0 != 0x600E) && (recv->pat0.unk0 != 0x6001)) {
-                return;
-            }
-        }
-    }
-#else
     if (gStageData.playerIndex == 0) {
         gMultiSioSend.pat0.unk0 = 0x600E;
         gMultiSioSend.pat0.unk2 = gUnknown_03001060.unk7;
@@ -844,7 +801,6 @@ void Task_8003288(void)
             }
         }
     }
-#endif
 
     if (gStageData.mpOpponentPlayerIndex != 0xFF) {
         if (gUnknown_03000970[gStageData.mpOpponentPlayerIndex].unk1 < 99) {
@@ -950,11 +906,7 @@ void sub_800341C(void)
             }
         }
     } else {
-#ifndef NON_MATCHING
-        goto lbl;
-#else
         var_r7 = 2;
-#endif
     }
 
     vram = VramMalloc(gUnknown_080CE54C[var_r7][LOADED_SAVE->language][0]);
@@ -1006,7 +958,6 @@ void Task_38_8003620(void)
     gCurTask->main = Task_800368C;
 }
 
-#if PORTABLE
 static void DisplayPauseSprite(Sprite *s)
 {
     Platform_BeginHudPass();
@@ -1016,7 +967,6 @@ static void DisplayPauseSprite(Sprite *s)
     DisplaySprite(s);
     Platform_EndHudPass();
 }
-#endif
 
 void Task_800368C(void)
 {
@@ -1036,7 +986,6 @@ void Task_800368C(void)
     temp_r4 = TASK_DATA(gCurTask);
     s = &temp_r4->s;
     var_r6 = 0;
-#if PORTABLE
     OverlayMenu_SetPauseMenuActive(TRUE);
     if (OverlayMenu_IsPauseConfigOpen()) {
         if (OverlayMenu_ConsumePauseConfigExitRequest()) {
@@ -1052,7 +1001,6 @@ void Task_800368C(void)
         DisplayPauseSprite(s);
         return;
     }
-#endif
     if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) {
         sub_8026720();
         temp_r1_2 = sub_80264F0();
@@ -1064,12 +1012,7 @@ void Task_800368C(void)
             gStageData.taskA0 = NULL;
             gStageData.unkB9 = 0;
             m4aMPlayContinue(gMPlayTable->info);
-#ifndef BUG_FIX
-            // NOTE: That's not how you use this function...
-            MPlayStop((struct MP2KPlayerState *)SE_PAUSE);
-#else
             m4aSongNumStop(SE_PAUSE);
-#endif
             TaskDestroy(gCurTask);
             return;
         }
@@ -1129,12 +1072,7 @@ void Task_800368C(void)
             gStageData.taskA0 = NULL;
             gStageData.unkB9 = 0;
             m4aMPlayContinue(gMPlayTable->info);
-#ifndef BUG_FIX
-            // NOTE: That's not how you use this function...
-            MPlayStop((struct MP2KPlayerState *)SE_PAUSE);
-#else
             m4aSongNumStop(SE_PAUSE);
-#endif
             TaskDestroy(gCurTask);
             return;
         }
@@ -1142,12 +1080,7 @@ void Task_800368C(void)
         gFlags &= ~0x400;
         gStageData.taskA0 = NULL;
         m4aMPlayContinue(gMPlayTable->info);
-#ifndef BUG_FIX
-        // NOTE: That's not how you use this function...
-        MPlayStop((struct MP2KPlayerState *)SE_PAUSE);
-#else
         m4aSongNumStop(SE_PAUSE);
-#endif
         TaskDestroy(gCurTask);
         return;
     } else if (var_r6 == 2) {
@@ -1191,12 +1124,7 @@ void Task_800368C(void)
         }
     } else {
     block_51:
-#if PORTABLE
         DisplayPauseSprite(s);
-#else
-        UpdateSpriteAnimation(s);
-        DisplaySprite(s);
-#endif
     }
 }
 
@@ -1370,16 +1298,9 @@ void sub_8003D2C(void)
 
 void TaskDestructor_8003D68(struct Task *t)
 {
-#ifndef BUG_FIX
-    // I mean like... this works, but it's not "correct".
-    GameOver38 *strc = TASK_DATA(gCurTask);
-#else
     GameOver38 *strc = TASK_DATA(t);
-#endif
-#if PORTABLE
     OverlayMenu_SetPauseMenuActive(FALSE);
     OverlayMenu_OnPauseConfigExit();
-#endif
     VramFree(strc->s.tiles);
 }
 
@@ -1391,6 +1312,10 @@ void sub_8003D8C(void) { }
 
 void AddLives(u16 count)
 {
+    count = (u16)ModEvent_LifeGain((s16)count);
+    if (count == 0) {
+        return; /* a mod cancelled the extra life */
+    }
     if ((u16)(count += gStageData.lives) > 255) {
         gStageData.lives = 255;
     } else {
@@ -1457,11 +1382,7 @@ void sub_8003E44(s16 level)
     } else {
         vramBase = OBJ_VRAM0 + 0x2700;
     }
-#if PORTABLE
     gVramHeapMaxTileSlots = GET_TILE_NUM_FROM_BASE(vramBase, OBJ_VRAM0 + OBJ_VRAM_EXT_SIZE);
-#else
-    gVramHeapMaxTileSlots = GET_TILE_NUM_FROM_BASE(vramBase, OBJ_VRAM0 + 0x8000);
-#endif
     gVramHeapStartAddr = vramBase;
 }
 

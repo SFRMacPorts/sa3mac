@@ -9,18 +9,10 @@
 #define TRUE  1
 #define FALSE 0
 
-#if !PORTABLE
-#define IWRAM_DATA __attribute__((section("iwram_data")))
-#define EWRAM_DATA __attribute__((section("ewram_data")))
-#else
 #include "color.h"
-#define IWRAM_DATA 
-#define EWRAM_DATA
-#endif
 
 // TODO: Move these elsewhere?
 // #ifdef __GNUC__
-#define NAKED __attribute__((naked))
 #define UNUSED __attribute__((unused))
 //#define PACKED __attribute__((packed))
 #define ALIGNED(n) __attribute__((aligned(n)))
@@ -39,14 +31,8 @@
 // The data is interpreted differently by the hardware in each mode.
 #define OBJ_VRAM0_SIZE  0x8000
 #define OBJ_VRAM1_SIZE  0x4000
-#if PORTABLE
 #define OAM_ENTRY_COUNT 512
 #define OAM_INDEX_NONE  0xFFFFu
-#else
-#define OAM_ENTRY_COUNT 128
-#define OAM_INDEX_NONE  0xFFu
-#endif
-#if PORTABLE
 // Compile-time upper bounds for static buffers (supports 21:9 ultrawide + 0.5x zoom-out)
 #define MAX_DISPLAY_WIDTH  1024
 #define MAX_DISPLAY_HEIGHT 512
@@ -61,7 +47,6 @@ extern uint16_t gDisplayHeight;
 #define VRAM_SIZE (0x18000 + (0x800 * (12)))
 #define OBJ_VRAM_EXT_TILES 4096
 #define OBJ_VRAM_EXT_SIZE  (OBJ_VRAM_EXT_TILES * TILE_SIZE_4BPP)
-#define WIDESCREEN_HACK TRUE
 #define EXTENDED_OAM !TRUE // Sidecar extended OAM keeps OamData bit-exact
 
 extern uint8_t VRAM[VRAM_SIZE];
@@ -95,61 +80,15 @@ extern uint8_t OAM[OAM_SIZE];
 #define OBJ_VRAM1         (&OBJ_VRAM[0x4000])
 
 #define OBJ_VRAM_TOTAL_SIZE    OBJ_VRAM_EXT_SIZE
-#else
-#define DISPLAY_WIDTH  240
-#define DISPLAY_HEIGHT 160
-
-// NOTE(Jace): I tried replacing these altogether,
-//             but that resulted in a nonmatching ROM
-//             (see notes above)
-#define SOUND_INFO_PTR (*(struct SoundMixerState **)0x3007FF0)
-#define INTR_CHECK     (*(u16 *)0x3007FF8)
-#define INTR_VECTOR    (*(void **)0x3007FFC)
-
-#define EWRAM_START 0x02000000
-#define IWRAM_START 0x03000000
-
-#define PLTT         0x5000000
-#define BG_PLTT      ((u16 *)(PLTT))
-#define OBJ_PLTT     ((u16 *)(PLTT + BG_PLTT_SIZE))
-
-#define VRAM      0x6000000
-
-#define BG_VRAM           VRAM
-#define BG_CHAR_ADDR(n)   (void*)(BG_VRAM + ((n) << 14))
-#define BG_CHAR_ADDR_FROM_BGCNT(bg)   ((u8*)BG_VRAM + ((gBgCntRegs[bg] & BGCNT_CHARBASE(0x3)) << 12))
-// TODO: Maybe rename BG_SCREEN_ADDR
-#define BG_SCREEN_ADDR(n) (void*)(((u8*)BG_VRAM) + (0x800 * (n)))
-#define BG_TILE_ADDR(n)   (void*)(((u8*)BG_VRAM) + (0x80 * (n)))
-
-// text-mode BG
-#define OBJ_VRAM0      (u8*)(VRAM + 0x10000)
-
-// bitmap-mode BG
-#define OBJ_VRAM1      (u8*)(VRAM + 0x14000)
-
-#define OAM      0x7000000
-#define OAM_SIZE (OAM_ENTRY_COUNT*sizeof(OamData))
-
-#define OBJ_VRAM_TOTAL_SIZE    (VRAM_SIZE - BG_VRAM_SIZE)
-#endif
 
 #define DISPLAY_CENTER_X (DISPLAY_WIDTH / 2)
 #define DISPLAY_CENTER_Y (DISPLAY_HEIGHT / 2)
 
-#if WIDESCREEN_HACK
 #define WIN_REG_SIZE 4
 #define WIN_RANGE(a, b) (((a) << 16) | (b))
 #define WIN_GET_LOWER(win_reg)  (((win_reg) & 0xFFFF0000) >> 16)
 #define WIN_GET_HIGHER(win_reg) (((win_reg) & 0x0000FFFF) >> 0)
 typedef uint32_t winreg_t;
-#else
-#define WIN_REG_SIZE 2
-#define WIN_RANGE(a, b) (((a) << 8) | (b))
-#define WIN_GET_LOWER(win_reg)  (((win_reg) & 0xFF00) >> 8)
-#define WIN_GET_HIGHER(win_reg) (((win_reg) & 0x00FF) >> 0)
-typedef uint16_t winreg_t;
-#endif
 
 // NOTE/TODO: Maybe this should somewhere else?
 // NOTE: This appears to not match when using pointers, but with integers it's fine.

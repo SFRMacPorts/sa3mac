@@ -9,26 +9,12 @@
 #include "game/game_over.h"
 #include "game/shared/stage/camera.h"
 #include "game/shared/stage/entity.h"
-#ifndef NON_MATCHING
-// TODO: Fake-match (sub_803C094 passes u32 hbIndex without s16 truncation;
-// sub_803AD38 passes u32 0 via r6 without u8 truncation)
-#define sub_8020A58 sub_8020A58_hdr
-#define sub_8020950 sub_8020950_hdr
 #include "game/shared/stage/player.h"
-#undef sub_8020A58
-#undef sub_8020950
-bool32 sub_8020A58(Sprite *s, u32 hbIndex, s32 worldX, s32 worldY, Rect8 *param4, Player *p, u8 param6);
-u32 sub_8020950(Sprite *s, s32 worldX, s32 worldY, Player *p, u32 param4);
-#else
-#include "game/shared/stage/player.h"
-#endif
 #include "game/shared/stage/player_callbacks.h"
 #include "game/shared/stage/terrain_collision.h"
 #include "game/sa3/stage/stage.h"
 #include "game/screen_fade.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
 
 #include "constants/animations.h"
 #include "constants/anim_sizes.h"
@@ -96,11 +82,7 @@ typedef struct {
     /* 0x6FC */ s32 random;
 } Capsule; /* 0x700 */
 
-#ifndef NON_MATCHING
-s32 sub_803C094(Sprite *s, u32 param1, s32 worldX, s32 worldY, Player *p, s32 playerX);
-#else
 s32 sub_803C094(Sprite *s, u8 param1, s32 worldX, s32 worldY, Player *p, s32 playerX);
-#endif
 void Task_BonusCapsuleMain(void);
 void Task_8039DC0(void);
 void sub_803A3B4(s16);
@@ -178,11 +160,7 @@ void CreateEntity_BonusCapsule(MapEntity *me, u16 regionX, u16 regionY, u8 id)
     Player *p1, *p2;
     s32 worldY32;
     u8 i;
-#ifndef NON_MATCHING
-    register s32 r3 asm("r3");
-#else
     s32 r3;
-#endif
 
     gStageData.unk8C = 0;
 
@@ -471,7 +449,6 @@ void Task_8039DC0(void)
             sub_8003DC4(r4);
             cap->unk14 = r4;
 
-#ifdef BUG_FIX
             // BUG: p1 and p2 get used but were not initialized originally!
             p1 = &gPlayers[gStageData.playerIndex];
             p2 = &gPlayers[p1->charFlags.partnerIndex];
@@ -485,15 +462,6 @@ void Task_8039DC0(void)
             if ((p2->moveState & MOVESTATE_COLLIDING_ENT) && (p2->qWorldY < Q(129))) {
                 p2->moveState &= ~MOVESTATE_COLLIDING_ENT;
             }
-#else
-            if ((p1->moveState & MOVESTATE_COLLIDING_ENT) && (p1->qWorldY < Q(129))) {
-                p1->moveState &= ~MOVESTATE_COLLIDING_ENT;
-            }
-
-            if ((p2->moveState & MOVESTATE_COLLIDING_ENT) && (p1->qWorldY < Q(129))) {
-                p2->moveState &= ~MOVESTATE_COLLIDING_ENT;
-            }
-#endif
 
             gCurTask->main = sub_803BE48;
 
@@ -595,9 +563,7 @@ void Task_BonusCapsuleMain(void)
             if (r2 != 0) {
                 int uiOffX = 0;
                 int uiOffY = 0;
-#if PORTABLE
                 VideoConfig_GetUiOverlayOffset(&uiOffX, &uiOffY);
-#endif
                 s = &cap->sprTimer[r2];
 
                 s->x = arr[gStageData.language][0][0] + uiOffX;
@@ -615,9 +581,7 @@ void Task_BonusCapsuleMain(void)
             } else {
                 int uiOffX = 0;
                 int uiOffY = 0;
-#if PORTABLE
                 VideoConfig_GetUiOverlayOffset(&uiOffX, &uiOffY);
-#endif
                 s = &cap->sprTimer[r6];
                 s->x = arr[gStageData.language][0][0] + 6 + uiOffX;
                 s->y = arr[gStageData.language][0][1] + r4 + uiOffY;
@@ -681,7 +645,6 @@ void sub_803A3B4(s16 param0)
     gHBlankCopyTarget = (void *)&REG_BG0VOFS;
     gHBlankCopySize = 2;
 
-#if PORTABLE
     {
         s16 nativeOffsets[BG_NATIVE_HEIGHT];
         int uiOffY = 0;
@@ -737,67 +700,6 @@ void sub_803A3B4(s16 param0)
             dst[i] = (srcY >= 0 && srcY < BG_NATIVE_HEIGHT) ? nativeOffsets[srcY] : 0;
         }
     }
-#else
-    offsets = (s16 *)gBgOffsetsHBlankPrimary;
-
-    for (i = 0; i < DISPLAY_HEIGHT; i++) {
-        *offsets++ = -i;
-    }
-
-    offsets = (s16 *)gBgOffsetsHBlankPrimary;
-    offsets = (s16 *)((void *)offsets + (40 - r5) * 2);
-
-    for (i = 0; i < 4; i++) {
-        *offsets++ = r5 - 24;
-    }
-
-    for (i = (40 - r5); i < (r5 + 36); i++) {
-        *offsets++ = (i % 4u) - (i - 16);
-    }
-
-    offsets = (s16 *)gBgOffsetsHBlankPrimary;
-    offsets = (s16 *)((void *)offsets + (r5 * 2 + 72));
-
-    for (i = 0; i < 4; i++) {
-        *offsets++ = 23 - r5;
-    }
-
-    if (ip != 0) {
-        offsets = (s16 *)gBgOffsetsHBlankPrimary;
-        offsets = (s16 *)((void *)offsets + (108 - r8) * 2);
-
-        for (i = 0; i < 4; i++) {
-            *offsets++ = r8 - 35;
-        }
-
-        for (i = (108 - r8); i < (r8 + 104); i++) {
-            *offsets++ = (i % 4u) - (i - 72);
-        }
-
-        offsets = (s16 *)gBgOffsetsHBlankPrimary;
-        offsets = (s16 *)((void *)offsets + (r8 * 2 + 208));
-
-        for (i = 0; i < 4; i++) {
-            *offsets++ = 35 - r8;
-        }
-
-        if (ip != 1) {
-            offsets = (s16 *)gBgOffsetsHBlankPrimary;
-            offsets = (s16 *)((void *)offsets + (58 - sb) * 2);
-
-            for (i = (58 - sb); i < 58; i++) {
-                *offsets++ = sb - 32;
-            }
-
-            offsets = (s16 *)gBgOffsetsHBlankPrimary;
-            offsets = (s16 *)((void *)offsets + (138 - sl) * 2);
-
-            for (i = (138 - sl); i < 138; i++) {
-                *offsets++ = sl - 60;
-            }
-        }
-    }
-#endif
 }
 
 void Task_803A5D4(void)
@@ -1149,21 +1051,9 @@ void sub_803AD38(Capsule *cap, Player *p, u32 *arr, u32 param3)
         Sprite *s = &cap->switches[i].s;
         u16 r8 = sSwitchesPositions[i][0];
         u16 r5 = sSwitchesPositions[i][1];
-#ifndef NON_MATCHING
-        // TODO: Fake-match (forces 0 into r6 before sub_8020E3C so cap spills to stack)
-        register u32 r6_zero asm("r6") = 0;
-        bool32 sp14;
-        u32 res;
-        u8 switches_4;
-        asm("" : "+r"(r6_zero));
-
-        sp14 = sub_8020E3C(s, r8, r5, 0, p);
-        res = sub_8020950(s, r8, r5, p, r6_zero);
-#else
         bool32 sp14 = sub_8020E3C(s, r8, r5, 0, p);
         u32 res = sub_8020950(s, r8, r5, p, 0);
         u8 switches_4;
-#endif
 
         if (i == 0) {
             if (res & 0xC0000) {
@@ -1480,12 +1370,7 @@ void sub_803B354(void)
     cap = TASK_DATA(gCurTask);
 
     if (cap->unk2E != 0) {
-#ifndef NON_MATCHING
-        // TODO: Fake-match
-        register u32 val asm("r1");
-#else
         u32 val;
-#endif
         // _0803B37E
         --cap->unk2E;
 
@@ -1502,14 +1387,7 @@ void sub_803B354(void)
                     screenPos.x = Q(I(cap->qUnk38[0][0]) - gCamera.x);
                     screenPos.y = Q(I(cap->qUnk38[0][1]) - gCamera.y);
 
-#ifndef NON_MATCHING
-                    sub_80C59E8(&cap->unkA8, 1, (void *)&screenPos, (void *)&arr, ({
-                                    register s32 z asm("r0") = 0;
-                                    z;
-                                }));
-#else
                     sub_80C59E8(&cap->unkA8, 1, (void *)&screenPos, (void *)&arr, 0);
-#endif
                 }
             } else {
                 // _0803B444
@@ -1519,14 +1397,7 @@ void sub_803B354(void)
                     screenPos.x = Q(I(cap->qUnk38[1][0]) - gCamera.x);
                     screenPos.y = Q(I(cap->qUnk38[1][1]) - gCamera.y);
 
-#ifndef NON_MATCHING
-                    sub_80C59E8(&cap->unkAC, 1, (void *)&screenPos, (void *)&arr, ({
-                                    register s32 z asm("r0") = 0;
-                                    z;
-                                }));
-#else
                     sub_80C59E8(&cap->unkAC, 1, (void *)&screenPos, (void *)&arr, 0);
-#endif
                 }
             }
         }
@@ -1749,36 +1620,6 @@ void sub_803B910(void)
         DisplaySprite(s);
     }
 
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    {
-        register u16 r1_u asm("r1") = *(volatile u16 *)&cap->unk2C;
-        register u32 r2_u asm("r2");
-        asm("lsl %0, %1, #16" : "=r"(r2_u) : "r"(r1_u));
-        if ((r2_u >> 16) < 60) {
-            register u32 r0_u asm("r0");
-            asm("lsl %0, %1, #17" : "=r"(r0_u) : "r"(r1_u));
-            ip = r0_u >> 16;
-            r7 = r2_u >> 18;
-            r3 = (*(volatile u16 *)&cap->unk2C * 5) >> 3;
-        } else {
-            ip = 120;
-            r7 = 15;
-            r3 = 40;
-            asm volatile("ldrh r1, [%0, #0x2c]" : : "l"(cap));
-        }
-        // _0803BA1C
-
-        s = &cap->spr5B0[2];
-        {
-            register u32 r0_o asm("r0");
-            asm volatile("lsl %0, r1, #2\n\tadd %0, %0, r1" : "=r"(r0_o));
-            unk2C_5 = r0_o;
-            asm volatile("mov %0, #13\n\tmul %0, r1, %0" : "=r"(r0_o));
-            unk2C_13 = r0_o;
-        }
-    }
-#else
     if (cap->unk2C < 60) {
         ip = cap->unk2C * 2;
         r7 = cap->unk2C / 4;
@@ -1793,7 +1634,6 @@ void sub_803B910(void)
     s = &cap->spr5B0[2];
     unk2C_5 = cap->unk2C * 5;
     unk2C_13 = cap->unk2C * 13;
-#endif
     worldX = worldX - gCamera.x;
     worldY = worldY - (gCamera.y + r3);
 
@@ -2078,30 +1918,6 @@ void sub_803C010(u32 param0)
 }
 
 // (100.00%) https://decomp.me/scratch/V0Lp2
-#ifndef NON_MATCHING
-// TODO: Fake-match
-s32 sub_803C094(Sprite *s, u32 hbIndex, s32 worldX, s32 worldY, Player *p, s32 playerX)
-{
-    register u32 r1_hb asm("r1") = hbIndex;
-    register u32 r6_hb asm("r6");
-    asm("lsl %0, %1, #24\n\tlsr %0, %0, #24" : "=r"(r1_hb) : "0"(r1_hb));
-    r6_hb = r1_hb;
-    {
-        s8 sp0C[] = { -p->spriteOffsetX, -p->spriteOffsetY, +p->spriteOffsetX, +p->spriteOffsetY };
-
-        if (!HITBOX_IS_ACTIVE(s->hitboxes[r6_hb]) || (p->moveState & MOVESTATE_DEAD)) {
-            return 0;
-        }
-
-        if (playerX != 0) {
-            p->moveState &= ~MOVESTATE_COLLIDING_ENT;
-            p->moveState |= MOVESTATE_IN_AIR;
-        }
-
-        return sub_8020A58(s, r6_hb, worldX, worldY, (Rect8 *)sp0C, p, 0);
-    }
-}
-#else
 s32 sub_803C094(Sprite *s, u8 hbIndex, s32 worldX, s32 worldY, Player *p, s32 playerX)
 {
     s8 sp0C[] = { -p->spriteOffsetX, -p->spriteOffsetY, +p->spriteOffsetX, +p->spriteOffsetY };
@@ -2117,4 +1933,3 @@ s32 sub_803C094(Sprite *s, u8 hbIndex, s32 worldX, s32 worldY, Player *p, s32 pl
 
     return sub_8020A58(s, hbIndex, worldX, worldY, (Rect8 *)sp0C, p, 0);
 }
-#endif

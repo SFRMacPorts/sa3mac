@@ -72,9 +72,6 @@ void Task_WaggleCoil(void)
                         s->frameFlags |= SPRITE_FLAG_MASK_X_FLIP;
                         p->moveState &= ~MOVESTATE_FACING_LEFT;
                     } else {
-#ifndef NON_MATCHING
-                        asm("" ::"r"(r1));
-#endif
                         s->frameFlags &= ~SPRITE_FLAG_MASK_X_FLIP;
                         p->moveState |= MOVESTATE_FACING_LEFT;
                     }

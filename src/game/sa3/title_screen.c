@@ -1,7 +1,5 @@
 #include "global.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
 #include "core.h"
 #include "flags.h"
 #include "lib/m4a/m4a.h"
@@ -11,6 +9,7 @@
 #include "code_z_1.h" // MaskingColors
 #include "constants/tilemaps.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_events.h"
 
 void Task_TitleScreenMainWithFade(void);
 void sub_808A3D8(TitleScreenSA3 *title);
@@ -56,12 +55,11 @@ extern u8 gUnknown_080D691C[];
 
 void CreateTitleScreen(u8 fadeMode)
 {
+    ModEvent_Screen("title");
     Task *t;
     TitleScreenSA3 *title;
 
-#if PORTABLE
     VideoConfig_SetInGameplayStage(FALSE);
-#endif
 
     gDispCnt = DISPCNT_MODE_1 | DISPCNT_OBJ_1D_MAP | DISPCNT_OBJ_ON;
 

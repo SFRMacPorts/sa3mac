@@ -8,11 +8,10 @@
 #include "code_z_1.h"
 #include "constants/songs.h"
 #include "constants/tilemaps.h"
-#if PORTABLE
 #include "platform/shared/controls_bridge.h"
+#include "platform/shared/mod_events.h"
+#include "platform/shared/sa3_ui_assets.h"
 #include "platform/shared/video_config.h"
-#include "sa3_ui_assets.h"
-#endif
 
 typedef struct {
     /* 0x000 */ u8 lang0;
@@ -47,7 +46,6 @@ typedef struct {
     /* 0x12C */ Sprite spr324;
     /* 0x12C */ Sprite spr34C;
     /* 0x12C */ Sprite spr374[6];
-#if PORTABLE
     Vec2_32 displayRowPos;
     bool8 displayEntered;
     Vec2_32 modsRowPos;
@@ -56,10 +54,8 @@ typedef struct {
     Sprite sprMods;
     s16 scrollTop;
     s32 scrollY;
-#endif
 } OptionsMenu; /* 0x464 */
 
-#if PORTABLE
 #define OPTIONS_ENTRY_DISPLAY 8
 #define OPTIONS_ENTRY_MODS    9
 
@@ -151,7 +147,6 @@ static void Options_UpdateScroll(OptionsMenu *options)
         }
     }
 }
-#endif
 
 typedef bool32 (*OptionsProc)(OptionsMenu *options);
 
@@ -230,11 +225,10 @@ extern const TileInfo2 gUnknown_080D7460;
 
 void CreateOptions(u16 arg0)
 {
+    ModEvent_Screen("options");
     OptionsMenu *options;
 
-#if PORTABLE
     VideoConfig_SetInGameplayStage(FALSE);
-#endif
 
     gDispCnt = DISPCNT_OBJ_ON | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_1;
     options = TASK_DATA(TaskCreate(Task_OptionsInit, sizeof(OptionsMenu), 0x100U, 0U, TaskDestructor_Options));
@@ -297,10 +291,8 @@ static inline void sub_808B0A4_subinline(OptionsMenu *options)
     }
     options->unk14[options->unk8] = (u32)options->unkA;
 
-#if PORTABLE
     options->scrollTop = 0;
     options->scrollY = 0;
-#endif
 
     for (var_r2 = 0; var_r2 < ARRAY_COUNT(options->unk38); var_r2++) {
         if (var_r2 == 0) {
@@ -308,20 +300,14 @@ static inline void sub_808B0A4_subinline(OptionsMenu *options)
         } else {
             options->unk38[var_r2].x = 0x2B00;
         }
-#if PORTABLE
         options->unk38[var_r2].y = Options_GetSlotTargetY(options, Options_ItemToVisualSlot(var_r2));
-#else
-        options->unk38[var_r2].y = (var_r2 << 12) + 0x1D00;
-#endif
     }
-#if PORTABLE
     options->displayRowPos.x = 0x2B00;
     options->displayRowPos.y = Options_GetSlotTargetY(options, 5);
     options->displayEntered = FALSE;
     options->modsRowPos.x = 0x2B00;
     options->modsRowPos.y = Options_GetSlotTargetY(options, 6);
     options->modsEntered = FALSE;
-#endif
 
     options->unk12 = 0;
     for (var_r2 = 0; var_r2 < ARRAY_COUNT(options->unk78); var_r2++) {
@@ -368,7 +354,6 @@ void sub_808B1B0(OptionsMenu *options)
         options->unk38[i].x = 0xAC00;
         options->unk38[i].y = 0x1D00;
     }
-#if PORTABLE
     options->scrollTop = 0;
     options->scrollY = 0;
     options->displayRowPos.x = 0xAC00;
@@ -377,7 +362,6 @@ void sub_808B1B0(OptionsMenu *options)
     options->modsRowPos.x = 0xAC00;
     options->modsRowPos.y = 0x1D00;
     options->modsEntered = FALSE;
-#endif
 
     options->unk12 = 0;
     for (i = 0; i < ARRAY_COUNT(options->unk78); i++) {
@@ -730,7 +714,6 @@ void sub_808B664(OptionsMenu *options, u8 arg1)
         UpdateSpriteAnimation(s);
     }
 
-#if PORTABLE
     {
         Sprite *customSprs[2] = { &options->sprDisplay, &options->sprMods };
         const u8 *customTiles[2] = { kSa3OptionsDisplayTiles, kSa3OptionsModsTiles };
@@ -757,7 +740,6 @@ void sub_808B664(OptionsMenu *options, u8 arg1)
             s->y = I(customPos[i]->y);
         }
     }
-#endif
 }
 
 void Task_808B9B4(void)
@@ -769,10 +751,6 @@ void Task_808B9B4(void)
     u8 i;
 
     for (i = 0; i < 6; i++) {
-#ifndef NON_MATCHING
-        // NOTE: Function only matches if this is declared here, evne if it'S unused..
-        u8 *vram = options->vramA8;
-#endif
         const TileInfo2 *tileInfo = &gUnknown_080D7458;
         s = &options->spr374[i];
         s->tiles = options->vramA8;
@@ -936,7 +914,6 @@ void Task_808BCD8(void)
     if (sub_808BFA0(options) == 1) {
         options->unkA0.x = 0;
     }
-#if PORTABLE
     if (options->unk8 == OPTIONS_ENTRY_DISPLAY) {
         if ((options->unk6 == 0) && ((s32)gBgScrollRegs[1][0] <= -0xC8)) {
             options->unk6 = 1;
@@ -981,7 +958,6 @@ void Task_808BCD8(void)
         gBgScrollRegs[1][0] = 0 - ((s32)options->unk30.x >> 8);
         return;
     }
-#endif
     if ((options->unk6 == 0) && ((s32)gBgScrollRegs[1][0] <= -0xC8)) {
         options->unk14[6] = 1;
         Options_LoadSelectedMenu(options);
@@ -1038,7 +1014,6 @@ void Task_808BD90(void)
     if (0xC0 & gRepeatedKeys) {
         m4aSongNumStart(SE_DPAD_SELECT);
 
-#if PORTABLE
         {
             s32 count = Options_GetVisualCount();
             s32 slot = Options_ItemToVisualSlot(options->unk8);
@@ -1049,28 +1024,6 @@ void Task_808BD90(void)
             }
             options->unk8 = Options_VisualSlotToItem(slot);
         }
-#else
-        if (0x40 & gRepeatedKeys) {
-            if (options->unk8 == 0) {
-                options->unk8 = 7;
-            } else {
-                options->unk8 -= 1;
-
-                if ((options->unk8 == 5) && !(1 & LOADED_SAVE->unlockFlags)) {
-                    options->unk8 -= 1;
-                }
-            }
-        } else if (0x80 & gRepeatedKeys) {
-            if (options->unk8 == 7) {
-                options->unk8 = 0;
-            } else {
-                options->unk8 += 1;
-                if ((options->unk8 == 5) && !(1 & LOADED_SAVE->unlockFlags)) {
-                    options->unk8 += 1;
-                }
-            }
-        }
-#endif
         options->unkC = 0;
     }
     gBgScrollRegs[1][0] = 0 - ((s32)options->unk30.x >> 8);
@@ -1078,7 +1031,6 @@ void Task_808BD90(void)
 
 void sub_808BEEC(OptionsMenu *options)
 {
-#if PORTABLE
     static const u16 kOptionsRowAlpha[7] = {
         0x000F, 0x020C, 0x040A, 0x0608, 0x0806, 0x0A04, 0x0C02,
     };
@@ -1121,39 +1073,6 @@ void sub_808BEEC(OptionsMenu *options)
             }
         }
     }
-#else
-    s32 temp_r0;
-    u16 *offsets;
-    u8 var_r5 = 0;
-    u8 unk8 = options->unk8;
-    u8 var_r4;
-    u8 var_r1;
-
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = (void *)&REG_BLDALPHA;
-    gHBlankCopySize = sizeof(REG_BLDALPHA);
-    offsets = gBgOffsetsHBlankPrimary;
-    options->unk12 = 0;
-    for (var_r4 = 0; var_r4 < DISPLAY_HEIGHT; var_r4++) {
-        temp_r0 = I(options->unk38[var_r5].y);
-        if ((var_r4 >= temp_r0) && (var_r4 < (s32)(temp_r0 + 0x10))) {
-            for (var_r1 = 0; var_r1 < 16; var_r1++, var_r4++) {
-                *offsets = gUnknown_080D6E54[unk8][options->unk12];
-                offsets += 1;
-            }
-            options->unk12 += 1;
-            var_r5 += 1;
-        } else {
-#ifdef BUG_FIX
-            *offsets = gUnknown_080D6E54[0][0];
-#else
-            // BUG: Pointer gets downcast to s16!
-            *offsets = (s16)&gUnknown_080D6E54;
-#endif
-            offsets += 1;
-        }
-    }
-#endif
 }
 
 u32 sub_808BFA0(OptionsMenu *options)
@@ -1191,7 +1110,6 @@ u8 sub_808C008(OptionsMenu *options)
             options->unk38[var_r5].x -= Q(8);
         } else {
             options->unk38[var_r5].x = Q(var_r2);
-#if PORTABLE
             {
                 s32 ty = Options_GetSlotTargetY(options, Options_ItemToVisualSlot(var_r5));
                 if (options->unk38[var_r5].y < ty) {
@@ -1202,18 +1120,9 @@ u8 sub_808C008(OptionsMenu *options)
                     var_r6 += 1;
                 }
             }
-#else
-            if (options->unk38[var_r5].y < (var_r5 << 12) + 0x1D00) {
-                options->unk38[var_r5].y += Q(8);
-            } else {
-                options->unk38[var_r5].y = (var_r5 << 12) + 0x1D00;
-                var_r6 += 1;
-            }
-#endif
         }
     }
 
-#if PORTABLE
     {
         s32 dispTargetX = (options->unk8 == OPTIONS_ENTRY_DISPLAY) ? 0x21 : 0x2B;
         s32 dispTargetY = Options_GetSlotTargetY(options, 5);
@@ -1248,9 +1157,6 @@ u8 sub_808C008(OptionsMenu *options)
             refX = options->modsRowPos.x;
         options->unk30.x = refX + 0xB400;
     }
-#else
-    options->unk30.x = options->unk38[options->unk8].x + 0xB400;
-#endif
 
     return var_r6;
 }
@@ -1264,7 +1170,6 @@ u8 sub_808C08C(OptionsMenu *options)
     u8 var_r8;
     u8 var_sb = 0;
 
-#if PORTABLE
     s32 targetY = Options_GetSlotTargetY(options, Options_ItemToVisualSlot(options->unk8));
     for (var_r5 = 0; var_r5 < 8; var_r5++) {
         if (options->unk38[var_r5].y <= targetY) {
@@ -1320,54 +1225,6 @@ u8 sub_808C08C(OptionsMenu *options)
             refX = options->modsRowPos.x;
         options->unk30.x = refX + Q(180);
     }
-#else
-    if (((s32)options->unk8 > 5) && !GetBit(LOADED_SAVE->unlockFlags, 0)) {
-        var_r8 = (u16)options->unk8 - 1;
-    } else {
-        var_r8 = (u8)options->unk8;
-    }
-
-    for (var_r5 = 0; var_r5 < 8; var_r5++) {
-        if (options->unk38[var_r5].y <= options->unk38[var_r8].y) {
-            if ((options->unk38[var_r5].y == options->unk38[var_r8].y)
-                || (temp_r0_2 = options->unk38[var_r5].y + Q((var_r8 - var_r5) << 1), options->unk38[var_r5].y = temp_r0_2,
-                    (temp_r0_2 >= options->unk38[var_r8].y))) {
-                options->unk38[var_r5].y = options->unk38[var_r8].y;
-                var_sb += 1;
-                if (options->unk38[var_r5].y >= options->unk38[var_r8].y) {
-                    if (options->unk38[var_r5].y != options->unk38[var_r8].y) {
-                        goto block_10;
-                    } else {
-                        goto block_11;
-                    }
-                }
-            }
-        } else {
-        block_10:
-            temp_r1_3 = options->unk38[var_r5].y - ((var_r5 - var_r8) << 9);
-            options->unk38[var_r5].y = temp_r1_3;
-            if (temp_r1_3 <= options->unk38[var_r8].y) {
-            block_11:
-                options->unk38[var_r5].y = options->unk38[var_r8].y;
-                var_sb += 1;
-            }
-        }
-    }
-
-    if (var_sb == 0x10) {
-        if (options->unk38[var_r8].x < Q(180)) {
-            options->unk38[var_r8].x += Q(16);
-            var_sb = 0xF;
-        }
-
-        for (var_r5 = 0; var_r5 < 8; var_r5++) {
-            options->unk38[var_r5].x = options->unk38[var_r8].x;
-        }
-    }
-    if (options->unk30.x < 0xDF00) {
-        options->unk30.x = options->unk38[var_r8].x + Q(180);
-    }
-#endif
     gBgScrollRegs[1][0] = 0 - ((s32)options->unk30.x >> 8);
     return (u8)(var_sb >> 1);
 }
@@ -1375,7 +1232,6 @@ u8 sub_808C08C(OptionsMenu *options)
 bool8 sub_808C1BC(OptionsMenu *options)
 {
     s32 var_r6 = 0;
-#if PORTABLE
     s32 *px = (options->unk8 == OPTIONS_ENTRY_DISPLAY)
                   ? &options->displayRowPos.x
                   : ((options->unk8 == OPTIONS_ENTRY_MODS) ? &options->modsRowPos.x : &options->unk38[options->unk8].x);
@@ -1393,33 +1249,13 @@ bool8 sub_808C1BC(OptionsMenu *options)
     }
 
     options->unk30.x = *px + 0xB400;
-#else
-    if ((options->unkC == 0) && (options->unk38[options->unk8].x < 0x2600)) {
-        options->unk38[options->unk8].x += Q(20);
-    } else if ((options->unkC == 0) && (options->unk38[options->unk8].x < 0x2F00)) {
-        options->unk38[options->unk8].x += Q(8);
-    } else if (options->unk38[options->unk8].x > 0x2B00) {
-        options->unkC = 1;
-        options->unk38[options->unk8].x -= Q(8);
-    } else {
-        var_r6 = 1;
-        options->unk38[options->unk8].x = 0x2B00;
-    }
-
-    options->unk30.x = options->unk38[options->unk8].x + 0xB400;
-#endif
     return var_r6;
 }
 
 // TODO: Fake-match
 void sub_808C250(OptionsMenu *options)
 {
-#ifndef NON_MATCHING
-    register OptionsMenu *options_r1 asm("r1");
-#else
     OptionsMenu *options_r1;
-#endif
-#if PORTABLE
     s32 *px = (options->unk8 == OPTIONS_ENTRY_DISPLAY)
                   ? &options->displayRowPos.x
                   : ((options->unk8 == OPTIONS_ENTRY_MODS) ? &options->modsRowPos.x : &options->unk38[options->unk8].x);
@@ -1438,30 +1274,6 @@ void sub_808C250(OptionsMenu *options)
         }
     }
     options->unk30.x = *px + 0xB400;
-#else
-    if ((options->unkC == 0) && (options->unk38[options->unk8].x > -0xBA00)) {
-        options->unk38[options->unk8].x -= Q(20);
-    } else {
-        if (options->unk38[options->unk8].x <= -0xB100) {
-            if (options->unk38[options->unk8].x < -0xB400) {
-                options->unkC = 1;
-                options->unk38[options->unk8].x += 0x600;
-            } else {
-                options->unk38[options->unk8].x = -0xB400;
-            }
-        } else {
-            options->unk38[options->unk8].x -= Q(1);
-        }
-    }
-
-#ifndef NON_MATCHING
-    asm("mov %0, %1" : "=r"(options_r1) : "r"(options));
-#else
-    options_r1 = options;
-#endif
-
-    options->unk30.x = options->unk38[options_r1->unk8].x + 0xB400;
-#endif
 }
 
 void sub_808C2E4(OptionsMenu *options)
@@ -1476,7 +1288,6 @@ void sub_808C2E4(OptionsMenu *options)
     s32 var_r0;
     u8 i;
 
-#if PORTABLE
     {
         s32 *px = (options->unk8 == OPTIONS_ENTRY_DISPLAY)
                       ? &options->displayRowPos.x
@@ -1508,28 +1319,6 @@ void sub_808C2E4(OptionsMenu *options)
         options->modsRowPos.y = Options_GetSlotTargetY(options, 6);
         options->unk30.x = *px + 0xB400;
     }
-#else
-    if ((options->unkC == 0) && (options->unk38[options->unk8].x > 0x1C00)) {
-        options->unk38[options->unk8].x -= Q(3);
-    } else {
-        if (options->unk38[options->unk8].x <= 0x20FF) {
-            options->unkC = 1;
-            options->unk38[options->unk8].x += 0x400;
-        } else {
-            options->unk38[options->unk8].x = 0x2100;
-        }
-    }
-
-    for (i = 0; i < 8; i++) {
-        if (i != options->unk8) {
-            if (options->unk38[i].x < 0x2B00) {
-                options->unk38[i].x += 0x200;
-            }
-        }
-    }
-
-    options->unk30.x = options->unk38[options->unk8].x + 0xB400;
-#endif
 }
 
 s32 sub_808C390(OptionsMenu *options)
@@ -1638,7 +1427,6 @@ s32 sub_808C5D4(OptionsMenu *options)
     u32 temp_r0_2;
     u8 temp_r2;
 
-#if PORTABLE
     if (OverlayMenu_IsEmbeddedButtonConfig() && OverlayMenu_ConsumeButtonConfigExitRequest()) {
         m4aSongNumStart(SE_ABORT);
         options->unk3 = 0;
@@ -1649,7 +1437,6 @@ s32 sub_808C5D4(OptionsMenu *options)
     }
     gBgScrollRegs[1][0] = 0 - ((s32)options->unk30.x >> 8);
     return 0;
-#endif
 
     if (2 & gPressedKeys) {
         m4aSongNumStart(SE_ABORT);
@@ -1789,10 +1576,8 @@ void Options_LoadSelectedMenu(OptionsMenu *options)
             }
             UpdateSpriteAnimation(s);
         }
-#if PORTABLE
         options->sprDisplay.oamFlags = (options->unk8 == OPTIONS_ENTRY_DISPLAY) ? SPRITE_OAM_ORDER(0) : SPRITE_OAM_ORDER(4);
         options->sprMods.oamFlags = (options->unk8 == OPTIONS_ENTRY_MODS) ? SPRITE_OAM_ORDER(0) : SPRITE_OAM_ORDER(4);
-#endif
     }
 }
 
@@ -1915,15 +1700,7 @@ void sub_808CB74(OptionsMenu *options)
             s->anim = gUnknown_080D6960[var_r5 + options->lang0 * 8].anim;
             s->variant = gUnknown_080D6960[var_r5 + options->lang0 * 8].variant;
             s->x = I(options->unk38[var_r5].x);
-#if PORTABLE
             var_r0 = var_r5;
-#else
-            if ((var_r5 > 5U) && !(1 & LOADED_SAVE->unlockFlags)) {
-                var_r0 = var_r5 - 1;
-            } else {
-                var_r0 = (u8)var_r5;
-            }
-#endif
             s->y = I(options->unk38[var_r0].y);
             if (var_r5 != options->unk8) {
                 s->palId = 1;
@@ -1933,16 +1710,11 @@ void sub_808CB74(OptionsMenu *options)
                 s->frameFlags = s->frameFlags & ~0x80;
             }
             UpdateSpriteAnimation(s);
-#if PORTABLE
             if (Options_IsRowYVisible(s->y)) {
                 DisplaySprite(s);
             }
-#else
-            DisplaySprite(s);
-#endif
         }
     }
-#if PORTABLE
     {
         Sprite *customSprs[2] = { &options->sprDisplay, &options->sprMods };
         const Vec2_32 *customPos[2] = { &options->displayRowPos, &options->modsRowPos };
@@ -1963,7 +1735,6 @@ void sub_808CB74(OptionsMenu *options)
             }
         }
     }
-#endif
 }
 
 void sub_808CC48(OptionsMenu *options)
@@ -1982,13 +1753,9 @@ void sub_808CC48(OptionsMenu *options)
         s->palId = 4;
         s->frameFlags |= 0x80;
     }
-#if PORTABLE
     if (Options_IsRowYVisible(s->y)) {
         DisplaySprite(s);
     }
-#else
-    DisplaySprite(s);
-#endif
 }
 
 void sub_808CCA0(OptionsMenu *options)
@@ -2009,13 +1776,9 @@ void sub_808CCA0(OptionsMenu *options)
         s->frameFlags |= 0x80;
     }
     UpdateSpriteAnimation(s);
-#if PORTABLE
     if (Options_IsRowYVisible(s->y)) {
         DisplaySprite(s);
     }
-#else
-    DisplaySprite(s);
-#endif
 }
 
 void sub_808CD14(OptionsMenu *options)
@@ -2035,13 +1798,9 @@ void sub_808CD14(OptionsMenu *options)
         s->frameFlags |= 0x80;
     }
     UpdateSpriteAnimation(s);
-#if PORTABLE
     if (Options_IsRowYVisible(s->y)) {
         DisplaySprite(s);
     }
-#else
-    DisplaySprite(s);
-#endif
 }
 
 void sub_808CD88(OptionsMenu *options)
@@ -2062,13 +1821,9 @@ void sub_808CD88(OptionsMenu *options)
     }
 
     UpdateSpriteAnimation(s);
-#if PORTABLE
     if (Options_IsRowYVisible(s->y)) {
         DisplaySprite(s);
     }
-#else
-    DisplaySprite(s);
-#endif
 }
 
 void sub_808CDF4() { CreateOptions(0); }
@@ -2121,11 +1876,9 @@ void sub_808CF00(OptionsMenu *options)
     Sprite *s;
     u8 i;
 
-#if PORTABLE
     if (!Options_IsRowYVisible(I(options->unk38[0].y))) {
         return;
     }
-#endif
     for (i = 0; i < options->unk4; i++) {
         if (i < (u32)options->unk4) {
             s = &options->spr374[i];
@@ -2174,20 +1927,16 @@ void sub_808CFC4(OptionsMenu *options)
         }
         UpdateSpriteAnimation(s);
     }
-#if PORTABLE
     options->sprDisplay.oamFlags = (options->unk8 == OPTIONS_ENTRY_DISPLAY) ? 0 : 0x100;
     options->sprMods.oamFlags = (options->unk8 == OPTIONS_ENTRY_MODS) ? 0 : 0x100;
-#endif
 }
 
 void TaskDestructor_Options(Task *t)
 {
     gWinRegs[WINREG_WININ] = 0;
-#if PORTABLE
     OverlayMenu_OnButtonConfigExit();
     OverlayMenu_OnDisplayConfigExit();
     OverlayMenu_OnModsConfigExit();
-#endif
 }
 
 #endif

@@ -1,7 +1,5 @@
 #include "global.h"
-#if PORTABLE
 #include "platform/shared/mod_loader.h"
-#endif
 #include "core.h"
 #include "flags.h"
 #include "trig.h"
@@ -30,6 +28,10 @@
 #include "constants/songs.h"
 #include "constants/vram_hardcoded.h"
 #include "constants/zones.h"
+#include "platform/shared/mod_sprites.h"
+#include "platform/shared/mod_characters.h"
+#include "platform/shared/mod_events.h"
+#include "platform/shared/mod_player_states.h"
 
 typedef enum ERingSpeedFactor {
     RSF_0,
@@ -242,14 +244,9 @@ extern Strc_03001BF0 gUnknown_03001BF0;
 extern u16 gMedalTimes[][2];
 extern u8 gUnknown_080CF468[];
 extern s16 gQSpringDirectionNormals[][2];
-const s16 gUnknown_080CE5B8[9] = {
-    Q(6.00), Q(6.375), Q(6.75), Q(7.125), Q(7.50), Q(7.875), Q(8.25), Q(8.625), Q(9.00),
-}; // Spindash accel related
 
 extern const s16 gUnknown_080CECB2[RSF_COUNT][2];
 extern const s16 gUnknown_080CECC6[RSF_COUNT];
-extern s16 gUnknown_080CECD0[NUM_CHARACTERS][2];
-extern s16 gUnknown_080CECE4[NUM_CHARACTERS][2];
 extern u16 gCameraMaxCoords[][2];
 extern Vec2_16 *gRespawnPositions[];
 
@@ -259,7 +256,6 @@ extern PlayerSpriteInfo gUnknown_03001B00[4];
 
 extern TileInfoShield sTileInfoShields[];
 extern u16 gUnknown_08E2EAD0[][3];
-extern u16 gUnknown_08E2EB04[NUM_CHARACTERS][2];
 extern u16 gCheeseTileInfo[][2];
 Struc_3001150 gUnknown_03001150;
 
@@ -285,7 +281,7 @@ static inline void sub_8015568__shared_inline(Player *p)
 {
     Player *partner = GET_SP_PLAYER_V1(PLAYER_2);
     sub_80193A4(p);
-    Player_StopSong(p, SE_TAG_ACTION_CHARGING);
+    Player_StopEvent(p, MOD_SND_TAG_CHARGING, SE_TAG_ACTION_CHARGING);
     if (p->moveState & MOVESTATE_TAG_ACTION_CHARGING) {
         p->timeSinceTagActionCharge = 0;
         p->moveState &= ~MOVESTATE_TAG_ACTION_CHARGING;
@@ -437,26 +433,12 @@ void sub_8004428(s32 arg0, s32 arg1)
     player = gPlayers;
     for (i = 0; i < 4; i++, player++) {
         if ((player->charFlags.someIndex == 1) || (player->charFlags.someIndex == 4)) {
-            switch (player->charFlags.character) {
-                case 0:
-                    sub_8004BD0(player, arg0, arg1);
-                    sub_8005130(player, arg0, arg1);
-                    break;
-                case 1:
-                    sub_8005130(player, arg0, arg1);
-                    break;
-                case 2:
-                    sub_8004BD0(player, arg0, arg1);
-                    sub_8005130(player, arg0, arg1);
-                    break;
-                case 3:
-                    sub_80051CC(player, arg0, arg1);
-                    sub_8005130(player, arg0, arg1);
-                    break;
-                case 4:
-                    sub_8005130(player, arg0, arg1);
-                    break;
+            if (ModChar_CanHomingScan(player)) {
+                sub_8004BD0(player, arg0, arg1);
+            } else if (ModChar_CanGlideTargetScan(player)) {
+                sub_80051CC(player, arg0, arg1);
             }
+            sub_8005130(player, arg0, arg1);
         }
     }
 }
@@ -533,9 +515,7 @@ void Task_80045EC(void)
 
     sub_80142CC(p);
     sub_80144B4(p);
-#if PORTABLE
     ModLoader_FireOnPlayerUpdate(p);
-#endif
     switch (p->charFlags.someIndex - 1) {
         case 0:
             sub_8004B14();
@@ -661,6 +641,8 @@ void Task_80045EC(void)
         if (gStageData.zone != 8) {
             if ((p->charFlags.someIndex == 1) || (p->charFlags.someIndex == 2) || (p->charFlags.someIndex == 4)) {
                 if (!(p->moveState & MOVESTATE_10000000)) {
+                    ModChar_BeforePlayerState(p);
+                    ModEvent_PlayerStateTick(p);
                     p->callback(p);
                 }
                 if (gStageData.unk4 == 3) {
@@ -670,6 +652,8 @@ void Task_80045EC(void)
                 }
             }
         } else if (!(p->moveState & MOVESTATE_10000000)) {
+            ModChar_BeforePlayerState(p);
+                    ModEvent_PlayerStateTick(p);
             p->callback(p);
         }
 
@@ -739,6 +723,8 @@ void Task_80045EC(void)
     } else {
         if (p->charFlags.someIndex == 1) {
             if (!(p->moveState & MOVESTATE_10000000)) {
+                ModChar_BeforePlayerState(p);
+                    ModEvent_PlayerStateTick(p);
                 p->callback(p);
             }
             sub_8015A44(p);
@@ -750,13 +736,8 @@ void Task_80045EC(void)
 void sub_8004B14(void)
 {
     Player *p;
-#ifndef NON_MATCHING
-    register u32 var_r0 asm("r0");
-    register s32 var_r1 asm("r1");
-#else
     u32 var_r0;
     s32 var_r1;
-#endif
     u16 var_r4;
     u8 var_r2;
     u32 input;
@@ -782,11 +763,7 @@ void sub_8004B14(void)
             if ((CURRENT_GAME_MODE == GAME_MODE_MP_MULTI_PACK) && (p->unk62 != 0)) {
                 u32 dpadAny;
                 u32 dpad;
-#ifndef NON_MATCHING
-                asm("mov %0, #0xF0" : "=r"(dpadAny));
-#else
                 dpadAny = DPAD_ANY;
-#endif
                 dpad = (input & dpadAny) >> 4;
 
                 var_r0 = ((gStageData.timer));
@@ -934,9 +911,6 @@ void sub_8004DD8(s32 qWorldX, s32 qWorldY)
 // TRUE     : In water
 // FALSE    : Not in water
 // *outYPos : Water's upper y-position
-#ifndef NON_MATCHING
-bool16 IsInWater(s16 worldX, s16 worldY, s16 *outYPos)
-#else
 // TODO: WaterRange contains u16 values.
 //       It is unlikely to cause problems, because maps would have to be huge,
 //       but we may have to account for that.
@@ -944,7 +918,6 @@ bool16 IsInWater(s16 worldX, s16 worldY, s16 *outYPos)
 //       ranges effectively only being half as big as they could be,
 //       because of signed vs. unsigned checks of the same integer width.
 bool16 IsInWater(CamCoord worldX, CamCoord worldY, s16 *outYPos)
-#endif
 {
     // TODO: waterRange type: (WaterRange *)
     u16 *waterRange;
@@ -998,6 +971,39 @@ void Player_StopSong(Player *p, u16 song)
     }
 }
 
+bool32 Player_PlayEvent(Player *p, int event, u16 gameCue)
+{
+    u16 cue = ModChar_SoundCue(p, event, gameCue);
+    return (cue != 0) ? Player_PlaySong(p, cue) : FALSE;
+}
+
+bool32 Player_PlayOrContinueEvent(Player *p, int event, u16 gameCue)
+{
+    u16 cue = ModChar_SoundCue(p, event, gameCue);
+    return (cue != 0) ? (bool32)Player_PlayOrContinueSong(p, cue) : FALSE;
+}
+
+void Player_StopEvent(Player *p, int event, u16 gameCue)
+{
+    u16 cue = ModChar_SoundCue(p, event, gameCue);
+    if (cue != 0) {
+        Player_StopSong(p, cue);
+    }
+}
+
+/* R8: the player touched the ground from the air (the game plays nothing here). Several of the
+   landing paths can run in one frame; the event starts once per frame. */
+static void Player_LandEvent(Player *p)
+{
+    static u32 sLandFrame[NUM_MULTI_PLAYER_CHARS];
+    int idx = (int)(p - &gPlayers[0]);
+    if (idx < 0 || idx >= NUM_MULTI_PLAYER_CHARS || sLandFrame[idx] == gFrameCount + 1) {
+        return;
+    }
+    sLandFrame[idx] = gFrameCount + 1;
+    Player_PlayEvent(p, MOD_SND_LAND, 0);
+}
+
 extern u8 *gDemoRecordings[];
 void DemoPlayAlloc(Player *p, s16 zoneIndex)
 {
@@ -1046,19 +1052,8 @@ void Player_8004FC4(Player *p)
 
 void Player_Flyer_SoundStop(Player *p)
 {
-    switch (p->charFlags.character) {
-        case TAILS:
-            if ((&gPlayers[gStageData.playerIndex] == p) && (CURRENT_GAME_MODE != GAME_MODE_CREDITS_DEMO)) {
-                m4aSongNumStop(SE_TAILS__FLYING);
-                return;
-            }
-            return;
-        case CREAM:
-            if ((&gPlayers[gStageData.playerIndex] == p) && (CURRENT_GAME_MODE != GAME_MODE_CREDITS_DEMO)) {
-                m4aSongNumStop(SE_CREAM__FLYING);
-            }
-            break;
-    }
+    /* the character's own fly entry (nothing when it has none) */
+    Player_StopEvent(p, MOD_SND_FLY, 0);
 }
 
 void Task_8005068(void)
@@ -1411,6 +1406,10 @@ void sub_8005800(Player *p)
     s8 temp_r1_3;
     s8 var_r5;
 
+    if (ModChar_RunGroundMovement(p)) {
+        return;
+    }
+
     var_r5 = -1;
     if ((p->unk4E == 0) && (DPAD_SIDEWAYS & p->keyInput) != 0) {
         if (p->qSpeedGround > 0) {
@@ -1492,11 +1491,7 @@ void sub_8005800(Player *p)
 void sub_80059A0(Player *p, u16 arg1)
 {
     s16 temp_r4;
-#ifndef NON_MATCHING
-    register s32 r0 asm("r0");
-#else
     s32 r0;
-#endif
     s32 temp_r5;
     s32 temp_r6;
 
@@ -1509,9 +1504,6 @@ void sub_80059A0(Player *p, u16 arg1)
 
     r0 = arg1 << 0x10;
     temp_r5 = r0;
-#ifndef NON_MATCHING
-    asm("" ::"r"(r0));
-#endif
     if (temp_r5 == 0) {
         temp_r4 = +p->qSpeedGround;
     } else {
@@ -1565,7 +1557,7 @@ s8 sub_8005A24(Player *p, s32 unused)
                 }
             }
 
-            Player_PlayOrContinueSong(p, SE_STOPPING);
+            Player_PlayOrContinueEvent(p, MOD_SND_SKID, SE_STOPPING);
         }
     }
 
@@ -1758,21 +1750,12 @@ void Player_8005DAC(Player *p)
 
 void Player_8005E80(Player *p)
 {
-    u16 sp00[NUM_CHARACTERS][2] = {
-        [SONIC] = { 0x268, 0x268 },    [CREAM] = { 0x27B, 0x27B }, [TAILS] = { 0x26C, 0x26D },
-        [KNUCKLES] = { 0x271, 0x273 }, [AMY] = { 0x277, 0x277 },
-    };
     s16 *temp_r0_2;
     s16 temp_r2;
     u8 *temp_r0;
     u8 var_r0;
-#ifndef NON_MATCHING
-    register s32 r1 asm("r1");
-    register u32 gameMode asm("r2");
-#else
     s32 r1;
     u32 gameMode;
-#endif
     u16 time;
     StageData *pStageData;
 
@@ -1796,7 +1779,6 @@ void Player_8005E80(Player *p)
     p->sprColliding = NULL;
     p->qCamOffsetY = -0x320;
     if (p->charFlags.someIndex == 2) {
-#if PORTABLE
         Player *mainPlayer = &gPlayers[p->charFlags.partnerIndex];
         s32 targetX = I(mainPlayer->qWorldX) - 40;
         s32 minX = gCamera.x + 16;
@@ -1822,11 +1804,6 @@ void Player_8005E80(Player *p)
             targetY += floorDelta;
         }
         p->qWorldY = Q(targetY);
-#else
-        p->qWorldX = Q(gCamera.x + 100);
-        p->qWorldY = Q(gCamera.y + 120);
-        p->layer = gPlayers[p->charFlags.partnerIndex].layer;
-#endif
     }
 
     gameMode = CURRENT_GAME_MODE;
@@ -1841,10 +1818,10 @@ void Player_8005E80(Player *p)
         }
     } else if ((gStageData.levelTimer <= gMedalTimes[gStageData.currentLevel][0]) && (gStageData.unk20 == 0)) {
         p->charFlags.anim0 = 0x9E;
-        Player_PlaySong(p, sp00[p->charFlags.character][1]);
+        Player_PlayEvent(p, MOD_SND_VOICE_VICTORY_GOLD, 0);
     } else {
         p->charFlags.anim0 = 0x9D;
-        Player_PlaySong(p, sp00[p->charFlags.character][0]);
+        Player_PlayEvent(p, MOD_SND_VOICE_VICTORY, 0);
     }
 
     if ((CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) && (p->charFlags.character == CREAM)) {
@@ -2023,14 +2000,13 @@ void sub_80063B4(Player *p, s32 arg1)
     PlayerSpriteInfo *playerSprite;
     u8 temp_r2;
 
-#if PORTABLE
     arg1 = ModLoader_ScaleJumpImpulse(arg1);
-#endif
+    arg1 = ModChar_ScaleJumpImpulse(p, arg1);
     temp_r2 = p->unk26 - 0x40;
     p->qSpeedAirX += I(arg1 * (COS_24_8(temp_r2 * 4)));
     p->qSpeedAirY += I(arg1 * (SIN_24_8(temp_r2 * 4)));
     p->charFlags.unk2C_04 = 0;
-    Player_PlayOrContinueSong(p, SE_JUMP);
+    Player_PlayOrContinueEvent(p, MOD_SND_JUMP, SE_JUMP);
 
     playerSprite = p->spriteInfoBody;
     playerSprite->s.frameFlags &= ~0x4000;
@@ -2778,13 +2754,11 @@ void Player_8007368(Player *p)
 
     p->moveState = (p->moveState & ~0x20) | 4;
     sub_8012FA0(p);
-    switch (p->charFlags.character) {
-        case SONIC:
-            p->charFlags.anim0 = 0xAD;
-            break;
-        case AMY:
-            p->charFlags.anim0 = 0x107;
-            break;
+    {
+        u16 boostAnim = ModChar_PartnerBoostAnim0(p->charFlags.character);
+        if (boostAnim != 0) {
+            p->charFlags.anim0 = boostAnim;
+        }
     }
     if (p->moveState & MOVESTATE_80) {
         var_r1 = 0x2A0;
@@ -2846,13 +2820,11 @@ void Player_80074B8(Player *p)
     p->qSpeedAirY = 0;
     p->moveState |= MOVESTATE_IN_AIR;
 
-    switch (p->charFlags.character) {
-        case CREAM:
-            p->charFlags.anim0 = 0xC6;
-            break;
-        case TAILS:
-            p->charFlags.anim0 = 0xDC;
-            break;
+    {
+        u16 flyAnim = ModChar_PartnerFlyLaunchAnim0(p->charFlags.character);
+        if (flyAnim != 0) {
+            p->charFlags.anim0 = flyAnim;
+        }
     }
     if (p->moveState & MOVESTATE_80) {
         var_r1 = 0x2A0;
@@ -3140,10 +3112,8 @@ void Player_8007B00(Player *p)
         }
         p->qWorldY += var_r1;
         p->qWorldX += partner->qSpeedAirX;
-#ifdef BUG_FIX
         // Prevent div. by zero.
         if (p->unk44 < 30)
-#endif
         {
             p->qWorldX += ((qWorldX - p->qWorldX) / (30 - p->unk44));
         }
@@ -3278,7 +3248,7 @@ void Player_8007DF4(Player *p)
     if (MOVESTATE_2000000 & partner->moveState) {
         sub_800BF78(partner);
         p->moveState &= ~(MOVESTATE_1000000 | MOVESTATE_TAG_ACTION_CHARGED);
-        Player_StopSong(p, SE_TAG_ACTION_CHARGING);
+        Player_StopEvent(p, MOD_SND_TAG_CHARGING, SE_TAG_ACTION_CHARGING);
         return;
     }
     if (!(partner->moveState & MOVESTATE_TAG_ACTION_CHARGED)) {
@@ -3397,7 +3367,7 @@ void Player_8008080(Player *p)
     void (*var_r0_3)(Player *);
 
     s = &p->spriteInfoBody->s;
-    charAnim = p->charFlags.anim2 - gPlayerCharacterIdleAnims[p->charFlags.character];
+    charAnim = p->charFlags.anim2 - ModChar_IdleAnim(p);
     if (sub_8016D88(p)) {
         p->moveState &= ~MOVESTATE_TAG_ACTION_CHARGED;
         p->qCamOffsetY = 0;
@@ -3551,7 +3521,7 @@ void Player_8008354(Player *p)
     void (*var_r0_3)(Player *);
 
     s = &p->spriteInfoBody->s;
-    charAnim = p->charFlags.anim2 - gPlayerCharacterIdleAnims[p->charFlags.character];
+    charAnim = p->charFlags.anim2 - ModChar_IdleAnim(p);
 
     if (p->moveState & MOVESTATE_TAG_ACTION_CHARGED) {
         if (sub_8014BC4(p) == 0) {
@@ -3679,11 +3649,7 @@ void Player_800856C(Player *p)
             }
         }
 
-#ifndef NON_MATCHING
-        asm("mov %0, %1" : "=r"(var_r5) : "r"(var_r0));
-#else
         var_r5 = var_r0;
-#endif
 
         if (var_r5 != 0) {
             sub_8005800(p);
@@ -3777,7 +3743,7 @@ void Player_800872C(Player *p)
     p->charFlags.anim0 = 10;
     sub_8012FC0(p);
 
-    p->Spindash_Velocity = Q(2);
+    p->Spindash_Velocity = Q(ModChar_SpindashInitial(p));
     p->qSpeedAirX = 0;
     p->qSpeedAirY = 0;
     p->qSpeedGround = 0;
@@ -3785,7 +3751,7 @@ void Player_800872C(Player *p)
     sub_8016F28(p);
     sub_80170A0(p);
 
-    Player_PlaySong(p, SE_SPIN_ATTACK);
+    Player_PlayEvent(p, MOD_SND_SPINDASH_CHARGE, SE_SPIN_ATTACK);
 
     p->callback = Player_80087CC;
     Player_80087CC(p);
@@ -3799,7 +3765,7 @@ void Player_80087CC(Player *p)
     s16 qVelocity;
 
     temp_r8 = &p->spriteInfoBody->s;
-    temp_r7 = p->charFlags.anim2 - gPlayerCharacterIdleAnims[p->charFlags.character];
+    temp_r7 = p->charFlags.anim2 - ModChar_IdleAnim(p);
     if (!(DPAD_DOWN & p->keyInput)) {
         p->moveState &= ~0x10;
         qVelocity = p->Spindash_Velocity >> 8;
@@ -3807,13 +3773,13 @@ void Player_80087CC(Player *p)
             qVelocity = 8;
         }
 
-        qSpeed = gUnknown_080CE5B8[qVelocity];
+        qSpeed = Q(ModChar_SpindashRelease(p, qVelocity));
         if (p->moveState & 1) {
             qSpeed = -qSpeed;
         }
         p->qSpeedGround = qSpeed;
         p->callback = Player_800891C;
-        Player_PlaySong(p, SE_SPIN_RELEASE);
+        Player_PlayEvent(p, MOD_SND_SPINDASH_RELEASE, SE_SPIN_RELEASE);
         return;
     }
 
@@ -3825,12 +3791,12 @@ void Player_80087CC(Player *p)
         }
     }
     if (p->keyInput2 & gStageData.buttonConfig.jump) {
-        qVelocity += Q(2);
-        qVelocity = (qVelocity < Q(8)) ? Q(8) : qVelocity;
+        qVelocity += Q(ModChar_SpindashTapBoost(p));
+        qVelocity = (qVelocity < Q(ModChar_SpindashMax(p))) ? Q(ModChar_SpindashMax(p)) : qVelocity;
 
         p->charFlags.state1 = 1;
         p->charFlags.someFlag1 = 1;
-        Player_PlaySong(p, SE_SPIN_ATTACK);
+        Player_PlayEvent(p, MOD_SND_SPINDASH_CHARGE, SE_SPIN_ATTACK);
     }
     p->Spindash_Velocity = qVelocity;
     if ((temp_r7 == 10) && (p->charFlags.state1 == 1) && (temp_r8->frameFlags & 0x4000)) {
@@ -3884,10 +3850,11 @@ void Player_80089CC(Player *p)
     u32 moveState = p->moveState;
 
     if ((((MOVESTATE_COLLIDING_ENT | MOVESTATE_IN_AIR) & p->moveState) || !(moveState & MOVESTATE_800)) && !sub_8014BC4(p)) {
+        s32 qRollFriction = ModChar_RollFriction(p);
         if (p->qSpeedGround > 0) {
-            p->qSpeedGround = p->qSpeedGround - 8;
+            p->qSpeedGround = p->qSpeedGround - qRollFriction;
         } else if (p->qSpeedGround < 0) {
-            p->qSpeedGround = p->qSpeedGround + 8;
+            p->qSpeedGround = p->qSpeedGround + qRollFriction;
         }
         if ((u16)(p->qSpeedGround + Q(0.5) - 1) < Q(1) - 1) {
             p->qSpeedGround = 0;
@@ -3927,12 +3894,8 @@ void Player_8008A8C(Player *p)
     u32 temp_r0_2;
     u8 var_r1;
     s32 var_r6;
-#ifndef NON_MATCHING // TODO: Fake-match
-    register s32 one asm("r8");
-#else
     s32 var_r0;
     s32 var_r1_2;
-#endif
 
     if (++p->idleAndCamCounter > 0x1F) {
         p->qCamOffsetY = 0;
@@ -3957,48 +3920,6 @@ void Player_8008A8C(Player *p)
         }
     }
 
-#ifndef NON_MATCHING // TODO: Fake-match
-    var_r3 = (2 & var_r6);
-    one = 1;
-    {
-        s32 b = var_r6 & 1;
-        s32 o = one;
-        asm("bic %0, %1" : "+l"(o) : "l"(b));
-        var_r3 |= o;
-    }
-    if (!((gUnknown_03001060.unk7 >> var_r3) & 1)) {
-        var_r3 &= 1;
-    }
-    if ((gUnknown_03001060.unk8 >> var_r3) & 1) {
-        if (((gUnknown_03001060.unk9 >> (var_r3 + 4)) & 1) && ((gUnknown_03001060.unk9 >> (var_r6 + 4)) & 1)) {
-            register u8 val asm("r4");
-            register u8 *pEC asm("r3");
-            register u8 ec asm("r1");
-            register s32 mask asm("r0");
-            register s32 v1 asm("r1");
-            p->unkE8.x = I(gPlayers[var_r3].qWorldX);
-            p->unkE8.y = I(gPlayers[var_r3].qWorldY);
-            val = (gUnknown_03001060.unk9 >> var_r3) & one;
-            pEC = &p->unkEC;
-            ec = *pEC;
-            asm("mov %0, #16\n\tneg %0, %0" : "=l"(mask));
-            asm("and %0, %1\n\torr %0, %2" : "+l"(mask) : "l"(ec), "l"(val));
-            *pEC = mask;
-            v1 = ((gPlayers[var_r3].moveState >> 16) & one) << 4;
-            mask &= 0xF;
-            *pEC = (s8)(mask | v1);
-        } else {
-            register u8 unk27 asm("r0");
-            register s32 v1 asm("r1");
-            p->unkE8.x = I(p->qWorldX);
-            p->unkE8.y = I(p->qWorldY);
-            unk27 = p->layer;
-            ((UnkEC_BF *)&p->unkEC)->low = unk27;
-            v1 = ((p->moveState >> 16) & 0x1) << 4;
-            p->unkEC = (s8)((p->unkEC & 0xF) | v1);
-        }
-    }
-#else
     var_r3 = (2 & var_r6) | (1 & ~(var_r6 & 1));
     if (!((gUnknown_03001060.unk7 >> var_r3) & 1)) {
         var_r3 &= 1;
@@ -4023,7 +3944,6 @@ void Player_8008A8C(Player *p)
         }
         p->unkEC = (s8)(var_r0 | var_r1_2);
     }
-#endif
     p->idleAndCamCounter = 0;
     p->callback = Player_800ED80;
 }
@@ -4070,6 +3990,7 @@ void Player_8008CD0(Player *p)
     p->moveState &= ~MOVESTATE_2000000;
     Player_BoostModeDisengage(p);
     Player_Flyer_SoundStop(p);
+    Player_PlayEvent(p, MOD_SND_HURT, 0);
 
     if (ABS(p->qSpeedAirX) <= Q(2.5)) {
         temp_r1 = p->qSpeedAirX;
@@ -4106,12 +4027,8 @@ void Player_8008CD0(Player *p)
                       | MOVESTATE_1000 | MOVESTATE_400 | MOVESTATE_40 | MOVESTATE_10 | MOVESTATE_8 | MOVESTATE_JUMPING);
     p->charFlags.someFlag0 = 0;
     p->charFlags.SA2_LABEL(unk61) = 0;
-#ifndef NON_MATCHING
-    temp_r1_2 = &p->filler6A[0x2F];
-#else
     temp_r1_2 = (u8 *)&p->unk99;
     (void)temp_r1_2;
-#endif
     p->unk99 = 0;
     p->unk9A = 0;
     p->qCamOffsetY = 0;
@@ -4134,13 +4051,11 @@ void Player_8008CD0(Player *p)
 
 void Player_HitWithoutRingsUpdate(Player *p)
 {
-    u16 sp00[NUM_CHARACTERS] = { [SONIC] = VOICE__SONIC__WHOA,
-                                 [CREAM] = VOICE__CREAM__OH,
-                                 [TAILS] = VOICE__TAILS__UARGH,
-                                 [KNUCKLES] = VOICE__KNUCKLES__HUH,
-                                 [AMY] = VOICE__AMY__NO };
     Player *partner;
 
+    if (!ModEvent_PlayerDeath(p)) {
+        return; /* a mod cancelled the death */
+    }
     SongStopCheck_inline(p, SE_281);
 
     p->moveState &= ~(MOVESTATE_20000000 | MOVESTATE_2000000 | MOVESTATE_1000000 | MOVESTATE_TAG_ACTION_CHARGED | MOVESTATE_200000
@@ -4161,7 +4076,7 @@ void Player_HitWithoutRingsUpdate(Player *p)
     p->unk13D = 0;
     p->framesInvincible = 0;
     p->qSpeedAirX = 0;
-    p->qSpeedAirY = (p->moveState & MOVESTATE_80) ? -Q(2.625) : -Q(4.875);
+    p->qSpeedAirY = (p->moveState & MOVESTATE_80) ? -Q(ModChar_DeathImpulse(p, TRUE)) : -Q(ModChar_DeathImpulse(p, FALSE));
     p->qCamOffsetY = 0;
 
     if ((gStageData.levelTimer == (MAX_COURSE_TIME - 1)) && (gStageData.unk2 == 0)) {
@@ -4175,8 +4090,8 @@ void Player_HitWithoutRingsUpdate(Player *p)
 
     sub_8016F28(p);
     p->moveState &= ~(MOVESTATE_2000000);
-    Player_PlaySong(p, SE_HIT_WITH_NO_RINGS);
-    Player_PlaySong(p, sp00[p->charFlags.character]);
+    Player_PlayEvent(p, MOD_SND_DEATH, SE_HIT_WITH_NO_RINGS);
+    Player_PlayEvent(p, MOD_SND_VOICE_HURT, 0);
     if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) {
         if (p->charFlags.someIndex == 1) {
             partner = &gPlayers[p->charFlags.partnerIndex];
@@ -4195,13 +4110,11 @@ void Player_HitWithoutRingsUpdate(Player *p)
 
 void Player_HitWithoutRings(Player *p)
 {
-    u16 charDeadSongIDs[NUM_CHARACTERS] = { [SONIC] = VOICE__SONIC__WHOA,
-                                            [CREAM] = VOICE__CREAM__OH,
-                                            [TAILS] = VOICE__TAILS__UARGH,
-                                            [KNUCKLES] = VOICE__KNUCKLES__HUH,
-                                            [AMY] = VOICE__AMY__NO };
     Player *partner;
 
+    if (!ModEvent_PlayerDeath(p)) {
+        return; /* a mod cancelled the death */
+    }
     SongStopCheck_inline(p, SE_281);
 
     p->moveState &= ~(MOVESTATE_20000000 | MOVESTATE_2000000 | MOVESTATE_1000000 | MOVESTATE_TAG_ACTION_CHARGED | MOVESTATE_200000
@@ -4228,8 +4141,8 @@ void Player_HitWithoutRings(Player *p)
 
     sub_8016F28(p);
     p->moveState &= ~MOVESTATE_2000000;
-    Player_PlaySong(p, SE_HIT_WITH_NO_RINGS);
-    Player_PlaySong(p, charDeadSongIDs[p->charFlags.character]);
+    Player_PlayEvent(p, MOD_SND_DEATH, SE_HIT_WITH_NO_RINGS);
+    Player_PlayEvent(p, MOD_SND_VOICE_DEATH, 0);
     if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) {
         if (p->charFlags.someIndex == 1) {
             partner = &gPlayers[p->charFlags.partnerIndex];
@@ -4348,6 +4261,7 @@ void Player_800913C(Player *p)
             return;
         }
         gStageData.lives--;
+            ModEvent_LifeLoss(p);
         if (((u32)gStageData.zone < 7) && ((u32)gStageData.act > 2U) && ((u32)gStageData.act < 7)) {
             gStageData.flagSpKey = 0;
         }
@@ -4452,6 +4366,7 @@ void Player_80095E8(Player *p)
             return;
         } else {
             gStageData.lives--;
+            ModEvent_LifeLoss(p);
             sub_8001D58(sub_8002388, 0);
             return;
         }
@@ -4481,8 +4396,6 @@ void Player_80095E8(Player *p)
 
 void Player_8009780(Player *p)
 {
-    u16 sp00[NUM_CHARACTERS] = { 168, 184, 204, 230, 254 };
-
     SongStopCheck_inline(p, SE_281);
 
     p->moveState &= ~(MOVESTATE_20000000 | MOVESTATE_2000000 | MOVESTATE_1000000 | MOVESTATE_TAG_ACTION_CHARGED | MOVESTATE_200000
@@ -4498,7 +4411,7 @@ void Player_8009780(Player *p)
     sub_8012FA0(p);
     p->qSpeedGround = 0;
     p->moveState |= 0x8000;
-    p->charFlags.anim0 = sp00[p->charFlags.character];
+    p->charFlags.anim0 = ModChar_TagStartAnim0(p->charFlags.character);
     p->unk5B = 0xA;
 
     if (p->charFlags.character == AMY) {
@@ -4868,7 +4781,7 @@ void Player_8009F7C(Player *p, s16 someX, s16 someY)
     temp_r1_2 = *temp_r5;
     temp_r1_2->s.frameFlags &= ~0x4000;
     p->qSpeedAirX += someX;
-    p->qSpeedAirY = someY - Q(4.875);
+    p->qSpeedAirY = someY - ModChar_ScaleJumpImpulse(p, Q(4.875)); /* launch pads throw by the jump impulse */
     Player_PlaySong(p, SE_LAUNCH_PAD);
     temp_r1_3 = p->moveState;
     if (temp_r1_3 & MOVESTATE_TAG_ACTION_CHARGED) {
@@ -5018,7 +4931,7 @@ void sub_800A2B8(Player *p)
 
         if (!(p->moveState & 2)) {
             p->charFlags.anim0 = 0x81;
-            p->charFlags.anim2 = gPlayerCharacterIdleAnims[p->charFlags.character] + 0x81;
+            p->charFlags.anim2 = ModChar_IdleAnim(p) + 0x81;
             var_r5 = ((unsigned)((theta & 0x3FF) * 11) >> 10);
             if (var_r7 == 0) {
                 p->charFlags.state1 = 00 + var_r5;
@@ -6085,11 +5998,7 @@ void Player_800B920(Player *p)
     s32 temp_r0_2;
     s32 temp_r0_3;
     s32 temp_r0_4;
-#ifndef NON_MATCHING
-    register s32 temp_r3 asm("r3");
-#else
     s32 temp_r3;
-#endif
     s32 temp_r6;
 
     temp_r3 = p->qUnk70 & 0xFFFFFF00;
@@ -6388,14 +6297,11 @@ void sub_800BF78(Player *p)
 
     partner = &gPlayers[p->charFlags.partnerIndex];
     charPartner = partner->charFlags.character;
+    Player_PlayEvent(p, (p->moveState & MOVESTATE_IN_AIR) ? MOD_SND_TAG_AIR : MOD_SND_TAG_GROUND, 0);
     partner->layer = p->layer;
     partner->moveState = (partner->moveState & ~MOVESTATE_GRAVITY_SWITCHED) | (p->moveState & MOVESTATE_GRAVITY_SWITCHED);
     if (p->moveState & MOVESTATE_IN_AIR) {
-#ifndef NON_MATCHING
-        register s32 var_r0 asm("r0") = charPartner;
-#else
         s32 var_r0 = charPartner;
-#endif
         switch (var_r0) {
             case SONIC:
                 sub_800C064(p);
@@ -6414,11 +6320,7 @@ void sub_800BF78(Player *p)
                 break;
         }
     } else {
-#ifndef NON_MATCHING
-        register s32 charPartner_r0 asm("r0") = charPartner;
-#else
         s32 charPartner_r0 = charPartner;
-#endif
         switch (charPartner_r0) {
             case SONIC:
                 sub_800C064(p);
@@ -6505,7 +6407,7 @@ void sub_800C104(Player *p)
         } else {
             sub_800C714(partner);
         }
-        Player_PlaySong(p, SE_JUMP);
+        Player_PlayEvent(p, MOD_SND_JUMP, SE_JUMP);
     } else {
         sub_800E218(p);
         sub_800E218(partner);
@@ -6605,59 +6507,14 @@ void sub_800C338(Player *p)
 
 void sub_800C3AC(Player *p)
 {
-    u16 trickVoices[NUM_CHARACTERS] = { VOICE__SONIC__YEAH, VOICE__CREAM__YEAH, VOICE__TAILS__YEAH, 0, VOICE__AMY__HEY };
-    u16 temp_r1;
-    s32 character;
-    u8 temp_r2;
-
-    if ((p->charFlags.character != KNUCKLES) && (p->moveState & MOVESTATE_IN_AIR) && (p->unkC & 0x800000)) {
-        character = p->charFlags.character;
-        Player_PlaySong(p, trickVoices[character]);
-        if (DPAD_UP & p->keyInput) {
-            switch (character) {
-                case CREAM:
-                    sub_800F074(p);
-                    break;
-                case TAILS:
-                    sub_800F074(p);
-                    break;
-                case SONIC:
-                    sub_800F068(p);
-                    break;
-                case AMY:
-                    sub_800F068(p);
-                    break;
-            }
-        } else if (DPAD_DOWN & p->keyInput) {
-            switch (character) {
-                case SONIC:
-                    sub_800F080(p);
-                    break;
-                case CREAM:
-                    sub_800F08C(p);
-                    break;
-                case TAILS:
-                    sub_800F08C(p);
-                    break;
-                case AMY:
-                    sub_800F098(p);
-                    break;
-            }
-        } else {
-            switch (character) {
-                case SONIC:
-                    sub_800F0A4(p);
-                    break;
-                case CREAM:
-                    sub_800F0B0(p);
-                    break;
-                case TAILS:
-                    sub_800F0B0(p);
-                    break;
-                case AMY:
-                    sub_800F0A4(p);
-                    break;
-            }
+    if (ModChar_CanAirTrick(p) && (p->moveState & MOVESTATE_IN_AIR) && (p->unkC & 0x800000)) {
+        const char *mv = ModChar_SelectAirTrick(p);
+        /* the same direction test ModChar_SelectAirTrick makes */
+        int trickEvent = (p->keyInput & DPAD_UP) ? MOD_SND_TRICK_UP : (p->keyInput & DPAD_DOWN) ? MOD_SND_TRICK_DOWN : MOD_SND_TRICK_NEUTRAL;
+        Player_PlayEvent(p, MOD_SND_VOICE_TRICK, 0);
+        Player_PlayEvent(p, trickEvent, 0);
+        if (mv != NULL) {
+            ModPlayerState_Enter(p, mv);
         }
     }
 }
@@ -7044,7 +6901,7 @@ void sub_800CBE8(Player *p)
         p->moveState |= MOVESTATE_IN_AIR;
         p->callback = Player_800E808;
         p->charFlags.state1 += 1;
-        Player_PlaySong(p, SE_JUMP);
+        Player_PlayEvent(p, MOD_SND_JUMP, SE_JUMP);
     }
     sub_8014E70(p);
 }
@@ -7100,11 +6957,7 @@ void sub_800CD68(Player *p)
     p->qCamOffsetY = 0;
     p->moveState |= 0x22000000;
 
-#ifndef NON_MATCHING
-    asm("mov %0, %1" : "=r"(character_r0) : "r"(character_r5));
-#else
     character_r0 = character_r5;
-#endif
 
     switch (character_r0) {
         case 0:
@@ -7172,27 +7025,15 @@ void sub_800CE30(Player *p)
 
 void sub_800CF08(Player *p)
 {
-    s16 var_r0;
-    u32 temp_r2;
-    s8 character = p->charFlags.character;
+    u16 carry0[2];
 
     p->moveState = (p->moveState & ~0x40) | 0x22000000;
-    switch (character) {
-        case 0:
-            p->charFlags.anim0 = 0xAF;
-            break;
-        case 1:
-            p->charFlags.anim0 = 0xC8;
-            break;
-        case 2:
-            p->charFlags.anim0 = 0xE0;
-            break;
-        case 4:
-            p->charFlags.anim0 = 0x10A;
-            break;
+    ModChar_PartnerCarryAnim0(p->charFlags.character, carry0);
+    if (carry0[0] != 0) {
+        p->charFlags.anim0 = carry0[0];
     }
     p->qSpeedGround = 0;
-    p->callback = sub_800CF60;
+    SetPlayerCallback(p, sub_800CF60);
 }
 
 // TODO: Fake-match!
@@ -7236,49 +7077,25 @@ void sub_800CF60(Player *p)
 
     var_r0_5 = var_r2;
     if (var_r0_5 == 1) {
-        switch (p->charFlags.character) {
-            case SONIC:
-                p->charFlags.anim0 = 0xB0;
-                p->charFlags.anim2 = 0x5F;
-                break;
-            case CREAM:
-                p->charFlags.anim0 = 0xC9;
-                p->charFlags.anim2 = 0x102;
-                break;
-            case TAILS:
-                p->charFlags.anim0 = 0xE1;
-                p->charFlags.anim2 = 0x1A5;
-                break;
-            case AMY:
-                p->charFlags.anim0 = 0x10B;
-                p->charFlags.anim2 = 0x2EB;
-                break;
+        u16 holdAnim2 = 0;
+        bool32 hasHoldAnim2 = FALSE;
+        u16 holdAnim0 = ModChar_TagCarryHoldAnim0(p->charFlags.character, &holdAnim2, &hasHoldAnim2);
+        if (holdAnim0 != 0) {
+            p->charFlags.anim0 = holdAnim0;
+            if (hasHoldAnim2) {
+                p->charFlags.anim2 = holdAnim2;
+            }
         }
         p->charFlags.state1 = partner->charFlags.state1;
     } else if (var_r0_5 == 2) {
-        switch (p->charFlags.character) {
-            case SONIC:
-                p->charFlags.anim0 = 0xAF;
-                break;
-            case CREAM:
-                p->charFlags.anim0 = 0xC8;
-                break;
-            case TAILS:
-                p->charFlags.anim0 = 0xE0;
-                break;
-            case AMY:
-                p->charFlags.anim0 = 0x10A;
-                break;
+        u16 startAnim0 = ModChar_TagCarryStartAnim0(p->charFlags.character);
+        if (startAnim0 != 0) {
+            p->charFlags.anim0 = startAnim0;
         }
     }
     if (((u32)GAME_MODE_IS_SINGLE_PLAYER(CURRENT_GAME_MODE)) || ((p->charFlags.someIndex) == 2) || (partner->charFlags.someIndex == 2)) {
         if (partner->charFlags.anim0 != 231 && partner->charFlags.anim0 != 232) {
-#ifndef NON_MATCHING
-            // NOTE: Weirdly the fake-match compile only matches with var_r5 as input, not as output variable.
-            asm("mov %0, #1" ::"r"(var_r5));
-#else
             var_r5 = 1;
-#endif
             goto block_44;
         }
     } else {
@@ -7682,7 +7499,11 @@ void sub_800D81C(Player *p)
     }
 }
 
-void SetPlayerCallback(Player *p, void (*callback)(Player *)) { p->callback = callback; }
+void SetPlayerCallback(Player *p, void (*callback)(Player *))
+{
+    ModPlayerState_OnCallbackChanged(p, callback);
+    p->callback = callback;
+}
 
 void Player_800D880(Player *p)
 {
@@ -8945,6 +8766,9 @@ void sub_800F0E8(Player *p)
 
     temp_r0 = sub_8012E18(1U, p, sp, &sp4);
     if (temp_r0 <= 0) {
+        if (p->moveState & MOVESTATE_IN_AIR) {
+            Player_LandEvent(p);
+        }
         p->moveState &= ~0xC;
         p->qWorldY += temp_r0 << 8;
         p->unk26 = sp[0];
@@ -8961,6 +8785,9 @@ void sub_800F12C(Player *p)
 
     temp_r0 = sub_8012E18(0U, p, sp, &sp4);
     if (temp_r0 <= 0) {
+        if (p->moveState & MOVESTATE_IN_AIR) {
+            Player_LandEvent(p);
+        }
         p->moveState &= ~0xC;
         p->qWorldY += temp_r0 << 8;
         p->unk26 = sp[0];
@@ -10015,11 +9842,7 @@ void sub_8010430(Player *p)
                 break;
         }
     } else if (p->charFlags.anim0 != temp_r5->d.someAnim0) {
-#ifndef NON_MATCHING
-        switch (p->charFlags.anim0) {
-#else
         switch ((u32)p->charFlags.anim0) {
-#endif
             case 300:
                 s->anim = ANIM_EGGMAN_SIDE;
                 s->variant = 0;
@@ -10100,12 +9923,12 @@ void sub_80105F0(Player *p)
         p->moveState |= MOVESTATE_DEAD;
         p->charFlags.anim0 = 0x67;
         p->qSpeedAirX = 0;
-        p->qSpeedAirY = (p->moveState & MOVESTATE_80) ? -Q(2.625) : -Q(4.875);
+        p->qSpeedAirY = (p->moveState & MOVESTATE_80) ? -Q(ModChar_DeathImpulse(p, TRUE)) : -Q(ModChar_DeathImpulse(p, FALSE));
 
         p->framesInvulnerable = TIME(0, 2);
         p->unk48 = 1;
-        Player_PlaySong(p, SE_HIT_WITH_NO_RINGS);
-        Player_PlaySong(p, VOICE__SONIC__WHOA);
+        Player_PlayEvent(p, MOD_SND_DEATH, SE_HIT_WITH_NO_RINGS);
+        Player_PlayEvent(p, MOD_SND_VOICE_DEATH, 0);
         Player_BoostModeDisengage(p);
         SetPlayerCallback(p, sub_80106E0);
         sub_80106E0(p);
@@ -10165,6 +9988,7 @@ void sub_80106E0(Player *p)
             temp_r5->a.unk7 = 1;
         } else {
             gStageData.lives--;
+            ModEvent_LifeLoss(p);
             sub_8001D58(&sub_8002388, 0);
         }
     }
@@ -11226,44 +11050,25 @@ s16 sub_8011978(s16 arg0, Player *p)
     return 0;
 }
 
-#ifdef NON_MATCHING
 // TODO: Fake-match
-#endif
 s32 sub_8011BFC(u8 arg0, Player *p)
 {
     s32 worldY;
     s32 worldX;
     s32 var_r0;
-#ifndef NON_MATCHING
-    register s32 var_r3 asm("r3");
-    register u32 val asm("r2");
-#else
     s32 var_r3;
     u8 val;
-#endif
 
     worldX = I(p->qWorldX);
     worldY = I(p->qWorldY);
     p->charFlags.unk29 = arg0;
-#ifndef NON_MATCHING
-    var_r0 = arg0 << 24;
-    var_r3 = var_r0 >> 24;
-    {
-        register u32 tmp asm("r0") = (u32)var_r0 >> 24;
-        p->charFlags.unk28 = tmp;
-    }
-#else
     var_r3 = (s8)arg0;
     p->charFlags.unk28 = var_r3;
-#endif
     var_r0 = ((arg0 + 0x20) << 24);
     if (((var_r0 > 0) && (var_r3 > 0)) || ((var_r0 <= 0) && (var_r3 <= 0))) {
         var_r0 = ((arg0 + 0x1F) << 24);
     }
     val = (u32)var_r0 >> 24;
-#ifndef NON_MATCHING
-    asm("" : "+r"(val));
-#endif
 
     switch ((s32)(val >> 6)) {
         case 0: {
@@ -11305,15 +11110,9 @@ void sub_8011D08(Player *p)
     s8 *temp_r1;
     s32 var_r0_2;
     u8 temp_r2;
-#ifndef NON_MATCHING
-    register s32 temp_r0_2 asm("r0");
-    register s32 var_r3 asm("r3");
-    register s32 temp_r5 asm("r5");
-#else
     s32 temp_r0_2;
     s32 var_r3;
     s32 temp_r5;
-#endif
     u8 var_r2;
     u8 var_r2_2;
     s32 worldX, worldY;
@@ -11913,15 +11712,9 @@ void sub_80126B8(Player *p)
     s32 worldX, worldY;
     s32 worldX2, worldY2;
     s32 worldX3, worldY3;
-#ifndef NON_MATCHING
-    register s32 temp_r0 asm("r0");
-    register s32 off asm("r2");
-    register u32 unk27 asm("r5") = p->layer;
-#else
     s32 temp_r0;
     s32 off;
     u32 unk27 = p->layer;
-#endif
 
     worldX = -3 - p->spriteOffsetX + I(p->qWorldX);
     worldY = I(p->qWorldY);
@@ -11996,15 +11789,9 @@ void sub_8012804(Player *p)
     s32 worldX, worldY;
     s32 worldX2, worldY2;
     s32 worldX3, worldY3;
-#ifndef NON_MATCHING
-    register s32 temp_r0 asm("r0");
-    register s32 off asm("r2");
-    register u32 unk27 asm("r5") = p->layer;
-#else
     s32 temp_r0;
     s32 off;
     u32 unk27 = p->layer;
-#endif
 
     worldX = -3 - p->spriteOffsetX + I(p->qWorldX);
     worldY = I(p->qWorldY);
@@ -12076,13 +11863,8 @@ void sub_8012930(Player *p)
     u8 *pUnk27;
     s32 worldX, worldY;
     u32 mask;
-#ifndef NON_MATCHING
-    register s32 temp_r0 asm("r0");
-    register s32 res asm("r2");
-#else
     s32 temp_r0;
     s32 res;
-#endif
 
     pUnk27 = &p->layer;
     worldX = -2 - p->spriteOffsetX + I(p->qWorldX);
@@ -12158,13 +11940,8 @@ void sub_8012A6C(Player *p)
     s32 worldX, worldY;
     s32 worldX2;
     u32 mask;
-#ifndef NON_MATCHING
-    register s32 temp_r0 asm("r0");
-    register s32 res asm("r2");
-#else
     s32 temp_r0;
     s32 res;
-#endif
 
     pUnk27 = &p->layer;
     worldX = I(p->qWorldX) + 2;
@@ -12230,6 +12007,10 @@ void sub_8012BA4(Player *p)
 {
     s32 worldY;
 
+    if (p->moveState & MOVESTATE_IN_AIR) {
+        Player_LandEvent(p);
+    }
+
     if (!(MOVESTATE_2 & p->moveState)) {
         p->spriteOffsetX = 6;
         p->spriteOffsetY = 14;
@@ -12289,6 +12070,9 @@ void sub_8012C34(Player *p)
             SetPlayerCallback(p, Player_8005380);
         }
         temp_r1 = p->moveState;
+        if (4 & temp_r1) {
+            Player_LandEvent(p);
+        }
         if (2 & temp_r1) {
             p->moveState = temp_r1 & ~2;
             sub_80042F4(p, 0xE);
@@ -12333,6 +12117,9 @@ void sub_8012CF8(Player *p)
             SetPlayerCallback(p, Player_8005380);
         }
         temp_r1 = p->moveState;
+        if (4 & temp_r1) {
+            Player_LandEvent(p);
+        }
         if (2 & temp_r1) {
             p->moveState = temp_r1 & ~2;
             sub_80042F4(p, 0xE);
@@ -12438,6 +12225,9 @@ void sub_8012F04(Player *p) { sub_8011434(p); }
 
 void sub_8012F10(Player *p)
 {
+    if (p->moveState & MOVESTATE_IN_AIR) {
+        Player_LandEvent(p);
+    }
     if (p->moveState & MOVESTATE_TAG_ACTION_CHARGED) {
         SetPlayerCallback(p, Player_80077CC);
     } else {
@@ -12579,6 +12369,9 @@ void sub_801310C(s16 playerIndex)
 
     p = &gPlayers[playerIndex];
     temp_r3 = p->spriteInfoLimbs;
+    if (temp_r3 == NULL) {
+        return; /* this character has no limb sprite */
+    }
     s = &temp_r3->s;
 
     switch (p->charFlags.character) {
@@ -12652,13 +12445,9 @@ void sub_801320C(Player *p, PlayerSpriteInfo *spriteInfoBody)
             s->animSpeed = 0x10;
         }
 
-#ifndef NON_MATCHING
-        switch (p->charFlags.anim0) {
-#else
         switch ((u32)p->charFlags.anim0) {
-#endif
             case 8:
-                p->charFlags.anim2 = gPlayerCharacterIdleAnims[p->charFlags.character] + 8;
+                p->charFlags.anim2 = ModChar_IdleAnim(p) + 8;
                 p->charFlags.state1 = p->charFlags.state0_subCount;
                 sub_8014230(p, s);
                 break;
@@ -12668,49 +12457,56 @@ void sub_801320C(Player *p, PlayerSpriteInfo *spriteInfoBody)
                 sub_8014230(p, s);
                 break;
             case 9:
-                p->charFlags.anim2 = gPlayerCharacterIdleAnims[p->charFlags.character] + 9;
+                p->charFlags.anim2 = ModChar_IdleAnim(p) + 9;
                 p->charFlags.state1 = MIN(3, p->charFlags.state0_subCount);
                 sub_8014230(p, s);
                 break;
             default:
                 if ((p->charFlags.anim0 < PAS_SHARED_COUNT) && (p->charFlags.anim0 != PAS_RESET)) {
-                    p->charFlags.anim2 = gUnknown_080CE7E2[p->charFlags.anim0][0] + gPlayerCharacterIdleAnims[p->charFlags.character];
+                    p->charFlags.anim2 = gUnknown_080CE7E2[p->charFlags.anim0][0] + ModChar_IdleAnim(p);
                 }
                 break;
         }
     }
     if (p->charFlags.someIndex == 3) {
-        if ((p->charFlags.anim2 == gPlayerCharacterIdleAnims[p->charFlags.character] + 8)
-            || (p->charFlags.anim2 == gPlayerCharacterIdleAnims[p->charFlags.character] + 9)) {
+        if ((p->charFlags.anim2 == ModChar_IdleAnim(p) + 8)
+            || (p->charFlags.anim2 == ModChar_IdleAnim(p) + 9)) {
             sub_8014230(p, s);
         } else {
             s->animSpeed = 0x10;
         }
     }
-    if ((p->charFlags.someFlag1) || (s->anim != p->charFlags.anim2) || (s->variant != p->charFlags.state1)) {
+    {
+        /* What the sprite shows: the state machine's choice, unless a mod overrides it. The
+         * player's own animation state (anim2 / state1) is left alone, so gameplay is unaffected. */
+        AnimId showAnim = p->charFlags.anim2;
+        u8 showVariant = (u8)p->charFlags.state1;
+        ModPlayer_AnimOverride(p, &showAnim, &showVariant);
+    if ((p->charFlags.someFlag1) || (s->anim != showAnim) || (s->variant != showVariant)) {
         p->charFlags.someFlag1 = 0;
-        s->anim = p->charFlags.anim2;
-        s->variant = (u8)p->charFlags.state1;
+        s->anim = showAnim;
+        s->variant = showVariant;
         s->prevVariant = -1;
         s->hitboxes[0].index = -1;
         s->hitboxes[1].index = -1;
+    }
     }
     sub_801409C(p);
     var_r7 = 0;
     partner = &gPlayers[p->charFlags.partnerIndex];
     if (partner->charFlags.someIndex != 5) {
-        if (((s->anim == gPlayerCharacterIdleAnims[p->charFlags.character] + CHARANIM(SA3, HANGING))
-             || (s->anim == gPlayerCharacterIdleAnims[p->charFlags.character] + CHARANIM(SA3, HANGING_TURN)))
+        if (((s->anim == ModChar_IdleAnim(p) + CHARANIM(SA3, HANGING))
+             || (s->anim == ModChar_IdleAnim(p) + CHARANIM(SA3, HANGING_TURN)))
             && (((partner->charFlags.anim2 == ANIM_GROUP__ID(SA3, CHARACTERS, TAILS, FLY)))
                 || (partner->charFlags.anim2 == ANIM_GROUP__ID(SA3, CHARACTERS, TAILS, FLY_TURN))
                 || (partner->charFlags.anim2 == ANIM_GROUP__ID(SA3, CHARACTERS, TAILS, FLY_EXHAUSTED)))) {
             var_r7 = 1;
         }
-        if ((s->anim == (gPlayerCharacterIdleAnims[p->charFlags.character] + CHARANIM(SA3, GLIDING_ATOP)))
+        if ((s->anim == (ModChar_IdleAnim(p) + CHARANIM(SA3, GLIDING_ATOP)))
             && (partner->charFlags.anim2 == ANIM_GROUP__ID(SA3, CHARACTERS, KNUCKLES, GLIDE))) {
             var_r7 = 1;
         }
-        if ((s->anim == (gPlayerCharacterIdleAnims[p->charFlags.character] + CHARANIM(SA3, GLIDING_ATOP_TURN)))
+        if ((s->anim == (ModChar_IdleAnim(p) + CHARANIM(SA3, GLIDING_ATOP_TURN)))
             && (partner->charFlags.anim2 == ANIM_GROUP__ID(SA3, CHARACTERS, KNUCKLES, GLIDE_TURN))) {
             var_r7 = 2;
         }
@@ -12753,7 +12549,7 @@ void sub_801350C(Player *p)
     temp_r2 = p->charFlags.anim0;
     anim2 = p->charFlags.anim2;
     temp_r7 = p->charFlags.state1;
-    anim2 -= gPlayerCharacterIdleAnims[p->charFlags.character];
+    anim2 -= ModChar_IdleAnim(p);
     if (p->charFlags.anim0 == 19 || p->charFlags.anim0 == 20) {
         if ((temp_r7 == 0) && (s->frameFlags & 0x4000) && (anim2 == 19 || anim2 == 20)) {
             p->charFlags.state1 = 1;
@@ -12797,7 +12593,7 @@ void sub_801350C(Player *p)
         }
         if (temp_r2_2 <= 0x20) {
             if (!(p->moveState & MOVESTATE_TAG_ACTION_CHARGED)) {
-                p->charFlags.anim2 = 0x17 + gPlayerCharacterIdleAnims[p->charFlags.character];
+                p->charFlags.anim2 = 0x17 + ModChar_IdleAnim(p);
                 p->charFlags.state1 = 0;
             }
         }
@@ -12835,8 +12631,8 @@ void Player_AnimateAndDisplay(s16 playerId)
     if (p->charFlags.someIndex == 3) {
         u16 anim = p->charFlags.anim2;
         u16 state = p->charFlags.state1;
-        if (anim - gPlayerCharacterIdleAnims[p->charFlags.character] <= 0xA4) {
-            anim -= gPlayerCharacterIdleAnims[p->charFlags.character];
+        if (anim - ModChar_IdleAnim(p) <= 0xA4) {
+            anim -= ModChar_IdleAnim(p);
         }
         if ((anim != 8) && (anim != 0x6F) && (anim != 0x8C) && (anim != 0x8D) && (anim != 0x2BD) && (anim != 0x73) && (anim != 0x2BD)) {
             if ((anim == 0x519) && (state == 0)) {
@@ -12904,7 +12700,7 @@ void Player_AnimateAndDisplay(s16 playerId)
 
         if (p->charFlags.anim0 == 0x67) {
             SPRITE_FLAG_CLEAR(s, PRIORITY);
-        } else if ((p->charFlags.anim2 - gPlayerCharacterIdleAnims[p->charFlags.character]) != 0x8E) {
+        } else if ((p->charFlags.anim2 - ModChar_IdleAnim(p)) != 0x8E) {
             SPRITE_FLAG_CLEAR(s, PRIORITY);
             SPRITE_FLAG_SET_VALUE(s, PRIORITY, 1);
         }
@@ -12960,6 +12756,9 @@ void Player_RollingAnimateAndDisplayLimbs(s16 playerID)
     u8 theta;
 
     p = &gPlayers[playerID];
+    if (p->spriteInfoLimbs == NULL) {
+        return; /* this character has no limb sprite */
+    }
     s = (Sprite *)&p->spriteInfoLimbs->s;
     tf = &p->spriteInfoLimbs->tf;
     camX = gCamera.x;
@@ -12982,7 +12781,7 @@ void Player_RollingAnimateAndDisplayLimbs(s16 playerID)
     }
     anim2 = p->charFlags.anim2;
     state = p->charFlags.state1;
-    anim2 -= gPlayerCharacterIdleAnims[p->charFlags.character];
+    anim2 -= ModChar_IdleAnim(p);
     if ((!(anim2 == 19 || anim2 == 20) || (state != 1)) && ((anim2 != 11) || (state != 0))) {
         if (anim2 != 0x83) {
             return;
@@ -13148,6 +12947,9 @@ void SetPlayerSpawnPosition(s32 levelIndex, s32 pid)
     } else {
         p->spriteInfoLimbs = NULL;
     }
+    if (ModChar_HidesLimbs(p)) {
+        p->spriteInfoLimbs = NULL;
+    }
 }
 
 void sub_8013F4C(Player *p)
@@ -13213,16 +13015,7 @@ void sub_8013F4C(Player *p)
         sub_8014258(p);
     }
 
-#ifndef NON_MATCHING
-    var_r1_2 = (s32 *)&p->unk78[0];
-    var_r2 = sizeof(p->unk78) / sizeof(*var_r1_2);
-    while (var_r2-- != 0) {
-        *var_r1_2 = 0;
-        var_r1_2++;
-    }
-#else
     memset(p->unk78, 0, sizeof(p->unk78));
-#endif
     p->unk78[0] = 0x7F;
 }
 
@@ -13255,7 +13048,7 @@ void sub_801409C(Player *p)
             temp_r0_2 = (s16)temp_r1_2;
             if (temp_r0_2 != 0xD1) {
                 if ((temp_r0_2 != 0xD2) && (temp_r0_2 != 0xD5) && (temp_r0_2 != 0xD4)) {
-                    Player_StopSong(p, SE_TAILS__FLYING);
+                    Player_StopEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
                 }
             }
         }
@@ -13281,7 +13074,7 @@ void sub_801409C(Player *p)
         }
     }
     if (((u32)(u16)((u16)p->charFlags.anim1 - 0xBC) <= 1U) && ((u32)(u16)((u16)p->charFlags.anim0 - 0xBC) > 1U)) {
-        Player_StopSong(p, SE_CREAM__FLYING);
+        Player_StopEvent(p, MOD_SND_FLY, SE_CREAM__FLYING);
     }
     if ((p->charFlags.anim1 == 0xF7) && (p->charFlags.anim0 != 0xF7)) {
         Player_StopSong(p, SE_529);
@@ -13290,49 +13083,7 @@ void sub_801409C(Player *p)
 
 void sub_80141EC(Player *p, u8 charIndexPlayer, u8 charIndexPartner)
 {
-    s32 sp[NUM_CHARACTERS][NUM_CHARACTERS] = {
-        [SONIC] = {
-             [SONIC] = 0,   
-             [CREAM] = 0x40343,   
-             [TAILS] = 0x800043,    
-             [KNUCKLES] = 0x3804b,     
-             [AMY] = 0x601b,
-        },
-        [CREAM] = {
-            [SONIC] = 0x8814b,          
-            [CREAM] = 0,     
-            [TAILS] = 0x40c2,     
-            [KNUCKLES] = 0xc1d2,   
-            [AMY] = 0x82611au
-        },
-        [TAILS] = {
-            [SONIC] = 0xa00043,   
-            [CREAM] = 0x200342,          
-            [TAILS] = 0,   
-            [KNUCKLES] = 0x4080ca,   
-            [AMY] = 0x20619a,
-        },
-        [KNUCKLES] = {
-            [SONIC] = 0x100943,   
-            [CREAM] = 0x100cc2,   
-            [TAILS] = 0x1009ca,          
-            [KNUCKLES] = 0,   
-            [AMY] = 0x12709a,
-        },
-        [AMY] =  {
-            [SONIC] = 0x2615b,   
-            [CREAM] = 0x80619c,     
-            [TAILS] = 0xa19c,    
-            [KNUCKLES] = 0x26026,          
-            [AMY] = 0,
-        }
-    };
-
-    if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-        p->unkC = sp[charIndexPlayer][charIndexPartner];
-    } else {
-        p->unkC = 0x42;
-    }
+    p->unkC = ModChar_GetPairAbilityFlags(charIndexPlayer, charIndexPartner);
 }
 
 // TODO: const data order
@@ -13415,9 +13166,8 @@ void sub_80142CC(Player *p)
         p->unk90 = 0xC;
         p->unk94 = 0x40;
     }
-#if PORTABLE
+    ModChar_ApplyPhysics(p);
     ModLoader_ApplySpeedPatch(p);
-#endif
 }
 
 void sub_80143E0(Player *p)
@@ -13476,6 +13226,9 @@ void Player_8014550(Player *p)
     u16 rings;
 
     if (!(gStageData.unk4 == 5 || gStageData.unk4 == 6) && ((p->framesInvulnerable <= 0)) && (p->framesInvincible <= 0)) {
+        if (!ModEvent_PlayerHurt(p)) {
+            return; /* a mod cancelled the hit */
+        }
         if (p->moveState & MOVESTATE_GRINDING) {
             p->layer = PLAYER_LAYER_BACK;
             Player_StopSong(p, SE_GRINDING);
@@ -13498,6 +13251,7 @@ void Player_8014550(Player *p)
                     rings = gStageData.rings;
                     gStageData.rings = 0;
                     sub_802AE64(p, rings);
+                    ModEvent_RingLoss(p, rings);
                     if ((GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) && (p->charFlags.someIndex == 1)) {
                         sub_80274AC(rings, gStageData.rings);
                     }
@@ -13667,7 +13421,11 @@ void sub_8014940(Player *p)
     s32 temp_r6;
     s16 qSpeed;
 
-    forMatching = p->unk90 * 2;
+    if (ModChar_RunAirMovement(p)) {
+        return;
+    }
+
+    ModChar_ApplyAirAccel(p, &forMatching);
     temp_r5 = forMatching;
 
     temp_r6 = p->unk8C;
@@ -13744,7 +13502,7 @@ bool16 sub_8014A60(Player *p)
             if (!((MOVESTATE_GRINDING | MOVESTATE_JUMPING) & p->moveState) && ((p->unkC & 6) == 2)
                 && !(p->moveState & MOVESTATE_TAG_ACTION_CHARGED)) {
                 SetPlayerCallback(p, Player_800891C);
-                Player_PlaySong(p, SE_SPIN_ATTACK);
+                Player_PlayEvent(p, MOD_SND_SPIN, SE_SPIN_ATTACK);
 
                 return TRUE;
             }
@@ -13807,7 +13565,7 @@ s16 sub_8014BC4(Player *p)
             p->timeSinceTagActionDelay++;
         } else {
             if (!(p->moveState & MOVESTATE_TAG_ACTION_CHARGING)) {
-                Player_PlaySong(p, SE_TAG_ACTION_CHARGING);
+                Player_PlayEvent(p, MOD_SND_TAG_CHARGING, SE_TAG_ACTION_CHARGING);
             }
             p->moveState |= MOVESTATE_TAG_ACTION_CHARGING;
 
@@ -13821,8 +13579,8 @@ s16 sub_8014BC4(Player *p)
                     SetPlayerCallback(p, Player_80077CC);
                 }
 
-                Player_StopSong(p, SE_TAG_ACTION_CHARGING);
-                Player_PlaySong(p, SE_TAG_ACTION_CHARGED);
+                Player_StopEvent(p, MOD_SND_TAG_CHARGING, SE_TAG_ACTION_CHARGING);
+                Player_PlayEvent(p, MOD_SND_TAG_CHARGED, SE_TAG_ACTION_CHARGED);
                 p->moveState &= ~(MOVESTATE_TAG_ACTION_CHARGING | MOVESTATE_8 | MOVESTATE_2);
                 p->moveState |= MOVESTATE_TAG_ACTION_CHARGED;
                 p->timeSinceTagActionCharge = 0;
@@ -13844,10 +13602,10 @@ s16 sub_8014BC4(Player *p)
                 partner->moveState &= ~(MOVESTATE_TAG_ACTION_CHARGED | MOVESTATE_1000000);
                 p->moveState &= ~(MOVESTATE_TAG_ACTION_CHARGED | MOVESTATE_1000000);
                 sub_80193CC(p);
-                Player_StopSong(p, SE_TAG_ACTION_CHARGING);
+                Player_StopEvent(p, MOD_SND_TAG_CHARGING, SE_TAG_ACTION_CHARGING);
             } else {
                 if (p->timeSinceTagActionCharge != 0) {
-                    Player_StopSong(p, SE_TAG_ACTION_CHARGING);
+                    Player_StopEvent(p, MOD_SND_TAG_CHARGING, SE_TAG_ACTION_CHARGING);
                 }
                 sub_80193A4(p);
                 p->moveState &= ~MOVESTATE_TAG_ACTION_CHARGING;
@@ -13864,11 +13622,7 @@ bool16 sub_8014D70(Player *p)
     Player *partner;
 
     if ((p->moveState & MOVESTATE_TAG_ACTION_CHARGED) && ((p->unk26 + 0x20) & 0xC0)) {
-#ifndef NON_MATCHING
-        switch (p->charFlags.anim0) {
-#else
         switch ((u32)p->charFlags.anim0) {
-#endif
             case 8:
             case 9:
                 p->charFlags.anim0 = 8;
@@ -14107,10 +13861,15 @@ void sub_8015144(Player *p)
     s32 var_r0;
     s32 qSpeed;
 
+    if (ModChar_RunSlopeMovement(p)) {
+        return;
+    }
+
     var_r0 = (p->unk26 + 0x60) & 0xFF;
     if (var_r0 < (u8)-0x40) {
         if (!(p->moveState & 2)) {
             qSpeed = (SIN_24_8(p->unk26 * 4) * 3) >> 5;
+            qSpeed = ModChar_ScaleSlopeFactor(p, qSpeed);
             if (p->qSpeedGround != 0) {
                 p->qSpeedGround += qSpeed;
             }
@@ -14127,6 +13886,7 @@ void sub_8015144(Player *p)
                     qSpeed = I(sinValue) >> 2;
                 }
 
+                qSpeed = ModChar_ScaleSlopeFactor(p, qSpeed);
                 p->qSpeedGround += qSpeed;
             }
         }
@@ -14310,318 +14070,33 @@ s32 sub_8015460(Player *p)
 
 bool32 sub_8015568(Player *p)
 {
-    Player *partner;
-    s16 temp_r6;
-    s16 *temp_r0_2;
-    u32 temp_r1;
-    u32 temp_r1_2;
-    u32 temp_r1_3;
-    u32 temp_r1_4;
-    u32 temp_r1_5;
-    u32 temp_r1_6;
-    u32 temp_r1_7;
-    u32 var_r1;
-    void (*var_r1_2)(Player *);
+    const char *mv;
 
     if (CURRENT_GAME_MODE == GAME_MODE_MP_SINGLE_PACK) {
         return 0;
     }
-    if ((s32)((p->unk26 + 0x40) << 0x18) <= 0) {
+    /* original: (s32)((p->unk26 + 0x40) << 0x18) <= 0, i.e. no ground attack on walls/ceilings */
+    if ((s8)(p->unk26 + 0x40) <= 0) {
         return 0;
     }
     if (!(p->keyInput2 & gStageData.buttonConfig.attack)) {
         return 0;
     }
 
-    switch (p->charFlags.character) { /* irregular */
-        case SONIC: {
-            sub_8015568__shared_inline(p);
-
-            if (p->unk54 != 0) {
-                SetPlayerCallback(p, sub_800C87C);
-                sub_801EBC0(0xD, p);
-                return 1;
-            }
-
-            switch (p->unkC & 0x18) {
-                case 0:
-                    SetPlayerCallback(p, sub_8019FF8);
-                    return 1;
-                case 8:
-                    SetPlayerCallback(p, sub_801A05C);
-                    return 1;
-                case 0x18:
-                    SetPlayerCallback(p, Player_8009780);
-                    return 1;
-            }
-        } break;
-
-        case CREAM: {
-            sub_8015568__shared_inline(p);
-
-            switch (p->unkC & 0x18) {
-                case 0:
-                    SetPlayerCallback(p, sub_801AA54);
-                    return 1;
-                case 8:
-                    SetPlayerCallback(p, sub_801AAEC);
-                    return 1;
-                case 0x10:
-                    SetPlayerCallback(p, sub_801AB10);
-                    return 1;
-                case 0x18:
-                    SetPlayerCallback(p, Player_8009780);
-                    return 1;
-            }
-        } break;
-
-        case TAILS: {
-            sub_8015568__shared_inline(p);
-
-            if (p->unk54 != 0) {
-                SetPlayerCallback(p, sub_800C87C);
-                sub_801EBC0(0xD, p);
-                return 1;
-            }
-
-            switch (p->unkC & 0x18) {
-                case 0:
-                    SetPlayerCallback(p, sub_801BCCC);
-                    return 1;
-                case 8:
-                    SetPlayerCallback(p, sub_801BD1C);
-                    return 1;
-                case 0x18:
-                    SetPlayerCallback(p, Player_8009780);
-                    return 1;
-            }
-        } break;
-
-        case KNUCKLES: {
-            sub_8015568__shared_inline(p);
-
-            if (p->unk54 == 0) {
-                switch (p->unkC & 0x18) {
-                    case 0:
-                        SetPlayerCallback(p, sub_801D7B0);
-                        return 1;
-                    case 8:
-                        SetPlayerCallback(p, sub_801D804);
-                        return 1;
-                    case 0x18:
-                        SetPlayerCallback(p, Player_8009780);
-                        return 1;
-                }
-            } else {
-                SetPlayerCallback(p, sub_800C87C);
-                sub_801EBC0(0xD, p);
-                return 1;
-            }
-        } break;
-
-        case AMY: {
-            temp_r0_2 = &p->unk54;
-            temp_r6 = p->unk54;
-            if (p->unk54 != 0) {
-                sub_8015568__shared_inline(p);
-
-                SetPlayerCallback(p, sub_800C87C);
-                sub_801EBC0(0xD, p);
-                return 1;
-            } else if (((DPAD_ANY & p->keyInput) == DPAD_DOWN) && (p->unkC & 0x20)) {
-                sub_8015568__shared_inline(p);
-
-                SetPlayerCallback(p, sub_801E888);
-                return 1;
-            } else {
-                sub_8015568__shared_inline(p);
-
-                switch (p->unkC & 0x18) {
-                    case 0:
-                        SetPlayerCallback(p, sub_801E69C);
-                        return 1;
-                    case 0x18:
-                        SetPlayerCallback(p, Player_8009780);
-                        return 1;
-                }
-            }
-        } break;
+    mv = ModChar_SelectGroundAttack(p);
+    if (mv == NULL) {
+        return 0;
     }
-
-    return 0;
+    sub_8015568__shared_inline(p);
+    if (!ModPlayerState_Enter(p, mv)) {
+        return 0;
+    }
+    if (strcmp(mv, "shared.cheese_lent_ground") == 0) {
+        sub_801EBC0(0xD, p);
+    }
+    return 1;
 }
 
-#ifndef NON_MATCHING // TODO: Fake-match
-void sub_8015A44(Player *p)
-{
-    s16 dx;
-    s16 dy;
-    register s32 i asm("sb");
-    register s32 iShift asm("r8");
-    s32 param2;
-
-    register Player *partner asm("sl") = GET_SP_PLAYER_V1(PLAYER_2);
-    if ((p->charFlags.someIndex == 2) || (p->charFlags.someIndex == 5)) {
-        return;
-    }
-    if (gStageData.unk4 != 3) {
-        return;
-    }
-    if (p->framesInvulnerable != 0) {
-        return;
-    }
-    if (p->moveState & MOVESTATE_1000000) {
-        return;
-    }
-
-    i = 0;
-loop_top:
-    {
-        register s32 iLo asm("r3");
-        register s32 iShifted asm("r0");
-        s32 idx;
-        Player *playerLoop;
-        asm("mov %0, %1" : "=l"(iLo) : "r"(i));
-        iShifted = iLo << 16;
-        idx = iShifted >> 16;
-        playerLoop = &gPlayers[idx];
-        iShift = iShifted;
-        if (playerLoop == p) {
-            goto loop_next;
-        }
-        if (playerLoop->charFlags.someIndex == 5) {
-            goto loop_next;
-        }
-        if (playerLoop->charFlags.someIndex == 2) {
-            goto loop_next;
-        }
-        if (MOVESTATE_1000000 & playerLoop->moveState) {
-            goto loop_next;
-        }
-        if (p->moveState & MOVESTATE_20000000) {
-            goto loop_next;
-        }
-        if (playerLoop->moveState & MOVESTATE_20000000) {
-            goto loop_next;
-        }
-        dx = I(p->qWorldX - playerLoop->qWorldX);
-        dy = I(p->qWorldY - playerLoop->qWorldY);
-        if (ABS(dx) > 0x40) {
-            goto loop_next;
-        }
-        if (ABS(dy) > 0x40) {
-            goto loop_next;
-        }
-        asm("" ::: "r6");
-        if ((param2 = sub_80210BC(playerLoop, 1, p, 1))) {
-            register StageData *sd1 asm("r6") = &gStageData;
-            if (sd1->gameMode != GAME_MODE_MP_SINGLE_PACK) {
-                sub_8015C90(p, param2);
-                return;
-            } else if (p->charFlags.anim0 != 0xA) {
-                register s32 off30 asm("r3");
-                register s32 anim0 asm("r0");
-                asm("mov %0, #0x30" : "=l"(off30));
-                asm("ldrsh %0, [%1, %2]" : "=l"(anim0) : "l"(playerLoop), "l"(off30));
-                if (anim0 == 0xA) {
-                    register StageData *sd2 asm("r2");
-                    u8 gm;
-                    sub_8015C90(p, param2);
-                    {
-                        register s16 *fi asm("r0") = &playerLoop->framesInvulnerable;
-                        *fi = 120;
-                    }
-                    sd2 = &gStageData;
-                    gm = sd2->gameMode;
-                    asm("cmp %0, #7\n\tbeq 1f\n\tb .Lsub_8015A44_ret\n1:" :: "l"(gm), "r"(sd2) : "cc");
-                    goto line158;
-                } else {
-                    sub_8015C90(p, param2);
-                    return;
-                }
-            } else if (playerLoop->charFlags.anim0 != 0xA) {
-                Player_8014550(p);
-                {
-                    u8 opp = sd1->mpOpponentPlayerIndex;
-                    if ((opp != idx) && (opp != sd1->playerIndex)) {
-                        return;
-                    }
-                    {
-                        register s32 tmpI asm("r3");
-                        asm("mov %0, %1" : "=l"(tmpI) : "r"(i));
-                        asm("lsl r0, %0, #24\n\tb .Lsub_8015A44_bb40" :: "l"(tmpI) : "r0");
-                    }
-                }
-            line158:
-                {
-                    register StageData *sd2 asm("r2");
-                    register u8 opp asm("r1");
-                    register s32 sh asm("r3");
-                    register s32 idx30 asm("r0");
-                    asm("" : "=r"(sd2));
-                    opp = sd2->mpOpponentPlayerIndex;
-                    asm("mov %0, %1" : "=l"(sh) : "r"(iShift));
-                    idx30 = sh >> 16;
-                    if ((opp == idx30) || (opp == sd2->playerIndex)) {
-                        sub_80276A8(sd2->playerIndex);
-                        sub_80293E8(p);
-                    }
-                }
-                return;
-            } else {
-                sub_8015C90(p, param2);
-                return;
-            }
-        } else if ((param2 = sub_80210BC(playerLoop, 1, p, 0))) {
-            if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-                if (playerLoop != partner) {
-                    Player_8014550(p);
-                } else {
-                    sub_8015C90(p, param2);
-                }
-            } else {
-                Player_8014550(p);
-                if ((gStageData.mpOpponentPlayerIndex == idx) || (gStageData.mpOpponentPlayerIndex == gStageData.playerIndex)) {
-                    register s32 tmpI asm("r1");
-                    asm("mov %0, %1" : "=l"(tmpI) : "r"(i));
-                    asm("lsl r0, %0, #24\n.Lsub_8015A44_bb40:\n\tlsr r0, r0, #24\n\tbl sub_80276A8"
-                        :: "l"(tmpI)
-                        : "r0", "r1", "r2", "r3", "ip", "lr", "cc", "memory");
-                    sub_80293E8(playerLoop);
-                }
-            }
-            return;
-        } else if ((param2 = sub_80210BC(playerLoop, 0, p, 1))) {
-            sub_8015C90(p, param2);
-            {
-                register s16 *fi asm("r0") = &playerLoop->framesInvulnerable;
-                *fi = 120;
-            }
-            if (CURRENT_GAME_MODE == GAME_MODE_MP_SINGLE_PACK) {
-                if ((gStageData.mpOpponentPlayerIndex == idx) || (gStageData.mpOpponentPlayerIndex == gStageData.playerIndex)) {
-                    sub_80276A8(gStageData.playerIndex);
-                    sub_80293E8(p);
-                }
-            }
-            return;
-        } else if ((param2 = sub_80210BC(playerLoop, 0, p, 0))) {
-            sub_8015C90(p, param2);
-            return;
-        }
-    }
-loop_next:
-    {
-        s32 nextSh = iShift + 0x10000;
-        register s32 nextI asm("r3");
-        asm("lsr %0, %1, #16" : "=l"(nextI) : "l"(nextSh));
-        i = nextI;
-        if ((nextSh >> 16) <= 3) {
-            goto loop_top;
-        }
-    }
-    asm(".Lsub_8015A44_ret:");
-}
-#else
 void sub_8015A44(Player *p)
 {
     s16 dx;
@@ -14737,12 +14212,6 @@ void sub_8015A44(Player *p)
         }
     }
 }
-#endif
-
-const s16 gUnknown_080CE6B8[NUM_CHARACTERS][2] = {
-    [SONIC] = { 0x0160, 0x02C0 },    [CREAM] = { 0x01C0, 0x0380 }, [TAILS] = { 0x01A0, 0x0340 },
-    [KNUCKLES] = { 0x0140, 0x0280 }, [AMY] = { 0x0180, 0x0300 },
-};
 
 void sub_8015C90(Player *p, u32 param2)
 {
@@ -14751,14 +14220,15 @@ void sub_8015C90(Player *p, u32 param2)
     temp_r1 = &p->framesInvulnerable;
     p->framesInvulnerable = 4;
     if (0xC0000 & param2) {
+        s16 kbX = ModChar_KnockbackX(p->charFlags.character);
         if (0x40000 & param2) {
-            p->qSpeedAirX = +gUnknown_080CE6B8[p->charFlags.character][0];
+            p->qSpeedAirX = +kbX;
         } else {
-            p->qSpeedAirX = -gUnknown_080CE6B8[p->charFlags.character][0];
+            p->qSpeedAirX = -kbX;
         }
     }
     if (!(0x20000 & param2)) {
-        p->qSpeedAirY = -gUnknown_080CE6B8[p->charFlags.character][1];
+        p->qSpeedAirY = -ModChar_KnockbackY(p->charFlags.character);
     } else {
         p->qSpeedAirY = 0;
     }
@@ -14768,33 +14238,9 @@ void sub_8015C90(Player *p, u32 param2)
         p->moveState &= ~MOVESTATE_GRINDING;
     }
 
-    if (p->charFlags.character == KNUCKLES) {
-#ifndef NON_MATCHING
-        switch (p->charFlags.anim0) {
-#else
-        switch ((u32)p->charFlags.anim0) {
-#endif
-            case 0xF0:
-            case 0xF1:
-            case 0xF2:
-                p->charFlags.anim0 = 0x18;
-                goto done;
-        }
-    } else if (p->charFlags.character == CREAM) {
-#ifndef NON_MATCHING
-        switch (p->charFlags.anim0) {
-#else
-        switch ((u32)p->charFlags.anim0) {
-#endif
-            case 0xC1:
-            case 0xC2:
-            case 0xC3:
-            case 0xC4:
-                p->charFlags.anim0 = 0x18;
-                goto done;
-        }
-    }
-    if (p->charFlags.anim0 == 0x85) {
+    if (ModChar_LandResetAnim0(p, (u16)p->charFlags.anim0)) {
+        p->charFlags.anim0 = 0x18;
+    } else if (p->charFlags.anim0 == 0x85) {
         p->charFlags.anim0 = 0x18;
     }
 done:
@@ -14878,151 +14324,19 @@ s32 Player_8015D7C(Player *p)
 
 bool32 sub_8015E0C(Player *p)
 {
-    Player *partner;
-
     if (p->keyInput2 & gStageData.buttonConfig.attack) {
-        switch (p->charFlags.character) {
-            case SONIC: {
-                if (p->unk54 != 0) {
-                    sub_8015568__shared_inline(p);
-                    SetPlayerCallback(p, sub_800C910);
-                    sub_801EBC0(0xD, p);
-                    return 1;
-                }
-
-                switch (DPAD_ANY & p->keyInput) {
-                    case DPAD_UP:
-                        if (0x10000 & p->unkC) {
-                            sub_8015568__shared_inline(p);
-                            SetPlayerCallback(p, Player_Sonic_TrickUp);
-                            return 1;
-                        }
-                        break;
-                    case DPAD_DOWN:
-                        if (0x20000 & p->unkC) {
-                            sub_8015568__shared_inline(p);
-                            SetPlayerCallback(p, Player_Sonic_BoundAttack);
-                            return 1;
-                        }
-                        break;
-                }
-
-                switch (0xC000 & p->unkC) {
-                    case 0x4000:
-                        if (!(p->moveState & 2)) {
-                            sub_8015568__shared_inline(p);
-                            SetPlayerCallback(p, Player_8006424);
-                            return 1;
-                        } else {
-                            return 0;
-                        }
-                    case 0x8000:
-                        sub_8015568__shared_inline(p);
-                        SetPlayerCallback(p, sub_801A0C0);
-                        return 1;
-                }
-
-            } break;
-
-            case CREAM: {
-                if (((DPAD_ANY & p->keyInput) == DPAD_DOWN) && (0x20000 & p->unkC)) {
-                    sub_8015568__shared_inline(p);
-                    SetPlayerCallback(p, sub_801A46C);
-                    return 1;
-                }
-
-                switch (p->unkC & 0xC000) {
-                    case 0x4000:
-                        sub_8015568__shared_inline(p);
-                        SetPlayerCallback(p, sub_801AB34);
-                        return 1;
-                    case 0x8000:
-                        sub_8015568__shared_inline(p);
-                        SetPlayerCallback(p, sub_801AB58);
-                        return 1;
-                    case 0xC000:
-                        sub_8015568__shared_inline(p);
-                        SetPlayerCallback(p, sub_801AB7C);
-                        return 1;
-                }
-            } break;
-
-            case TAILS: {
-                if (p->unk54 != 0) {
-                    sub_8015568__shared_inline(p);
-                    SetPlayerCallback(p, sub_800C910);
-                    sub_801EBC0(0xD, p);
-                    return 1;
-                }
-
-                switch (p->unkC & 0xC000) {
-                    case 0x4000:
-                        if (p->moveState & 2) {
-                            return 0;
-                        }
-                        sub_8015568__shared_inline(p);
-                        SetPlayerCallback(p, Player_8006424);
-                        return 1;
-                    case 0x8000:
-                        sub_8015568__shared_inline(p);
-                        SetPlayerCallback(p, sub_801BD84);
-                        return 1;
-                }
-            } break;
-
-            case KNUCKLES: {
-                if (p->unk54 != 0) {
-                    sub_8015568__shared_inline(p);
-
-                    SetPlayerCallback(p, sub_800C910);
-                    sub_801EBC0(0xD, p);
-                    return 1;
-                }
-                if (((DPAD_ANY & p->keyInput) == DPAD_DOWN) && (0x20000 & p->unkC)) {
-                    sub_8015568__shared_inline(p);
-                    SetPlayerCallback(p, sub_801D84C);
-                    return 1;
-                }
-                if ((0xC000 & p->unkC) != 0x4000) {
-                    return 0;
-                }
-
-                if (!(p->moveState & MOVESTATE_2)) {
-                    sub_8015568__shared_inline(p);
-                    SetPlayerCallback(p, Player_8006424);
-                    return 1;
-                } else {
-                    return 0;
-                }
-            } break;
-
-            case AMY: {
-                if (p->unk54 != 0) {
-                    sub_8015568__shared_inline(p);
-
-                    SetPlayerCallback(p, sub_800C910);
-                    sub_801EBC0(0xD, p);
-                    return 1;
-                }
-
-                if (((DPAD_ANY & p->keyInput) == DPAD_DOWN) && (0x20000 & p->unkC)) {
-                    sub_8015568__shared_inline(p);
-                    SetPlayerCallback(p, sub_801E7BC);
-                    return 1;
-                }
-
-                switch (0xC000 & p->unkC) {
-                    case 0x4000:
-                        sub_8015568__shared_inline(p);
-                        SetPlayerCallback(p, sub_801E6F4);
-                        return 1;
-                    case 0x8000:
-                        sub_8015568__shared_inline(p);
-                        SetPlayerCallback(p, sub_801E758);
-                        return 1;
-                }
-            } break;
+        const char *mv = ModChar_SelectAirAttack(p);
+        if (mv == NULL) {
+            return 0;
         }
+        sub_8015568__shared_inline(p);
+        if (!ModPlayerState_Enter(p, mv)) {
+            return 0;
+        }
+        if (strcmp(mv, "shared.cheese_lent_air") == 0) {
+            sub_801EBC0(0xD, p);
+        }
+        return 1;
     }
 
     return 0;
@@ -15030,128 +14344,25 @@ bool32 sub_8015E0C(Player *p)
 
 bool32 sub_80167A4(Player *p)
 {
-    Player *partner;
+    const char *mv;
 
     if (!(p->keyInput2 & gStageData.buttonConfig.jump)) {
         return 0;
     }
-    switch (p->charFlags.character) {
-        case SONIC: {
-            if ((p->unkC & 0x180) != 0x100) {
-                return 0;
-            }
+    mv = ModChar_SelectAirJump(p);
+    if (mv == NULL) {
+        /* Cream, Knuckles and Amy drop a tag-action charge on any air jump press,
+         * even when their current variant has no air action */
+        if (ModChar_JumpAirCancelsTagCharge(p)) {
             sub_8015568__shared_inline(p);
-
-            if (p->unkB8 != -1U) {
-                SetPlayerCallback(p, Player_8007620);
-                Player_8007620(p);
-            } else {
-                SetPlayerCallback(p, sub_8019B4C);
-                sub_8019B4C(p);
-            }
-
-            return 1;
-        } break;
-
-        case CREAM: {
-            sub_8015568__shared_inline(p);
-
-            switch (p->unkC & 0x180) { /* switch 1; irregular */
-                case 0x80:
-                    SetPlayerCallback(p, sub_801A9EC);
-                    return 1;
-                case 0x100:
-                    if (p->moveState & MOVESTATE_80) {
-                        return 0;
-                    }
-                    SetPlayerCallback(p, sub_801ABA0);
-                    return 1;
-                case 0x180:
-                    if (p->moveState & MOVESTATE_80) {
-                        return 0;
-                    }
-                    SetPlayerCallback(p, sub_801ABA0);
-                    return 1;
-            }
-        } break;
-
-        case TAILS: {
-            if (p->moveState & MOVESTATE_80) {
-                if (0x200000 & p->unkC) {
-                    sub_8015568__shared_inline(p);
-
-                    SetPlayerCallback(p, sub_801BF6C);
-                    return 1;
-                } else if (!(p->unkC & 0x400000)) {
-                    return 0;
-                }
-                sub_8015568__shared_inline(p);
-                SetPlayerCallback(p, sub_801AE70);
-                return 1;
-            } else {
-                sub_8015568__shared_inline(p);
-
-                switch (p->unkC & 0x180) {
-                    case 0x0:
-                        SetPlayerCallback(p, sub_801BDD8);
-                        return 1;
-                    case 0x80:
-                        SetPlayerCallback(p, sub_801ADF4);
-                        return 1;
-                    case 0x100:
-                        if (p->unkB8 != -1U) {
-                            SetPlayerCallback(p, Player_8007620);
-                            Player_8007620(p);
-                        } else {
-                            SetPlayerCallback(p, sub_801BEA0);
-                            sub_801BEA0(p);
-                        }
-                        return 1;
-                    case 0x180:
-                        SetPlayerCallback(p, sub_801BF08);
-                        return 1;
-                }
-            }
-        } break;
-
-        case KNUCKLES: {
-            sub_8015568__shared_inline(p);
-            if (p->moveState & MOVESTATE_80) {
-                SetPlayerCallback(p, sub_801D950);
-                return 1;
-            }
-
-            switch (p->unkC & 0x180) { /* switch 3; irregular */
-                case 0x80:
-                    SetPlayerCallback(p, sub_801D8A8);
-                    return 1;
-                case 0x100:
-                    SetPlayerCallback(p, sub_801C348);
-                    return 1;
-                case 0x180:
-                    SetPlayerCallback(p, sub_801C2D8);
-                    return 1;
-            }
-        } break;
-
-        case AMY: {
-            sub_8015568__shared_inline(p);
-
-            switch (p->unkC & 0x180) { /* switch 4; irregular */
-                case 0x80:
-                    SetPlayerCallback(p, sub_801E828);
-                    return 1;
-                case 0x100:
-                    SetPlayerCallback(p, sub_801E038);
-                    return 1;
-                case 0x180:
-                    SetPlayerCallback(p, sub_801E8E0);
-                    return 1;
-            }
-        } break;
+        }
+        return 0;
     }
-
-    return 0;
+    sub_8015568__shared_inline(p);
+    if (!ModPlayerState_Enter(p, mv)) {
+        return 0;
+    }
+    return 1;
 }
 
 void sub_8016D04(Player *p)
@@ -15223,11 +14434,7 @@ void sub_8016E00(Player *p)
 
 void sub_8016E50(Player *p)
 {
-    if (p->moveState & MOVESTATE_80) {
-        p->qSpeedAirY += Q(0.046875);
-    } else {
-        p->qSpeedAirY += Q(0.1640625);
-    }
+    ModChar_ApplyGravity(p);
 }
 
 void sub_8016E70(Player *arg0)
@@ -15284,7 +14491,7 @@ void sub_8016F28(Player *p)
 
     partner = GET_SP_PLAYER_V1(PLAYER_2);
     sub_80193A4(p);
-    Player_StopSong(p, SE_TAG_ACTION_CHARGING);
+    Player_StopEvent(p, MOD_SND_TAG_CHARGING, SE_TAG_ACTION_CHARGING);
     if (p->moveState & MOVESTATE_TAG_ACTION_CHARGING) {
         p->timeSinceTagActionCharge = 0;
         p->moveState &= ~MOVESTATE_TAG_ACTION_CHARGING;
@@ -15321,6 +14528,7 @@ u32 sub_8016FA8(Player *p)
 void sub_8017004(Player *p)
 {
     if (((MOVESTATE_COLLIDING_ENT | MOVESTATE_IN_AIR) & p->moveState) == MOVESTATE_COLLIDING_ENT) {
+        Player_LandEvent(p); /* landed on an object, from an air state */
         if ((CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) && (p->moveState & MOVESTATE_TAG_ACTION_CHARGED)) {
             SetPlayerCallback(p, Player_80077CC);
         } else {
@@ -15662,9 +14870,6 @@ void sub_8017618(Player *p)
             case 0x40:
                 s->anim = sTileInfoShields[2].anim;
                 s->variant = sTileInfoShields[2].variant;
-#ifndef NON_MATCHING
-                goto lbl;
-#endif
                 s->prevAnim = -1;
                 s->prevVariant = -1;
                 p->unk13D = var_r5;
@@ -15672,9 +14877,6 @@ void sub_8017618(Player *p)
             case 0x20:
                 s->anim = sTileInfoShields[1].anim;
                 s->variant = sTileInfoShields[1].variant;
-#ifndef NON_MATCHING
-                goto lbl_10;
-#endif
                 Player_PlaySong(p, SE_SHIELD_ACTIVATE);
                 s->prevAnim = -1;
                 s->prevVariant = -1;
@@ -15683,13 +14885,7 @@ void sub_8017618(Player *p)
             case 0x10:
                 s->anim = sTileInfoShields[0].anim;
                 s->variant = sTileInfoShields[0].variant;
-#ifndef NON_MATCHING
-            lbl_10:
-#endif
                 Player_PlaySong(p, SE_SHIELD_ACTIVATE);
-#ifndef NON_MATCHING
-                goto lbl;
-#endif
                 s->prevAnim = -1;
                 s->prevVariant = -1;
                 p->unk13D = var_r5;
@@ -15698,9 +14894,6 @@ void sub_8017618(Player *p)
                 s->anim = sTileInfoShields[3].anim;
                 s->variant = sTileInfoShields[3].variant;
                 Player_PlaySong(p, SE_SHIELD_ACTIVATE);
-#ifndef NON_MATCHING
-            lbl:
-#endif
                 s->prevAnim = -1;
                 s->prevVariant = -1;
                 p->unk13D = var_r5;
@@ -16252,15 +15445,17 @@ void sub_801816C(Player *p)
         strc = TASK_DATA(p->unkD4);
         s = &strc->s;
         strc->p = p;
+        u16 tagAnim = 0, tagVar = 0;
+        ModChar_TagEffectAnim(p->charFlags.character, &tagAnim, &tagVar);
         s->tiles = NULL;
         s->frameFlags = 0x80000;
-        s->anim = gUnknown_08E2EB04[p->charFlags.character][0];
+        s->anim = tagAnim;
         s->x = 0;
         s->y = 0;
         s->oamFlags = 0;
         s->qAnimDelay = 0;
         s->prevAnim = -1;
-        s->variant = gUnknown_08E2EB04[p->charFlags.character][1];
+        s->variant = (u8)tagVar;
         s->prevVariant = -1;
         s->animSpeed = SPRITE_ANIM_SPEED(1.0);
         s->palId = i;
@@ -17618,7 +16813,7 @@ void Player_InitializeAfterImagesTask(Player *p)
                 strc->unk3C = 2;
 
                 if (gStageData.zone != ZONE_EXTRA) {
-                    RetrieveInitialAnimationPalette((u16)(gUnknown_080CE7E2[135][0] + gPlayerCharacterIdleAnims[p->charFlags.character]),
+                    RetrieveInitialAnimationPalette((u16)(gUnknown_080CE7E2[135][0] + ModChar_IdleAnim(p)),
                                                     0x10);
                 } else {
                     RetrieveInitialAnimationPalette(ANIM_PALETTE_SUPER_SONIC_AFTER_IMAGE, 0x10);
@@ -17756,43 +16951,6 @@ void sub_8019A7C(void)
     }
 }
 
-#ifndef NON_MATCHING
-void RetrieveInitialAnimationPalette(u16 animId, u16 insertOffset)
-{
-    s32 palId;
-    u16 destOffset;
-    u32 numColors;
-    const s32 *cmd;
-    u32 cmdId;
-#ifndef NON_MATCHING
-    // NOTE: This #ifdef is a bit unnecessary,
-    //       since other platforms use the ACmd implementation, but we'll keep it for now.
-    register u32 flags asm("r3");
-#else
-    u32 flags;
-#endif
-
-    cmd = (s32 *)*gAnimations[animId];
-    cmdId = *cmd, cmd++;
-    if (cmdId == ANIM_CMD__PALETTE) {
-        palId = *cmd, cmd++;
-        numColors = *cmd;
-        destOffset = (numColors >> 16);
-        destOffset += insertOffset;
-        numColors &= 0xFF;
-        flags = gFlags;
-        if (FLAGS_20000 & flags) {
-            CopyObjPaletteMasked(&gRefSpriteTables->palettes[palId * 16], destOffset, numColors);
-            return;
-        }
-
-        DmaCopy16(3, &gRefSpriteTables->palettes[palId * 16], &gObjPalette[destOffset], numColors << 1);
-
-        flags |= FLAGS_UPDATE_SPRITE_PALETTES;
-        gFlags = flags;
-    }
-}
-#else
 // This should be kept for Big Endian platforms...
 void RetrieveInitialAnimationPalette(u16 animId, u16 insertOffset)
 {
@@ -17802,22 +16960,21 @@ void RetrieveInitialAnimationPalette(u16 animId, u16 insertOffset)
     const ACmd *cmd;
     u32 cmdId;
 
-    cmd = *gAnimations[animId];
+    cmd = *gRefSpriteTables->animations[animId];
     if (cmd->pal.cmdId == ANIM_CMD__PALETTE) {
         palId = cmd->pal.palId;
         numColors = cmd->pal.numColors;
         destOffset = cmd->pal.insertOffset + insertOffset;
         if (FLAGS_20000 & gFlags) {
-            CopyObjPaletteMasked(&gRefSpriteTables->palettes[palId * 16], destOffset, numColors);
+            CopyObjPaletteMasked(ModSprite_Palette(palId), destOffset, numColors);
             return;
         }
 
-        DmaCopy16(3, &gRefSpriteTables->palettes[palId * 16], &gObjPalette[destOffset], numColors << 1);
+        DmaCopy16(3, ModSprite_Palette(palId), &gObjPalette[destOffset], numColors << 1);
 
         gFlags |= FLAGS_UPDATE_SPRITE_PALETTES;
     }
 }
-#endif
 
 void sub_8019B4C(Player *p)
 {
@@ -17877,20 +17034,20 @@ void sub_8019C24(Player *p)
     p->qSpeedAirY = -Q(1);
     p->moveState |= (MOVESTATE_8000 | MOVESTATE_IN_AIR);
 
-    switch (p->charFlags.character) {
-        case SONIC:
-            p->charFlags.anim0 = 169;
-            break;
-        case AMY:
-            p->charFlags.anim0 = 264;
-            sub_8018034(p);
-            break;
+    {
+        int trickEffect = 0;
+        u16 trickAnim0 = ModChar_TrickNeutralAnim0(p, &trickEffect);
+        if (trickAnim0 != 0) {
+            p->charFlags.anim0 = trickAnim0;
+            if (trickEffect == 1) {
+                sub_8018034(p);
+            }
+        }
     }
 
     SetPlayerCallback(p, sub_801A224);
     sub_801A224(p);
 }
-
 void sub_8019CF0(Player *p)
 {
     if (p->charFlags.state1 != 0) {
@@ -18223,12 +17380,11 @@ void sub_801A3DC(Player *p)
         sub_8012FA0(p);
     }
     sub_8016F28(p);
-    switch (p->charFlags.character) {
-        case CREAM:
-            p->charFlags.anim0 = 197;
-            break;
-        case TAILS:
-            p->charFlags.anim0 = 219;
+    {
+        u16 trickAnim0 = ModChar_TrickUpFollowupAnim0(p->charFlags.character);
+        if (trickAnim0 != 0) {
+            p->charFlags.anim0 = trickAnim0;
+        }
     }
     p->charFlags.state1 = 0;
     p->charFlags.SA2_LABEL(unk61) = 1;
@@ -18252,14 +17408,12 @@ void sub_801A46C(Player *p)
     sub_8016F28(p);
     p->spriteInfoBody->s.frameFlags &= ~0x4000;
 
-    switch (p->charFlags.character) {
-        case CREAM:
-            p->charFlags.anim0 = 187;
-            Player_PlaySong(p, SE_AIR_TRICK_SA2);
-            break;
-        case TAILS:
-            p->charFlags.anim0 = 221;
-            break;
+    {
+        u16 trickAnim0 = ModChar_TrickDownFollowupAnim0(p->charFlags.character);
+        if (trickAnim0 != 0) {
+            p->charFlags.anim0 = trickAnim0;
+            Player_PlayEvent(p, MOD_SND_TRICK_DOWN_FOLLOWUP, 0);
+        }
     }
 
     p->charFlags.SA2_LABEL(unk61) = 1;
@@ -18358,7 +17512,7 @@ void sub_801A6E0(Player *p)
         if (p->keyInput & gStageData.buttonConfig.attack) {
             p->charFlags.anim0 = 0xBF;
             SetPlayerCallback(p, Player_800DAF4);
-            Player_StopSong(p, SE_CREAM__FLYING);
+            Player_StopEvent(p, MOD_SND_FLY, SE_CREAM__FLYING);
             return;
         }
     }
@@ -18389,7 +17543,7 @@ void sub_801A6E0(Player *p)
     }
     sub_800E04C(p);
     if (!sub_8015064(p) && !(p->moveState & 4)) {
-        Player_StopSong(p, SE_CREAM__FLYING);
+        Player_StopEvent(p, MOD_SND_FLY, SE_CREAM__FLYING);
         SetPlayerCallback(p, Player_8005380);
     }
 }
@@ -18398,7 +17552,7 @@ void sub_801A7FC(Player *p)
 {
     if (p->unk148.arr_s16[0] == 0) {
         p->charFlags.anim0 = 0xBE;
-        Player_StopSong(p, SE_CREAM__FLYING);
+        Player_StopEvent(p, MOD_SND_FLY, SE_CREAM__FLYING);
         sub_801EBC0(5, p);
         return;
     }
@@ -18408,7 +17562,7 @@ void sub_801A7FC(Player *p)
     } else if ((p->charFlags.anim0 != 0xBD) || (p->spriteInfoBody->s.frameFlags & 0x4000)) {
         p->charFlags.anim0 = 0xBC;
     }
-    Player_PlayOrContinueSong(p, SE_CREAM__FLYING);
+    Player_PlayOrContinueEvent(p, MOD_SND_FLY, SE_CREAM__FLYING);
 }
 
 void sub_801A87C(Player *p)
@@ -18950,7 +18104,7 @@ void sub_801B258(Player *p)
         if (0x4000 & p->spriteInfoBody->s.frameFlags) {
             p->spriteInfoBody->s.frameFlags &= ~0x4000;
             p->charFlags.anim0 = 0x14;
-            p->charFlags.anim2 = gPlayerCharacterIdleAnims[p->charFlags.character] + 0x13;
+            p->charFlags.anim2 = ModChar_IdleAnim(p) + 0x13;
             p->charFlags.state1 = 1;
             sub_8012FC0(p);
             SetPlayerCallback(p, sub_800DF5C);
@@ -18985,7 +18139,7 @@ void sub_801B2E4(Player *p)
     if ((!sub_8015064(p)) && (sub_801B458(p), sub_800E04C(p), temp_r1 = p->moveState, ((0x100 & temp_r1) == 0))) {
         if (!(4 & temp_r1)) {
             SetPlayerCallback(p, Player_8005380);
-            Player_StopSong(p, SE_TAILS__FLYING);
+            Player_StopEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
             return;
         }
         if (temp_r1 & 0x02000000) {
@@ -18997,18 +18151,14 @@ void sub_801B2E4(Player *p)
                 }
             } else {
                 temp_r3_2 = partner->charFlags.anim2;
-                if ((partner->charFlags.anim2 != (gPlayerCharacterIdleAnims[partner->charFlags.character] + 0x5C))
-                    && (partner->charFlags.anim2 != (gPlayerCharacterIdleAnims[partner->charFlags.character] + 0x5D))) {
+                if ((partner->charFlags.anim2 != (ModChar_IdleAnim(partner) + 0x5C))
+                    && (partner->charFlags.anim2 != (ModChar_IdleAnim(partner) + 0x5D))) {
                     var_r6 = 1;
                 }
             }
         block_24:
             if (var_r6 != 0) {
             block_25:
-#ifndef NON_MATCHING
-                // TODO: Make the jump without this assembly hack
-                asm("" ::"r"(var_r6));
-#endif
                 p->moveState &= 0xDDFBFFFF;
                 Player_8012FE0(p);
                 p->charFlags.anim0 = 0x18;
@@ -19027,7 +18177,7 @@ void sub_801B458(Player *p)
 
     if (p->unk14C.arr_s16[0] == 0) {
         p->charFlags.anim0 = 0xD0;
-        Player_StopSong(p, SE_TAILS__FLYING);
+        Player_StopEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
         return;
     }
 
@@ -19036,7 +18186,7 @@ void sub_801B458(Player *p)
     } else if ((p->charFlags.anim0 != 0xCF) || (p->spriteInfoBody->s.frameFlags & 0x4000)) {
         p->charFlags.anim0 = 0xCE;
     }
-    Player_PlayOrContinueSong(p, SE_TAILS__FLYING);
+    Player_PlayOrContinueEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
 }
 
 void sub_801B4CC(Player *p)
@@ -19061,7 +18211,7 @@ void sub_801B4CC(Player *p)
         sub_801C00C(p);
         if (!(p->moveState & 4)) {
             SetPlayerCallback(p, Player_8005380);
-            Player_StopSong(p, SE_TAILS__FLYING);
+            Player_StopEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
             return;
         }
         sub_801C1D4(p);
@@ -19073,7 +18223,7 @@ void sub_801B58C(Player *p)
     if (p->unk14C.arr_s16[0] == 0) {
         p->charFlags.anim0 = 0xD0;
         p->qSpeedAirY += Q(16. / 256.);
-        Player_StopSong(p, SE_TAILS__FLYING);
+        Player_StopEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
         return;
     }
 
@@ -19082,7 +18232,7 @@ void sub_801B58C(Player *p)
     } else if ((p->charFlags.anim0 != 0xCF) || (p->spriteInfoBody->s.frameFlags & 0x4000)) {
         p->charFlags.anim0 = 0xD1;
     }
-    Player_PlayOrContinueSong(p, SE_TAILS__FLYING);
+    Player_PlayOrContinueEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
 }
 
 void sub_801B608(Player *p)
@@ -19094,7 +18244,7 @@ void sub_801B608(Player *p)
     if (!(p->keyInput & gStageData.buttonConfig.jump)) {
         p->charFlags.anim0 = 0xD3;
         SetPlayerCallback(p, sub_801BFD4);
-        Player_StopSong(p, SE_TAILS__FLYING);
+        Player_StopEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
         return;
     } else {
         p->qSpeedAirY += 8;
@@ -19113,7 +18263,7 @@ void sub_801B608(Player *p)
             sub_8017004(p);
             if (!(p->moveState & 4)) {
                 SetPlayerCallback(p, Player_8005380);
-                Player_StopSong(p, SE_TAILS__FLYING);
+                Player_StopEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
                 return;
             }
             sub_801C1D4(p);
@@ -19125,7 +18275,7 @@ void sub_801B6A8(Player *p)
 {
     if (p->unk14C.arr_s16[0] == 0) {
         p->charFlags.anim0 = 0xD0;
-        Player_StopSong(p, SE_TAILS__FLYING);
+        Player_StopEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
         return;
     }
 
@@ -19135,7 +18285,7 @@ void sub_801B6A8(Player *p)
     } else if (p->spriteInfoBody->s.frameFlags & 0x4000) {
         p->charFlags.anim0 = 0xD4;
     }
-    Player_PlayOrContinueSong(p, SE_TAILS__FLYING);
+    Player_PlayOrContinueEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
 }
 
 void sub_801B71C(Player *p)
@@ -19166,7 +18316,7 @@ void sub_801B71C(Player *p)
     }
     if (((sub_8015064(p) << 0x10) == 0) && (sub_801C068(p), sub_800E04C(p), temp_r1 = p->moveState, ((0x100 & temp_r1) == 0))) {
         if (!(temp_r1 & 4)) {
-            Player_StopSong(p, SE_TAILS__FLYING);
+            Player_StopEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
             var_r1 = Player_8005380;
         block_19:
             SetPlayerCallback(p, var_r1);
@@ -19202,7 +18352,7 @@ void sub_801B824(Player *p)
 
         if (!(MOVESTATE_DEAD & p->moveState)) {
             if (!(p->moveState & MOVESTATE_IN_AIR)) {
-                Player_StopSong(p, SE_TAILS__FLYING);
+                Player_StopEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
                 SetPlayerCallback(p, Player_8005380);
             }
         }
@@ -19562,11 +18712,11 @@ void sub_801C068(Player *p)
 {
     if (p->unk14C.arr_s16[0] == 0) {
         p->charFlags.anim0 = 0xD0;
-        Player_StopSong(p, SE_TAILS__FLYING);
+        Player_StopEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
         return;
     }
     p->charFlags.anim0 = 0xD5;
-    Player_PlayOrContinueSong(p, 0x78);
+    Player_PlayOrContinueEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
 }
 
 void sub_801C098(Player *p)
@@ -19623,7 +18773,7 @@ void sub_801C14C(Player *p)
                 break;
         }
         Player_StopSong(p, SE_538);
-        Player_PlayOrContinueSong(p, SE_TAILS__FLYING);
+        Player_PlayOrContinueEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
     }
 }
 
@@ -19641,7 +18791,7 @@ void sub_801C1D4(Player *p)
             SetPlayerCallback(p, sub_801BA2C);
             p->charFlags.anim0 = 0xD9;
         }
-        Player_StopSong(p, SE_TAILS__FLYING);
+        Player_StopEvent(p, MOD_SND_FLY, SE_TAILS__FLYING);
     }
 }
 
@@ -19681,7 +18831,7 @@ void sub_801C2D8(Player *p)
     Player_BoostModeDisengage(p);
     p->unk148.arr_u8[2] |= 4;
     p->moveState |= MOVESTATE_40000 | MOVESTATE_IN_AIR;
-    Player_PlaySong(p, SE_JUMP);
+    Player_PlayEvent(p, MOD_SND_JUMP, SE_JUMP);
     SetPlayerCallback(p, sub_801CFFC);
     sub_801CFFC(p);
 }
@@ -20031,11 +19181,7 @@ void sub_801CA00(Player *p)
     u32 var_r2;
     u32 var_r2_2;
 
-#ifndef NON_MATCHING
-    register s32 var_r3 asm("r3") = 0;
-#else
     s32 var_r3 = 0;
-#endif
 
     if (p->moveState & 0x20) {
         p->charFlags.anim0 = 0xE9;
@@ -20063,7 +19209,7 @@ void sub_801CA00(Player *p)
             if (var_r4 > 8) {
                 var_r4 = 8;
             }
-            qSpeedGround = gUnknown_080CE5B8[var_r4];
+            qSpeedGround = Q(ModChar_SpindashRelease(p, var_r4));
             if (p->moveState & MOVESTATE_FACING_LEFT) {
                 qSpeedGround = -qSpeedGround;
             }
@@ -20076,12 +19222,9 @@ void sub_801CA00(Player *p)
             }
             p->qSpeedGround = qSpeedGround;
             Player_800891C(p);
-            Player_PlaySong(p, SE_SPIN_RELEASE);
+            Player_PlayEvent(p, MOD_SND_SPINDASH_RELEASE, SE_SPIN_RELEASE);
             return;
         } else {
-#ifndef NON_MATCHING
-            asm("" ::"r"(var_r3));
-#endif
             var_r4 = p->Spindash_Velocity;
             temp_r1_3 = var_r4;
             if (temp_r1_3 != 0) {
@@ -20094,20 +19237,12 @@ void sub_801CA00(Player *p)
                 s32 q8;
                 var_r4 += 0x0200;
 
-#ifndef NON_MATCHING
-                asm("mov %0, %1" : "=r"(temp_r1_3) : "r"(var_r4));
-#else
                 temp_r1_3 = var_r4;
-#endif
                 if (var_r4 < (q8 = Q(8))) {
                     temp_r1_3 = q8;
                 }
-#ifndef NON_MATCHING
-                asm("mov %0, %1" : "=r"(var_r4) : "r"(temp_r1_3));
-#else
                 var_r4 = temp_r1_3;
-#endif
-                Player_PlaySong(p, SE_SPIN_ATTACK);
+                Player_PlayEvent(p, MOD_SND_SPINDASH_CHARGE, SE_SPIN_ATTACK);
             }
             p->Spindash_Velocity = (s16)var_r4;
             if (!sub_8015064(p)) {
@@ -20232,14 +19367,6 @@ void sub_801CCB4(Player *p)
 void sub_801CD50(Player *p)
 {
     s32 var_r7 = 0;
-    u16 sp00[NUM_CHARACTERS][2] = {
-        [SONIC] = { 0x00AF, 0x00B0 },    [CREAM] = { 0x00C8, 0x00C9 }, [TAILS] = { 0x00E0, 0x00E1 },
-        [KNUCKLES] = { 0x0000, 0x0000 }, [AMY] = { 0x010A, 0x010B },
-    };
-    u16 sp14[NUM_CHARACTERS][2] = {
-        [SONIC] = { 0x005E, 0x005F },    [CREAM] = { 0x0101, 0x0102 }, [TAILS] = { 0x01A4, 0x01A5 },
-        [KNUCKLES] = { 0x0000, 0x0000 }, [AMY] = { 0x02EA, 0x02EB },
-    };
     Player *partner;
 
     Player_801D1D0(p);
@@ -20250,21 +19377,20 @@ void sub_801CD50(Player *p)
     if (MOVESTATE_2000000 & p->moveState) {
         partner = GET_SP_PLAYER_V1(PLAYER_2);
         if ((GAME_MODE_IS_SINGLE_PLAYER(CURRENT_GAME_MODE)) || ((p->charFlags.someIndex) == 2) || ((partner->charFlags.someIndex) == 2)) {
-            if ((partner->charFlags.anim0 != sp00[partner->charFlags.character][0])
-                && (partner->charFlags.anim0 != sp00[partner->charFlags.character][1])) {
+            u16 carry0[2];
+            ModChar_PartnerCarryAnim0(partner->charFlags.character, carry0);
+            if ((partner->charFlags.anim0 != carry0[0]) && (partner->charFlags.anim0 != carry0[1])) {
                 var_r7 = 1;
             }
         } else {
-            if ((partner->charFlags.anim2 != sp14[partner->charFlags.character][0])
-                && (partner->charFlags.anim2 != sp14[partner->charFlags.character][1])) {
+            u16 carry2[2];
+            ModChar_PartnerCarryAnim2(partner->charFlags.character, carry2);
+            if ((partner->charFlags.anim2 != carry2[0]) && (partner->charFlags.anim2 != carry2[1])) {
                 var_r7 = 1;
             }
         }
 
         if (var_r7 != 0) {
-#ifndef NON_MATCHING
-            asm("" ::"r"(var_r7));
-#endif
 
             p->moveState &= 0xDDFBFFFF;
             Player_8012FE0(p);
@@ -20470,11 +19596,7 @@ void Player_801D1D0(Player *p)
     s8 var_r2;
     s32 max;
     s32 qVariant;
-#ifndef NON_MATCHING
-    register s32 qSpeedGround asm("r3");
-#else
     s32 qSpeedGround;
-#endif
 
     qSpeedGround = ABS(p->qSpeedGround);
 
@@ -20521,20 +19643,8 @@ void Player_801D1D0(Player *p)
     }
     p->unk148.arr_u8[0] = var_r2;
 
-#ifndef NON_MATCHING
-    {
-        register const s16 *tbl asm("r1") = gSineTable;
-        register u32 r2_tmp asm("r2") = (u8)var_r2;
-        register u32 r0_tmp asm("r0");
-        asm("" : "=r"(r2_tmp) : "0"(r2_tmp));
-        r0_tmp = r2_tmp << 24;
-        var_r0 = (r0_tmp >> 21) + 512;
-        qVariant = Q_2_14_TO_Q_24_8(*(const s16 *)(var_r0 + (uintptr_t)tbl));
-    }
-#else
     var_r0 = (u8)var_r2;
     qVariant = COS_24_8((var_r0)*4);
-#endif
     p->qSpeedAirX = Q_MUL(qVariant, qSpeedGround);
 
     if (p->qSpeedAirY < Q(0.5)) {
@@ -21133,7 +20243,7 @@ void sub_801DE94(Player *p)
     p->qSpeedAirX = 0;
     p->qSpeedAirY = 0;
     p->qSpeedGround = 0;
-    Player_PlaySong(p, SE_SPIN_ATTACK);
+    Player_PlayEvent(p, MOD_SND_SPINDASH_CHARGE, SE_SPIN_ATTACK);
     SetPlayerCallback(p, sub_801CA00);
     sub_801CA00(p);
 }
@@ -21257,13 +20367,13 @@ void sub_801E120(Player *p)
         if (temp_r0 > 8) {
             qSpindashVelocity = 8;
         }
-        var_r2 = gUnknown_080CE5B8[qSpindashVelocity];
+        var_r2 = Q(ModChar_SpindashRelease(p, qSpindashVelocity));
         if (p->moveState & 1) {
             var_r2 = -var_r2;
         }
         p->qSpeedGround = var_r2;
         SetPlayerCallback(p, Player_8005380);
-        Player_PlaySong(p, SE_SPIN_RELEASE);
+        Player_PlayEvent(p, MOD_SND_SPINDASH_RELEASE, SE_SPIN_RELEASE);
     } else {
         qSpindashVelocity = p->Spindash_Velocity;
         if (p->Spindash_Velocity != 0) {
@@ -21275,8 +20385,8 @@ void sub_801E120(Player *p)
         }
 
         if (p->keyInput2 & gStageData.buttonConfig.jump) {
-            qSpindashVelocity += Q(2);
-            qSpindashVelocity = MAX(qSpindashVelocity, Q(8));
+            qSpindashVelocity += Q(ModChar_SpindashTapBoost(p));
+            qSpindashVelocity = MAX(qSpindashVelocity, Q(ModChar_SpindashMax(p)));
             p->charFlags.someFlag1 = 1;
             Player_PlaySong(p, SE_529);
         }
@@ -22825,11 +21935,7 @@ void sub_8020130(s16 param0)
 
     s32 dx;
     s32 dy;
-#ifndef NON_MATCHING
-    register s32 v0 asm("r0");
-#else
     s32 v0;
-#endif
 
     qWorldX2 = cheese->qWorldX2;
     qWorldY2 = cheese->qWorldY2;
@@ -23504,11 +22610,7 @@ s32 sub_80210BC(Player *playerA, s16 hbIndexA, Player *playerB, s16 hbIndexB)
         }
 
         if (0xC0000 & result) {
-#ifndef NON_MATCHING
-            register s32 var_r0 asm("r0") = result;
-#else
             var_r0 = result;
-#endif
             var_r0 &= byteMaskFF00;
             if (!(var_r0)) {
                 result &= 0xFFF300FF;

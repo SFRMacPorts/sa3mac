@@ -99,11 +99,7 @@ void Task_Interactable095(void)
                     }
                 }
             } else {
-#ifndef NON_MATCHING
-                goto clear_bit;
-#else
                 ClearBit(ia->unk24, i);
-#endif
             }
         }
     }

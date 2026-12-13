@@ -4,7 +4,15 @@
 #include "game/shared/stage/player.h"
 
 bool32 Player_PlaySong(Player *p, u16 song);
+s32 Player_PlayOrContinueSong(Player *p, u16 song);
 void Player_StopSong(Player *, u16 song);
+
+/* R8: a player sound event (MOD_SND_*, mod_audio.h). gameCue is what the game plays there
+ * (0: nothing); the cue that sounds is ModChar_SoundCue(p, event, gameCue), and 0 starts nothing.
+ * Stopping resolves the same way, so it stops what the start started. */
+bool32 Player_PlayEvent(Player *p, int event, u16 gameCue);
+bool32 Player_PlayOrContinueEvent(Player *p, int event, u16 gameCue);
+void Player_StopEvent(Player *p, int event, u16 gameCue);
 
 // Some collision function
 s32 sub_80110E8(u16, Player *, u8 *, u32 *);

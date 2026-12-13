@@ -86,14 +86,7 @@ bool32 sub_8023734(NotificationText *chaoEwramData)
             chaoEwramData->unk1E = 4;
             s->tiles = chaoEwramData->vram24;
             {
-#ifndef NON_MATCHING
-                // TODO: Fake-match
-                u8 *vram;
-                asm("ldr %0, [%1, #0x24]" : "=r"(vram) : "r"(chaoEwramData));
-                chaoEwramData->vram24 = vram + (4 * TILE_SIZE_4BPP);
-#else
                 chaoEwramData->vram24 += (4 * TILE_SIZE_4BPP);
-#endif
             }
             s->anim = charData->anim;
             s->variant = charData->pattern;

@@ -16,6 +16,7 @@
 #include "game/sa3/stage/stage.h"
 #include "constants/animations.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_events.h"
 
 #define WINDOW_INCREMENT(window, wordCount) ((int_vcount *)(((u8 *)(window)) + ((wordCount)*gHBlankCopySize)))
 
@@ -38,13 +39,8 @@ extern u8 gUnknown_080D5D64[0x80];
 extern u8 gUnknown_080D5DE4[0x80];
 extern const Vec2_32 gUnknown_080D5E64[4];
 extern const s32 gUnknown_080D5D20[4];
-#if PORTABLE
 extern void sa2__sub_8005FB4(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4);
 extern void sa2__sub_8007A08(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4);
-#else
-extern void sa2__sub_8005FB4(u8 bg, u8 param1, u8 param2, u8 param3, u8 param4);
-extern void sa2__sub_8007A08(u8 bg, u8 param1, u8 param2, u8 param3, u8 param4);
-#endif
 
 extern void sub_805602C(void);
 
@@ -58,11 +54,7 @@ extern u8 gUnknown_080D5D30[0x20]; // TODO: Might be [0x1F]?
 extern const s16 gUnknown_080D5FC4[0xA8];
 extern const ExtraBossFunc0 gUnknown_08E2ED50[16];
 
-#if PORTABLE
 extern const s16 gUnknown_080D5E84[160];
-#else
-extern winreg_t gUnknown_080D5E84[DISPLAY_HEIGHT];
-#endif
 
 static inline void sub_808706C_inline(UltimateGemerl *boss, u8 handType)
 {
@@ -103,11 +95,7 @@ void CreateUltimateGemerlBoss(void)
     boss->unkA = 0;
     boss->unkC = 0;
     boss->unkD = 0;
-#if PORTABLE
     boss->eggmanUnk148.c.tiles = NULL;
-#else
-    boss->vram6C = NULL;
-#endif
     boss->unk17 = 0;
     boss->unk18 = 0;
     gBgScrollRegs[0][0] = 104;
@@ -121,25 +109,14 @@ void CreateUltimateGemerlBoss(void)
     boss->vram1C = NULL;
     boss->vram20 = NULL;
     boss->vram24 = NULL;
-#if PORTABLE
     boss->eggmanUnk148.c.tiles = NULL;
     boss->eggmanUnk148.d.s.tiles = NULL;
-#else
-    boss->vram6C = NULL;
-    boss->spr74.tiles = NULL;
-#endif
     SetFixedRandomIfTimeAttackMode();
     boss->players[NAP_SONIC] = &gPlayers[PLAYER_1];
     boss->players[NAP_EGGMAN] = &gPlayers[PLAYER_2];
-#if PORTABLE
     boss->players[NAP_SONIC]->unk148.ptr = &boss->sonicUnk148;
     boss->players[NAP_EGGMAN]->unk148.ptr = &boss->eggmanUnk148;
     boss->eggmanUnk148.b.unk8 = 0;
-#else
-    boss->players[NAP_SONIC]->unk148.ptr = (PlayerUnk148 *)&boss->filler58[0];
-    boss->players[NAP_EGGMAN]->unk148.ptr = (PlayerUnk148 *)&boss->filler68[0];
-    boss->unk70 = 0;
-#endif
     sub_878_80853D8(boss);
 }
 
@@ -170,21 +147,12 @@ void TaskDestructor_878_8081D64(Task *t)
         if (boss->vram24 != NULL) {
             VramFree(boss->vram24);
         }
-#if PORTABLE
         if (boss->eggmanUnk148.c.tiles != NULL) {
             VramFree(boss->eggmanUnk148.c.tiles);
         }
         if (boss->eggmanUnk148.d.s.tiles != NULL) {
             VramFree(boss->eggmanUnk148.d.s.tiles);
         }
-#else
-        if (boss->vram6C != NULL) {
-            VramFree(boss->vram6C);
-        }
-        if (boss->spr74.tiles != NULL) {
-            VramFree(boss->spr74.tiles);
-        }
-#endif
     }
 }
 
@@ -202,12 +170,8 @@ void CreateUltimateGemerlForCutscene(Task *taskCutscene)
     boss->unkD = 0;
     boss->unk17 = 0;
     boss->unk18 = 0;
-#if PORTABLE
     boss->eggmanUnk148.c.tiles = NULL;
     boss->eggmanUnk148.d.s.tiles = NULL;
-#else
-    boss->vram6C = NULL;
-#endif
     boss->players[NAP_SONIC] = &gPlayers[PLAYER_1];
     boss->players[NAP_EGGMAN] = &gPlayers[PLAYER_2];
     boss->spr38C.tiles = NULL;
@@ -259,13 +223,8 @@ void sub_878_8081EFC(UltimateGemerl *boss)
                     SetPlayerCallback(boss->players[NAP_EGGMAN], sub_80105F0);
                 }
             }
-#if PORTABLE
             if (boss->sonicUnk148.a.unk7 == 1) {
                 boss->sonicUnk148.a.unk7++;
-#else
-            if (boss->unk5F == 1) {
-                boss->unk5F++;
-#endif
                 boss->unk4 = 1;
                 boss->unk8 = 0;
                 boss->unk1[0] = 7;
@@ -350,13 +309,8 @@ void sub_878_8081FBC(UltimateGemerl *boss)
 // TODO: Fake-match!
 void sub_878_808211C(UltimateGemerl *boss)
 {
-#ifndef NON_MATCHING
-    register s32 x asm("r0") = I(boss->players[0]->qWorldX);
-    register s32 var_r1 asm("r1");
-#else
     s32 x = I(boss->players[0]->qWorldX);
     s32 var_r1;
-#endif
     x = (((x + (gCamera.unk6A * 2)) - gCamera.x));
     var_r1 = x - (DISPLAY_WIDTH - 60);
 
@@ -1424,33 +1378,9 @@ void sub_878_8083F8C(UltimateGemerl *boss)
                         break;
                     case 20:
                         if (--boss->strc10C[i].unk10 == 0) {
-#ifndef NON_MATCHING
-                            // TODO: Fake-match
-                            register u32 r4 asm("r4") = gPseudoRandom * 0x196225;
-                            register u32 c asm("r5") = 0x3C6EF35F;
-                            u32 off;
-                            r4 += c;
-                            gPseudoRandom = r4;
-                            off = (r4 % ARRAY_COUNT(gUnknown_080D5D50)) << 1;
-                            {
-                                const u16 *tbl = gUnknown_080D5D50;
-                                asm("" : "+r"(tbl));
-                                off += (u32)tbl;
-                                boss->strc10C[i].unk10 = *(const u16 *)off;
-                            }
-                            {
-                                register u32 r1 asm("r1") = r4 * 0x196225;
-                                r1 += c;
-                                gPseudoRandom = r1;
-                                r1 &= 1;
-                                boss->strc10C[i].unk16 = r1;
-                            }
-                            boss->strc10C[i].unk12 = 0;
-#else
                             boss->strc10C[i].unk10 = gUnknown_080D5D50[PseudoRandom32() % ARRAY_COUNT(gUnknown_080D5D50)];
                             boss->strc10C[i].unk16 = PseudoRandom32() % 2u;
                             boss->strc10C[i].unk12 = 0;
-#endif
                         }
                         break;
                 }
@@ -1621,14 +1551,7 @@ void sub_878_808439C(UltimateGemerl *boss)
                 u32 unkED = 4;
                 boss->unkED = unkED;
                 {
-#ifndef NON_MATCHING
-                    u32 r0;
-                    asm("mov %0, #0xAF\n"
-                        "lsl %0, #1\n"
-                        : "=r"(r0));
-#else
                     u32 r0 = 350;
-#endif
                     boss->unk8 = r0;
                 }
             }
@@ -1676,12 +1599,7 @@ void sub_878_808439C(UltimateGemerl *boss)
                 s->prevVariant = -1;
                 boss->unk8 = 500;
             }
-#ifndef NON_MATCHING
-            // TODO: Match without volatile pointer
-            if (*(volatile u16 *)&boss->unkCC != 0)
-#else
             if (boss->unkCC != 0)
-#endif
             {
                 var_r8 = I(boss->qUnk9C) - gCamera.x;
                 var_sb = I(boss->qUnkA0) - gCamera.y;
@@ -1736,14 +1654,7 @@ void sub_878_808491C(UltimateGemerl *boss)
             if (boss->unkEE != 0) {
                 boss->unkED = 0;
                 {
-#ifndef NON_MATCHING
-                    s32 *r0 = &boss->unk100;
-                    s32 r1;
-                    asm("mov %0, #0" : "=r"(r1));
-                    *r0 = r1;
-#else
                     boss->unk100 = 0;
-#endif
                     boss->unk104 = boss->unk100;
                 }
                 m4aSongNumStart(SE_532);
@@ -2189,19 +2100,11 @@ void sub_878_80853D8(UltimateGemerl *boss)
 {
     Player *partner = boss->players[NAP_EGGMAN];
 
-#if PORTABLE
     boss->eggmanUnk148.c.tiles = VramMalloc(64);
     boss->eggmanUnk148.d.someAnim0 = 300;
 
     {
         Sprite *s = &boss->eggmanUnk148.d.s;
-#else
-    boss->vram6C = VramMalloc(64);
-    boss->unk72 = 300;
-
-    {
-        Sprite *s = &boss->spr74;
-#endif
         s->tiles = ALLOC_TILES(ANIM_EGGMAN_SIDE);
         s->anim = ANIM_EGGMAN_SIDE;
         s->variant = 0;
@@ -2239,11 +2142,7 @@ void sub_878_8085458(UltimateGemerl *boss)
 void sub_878_80854B8(UltimateGemerl *boss, u8 param1)
 {
     if (param1 == 0) {
-#if PORTABLE
         boss->unk10 = boss->sonicUnk148.a.unk2;
-#else
-        boss->unk10 = boss->unk5A;
-#endif
         sub_8087038_inline(boss, 50);
         boss->unk12 = 10;
         m4aSongNumStart(SE_EXTRA_BOSS_OPEN);
@@ -2261,6 +2160,9 @@ void sub_878_80854B8(UltimateGemerl *boss, u8 param1)
         boss->unk12 = 100;
         m4aSongNumStart(SE_235);
 
+        if (boss->lives != 0) {
+            ModEvent_BossHit(boss->lives - 1);
+        }
         if ((boss->lives == 0) || (--boss->lives == 0)) {
             sub_878_80851FC(boss, 0U);
         }
@@ -2390,785 +2292,6 @@ static inline void WriteLaserRow(s32 rowY, s32 left, s32 right)
 
 void sub_808587C(s16 screenX, s16 screenY, u16 unkCE)
 {
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    u8 flags[2];
-    u16 x;
-    int_vcount y;
-    u8 i;
-    s16 offset;
-    u16 tu;
-    u8 f;
-    s16 t;
-    u32 uY;
-    u8 a, b;
-    s16 top;
-    int_vcount *pWin0H;
-    u8 index;
-    u8 shape;
-    s16 bottom = 0;
-
-    // Probably inline of sub_80870E4!
-    if (gBgOffsetsHBlankPrimary == gBgOffsetsBuffer) {
-        DmaFill16(3, bottom, gBgOffsetsBuffer[0], 0x280);
-    } else {
-        DmaFill16(3, bottom, gBgOffsetsBuffer[1], 0x280);
-    }
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    asm("" : "+r"(screenY));
-
-    if (screenX < 0 || screenX >= DISPLAY_WIDTH) {
-        return;
-    }
-    if (screenY >= DISPLAY_HEIGHT) {
-        return;
-    }
-    if (screenY < 0) {
-        return;
-    }
-
-    { register u32 u asm("r1") = unkCE; register u32 s asm("r0") = (u >> 5) << 24; register u32 idx asm("r2") = s >> 24; register u32 tbl asm("r0") = (u32)gUnknown_080D5D30; register u32 ptr asm("r0") = idx + tbl; shape = *(u8 *)ptr; }
-    if (3 & shape) {
-        gHBlankCopySize = sizeof(winreg_t);
-        pWin0H = gBgOffsetsHBlankPrimary;
-        gHBlankCopyTarget = (void *)&REG_WIN0H;
-    }
-
-    asm("" :"=r"(offset));
-    switch (shape) {
-        case 0:
-            top = screenY - 8;
-            if (top < 0) {
-                top = 0;
-            }
-            bottom = screenY + 8;
-            if (bottom > DISPLAY_HEIGHT) {
-                bottom = DISPLAY_HEIGHT;
-            }
-            sa2__sub_8007A08(0, screenX, top, DISPLAY_WIDTH, bottom);
-            break;
-
-        case 1:
-            x = screenX + 3;
-            uY = (winreg_t)(screenY - 7);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            flags[0] = flags[1] = 0;
-            i = 0;
-            offset = 0;
-            if (y < DISPLAY_HEIGHT) {
-                register u8 *pFlags asm("r4") = flags;
-                register u8 w240 asm("r5") = DISPLAY_WIDTH;
-                register const winreg_t *tbl asm("sl") = gUnknown_080D5E84;
-                register s32 sx_in asm("r1") = x;
-                register s32 sx_tmp asm("r0") = sx_in << 16;
-                register s32 sx asm("r1") = sx_tmp >> 16;
-                register u8 one asm("sb") = 1;
-                do {
-                    if (pFlags[0] != 0) {
-                        *pWin0H = w240;
-                    } else {
-                        s32 k = i;
-                        k += 14;
-                        asm("" : "+r"(k));
-                        t = sx + tbl[k];
-                        if (t >= DISPLAY_WIDTH) {
-                            pFlags[0] = one;
-                        }
-                        *pWin0H = t;
-                    }
-                    pWin0H++;
-                    if (pFlags[1] != 0) {
-                        *pWin0H = w240;
-                        pWin0H++;
-                    } else {
-                        t = sx + tbl[i];
-                        if (t >= DISPLAY_WIDTH) {
-                            *pWin0H = w240;
-                            pWin0H++;
-                            pFlags[1] = one;
-                        } else {
-                            *pWin0H = t + offset;
-                            pWin0H++;
-                        }
-                    }
-                    if (i == 13) {
-                        offset = -6;
-                    }
-                    y++;
-                    i++;
-                } while (y < DISPLAY_HEIGHT);
-            }
-            break;
-
-        case 2:
-            x = screenX + 6;
-            uY = (winreg_t)(screenY - 6);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            b = x;
-            a = b;
-            flags[0] = flags[1] = 0;
-            i = 0;
-            for (; y < DISPLAY_HEIGHT; y++) {
-                *pWin0H = a;
-                pWin0H++;
-                *pWin0H = b;
-                pWin0H++;
-                if (a < DISPLAY_WIDTH) {
-                    a++;
-                }
-                if (flags[0] != 0) {
-                    if (b < DISPLAY_WIDTH) {
-                        b++;
-                    }
-                } else {
-                    b--;
-                    i++;
-                    if (i > 10) {
-                        flags[0] = 1;
-                    }
-                }
-            }
-            break;
-
-        case 3:
-            x = screenX + 7;
-            uY = (winreg_t)(screenY - 3);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            flags[0] = flags[1] = 0;
-            i = 0;
-            offset = 0;
-            if (y < DISPLAY_HEIGHT) {
-                register u8 *pFlags asm("r4") = flags;
-                register u8 w240 asm("r5") = DISPLAY_WIDTH;
-                register const s16 *tbl asm("sl") = gUnknown_080D5FC4;
-                register s32 sx_in asm("r1") = x;
-                register s32 sx_tmp asm("r0") = sx_in << 16;
-                register s32 sx asm("r1") = sx_tmp >> 16;
-                register u8 one asm("sb") = 1;
-                do {
-                    if (pFlags[0] != 0) {
-                        *pWin0H = w240;
-                    } else {
-                        s32 k = i;
-                        k += 7;
-                        asm("" : "+r"(k));
-                        t = sx + ((const u16 *)tbl)[k];
-                        if (t >= DISPLAY_WIDTH) {
-                            pFlags[0] = one;
-                        }
-                        *pWin0H = t;
-                    }
-                    pWin0H++;
-                    if (pFlags[1] != 0) {
-                        *pWin0H = w240;
-                        pWin0H++;
-                    } else {
-                        t = sx + ((const u16 *)tbl)[i];
-                        if (t >= DISPLAY_WIDTH) {
-                            *pWin0H = w240;
-                            pWin0H++;
-                            pFlags[1] = one;
-                        } else {
-                            *pWin0H = t + offset;
-                            pWin0H++;
-                        }
-                    }
-                    if (i == 6) {
-                        offset = -14;
-                    }
-                    y++;
-                    i++;
-                } while (y < DISPLAY_HEIGHT);
-            }
-            break;
-
-        case 4: {
-            register s16 t4 asm("r2") = screenY;
-            if (screenY < 0) {
-                t4 = 0;
-            }
-            sa2__sub_8007A08(0, screenX - 8, (u8)t4, screenX + 8, DISPLAY_HEIGHT);
-        } break;
-
-        case 5:
-            x = screenX - 7;
-            uY = (winreg_t)(screenY - 3);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            flags[0] = flags[1] = 0;
-            i = 0;
-            offset = 0;
-            if (y < DISPLAY_HEIGHT) {
-                register u8 *pFlags asm("r5") = flags;
-                register const s16 *tbl asm("sl") = gUnknown_080D5FC4;
-                register s32 sx_in asm("r1") = x;
-                register s32 sx_tmp asm("r0") = sx_in << 16;
-                register s32 sx asm("ip") = sx_tmp >> 16;
-                register u8 one asm("sb") = 1;
-                do {
-                    register u32 f0 asm("r0") = pFlags[1];
-                    register u32 f asm("r4");
-                    asm("" : "+r"(f0));
-                    f = f0;
-                    if (f != 0) {
-                        f = 0;
-                        *pWin0H = f;
-                        pWin0H ++;
-                    } else {
-                        register u16 v asm("r1") = ((const u16 *)tbl)[i];
-                        register s32 sx0 asm("r0") = sx;
-                        register s32 diff1 asm("r1") = sx0 - v;
-                        register s32 off_in asm("r2") = offset;
-                        register s32 off_tmp asm("r0") = off_in << 16;
-                        register s32 off_s asm("r0") = off_tmp >> 16;
-                        register s32 sum1 asm("r0") = off_s + diff1;
-                        register s32 s16_1 asm("r0") = sum1 << 16;
-                        register u16 tu1 asm("r2") = (u32)s16_1 >> 16;
-                        if (s16_1 < 0) {
-                            *pWin0H = f;
-                            pWin0H ++;
-                            {
-                                register u8 w1 asm("r4") = one;
-                                pFlags[1] = w1;
-                            }
-                        } else {
-                            *pWin0H = tu1;
-                            pWin0H ++;
-                        }
-                    }
-                    {
-                        register u8 f2 asm("r1") = pFlags[0];
-                        if (f2 != 0) {
-                            *pWin0H = 0;
-                            pWin0H ++;
-                        } else {
-                            s32 k = i;
-                            k += 7;
-                            asm("" : "+r"(k));
-                            {
-                                register u16 v2 asm("r0") = ((const u16 *)tbl)[k];
-                                register s32 sx2 asm("r2") = sx;
-                                register s32 diff2 asm("r0") = sx2 - v2;
-                                register s32 s16_2 asm("r0") = diff2 << 16;
-                                register u16 tu2 asm("r2") = (u32)s16_2 >> 16;
-                                if (s16_2 < 0) {
-                                    *pWin0H = f2;
-                                    pWin0H ++;
-                                    {
-                                        register u8 w1 asm("r4") = one;
-                                        pFlags[0] = w1;
-                                    }
-                                } else {
-                                    *pWin0H = tu2;
-                                    pWin0H ++;
-                                }
-                            }
-                        }
-                    }
-                    if (i == 6) {
-                        offset = 14;
-                    }
-                    y++;
-                    i++;
-                } while (y < DISPLAY_HEIGHT);
-            }
-            break;
-
-        case 6:
-            x = screenX - 6;
-            uY = (winreg_t)(screenY - 6);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            b = x;
-            a = b;
-            flags[0] = flags[1] = 0;
-            i = 0;
-            for (; y < DISPLAY_HEIGHT; y++) {
-                *pWin0H = a;
-                pWin0H++;
-                *pWin0H = b;
-                pWin0H++;
-                if (b != 0) {
-                    b--;
-                }
-                if (flags[1] != 0) {
-                    if (a != 0) {
-                        a--;
-                    }
-                } else {
-                    a++;
-                    i++;
-                    if (i > 10) {
-                        flags[1] = 1;
-                    }
-                }
-            }
-            break;
-
-        case 7:
-            x = screenX - 3;
-            uY = (winreg_t)(screenY - 7);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            flags[0] = flags[1] = 0;
-            i = 0;
-            offset = 0;
-            if (y < DISPLAY_HEIGHT) {
-                register u8 *pFlags asm("r5") = flags;
-                register const winreg_t *tbl asm("sl") = gUnknown_080D5E84;
-                register s32 sx_in asm("r1") = x;
-                register s32 sx_tmp asm("r0") = sx_in << 16;
-                register s32 sx asm("ip") = sx_tmp >> 16;
-                register u8 one asm("sb") = 1;
-                do {
-                    register u32 f0 asm("r0") = pFlags[1];
-                    register u32 f asm("r4");
-                    asm("" : "+r"(f0));
-                    f = f0;
-                    if (f != 0) {
-                        f = 0;
-                        *pWin0H = f;
-                        pWin0H ++;
-                    } else {
-                        register u16 v asm("r1") = ((const u16 *)tbl)[i];
-                        register s32 sx0 asm("r0") = sx;
-                        register s32 diff1 asm("r1") = sx0 - v;
-                        register s32 off_in asm("r2") = offset;
-                        register s32 off_tmp asm("r0") = off_in << 16;
-                        register s32 off_s asm("r0") = off_tmp >> 16;
-                        register s32 sum1 asm("r0") = off_s + diff1;
-                        register s32 s16_1 asm("r0") = sum1 << 16;
-                        register u16 tu1 asm("r2") = (u32)s16_1 >> 16;
-                        if (s16_1 < 0) {
-                            *pWin0H = f;
-                            pWin0H ++;
-                            {
-                                register u8 w1 asm("r4") = one;
-                                pFlags[1] = w1;
-                            }
-                        } else {
-                            *pWin0H = tu1;
-                            pWin0H ++;
-                        }
-                    }
-                    {
-                        register u8 f2 asm("r1") = pFlags[0];
-                        if (f2 != 0) {
-                            *pWin0H = 0;
-                            pWin0H ++;
-                        } else {
-                            s32 k = i;
-                            k += 14;
-                            asm("" : "+r"(k));
-                            {
-                                register u16 v2 asm("r0") = ((const u16 *)tbl)[k];
-                                register s32 sx2 asm("r2") = sx;
-                                register s32 diff2 asm("r0") = sx2 - v2;
-                                register s32 s16_2 asm("r0") = diff2 << 16;
-                                register u16 tu2 asm("r2") = (u32)s16_2 >> 16;
-                                if (s16_2 < 0) {
-                                    *pWin0H = f2;
-                                    pWin0H ++;
-                                    {
-                                        register u8 w1 asm("r4") = one;
-                                        pFlags[0] = w1;
-                                    }
-                                } else {
-                                    *pWin0H = tu2;
-                                    pWin0H ++;
-                                }
-                            }
-                        }
-                    }
-                    if (i == 13) {
-                        offset = 6;
-                    }
-                    y++;
-                    i++;
-                } while (y < DISPLAY_HEIGHT);
-            }
-            break;
-
-        case 8:
-            top = screenY - 8;
-            if (top < 0) {
-                top = 0;
-            }
-            bottom = screenY + 8;
-            if (bottom > DISPLAY_HEIGHT) {
-                bottom = DISPLAY_HEIGHT;
-            }
-            sa2__sub_8007A08(0, 0, top, screenX, bottom);
-            break;
-
-        case 9:
-            x = screenX - 3;
-            uY = (winreg_t)(screenY + 7);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            pWin0H[1] = x;
-            flags[0] = flags[1] = 0;
-            i = 0;
-            offset = 0;
-            if (y != 0) {
-                register u8 *pFlags asm("r5") = flags;
-                register const winreg_t *tbl asm("sl") = gUnknown_080D5E84;
-                register s32 sx_in asm("r1") = x;
-                register s32 sx_tmp asm("r0") = sx_in << 16;
-                register s32 sx asm("ip") = sx_tmp >> 16;
-                register u8 one asm("sb") = 1;
-                do {
-                    register u32 f0 asm("r0") = pFlags[1];
-                    register u32 f asm("r4");
-                    asm("" : "+r"(f0));
-                    f = f0;
-                    if (f != 0) {
-                        { register u32 z asm("r0") = 0; *pWin0H = z; }
-                        pWin0H --;
-                    } else {
-                        register s32 diff1 asm("r1");
-                        {
-                            register u16 v asm("r1") = ((const u16 *)tbl)[i];
-                            register s32 sx0 asm("r2") = sx;
-                            asm("" : "+r"(sx0));
-                            diff1 = sx0 - v;
-                        }
-                        {
-                            register s32 off_in asm("r2") = offset;
-                            register s32 off_tmp asm("r0") = off_in << 16;
-                            register s32 off_s asm("r0") = off_tmp >> 16;
-                            register s32 sum1 asm("r0") = off_s + diff1;
-                            register s32 s16_1 asm("r0") = sum1 << 16;
-                            register u16 tu1 asm("r2") = (u32)s16_1 >> 16;
-                            if (s16_1 < 0) {
-                                *pWin0H = f;
-                                pWin0H--;
-                                {
-                                    register u8 w1 asm("r4") = one;
-                                    pFlags[1] = w1;
-                                }
-                            } else {
-                                *pWin0H = tu1;
-                                pWin0H--;
-                            }
-                        }
-                    }
-                    {
-                        register u8 f2 asm("r1") = pFlags[0];
-                        if (f2 != 0) {
-                            *pWin0H = 0;
-                            pWin0H --;
-                        } else {
-                            s32 k = i;
-                            k += 14;
-                            asm("" : "+r"(k));
-                            {
-                                register u16 v2 asm("r0") = ((const u16 *)tbl)[k];
-                                register s32 sx2 asm("r2") = sx;
-                                register s32 diff2 asm("r0") = sx2 - v2;
-                                register s32 s16_2 asm("r0") = diff2 << 16;
-                                register u16 tu2 asm("r2") = (u32)s16_2 >> 16;
-                                if (s16_2 < 0) {
-                                    *pWin0H = f2;
-                                    pWin0H --;
-                                    {
-                                        register u8 w1 asm("r4") = one;
-                                        pFlags[0] = w1;
-                                    }
-                                } else {
-                                    *pWin0H = tu2;
-                                    pWin0H --;
-                                }
-                            }
-                        }
-                    }
-                    if (i == 13) {
-                        offset = 6;
-                    }
-                    y--;
-                    i++;
-                } while (y != 0);
-            }
-            pWin0H[1] = 0;
-            break;
-
-        case 10:
-            x = screenX - 6;
-            uY = (winreg_t)(screenY + 6);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            pWin0H[1] = x;
-            b = x;
-            a = b;
-            flags[0] = flags[1] = 0;
-            i = 0;
-            for (; y != 0; y--) {
-                *pWin0H = a;
-                pWin0H--;
-                *pWin0H = b;
-                pWin0H--;
-                if (b != 0) {
-                    b--;
-                }
-                if (flags[1] != 0) {
-                    if (a != 0) {
-                        a--;
-                    }
-                } else {
-                    a++;
-                    i++;
-                    if (i > 10) {
-                        flags[1] = 1;
-                    }
-                }
-            }
-            pWin0H[1] = 0;
-            break;
-
-        case 11:
-            x = screenX - 7;
-            uY = (winreg_t)(screenY + 3);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            pWin0H[1] = x;
-            flags[0] = flags[1] = 0;
-            i = 0;
-            offset = 0;
-            if (y != 0) {
-                register u8 *pFlags asm("r5") = flags;
-                register const s16 *tbl asm("sl") = gUnknown_080D5FC4;
-                register s32 sx_in asm("r1") = x;
-                register s32 sx_tmp asm("r0") = sx_in << 16;
-                register s32 sx asm("ip") = sx_tmp >> 16;
-                register u8 one asm("sb") = 1;
-                do {
-                    register u32 f0 asm("r0") = pFlags[1];
-                    register u32 f asm("r4");
-                    asm("" : "+r"(f0));
-                    f = f0;
-                    if (f != 0) {
-                        { register u32 z asm("r1") = 0; *pWin0H = z; }
-                        pWin0H --;
-                    } else {
-                        register u16 v asm("r1") = ((const u16 *)tbl)[i];
-                        register s32 sx0 asm("r0") = sx;
-                        register s32 diff1 asm("r1") = sx0 - v;
-                        {
-                            register s32 off_in asm("r2") = offset;
-                            register s32 off_tmp asm("r0") = off_in << 16;
-                            register s32 off_s asm("r0") = off_tmp >> 16;
-                            register s32 sum1 asm("r0") = off_s + diff1;
-                            register s32 s16_1 asm("r0") = sum1 << 16;
-                            register u16 tu1 asm("r2") = (u32)s16_1 >> 16;
-                            if (s16_1 < 0) {
-                                *pWin0H = f;
-                                pWin0H--;
-                                {
-                                    register u8 w1 asm("r4") = one;
-                                    pFlags[1] = w1;
-                                }
-                            } else {
-                                *pWin0H = tu1;
-                                pWin0H--;
-                            }
-                        }
-                    }
-                    {
-                        register u8 f2 asm("r1") = pFlags[0];
-                        if (f2 != 0) {
-                            *pWin0H = 0;
-                            pWin0H --;
-                        } else {
-                            s32 k = i;
-                            k += 7;
-                            asm("" : "+r"(k));
-                            {
-                                register u16 v2 asm("r0") = ((const u16 *)tbl)[k];
-                                register s32 sx2 asm("r2") = sx;
-                                register s32 diff2 asm("r0") = sx2 - v2;
-                                register s32 s16_2 asm("r0") = diff2 << 16;
-                                register u16 tu2 asm("r2") = (u32)s16_2 >> 16;
-                                if (s16_2 < 0) {
-                                    *pWin0H = f2;
-                                    pWin0H --;
-                                    {
-                                        register u8 w1 asm("r4") = one;
-                                        pFlags[0] = w1;
-                                    }
-                                } else {
-                                    *pWin0H = tu2;
-                                    pWin0H --;
-                                }
-                            }
-                        }
-                    }
-                    if (i == 6) {
-                        offset = 14;
-                    }
-                    y--;
-                    i++;
-                } while (y != 0);
-            }
-            pWin0H[1] = 0;
-            break;
-
-        case 12:
-            sa2__sub_8007A08(0, screenX - 8, 0, screenX + 8, screenY);
-            break;
-
-        case 13:
-            x = screenX + 7;
-            uY = (winreg_t)(screenY + 3);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            pWin0H[1] = x;
-            flags[0] = flags[1] = 0;
-            i = 0;
-            offset = 0;
-            if (y != 0) {
-                register u8 *pFlags asm("r4") = flags;
-                register u8 w240 asm("sb") = DISPLAY_WIDTH;
-                register const s16 *tbl asm("sl") = gUnknown_080D5FC4;
-                register s32 sx_in asm("r1") = x;
-                register s32 sx_tmp asm("r0") = sx_in << 16;
-                register s32 sx asm("r5") = sx_tmp >> 16;
-                register u8 one asm("ip") = 1;
-                do {
-                    if (pFlags[0] != 0) {
-                        *pWin0H = w240;
-                    } else {
-                        s32 k = i;
-                        k += 7;
-                        asm("" : "+r"(k));
-                        t = sx + ((const u16 *)tbl)[k];
-                        if (t >= DISPLAY_WIDTH) {
-                            pFlags[0] = one;
-                        }
-                        *pWin0H = t;
-                    }
-                    pWin0H--;
-                    if (pFlags[1] == 0) {
-                        { register u16 v asm("r1") = ((const u16 *)tbl)[i]; t = (s16)offset + (sx + v); }
-                        if (t >= DISPLAY_WIDTH) {
-                            *pWin0H = w240;
-                            pWin0H--;
-                            pFlags[1] = one;
-                        } else {
-                            *pWin0H = t;
-                            pWin0H--;
-                        }
-                    } else {
-                        *pWin0H = w240;
-                        pWin0H--;
-                    }
-                    if (i == 6) {
-                        register u32 d0 asm("r0");
-                        register u32 d1 asm("r1");
-                        asm("" : "=r"(d0), "=r"(d1));
-                        offset = -14;
-                        asm("" :: "r"(d0), "r"(d1));
-                    }
-                    y--;
-                    i++;
-                } while (y != 0);
-            }
-            pWin0H[1] = 0;
-            break;
-
-        case 14:
-            x = screenX + 6;
-            uY = (winreg_t)(screenY + 6);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            pWin0H[1] = x;
-            b = x;
-            a = b;
-            flags[0] = flags[1] = 0;
-            i = 0;
-            for (; y != 0; y--) {
-                *pWin0H = a;
-                pWin0H--;
-                *pWin0H = b;
-                pWin0H--;
-                if (a < DISPLAY_WIDTH) {
-                    a++;
-                }
-                if (flags[0] != 0) {
-                    if (b < DISPLAY_WIDTH) {
-                        b++;
-                    }
-                } else {
-                    b--;
-                    i++;
-                    if (i > 10) {
-                        flags[0] = 1;
-                    }
-                }
-            }
-            pWin0H[1] = 0;
-            break;
-
-        case 15:
-            x = screenX + 3;
-            uY = (winreg_t)(screenY + 7);
-            y = uY;
-            pWin0H = WINDOW_INCREMENT(pWin0H, y);
-            pWin0H[1] = x;
-            flags[0] = flags[1] = 0;
-            i = 0;
-            offset = 0;
-            if (y != 0) {
-                register u8 *pFlags asm("r4") = flags;
-                register u8 w240 asm("sb") = DISPLAY_WIDTH;
-                register s32 sx_in asm("r2") = x;
-                register s32 sx_tmp asm("r0") = sx_in << 16;
-                register s32 sx asm("r5") = sx_tmp >> 16;
-                register u8 one asm("sl") = 1;
-                do {
-                    if (pFlags[0] != 0) {
-                        *pWin0H = w240;
-                    } else {
-                        s32 k = i;
-                        k += 14;
-                        asm("" : "+r"(k));
-                        t = sx + gUnknown_080D5E84[k];
-                        if (t >= DISPLAY_WIDTH) {
-                            pFlags[0] = one;
-                        }
-                        *pWin0H = t;
-                    }
-                    pWin0H--;
-                    if (pFlags[1] != 0) {
-                        *pWin0H = w240;
-                        pWin0H--;
-                    } else {
-                        register u16 v asm("r1") = gUnknown_080D5E84[i];
-                        t = (s16)offset + (sx + v);
-                        if (t >= DISPLAY_WIDTH) {
-                            *pWin0H = w240;
-                            pWin0H--;
-                            pFlags[1] = one;
-                        } else {
-                            *pWin0H = t;
-                            pWin0H--;
-                        }
-                    }
-                    if (i == 13) {
-                        offset = -6;
-                    }
-                    y--;
-                    i++;
-                } while (y != 0);
-                asm("" ::"r"(x));
-            }
-            pWin0H[1] = 0;
-            break;
-      }
-    asm("" ::"r"(offset));
-#else
     u8 flags[2];
     s32 y;
     s32 i;
@@ -3669,7 +2792,6 @@ void sub_808587C(s16 screenX, s16 screenY, u16 unkCE)
             break;
         }
     }
-#endif
 }
 
 void sub_878_80862D8(UltimateGemerl *boss)
@@ -3689,11 +2811,7 @@ void sub_878_80862D8(UltimateGemerl *boss)
         }
 
         p = boss->players[PLAYER_2];
-#if PORTABLE
         if (boss->eggmanUnk148.b.unk8 != 0) {
-#else
-        if (boss->unk70 != 0) {
-#endif
             if ((param1 = sub_878_80865B0(boss, p)) || (param1 = sub_80871CC(boss, p)) || (param1 = sub_878_8086774(boss, p))) {
                 sub_8010C58(p);
             }
@@ -3714,13 +2832,8 @@ u8 sub_878_80863FC(UltimateGemerl *boss, Player *player)
     s16 temp_r4;
     s16 temp_r5;
     s16 temp_r6_2;
-#ifndef NON_MATCHING
-    register s32 temp_r1_4 asm("r1");
-    register s32 temp_r8 asm("r8");
-#else
     s32 temp_r1_4;
     s32 temp_r8;
-#endif
     u8 var_sb = 0;
     PlayerSpriteInfo *psi = player->spriteInfoBody;
     Sprite *sprPlayer = (Sprite *)&psi->s;
@@ -3834,11 +2947,7 @@ bool8 sub_878_80867FC(UltimateGemerl *boss, u8 arg1)
     temp_sb += boss->qUnkA0;
     switch (arg1) {
         case 0:
-    #if PORTABLE
         if (boss->eggmanUnk148.b.unk8 != 0) {
-#else
-        if (boss->unk70 != 0) {
-#endif
                 sprPartner = partner->spriteInfoBody;
                 s = (Sprite *)&sprPartner->s;
 
@@ -3916,9 +3025,6 @@ void ExtraBoss_CreateMissile(UltimateGemerl *boss, u8 arg1)
     s->frameFlags = 0x1000;
     if (missile->unk16 == 2) {
         s->tiles = boss->vram1C;
-#ifndef NON_MATCHING
-        asm("" : "=r"(s));
-#endif
         s->frameFlags |= 0x800;
     } else {
         s->tiles = boss->vram20;
@@ -3989,11 +3095,7 @@ void Task_Missile_8086B94(void)
     temp_r5_2 = boss->players[1];
     if ((CURRENT_GAME_MODE == GAME_MODE_MP_STORY_COOP) && !(temp_r5_2->moveState & 0x100)
         && (sub_8010184(s, I(missile->qWorldX), I(missile->qWorldY), 0, temp_r5_2) != 0)) {
-#if PORTABLE
         if (boss->eggmanUnk148.b.unk8 != 0) {
-#else
-        if (boss->unk70 != 0) {
-#endif
             if (missile->unk12 == 0) {
                 missile->unk12 = 0x64;
             }

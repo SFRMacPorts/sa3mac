@@ -506,14 +506,8 @@ bool32 sub_807B10C(GemerlAttacks *strc10C)
         angle = 0x220;
         var_r2 = tf;
     } else if (unk16 > 0) {
-#ifndef NON_MATCHING
-        // TODO: Fake-match
-        register s32 maxX asm("r0") = Q(gCamera.maxX);
-        register s32 x asm("r1") = strc10C->unk4;
-#else
         s32 maxX = Q(gCamera.maxX);
         s32 x = strc10C->unk4;
-#endif
         if (x > maxX) {
             strc10C->unk4 = maxX;
             angle = 0x3E0;

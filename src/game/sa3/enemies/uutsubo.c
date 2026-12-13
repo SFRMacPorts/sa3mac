@@ -264,22 +264,13 @@ bool32 sub_805D47C(Uutsubo *enemy)
                 : (enemy->qBodyPositions[i + 1].y - enemy->qBodyPositions[i].y);
         }
         if (var_r4 >= Q(var_r3_2)) {
-#ifndef NON_MATCHING
-            // TODO: Fake-match
-            s32 shift = 7;
-            asm("" : "+r"(shift));
-#endif
             sp[0].x = enemy->qHeadPos.x;
             sp[0].y = enemy->qHeadPos.y;
             enemy->qBodyPositions[i + 1].y = sp[0].y;
             enemy->qBodyPositions[i + 1].x = sp[0].x;
             enemy->qBodyPositions[i + 1].y += (((sp[1].y - sp[0].y) >> 6) * (enemy->unk8[i + 1] >> 6));
             enemy->qBodyPositions[i + 1].x += (((sp[1].x - sp[0].x) >> 6) * (enemy->unk8[i + 1] >> 6));
-#ifndef NON_MATCHING
-            enemy->unk8[i + 1] += 1 << shift;
-#else
             enemy->unk8[i + 1] += 0x80;
-#endif
         }
     }
 
@@ -491,30 +482,14 @@ AnimCmdResult sub_805DADC(Uutsubo *enemy)
     s32 v;
 
     {
-#ifndef NON_MATCHING
-        s32 x = TO_WORLD_POS(0, enemy->region[0]) - gCamera.x;
-        asm("strh %0, [%1]" ::"r"(x), "r"(&pWorldPos->x));
-#else
         pWorldPos->x = (TO_WORLD_POS(0, enemy->region[0]) - gCamera.x);
-#endif
         pWorldPos->y = (TO_WORLD_POS(0, enemy->region[1]) - gCamera.y);
     }
 
     s = &enemy->s;
     s->x = I(enemy->qPos.x) + worldPos.x;
 
-#ifndef NON_MATCHING
-    asm("ldr    r1, [%0, #0x64]\n"
-        "asr    r1, r1, #8\n"
-        "mov r0, %1\n"
-        "ldrh r0, [r0, #2]\n"
-        "add r0, r1\n"
-        "strh r0, [%2, #0x12]\n" ::"r"(enemy),
-        "r"(&worldPos), "r"(s)
-        : "r0", "r1");
-#else
     s->y = I(enemy->qPos.y) + pWorldPos->y;
-#endif
 
     if (s->frameFlags & 0x20) {
         tf = &enemy->tf;

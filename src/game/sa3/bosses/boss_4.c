@@ -17,6 +17,7 @@
 #include "constants/animations.h"
 #include "constants/move_states.h"
 #include "constants/songs.h"
+#include "platform/shared/mod_events.h"
 
 #define CONFETTI_SPRITE_COUNT    8u
 #define CONFETTI_POSITIONS_COUNT 24u
@@ -671,19 +672,11 @@ void Task_EggCube_806F3A0(void)
 
         case 200:
             if (1 & timer) {
-#ifndef NON_MATCHING
-                if (2 & timer) {
-                    temp_r1 = (temp_r1 += 32) - ((timer & 0x1F) * 2);
-                } else {
-                    temp_r1 = (temp_r1 -= 32) + ((timer & 0x1F) * 2);
-                }
-#else
                 if (2 & timer) {
                     temp_r1 = (temp_r1 + 32) - ((timer & 0x1F) * 2);
                 } else {
                     temp_r1 = (temp_r1 - 32) + ((timer & 0x1F) * 2);
                 }
-#endif
                 {
                     s32 floorY
                         = (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) ? gCameraMaxCoords[gStageData.currentLevel][1] : gCamera.maxY;
@@ -1124,153 +1117,6 @@ static void TaskDestructor_EggCubeConfetti(Task *t)
 
 void sub_806FE98(EggCube *boss)
 {
-#ifndef NON_MATCHING // TODO: Fake-match
-    s32 sp4;
-    s32 sp8;
-    u8 i;
-    s32 cFE00;
-    register EggCube *b asm("r8") = boss;
-    register s32 *posX asm("sl");
-    register s32 *posY asm("r9");
-    Task *t = TaskCreate(Task_26C_806FFCC, sizeof(EggCubeConfetti), 0x2300U, 0U, NULL);
-    u16 data = t->data;
-    EggCubeConfetti *confetti = (EggCubeConfetti *)(IWRAM_START + data);
-
-    confetti->unk268 = 0x96;
-    {
-        register s32 offY asm("r7");
-        asm("mov r1, %1\n\t"
-            "ldr r0, [r1]\n\t"
-            "mov r3, #0xa0\n\t"
-            "lsl r3, r3, #5\n\t"
-            "add r3, r0, r3\n\t"
-            "str r3, %0\n\t"
-            "ldr r0, [r1, #4]"
-            : "=m"(sp4)
-            : "r"(b)
-            : "r0", "r1", "r3");
-        offY = -Q(40);
-        asm("add %0, r0, %0\n\t"
-            "str %0, %1"
-            : "+r"(offY), "=m"(sp8)
-            :
-            : "r0");
-    }
-
-    i = 0;
-    {
-        register u32 px0 asm("r0") = (u32)(IWRAM_START + 0x148);
-        asm("" : "+r"(px0));
-        px0 += data;
-        posX = (s32 *)px0;
-        {
-            register u32 py1 asm("r1") = (u32)(IWRAM_START + 0x14C);
-            asm("" : "+r"(py1));
-            py1 += data;
-            posY = (s32 *)py1;
-        }
-    }
-    asm("" : "+m"(sp4), "+m"(sp8), "+m"(confetti));
-    for (; i < 24; i++) {
-        s32 vx;
-        register u32 idx asm("r4");
-        register Sprite *s asm("r3");
-        register u32 zero asm("r6");
-        register u32 pal asm("ip");
-        s32 c20A;
-        u16 anim;
-
-        asm("lsl r1, %2, #3\n\t"
-            "mov r2, %3\n\t"
-            "add r0, r2, r1\n\t"
-            "ldr r3, %0\n\t"
-            "str r3, [r0]\n\t"
-            "add r1, %4\n\t"
-            "ldr r7, %1\n\t"
-            "str r7, [r1]"
-            :
-            : "m"(sp4), "m"(sp8), "r"(i), "r"(posX), "r"(posY)
-            : "r0", "r1", "r2", "r3", "r7", "memory");
-
-        asm("lsl r1, %1, #2\n\t"
-            "ldr r2, %0\n\t"
-            "mov r3, #0x82\n\t"
-            "lsl r3, r3, #2\n\t"
-            "add r0, r2, r3\n\t"
-            "add r3, r0, r1"
-            :
-            : "m"(confetti), "r"(i)
-            : "r0", "r1", "r2", "r3");
-        vx = (i - 16) * 16;
-        if (i & 1) {
-            asm("add r0, %0, #0\n\tsub r0, #0x10" :: "r"(vx) : "r0", "r1", "r3");
-        } else {
-            asm("add r0, %0, #0\n\tadd r0, #0x10" :: "r"(vx) : "r0", "r1", "r3");
-        }
-        { register u32 p0 asm("r7") = 0; asm("" : "+r"(p0)); pal = p0; }
-        zero = 0;
-        asm("strh r0, [r3]" ::: "r1", "r3", "memory");
-
-        asm("ldr r0, %0" :: "m"(confetti) : "r0", "r1");
-        c20A = 0x20A;
-        asm("add r2, r0, %0\n\t"
-            "add r2, r2, r1\n\t"
-            "mov r0, #2\n\t"
-            "and r0, %1\n\t"
-            "lsl r0, r0, #0x18\n\t"
-            "lsr r0, r0, #0x18\n\t"
-            "lsl r0, r0, #5"
-            :
-            : "r"(c20A), "r"(i)
-            : "r0", "r1", "r2");
-        asm volatile("" : "=r"(cFE00) : "0"(-Q(2)));
-        asm("add r1, %5, #0\n\t"
-            "sub r1, r1, r0\n\t"
-            "mov r0, #1\n\t"
-            "and r0, %4\n\t"
-            "lsl r0, r0, #6\n\t"
-            "sub r1, r1, r0\n\t"
-            "strh r1, [r2]\n\t"
-            "mov %1, #7\n\t"
-            "and %1, %4\n\t"
-            "add r2, %1, #0\n\t"
-            "lsl r0, r2, #2\n\t"
-            "add r0, r0, r2\n\t"
-            "lsl r0, r0, #3\n\t"
-            "add r0, #8\n\t"
-            "ldr r1, %2\n\t"
-            "add %0, r1, r0\n\t"
-            "lsl r1, r2, #5\n\t"
-            "mov r7, %3\n\t"
-            "ldr r0, [r7, #0x3c]\n\t"
-            "add r0, r0, r1\n\t"
-            "str r0, [%0]"
-            : "=r"(s), "=r"(idx)
-            : "m"(confetti), "r"(b), "r"(i), "r"(cFE00)
-            : "r0", "r1", "r2", "memory");
-        anim = ANIM_BOSS_4_CONFETTI;
-        asm("" : "+r"(anim));
-        s->anim = anim;
-        asm("strb %1, [%0, #0x1a]\n\t"
-            "cmp r2, #5\n\t"
-            "bls 3f\n\t"
-            "sub r0, %1, #6\n\t"
-            "strb r0, [%0, #0x1a]\n"
-            "3:"
-            :
-            : "r"(s), "r"(idx)
-            : "r0", "r2", "memory");
-        s->oamFlags = zero;
-        s->animCursor = zero;
-        s->qAnimDelay = zero;
-        s->prevVariant = -1;
-        s->animSpeed = 0x10;
-        s->palId = pal;
-        s->hitboxes[0].index = -1;
-        s->frameFlags = 0x1000;
-    }
-    asm("" :: "r"(cFE00));
-#else
     s32 sp4;
     s32 sp8;
     u8 i;
@@ -1322,7 +1168,6 @@ void sub_806FE98(EggCube *boss)
         s->hitboxes[0].index = -1;
         s->frameFlags = 0x1000;
     }
-#endif
 }
 
 void Task_26C_806FFCC(void)
@@ -1497,9 +1342,6 @@ void sub_8070208(EggCube *boss)
                     boss->unk8 = -8;
                     boss->unkC = 0;
                 } else {
-#ifndef NON_MATCHING
-                    boss->unk22 += 0;
-#endif
                 }
                 boss->unk13 = 0;
                 boss->unk24 = 0;
@@ -2288,6 +2130,7 @@ void sub_8071410(EggCube *boss)
     u32 oldUnk19 = boss->unk19;
 
     if (oldUnk19 == 0) {
+        ModEvent_BossHit(-1); /* this boss has no hit count: it is pushed back instead */
         sub_8078DB0(ANIM_PALETTE_BOSS_4_A, 0, 0x40, 0);
         boss->unk19 = 0x40;
         boss->unk24 = 0x64;
@@ -2304,10 +2147,16 @@ void sub_8071410(EggCube *boss)
         }
         if (gStageData.difficulty == 0) {
             if ((boss->qWorldX + 0x1000) > 0x677FF) {
+                if (boss->unk32 == 0) {
+                    ModEvent_BossDefeated(); /* pushed off the end of the arena */
+                }
                 boss->unk32 = 1;
             }
         } else {
             if ((boss->qWorldX + 0x1800) > 0x677FF) {
+                if (boss->unk32 == 0) {
+                    ModEvent_BossDefeated(); /* pushed off the end of the arena */
+                }
                 boss->unk32 = 1;
             }
         }
@@ -2328,6 +2177,7 @@ void sub_80714C0(EggCube *boss, u8 arg1)
     s32 zero;
 
     if (boss->unk19 == 0) {
+        ModEvent_BossHit(-1);
         sub_8078DB0(ANIM_PALETTE_BOSS_4_A, 0, 0x40, 0);
         boss->unk19 = 0x40;
         boss->unk24 = 0x64;
@@ -2346,9 +2196,6 @@ void sub_80714C0(EggCube *boss, u8 arg1)
                 break;
         }
         zero = 0;
-#ifndef NON_MATCHING
-        asm("" ::"r"(zero));
-#endif
         boss->unk13 = 1;
 
         m4aSongNumStart(getSfxId_inline(boss));
@@ -2364,10 +2211,16 @@ void sub_80714C0(EggCube *boss, u8 arg1)
 
         if (gStageData.difficulty == DIFFICULTY_NORMAL) {
             if (boss->qWorldX + Q(16) >= Q(0x678)) {
+                if (boss->unk32 == 0) {
+                    ModEvent_BossDefeated(); /* pushed off the end of the arena */
+                }
                 boss->unk32 = 1;
             }
         } else {
             if (boss->qWorldX + Q(24) >= Q(0x678)) {
+                if (boss->unk32 == 0) {
+                    ModEvent_BossDefeated(); /* pushed off the end of the arena */
+                }
                 boss->unk32 = 1;
             }
         }

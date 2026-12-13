@@ -6,6 +6,9 @@
 #include "game/save.h"
 #include "constants/songs.h"
 
+#include <string.h>
+#include "platform/shared/mod_audio.h"
+
 typedef struct {
     /* 0x000 */ s32 unk0;
     /* 0x004 */ u8 unk4;
@@ -86,6 +89,32 @@ void Task_8093AB0(void);
 struct Task *CreateSoundTestUI(s16 *arg0, u8 *arg1, u8 *vramBase);
 
 extern u16 sSoundTestSongIds[124];
+
+// The list: the game's entries, then the cues of mods in number order, by name (mod_audio.h).
+// The three-digit counter ends the list at 999.
+#define SOUND_TEST_GAME_ENTRIES 123
+#define SOUND_TEST_MAX_ENTRIES  999
+#define SOUND_TEST_NAME_SPRITES 24
+
+static s16 SoundTestEntryCount(void)
+{
+    s32 count = SOUND_TEST_GAME_ENTRIES + ModAudio_ModCueCount();
+    return (count > SOUND_TEST_MAX_ENTRIES) ? SOUND_TEST_MAX_ENTRIES : count;
+}
+
+// The number an entry plays. 0xFFFF (no cue: nothing plays or stops) for an entry of a mod that
+// is gone.
+static u16 SoundTestSongId(s32 index)
+{
+    s32 cue;
+    if (index < SOUND_TEST_GAME_ENTRIES) {
+        return sSoundTestSongIds[index];
+    }
+    cue = ModAudio_ModCueAt(index - SOUND_TEST_GAME_ENTRIES);
+    return (cue == MOD_AUDIO_NO_CUE) ? 0xFFFF : (u16)cue;
+}
+
+static void SoundTestSetCounter(OptionsSoundTest *st);
 extern const TileInfo2 gUnknown_080D7628[6];
 extern const TileInfo2 gUnknown_080D7658[12];
 extern const TileInfo2 gUnknown_080D76C0[6];
@@ -184,12 +213,12 @@ void Task_8093AB0(void)
             st->unk6 = 0;
             st->unk88 = 0;
             st->unk8C = 0;
-            m4aSongNumStop(sSoundTestSongIds[st->unk12]);
+            m4aSongNumStop(SoundTestSongId(st->unk12));
         } else {
             m4aSongNumStart(0x6BU);
             m4aSongNumStart(6U);
             *st->initArg2 = 0x7B;
-            m4aSongNumStop(sSoundTestSongIds[st->unk12]);
+            m4aSongNumStop(SoundTestSongId(st->unk12));
 
             gCurTask->main = Task_8093D30;
             return;
@@ -197,7 +226,7 @@ void Task_8093AB0(void)
     } else if (A_BUTTON & gPressedKeys) {
         if (gBgScrollRegs[1][0] == 0) {
             m4aMPlayAllStop();
-            m4aSongNumStop(sSoundTestSongIds[st->unk12]);
+            m4aSongNumStop(SoundTestSongId(st->unk12));
             st->unk24 = 0;
             st->unk26 = 0x100;
             st->unk5C = 0;
@@ -215,7 +244,7 @@ void Task_8093AB0(void)
 
             soundInfo->pcmBuffer[0] = 0;
             st->unk6 = 1;
-            m4aSongNumStart(sSoundTestSongIds[st->unk18]);
+            m4aSongNumStart(SoundTestSongId(st->unk18));
             st->unk12 = st->unk18;
             return;
         }
@@ -224,14 +253,14 @@ void Task_8093AB0(void)
     if ((gBgScrollRegs[1][0] == 0) && (DPAD_SIDEWAYS & gRepeatedKeys)) {
         u8 temp_r5_2 = 0;
         if (DPAD_RIGHT & gRepeatedKeys) {
-            if (st->unk18 == 0x7A) {
+            if (st->unk18 >= SoundTestEntryCount() - 1) {
                 st->unk18 = 0;
             } else {
                 st->unk18 += 1;
             }
         } else if (DPAD_LEFT & gRepeatedKeys) {
             if (st->unk18 == 0) {
-                st->unk18 = 0x7A;
+                st->unk18 = SoundTestEntryCount() - 1;
             } else {
                 st->unk18 -= 1;
             }
@@ -240,23 +269,36 @@ void Task_8093AB0(void)
         st->unk7[2] = (temp_r5_2 / 10);
         st->unk7[1] = temp_r5_2 - (st->unk7[2] * 10);
         st->unk7[0] = (st->unk18 + 1) - (temp_r5_2 * 10);
+    } else if (st->unk18 >= SoundTestEntryCount()) {
+        // the mods were reloaded and the list is shorter now
+        st->unk18 = 0;
+        SoundTestSetCounter(st);
     }
 
     if (st->unk6 == 1) {
         if ((st->unk58 == 0) && (st->unk22 == 0)) {
-            if (soundInfo->pcmBuffer[0] == 0) {
+            // a mod sound is not in the sequencer's buffer: it is asked whether it still plays
+            if (soundInfo->pcmBuffer[0] == 0 && !ModAudio_ModSoundPlaying(SoundTestSongId(st->unk12))) {
                 if (++st->unk24 >= 120u) {
                     st->unk24 = 0;
                     st->unk6 = 0;
                     st->unk88 = 0;
                     st->unk8C = 0;
-                    m4aSongNumStop(sSoundTestSongIds[st->unk12]);
+                    m4aSongNumStop(SoundTestSongId(st->unk12));
                 }
             }
         } else {
             st->unk24 = 0;
         }
     }
+}
+
+static void SoundTestSetCounter(OptionsSoundTest *st)
+{
+    u8 tens = ((st->unk18 + 1) / 10);
+    st->unk7[2] = (tens / 10);
+    st->unk7[1] = tens - (st->unk7[2] * 10);
+    st->unk7[0] = (st->unk18 + 1) - (tens * 10);
 }
 
 void Task_8093D30(void)
@@ -630,12 +672,62 @@ typedef struct {
 } SongName;
 extern const SongName sSongNames[123];
 
+// An entry of a mod: the cue's name in the same letters. The font has capitals, digits and
+// punctuation; a longer name than the 24 places moves through them, resting at each end.
+static void SoundTest_DrawModCueName(OptionsSoundTestSongName *arg0, s32 index)
+{
+    static s32 sShownIndex = -1;
+    s32 cue = ModAudio_ModCueAt(index - SOUND_TEST_GAME_ENTRIES);
+    const char *name = (cue != MOD_AUDIO_NO_CUE) ? ModAudio_CueName(cue) : NULL;
+    u32 length = (name != NULL) ? (u32)strlen(name) : 0;
+    u32 first = 0;
+    u8 i;
+    if (sShownIndex != index) {
+        sShownIndex = index;
+        arg0->unkC = 0;
+    }
+    if (length > SOUND_TEST_NAME_SPRITES) {
+        u32 span = length - SOUND_TEST_NAME_SPRITES, rest = 6;
+        u32 step = arg0->unkC / 10;
+        if (step >= span + 2 * rest) {
+            step = 0;
+            arg0->unkC = 0;
+        }
+        first = (step < rest) ? 0 : (step - rest > span) ? span : step - rest;
+        arg0->unkC++;
+    }
+    for (i = 0; i < SOUND_TEST_NAME_SPRITES && first + i < length; i++) {
+        Sprite *s = &arg0->sprites[i];
+        u8 c = (u8)name[first + i];
+        if (c >= 'a' && c <= 'z') {
+            c -= 'a' - 'A';
+        } else if (c == '_' || c > 'Z') {
+            c = '-';
+        }
+        if (c <= ' ') {
+            continue;
+        }
+        s->anim = gUnknown_080D8A84.anim;
+        s->variant = (gUnknown_080D8A84.variant + c) - 0x20;
+        s->prevVariant = -1;
+        s->x = -gBgScrollRegs[1][0] + I(arg0->unk10) + (i * 8);
+        s->y = I(arg0->unk14);
+        UpdateSpriteAnimation(s);
+        DisplaySprite(s);
+    }
+}
+
 void SoundTest_DrawSongName(OptionsSoundTestSongName *arg0)
 {
     Sprite *s;
     void *temp_r1;
     u8 nameSize;
     u8 i;
+
+    if (*arg0->initArg0 >= SOUND_TEST_GAME_ENTRIES) {
+        SoundTest_DrawModCueName(arg0, *arg0->initArg0);
+        return;
+    }
 
     for (i = 0; i < sSongNames[*arg0->initArg0].nameSize; i++) {
         {

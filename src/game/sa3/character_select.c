@@ -1,7 +1,5 @@
 #include "global.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
 #include "core.h"
 #include "flags.h"
 #include "malloc_vram.h"
@@ -16,6 +14,8 @@
 #include "constants/animations.h"
 #include "constants/songs.h"
 #include "constants/tilemaps.h"
+#include "platform/shared/mod_characters.h"
+#include "platform/shared/mod_events.h"
 
 static void InitBackgrounds(CharacterSelect *cs);
 void Task_CharacterSelectInit(void);
@@ -324,12 +324,14 @@ extern const ColorRaw gUnknown_08E2EEF0[16];
 
 void CreateCharacterSelect(ECharSelectCreateIndex createIndex)
 {
+    ModEvent_Screen("character_select");
+    /* a new selection starts from the ROM characters */
+    ModChar_ClearSelectPicks();
+    ModChar_ClearPlayerChars();
     struct Task *t;
     CharacterSelect *cs;
 
-#if PORTABLE
     VideoConfig_SetInGameplayStage(FALSE);
-#endif
 
     gDispCnt = DISPCNT_OBJ_ON | DISPCNT_BG0_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_1;
     t = TaskCreate(Task_CharacterSelectInit, sizeof(CharacterSelect), 0x100U, 0, TaskDestructor_CharacterSelect);
@@ -386,11 +388,7 @@ void SetupPositions(CharacterSelect *cs)
 {
     s32 playerIndex;
     s32 partnerIndex;
-#ifndef NON_MATCHING
-    register s32 mask asm("r1");
-#else
     s32 mask;
-#endif
 
     cs->language = LOADED_SAVE->language;
     cs->unk3 = 0;
@@ -881,11 +879,11 @@ void sub_80986AC(CharacterSelect *cs)
         gStageData.playerIndex = 0;
         gPlayers[PLAYER_1].callback = NULL;
         gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
-        gPlayers[PLAYER_1].charFlags.character = gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]];
+        gPlayers[PLAYER_1].charFlags.character = ModChar_SelectResolveChar(CS_CHARID_PLAYER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]]);
         gPlayers[PLAYER_1].charFlags.someIndex = 1;
         gPlayers[PLAYER_2].callback = NULL;
         gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;
-        gPlayers[PLAYER_2].charFlags.character = gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]];
+        gPlayers[PLAYER_2].charFlags.character = ModChar_SelectResolveChar(CS_CHARID_PARTNER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]]);
         gPlayers[PLAYER_2].charFlags.someIndex = 2;
         gPlayers[PLAYER_3].callback = NULL;
         gPlayers[PLAYER_3].charFlags.someIndex = 0;
@@ -904,11 +902,11 @@ bool32 CharSelect_DestroyTransition_StorySingleplayer(CharacterSelect *cs)
 
     gPlayers[PLAYER_1].callback = NULL;
     gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
-    gPlayers[PLAYER_1].charFlags.character = gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]];
+    gPlayers[PLAYER_1].charFlags.character = ModChar_SelectResolveChar(CS_CHARID_PLAYER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]]);
     gPlayers[PLAYER_1].charFlags.someIndex = 1;
     gPlayers[PLAYER_2].callback = NULL;
     gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;
-    gPlayers[PLAYER_2].charFlags.character = gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]];
+    gPlayers[PLAYER_2].charFlags.character = ModChar_SelectResolveChar(CS_CHARID_PARTNER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]]);
     gPlayers[PLAYER_2].charFlags.someIndex = 2;
     gPlayers[PLAYER_3].callback = NULL;
     gPlayers[PLAYER_3].charFlags.someIndex = 0;
@@ -982,11 +980,11 @@ bool32 CharSelect_DestroyTransition_TimeAttacks(CharacterSelect *cs)
 
     gPlayers[PLAYER_1].callback = NULL;
     gPlayers[PLAYER_1].charFlags.partnerIndex = 1;
-    gPlayers[PLAYER_1].charFlags.character = gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]];
+    gPlayers[PLAYER_1].charFlags.character = ModChar_SelectResolveChar(CS_CHARID_PLAYER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]]);
     gPlayers[PLAYER_1].charFlags.someIndex = 1;
     gPlayers[PLAYER_2].callback = NULL;
     gPlayers[PLAYER_2].charFlags.partnerIndex = 0;
-    gPlayers[PLAYER_2].charFlags.character = gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]];
+    gPlayers[PLAYER_2].charFlags.character = ModChar_SelectResolveChar(CS_CHARID_PARTNER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]]);
     gPlayers[PLAYER_2].charFlags.someIndex = 2;
     gPlayers[PLAYER_3].callback = NULL;
     gPlayers[PLAYER_3].charFlags.someIndex = 0;
@@ -1000,11 +998,11 @@ bool32 CharSelect_DestroyTransition_TimeAttacks(CharacterSelect *cs)
         // This looks like a macro, otherwise it wouldn't be identical to the above block...
         gPlayers[PLAYER_1].callback = NULL;
         gPlayers[PLAYER_1].charFlags.partnerIndex = 1;
-        gPlayers[PLAYER_1].charFlags.character = gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]];
+        gPlayers[PLAYER_1].charFlags.character = ModChar_SelectResolveChar(CS_CHARID_PLAYER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]]);
         gPlayers[PLAYER_1].charFlags.someIndex = 1;
         gPlayers[PLAYER_2].callback = NULL;
         gPlayers[PLAYER_2].charFlags.partnerIndex = 0;
-        gPlayers[PLAYER_2].charFlags.character = gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]];
+        gPlayers[PLAYER_2].charFlags.character = ModChar_SelectResolveChar(CS_CHARID_PARTNER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]]);
         gPlayers[PLAYER_2].charFlags.someIndex = 2;
         gPlayers[PLAYER_3].callback = NULL;
         gPlayers[PLAYER_3].charFlags.someIndex = 0;
@@ -1070,12 +1068,8 @@ void Task_8098DE4(void)
     s16 temp_r2_2;
     s16 var_r0;
     s32 var_r3;
-#ifndef BUG_FIX
-    s16 var_r6;
-#else
     // TODO: Maybe a different init value?
     s16 var_r6 = 0;
-#endif
     u8 temp_r0;
     u8 temp_r0_2;
     u8 temp_r0_3;
@@ -1113,6 +1107,10 @@ void Task_8098DE4(void)
             gCurTask->main = Task_CharSelect_FadeOut;
             return;
         } else {
+            if (ModChar_SelectUpdate(CS_CHARID_PLAYER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]],
+                                     (cs->createIndex == CSCI_STORY_SINGLE) || (cs->createIndex == CSCI_TIME_ATTACK_RESULTS))) {
+                m4aSongNumStart(SE_CHARSELECT_SLIDE);
+            }
             if (DPAD_SIDEWAYS & gRepeatedKeys) {
                 m4aSongNumStart(SE_CHARSELECT_SLIDE);
                 sub_80992A8(cs);
@@ -1162,12 +1160,8 @@ void Task_8098DE4(void)
 
 void Task_8098FF0()
 {
-#ifndef BUG_FIX
-    s16 var_r0;
-#else
     // TODO: Maybe a different init value?
     s16 var_r0 = 0;
-#endif
     u8 var_r5;
     s32 playerIndex;
 
@@ -1242,12 +1236,8 @@ void sub_80990B0(CharacterSelect *cs)
 
 void Task_8099200(void)
 {
-#ifndef BUG_FIX
-    s16 var_r0;
-#else
     // TODO: Maybe a different init value?
     s16 var_r0 = 0;
-#endif
 
     CharacterSelect *cs = TASK_DATA(gCurTask);
     u8 var_r5 = 0;
@@ -1299,12 +1289,8 @@ void sub_80992A8(CharacterSelect *cs)
 
 void Task_8099300()
 {
-#ifndef BUG_FIX
-    s16 var_r0;
-#else
     // TODO: Maybe a different init value?
     s16 var_r0 = 0;
-#endif
     Player *temp_r1;
     Sprite *s;
     u8 temp_r0;
@@ -1343,10 +1329,10 @@ void Task_8099300()
 
     if (CURRENT_GAME_MODE == GAME_MODE_SINGLE_PLAYER || CURRENT_GAME_MODE == GAME_MODE_TIME_ATTACK
         || CURRENT_GAME_MODE == GAME_MODE_BOSS_TIME_ATTACK) {
-        gPlayers->charFlags.character = gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]];
+        gPlayers->charFlags.character = ModChar_SelectResolveChar(CS_CHARID_PLAYER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]]);
         gCurTask->main = Task_SetupPartnerCharIndices;
     } else if (CURRENT_GAME_MODE == GAME_MODE_MP_STORY_COOP) {
-        gPlayers[gStageData.playerIndex].charFlags.character = gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]];
+        gPlayers[gStageData.playerIndex].charFlags.character = ModChar_SelectResolveChar(CS_CHARID_PLAYER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PLAYER]]);
         gCurTask->main = Task_SetupPartnerCharIndices;
     }
 }
@@ -1354,12 +1340,8 @@ void Task_8099300()
 void Task_SetupPartnerCharIndices()
 {
     Background *bg;
-#ifndef BUG_FIX
-    s16 var_r0;
-#else
     // TODO: Maybe a different init value?
     s16 var_r0 = 0;
-#endif
     u8 character;
     u8 i;
     CharacterSelect *cs = TASK_DATA(gCurTask);
@@ -1429,12 +1411,8 @@ void Task_SetupPartnerCharIndices()
 
 void Task_8099680(void)
 {
-#ifndef BUG_FIX
-    s16 var_r0;
-#else
     // TODO: Maybe a different init value?
     s16 var_r0 = 0;
-#endif
 
     CharacterSelect *cs = TASK_DATA(gCurTask);
     u8 var_r5 = 0;
@@ -1474,12 +1452,8 @@ void Task_8099758(void)
     s16 temp_r2_2;
     s16 var_r0;
     s32 var_r3;
-#ifndef BUG_FIX
-    s16 var_r6;
-#else
     // TODO: Maybe a different init value?
     s16 var_r6 = 0;
-#endif
     s16 temp_r1;
     s16 playerIndex;
     CharacterSelect *cs = TASK_DATA(gCurTask);
@@ -1510,6 +1484,10 @@ void Task_8099758(void)
             gCurTask->main = Task_809AABC;
             return;
         } else {
+            if (ModChar_SelectUpdate(CS_CHARID_PARTNER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]],
+                                     (cs->createIndex == CSCI_STORY_SINGLE) || (cs->createIndex == CSCI_TIME_ATTACK_RESULTS))) {
+                m4aSongNumStart(SE_CHARSELECT_SLIDE);
+            }
             if (DPAD_SIDEWAYS & gRepeatedKeys) {
                 m4aSongNumStart(SE_CHARSELECT_SLIDE);
                 sub_8099C34(cs);
@@ -1651,12 +1629,8 @@ void Task_8099968(void)
 
 void Task_8099B78(void)
 {
-#ifndef BUG_FIX
-    s16 var_r0;
-#else
     // TODO: Maybe a different init value?
     s16 var_r0 = 0;
-#endif
     CharacterSelect *cs = TASK_DATA(gCurTask);
     u8 var_r5 = 0;
     s16 playerIndex = gStageData.playerIndex;
@@ -1720,12 +1694,8 @@ void Task_8099C9C()
     CharacterSelect *cs = TASK_DATA(gCurTask);
     s16 playerIndex = gStageData.playerIndex;
     s32 character;
-#ifndef BUG_FIX
-    s16 var_r0;
-#else
     // TODO: Maybe a different init value?
     s16 var_r0 = 0;
-#endif
 
     CS_SIO_CHECK_D(var_r0, playerIndex);
 
@@ -1766,11 +1736,11 @@ void Task_8099C9C()
 
     if (CURRENT_GAME_MODE == GAME_MODE_SINGLE_PLAYER || CURRENT_GAME_MODE == GAME_MODE_TIME_ATTACK
         || CURRENT_GAME_MODE == GAME_MODE_BOSS_TIME_ATTACK) {
-        gPlayers[PLAYER_2].charFlags.character = gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]];
+        gPlayers[PLAYER_2].charFlags.character = ModChar_SelectResolveChar(CS_CHARID_PARTNER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]]);
         gCurTask->main = Task_8099EC8;
     } else if (CURRENT_GAME_MODE == GAME_MODE_MP_STORY_COOP) {
         s16 playerIndex = (gStageData.playerIndex + 1) % 2u;
-        gPlayers[playerIndex].charFlags.character = gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]];
+        gPlayers[playerIndex].charFlags.character = ModChar_SelectResolveChar(CS_CHARID_PARTNER, gCharSelect_DisplayOrder[cs->listIndex[CS_CHARID_PARTNER]]);
         gCurTask->main = Task_8099EC8;
     }
 }
@@ -1805,12 +1775,8 @@ void Task_8099E44()
 
 void Task_8099EC8(void)
 {
-#ifndef BUG_FIX
-    s16 var_r0;
-#else
     // TODO: Maybe a different init value?
     s16 var_r0 = 0;
-#endif
 
     CharacterSelect *cs = TASK_DATA(gCurTask);
     u8 var_r5 = 0;
@@ -1861,12 +1827,8 @@ void Task_8099EC8(void)
 
 void Task_809A018()
 {
-#ifndef BUG_FIX
-    s16 var_r0;
-#else
     // TODO: Maybe a different init value?
     s16 var_r0 = 0;
-#endif
     CharacterSelect *cs = TASK_DATA(gCurTask);
     s16 playerIndex = gStageData.playerIndex;
 
@@ -1906,12 +1868,8 @@ void Task_809A018()
 
 void Task_809A130(void)
 {
-#ifndef BUG_FIX
-    s16 var_r0;
-#else
     // TODO: Maybe a different init value?
     s16 var_r0 = 0;
-#endif
 
     CharacterSelect *cs = TASK_DATA(gCurTask);
     u8 var_r5 = 0;
@@ -2416,11 +2374,7 @@ void Task_809AABC(void)
         sub_802613C();
     } else {
         u32 pressedA = gPressedKeys & A_BUTTON;
-#ifndef NON_MATCHING
-        register u32 r0 asm("r0");
-#else
         u32 r0;
-#endif
         temp_r2 = cs->createIndex;
         if (pressedA) {
             r0 = temp_r2;
@@ -2431,14 +2385,7 @@ void Task_809AABC(void)
             }
             if (var_r0_2 != 0) {
                 cs->unkB = 0xC;
-#ifndef NON_MATCHING
-                asm("lsl %0, %1, #24\n"
-                    "lsr %0, %0, #24\n"
-                    : "=r"(r0)
-                    : "r"(temp_r2));
-#else
                 r0 = (u8)temp_r2;
-#endif
                 if (r0 == 1) {
                     sub_809B700(cs);
                 }
@@ -2446,15 +2393,7 @@ void Task_809AABC(void)
                 return;
             }
         }
-#ifndef NON_MATCHING
-        asm("lsl %0, %1, #24\n"
-            "lsr %0, %0, #24\n"
-            : "=r"(r0)
-            : "r"(temp_r2));
-        asm("" ::"r"(r0));
-#else
         r0 = (u8)temp_r2;
-#endif
     }
 }
 
@@ -2994,9 +2933,6 @@ u32 sub_809B424(CharacterSelect *cs, u8 param1)
     if (param1 == 0) {
         if (cs->qUnk34 < Q(90)) {
             s32 r0 = 3;
-#ifndef NON_MATCHING
-            asm("" ::"r"(r0));
-#endif
             r0 = Q(r0);
             cs->qUnk34 += Q(3);
         } else {
@@ -3036,9 +2972,6 @@ bool32 sub_809B470(CharacterSelect *cs, u8 param1)
             return 1;
         }
         r0 = 3;
-#ifndef NON_MATCHING
-        asm("" ::"r"(r0));
-#endif
         r0 = Q(r0);
         cs->qUnk3C += r0;
     }
@@ -3101,14 +3034,7 @@ u32 sub_809B548(CharacterSelect *cs, u8 param1)
             var_r3 += 1;
         }
         if (cs->qUnk4C >= Q(201)) {
-#ifndef NON_MATCHING
-            register s32 v asm("r0");
-            asm("mov %0, #0xC9\n"
-                "lsl %0, #8"
-                : "=r"(v));
-#else
             s32 v = Q(201);
-#endif
 
             cs->qUnk4C = v;
             var_r3 += 1;

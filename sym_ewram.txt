@@ -1,9 +1,0 @@
-src/lib/m4a/m4a.o(ewram_data);
-
-src/malloc_ewram.o(ewram_data);
-ewram_end = .;
-
-. = 0x00035000; gUnknown_02035000 = .;
-. = 0x0003F000; gUnknown_0203F000 = .;
-. = 0x000EFFFF; gUnknown_020EFFFF = .;
-. = 0x000F0000; gUnknown_020F0000 = .;

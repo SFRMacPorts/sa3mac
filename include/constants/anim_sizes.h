@@ -8,10 +8,6 @@
 #define ALLOC_TILES_VARIANT(_animName, _variant)                                                                                           \
     VramMalloc(((_animName##_VAR##_variant##_WIDTH / 8) * (_animName##_VAR##_variant##_HEIGHT / 8)))
 
-#if (GAME == GAME_SA1)
-
-#elif (GAME == GAME_SA2)
-#elif (GAME == GAME_SA3)
 // 858
 #define ANIM_CHAOMAP_EMERALD_WIDTH                   24
 #define ANIM_CHAOMAP_EMERALD_HEIGHT                  16
@@ -772,6 +768,5 @@
 // 1428
 #define ANIM_DEMO_PLAY_WIDTH                         96
 #define ANIM_DEMO_PLAY_HEIGHT                        16
-#endif
 
 #endif // GUARD_ANIM_SIZES_H

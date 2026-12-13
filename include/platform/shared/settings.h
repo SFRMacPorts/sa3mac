@@ -14,6 +14,12 @@ typedef struct {
     bool8 menuPillarbox;
     bool8 vsync;
     bool8 fullscreen;
+    // Sampled sound: FALSE plays each stored sample as it is, like the original hardware (default);
+    // TRUE interpolates between samples, which is smoother and duller.
+    bool8 audioSmoothing;
+    // Sound buses: music, sfx, voice, jingle, master (the order of ModAudioBus, master last).
+    f32 audioBusVolume[5]; // 0 .. 1
+    bool8 audioBusMuted[5];
 
     bool8 controllerLeftStick;
     s32 controllerDeadzone;

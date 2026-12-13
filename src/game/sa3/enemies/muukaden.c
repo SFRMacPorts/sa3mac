@@ -90,10 +90,6 @@ void CreateMuukaden(Muukaden *enemy, MapEntity *me, u16 regionX, u16 regionY, u8
     }
     enemy->unkA[i] = 0;
 
-#ifndef NON_MATCHING
-    // TODO: Fake-match
-    asm("");
-#endif
     CpuFill16(0, &enemy->sprites[0].hitboxes[1].b, sizeof(enemy->sprites[0].hitboxes[1].b));
     CpuFill16(0, &enemy->sprites[1].hitboxes[1].b, sizeof(enemy->sprites[1].hitboxes[1].b));
     CpuFill16(0, &enemy->sprites[2].hitboxes[1].b, sizeof(enemy->sprites[2].hitboxes[1].b));
@@ -403,9 +399,6 @@ void sub_8062CFC(Muukaden *enemy)
 
 u32 sub_8062EF8(Muukaden *enemy, Vec2_32 *arg1, u8 arg2)
 {
-#ifndef NON_MATCHING
-    s32 forMatching = enemy->tf.rotation;
-#endif
     s32 var_r6 = 0;
 
     if (enemy->tf.rotation != 0) {

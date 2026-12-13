@@ -1,24 +1,13 @@
 #ifndef GUARD_GBA_FLASH_INTERNAL_H
 #define GUARD_GBA_FLASH_INTERNAL_H
 
-#if (GAME == GAME_SA1)
-// It seems like the launch SDK had a way different
-// version of this library than later ones, so we use this
-// to make it match.
-#define AGBFLASH_USE_V126 1
-#endif
-
 #define FLASH_ROM_SIZE_1M 131072 // 1 megabit ROM
 #define SECTORS_PER_BANK  16
 
 /* Manufacturers */
 #define FLASH_MAKER__SST 0xBF
 #define FLASH_MAKER__MX  0xC2
-#if !PORTABLE
-#define FLASH_BASE ((u8 *)0xE000000)
-#else
 extern u8 FLASH_BASE[FLASH_ROM_SIZE_1M * SECTORS_PER_BANK];
-#endif
 
 /* Chips */
 #define FLASH_CHIP__SST_39VF512 0xD4
@@ -103,10 +92,8 @@ u16 EraseFlashSector_MX(u16 sectorNum);
 // agb_flash_1m
 u16 IdentifyFlash(void);
 
-#if PORTABLE
 u16 ProgramFlashSector_Portable(u16 sectorNum, void *src);
 u16 EraseFlashChip_Portable(void);
 u16 EraseFlashSector_Portable(u16 sectorNum);
-#endif
 
 #endif // GUARD_GBA_FLASH_INTERNAL_H

@@ -377,11 +377,7 @@ bool32 Gemerl_State_51(Gemerl *gemerl)
             gemerl->unk1A = 0;
             /* fallthrough */
         case 10: {
-#ifndef NON_MATCHING
-            register s32 sinVal asm("r6") = SIN(gemerl->unk1A);
-#else
             s32 sinVal = SIN(gemerl->unk1A);
-#endif
             gemerl->qSomeY = (gemerl->unk3A << 8) - sinVal;
             gemerl->unk1A += 8;
 
@@ -1080,11 +1076,7 @@ void sub_806773C(Gemerl *arg0)
 {
     s32 index;
     s32 newState;
-#ifndef NON_MATCHING
-    register s32 mask asm("r1");
-#else
     s32 mask;
-#endif
 
     switch (gStageData.zone) {
         case ZONE_1: {
@@ -1752,13 +1744,7 @@ bool32 Gemerl_State_27(Gemerl *gemerl)
             }
         } else {
             if (Q(gCamera.minX + 46) > p->qWorldX) {
-#ifndef NON_MATCHING
-                register s32 r3 asm("r3") = Q(40);
-                gemerl->qSomeX = p->qWorldX + r3;
-                asm("" ::"r"(r3));
-#else
                 gemerl->qSomeX = p->qWorldX + Q(40);
-#endif
                 s->frameFlags &= ~0x400;
             } else {
                 gemerl->qSomeX = p->qWorldX - Q(40);

@@ -113,9 +113,6 @@ void Task_Interactable116(void)
                                 p->unk26 = sp00;
                             }
                         }
-#ifndef NON_MATCHING
-                        asm("" : "=r"(collided) : "r"(collided));
-#endif
 
                         if (collided) {
                             p->moveState &= ~MOVESTATE_IN_AIR;

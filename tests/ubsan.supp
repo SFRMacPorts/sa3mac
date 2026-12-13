@@ -1,0 +1,3 @@
+# UndefinedBehaviorSanitizer suppressions for `make check-asan` (see LUA_MOD_PLAN.md, Section 0.5).
+# Only findings in the decompiled game code that were triaged as benign on this target belong
+# here, each with the reason. Code written for the port / mod engine must be fixed, not listed.

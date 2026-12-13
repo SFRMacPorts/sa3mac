@@ -17,6 +17,7 @@
 #include "constants/move_states.h"
 #include "constants/songs.h"
 #include "constants/zones.h"
+#include "platform/shared/mod_characters.h"
 
 typedef struct {
     /* 0x00 */ SpriteBase base;
@@ -106,13 +107,6 @@ void Task_WindupBlock(void)
     Player *p;
     s16 i;
 
-#ifndef NON_MATCHING
-    // TODO: Fake-match: shifts agbcc GCSE hash table size to match [sp, #0xc..0x14] spill slot order
-    // (dead-code-eliminated by flow after GCSE; emits 0 instructions)
-    i = 0; i = 1; i = 2; i = 3; i = 4; i = 5; i = 6; i = 7;
-    i = 8; i = 9; i = 10; i = 11; i = 12;
-#endif
-
     for (i = 0; i < NUM_SINGLE_PLAYER_CHARS; i++) {
         s32 res;
 
@@ -133,7 +127,7 @@ void Task_WindupBlock(void)
                             pushing = TRUE;
                         }
                     } else {
-                        u16 r0 = p->charFlags.anim2 - gPlayerCharacterIdleAnims[p->charFlags.character];
+                        u16 r0 = p->charFlags.anim2 - ModChar_IdleAnim(p);
 
                         if ((r0 == 2) || (r0 == 5)) {
                             pushing = TRUE;

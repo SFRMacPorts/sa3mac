@@ -1,7 +1,5 @@
 #include "global.h"
-#if PORTABLE
 #include "platform/shared/video_config.h"
-#endif
 #include "core.h"
 #include "flags.h"
 #include "lib/m4a/m4a.h"
@@ -17,6 +15,7 @@
 #include "constants/characters.h"
 #include "constants/songs.h"
 #include "constants/tilemaps.h"
+#include "platform/shared/mod_events.h"
 
 typedef struct {
     /* 0x00 */ Sprite spr0;
@@ -198,10 +197,9 @@ extern const TileInfo2 sTileInfoOpeningCharacterNameTags[NUM_CHARACTERS];
 
 void CreateGameIntroState(s16 state)
 {
-#if PORTABLE
+    ModEvent_Screen("intro");
     VideoConfig_SetInGameplayStage(FALSE);
     VideoConfig_SetForceNativeViewport(TRUE);
-#endif
     Opening170 *strc170 = TASK_DATA(TaskCreate(Task_170_GameIntroInit, sizeof(Opening170), 0x1000U, 0U, TaskDestructor_GameIntro));
 
     if (state == 1 || state == 2) {
@@ -373,11 +371,7 @@ void sub_80A23A4(void)
     s16 temp_r1;
     s16 scanline;
     u16 var_r3;
-#ifndef NON_MATCHING
-    register DmaIoData *bgAffine asm("r4");
-#else
     DmaIoData *bgAffine;
-#endif
 
     gHBlankCopySize = sizeof(*strc170->ewramData12C);
     gHBlankCopyTarget = (void *)&REG_BG2PA;
@@ -425,41 +419,24 @@ void Task_170_GameIntroInit(void)
     void (*var_r0)(Opening170 *);
     void *temp_r0;
     DmaIoData *affineRegs;
-#ifndef NON_MATCHING
-    Opening170 *strc170 = TASK_DATA(gCurTask);
-    DmaIoData affineSrc;
-    DmaIoData *pAffineSrc = &affineSrc;
-    memset(pAffineSrc, 0, sizeof(*pAffineSrc));
-    pAffineSrc->bg2pa = 0x100;
-    pAffineSrc->bg2pd = 0x100;
-#else
     Opening170 *strc170 = TASK_DATA(gCurTask);
     DmaIoData affineSrc = { 0 };
     affineSrc.bg2pa = 0x100;
     affineSrc.bg2pd = 0x100;
-#endif
 
     gDispCnt = DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_2;
     sub_80A217C(strc170);
     sub_80A22E0(strc170);
-#if PORTABLE
     strc170->ewramData12C = EwramMalloc(MAX_DISPLAY_HEIGHT * sizeof(DmaIoData));
 
     affineRegs = strc170->ewramData12C;
     for (var_r5 = 0; var_r5 < MAX_DISPLAY_HEIGHT; var_r5++, affineRegs++) {
         CpuCopy16(&affineSrc, affineRegs, sizeof(*affineRegs));
     }
-#else
-    strc170->ewramData12C = EwramMalloc(DISPLAY_HEIGHT * sizeof(DmaIoData));
+    /* indexed by distance from the horizon scanline, so it has to cover the tallest display (the ROM table had 256 entries) */
+    strc170->ewramData130 = EwramMalloc(MAX_DISPLAY_HEIGHT * sizeof(*strc170->ewramData130));
 
-    affineRegs = strc170->ewramData12C;
-    for (var_r5 = 0; var_r5 < DISPLAY_HEIGHT; var_r5++, affineRegs++) {
-        CpuCopy16(&affineSrc, affineRegs, sizeof(*affineRegs));
-    }
-#endif
-    strc170->ewramData130 = EwramMalloc(256 * sizeof(*strc170->ewramData130));
-
-    for (var_r5 = 0; var_r5 < 256; var_r5++) {
+    for (var_r5 = 0; var_r5 < MAX_DISPLAY_HEIGHT; var_r5++) {
         strc170->ewramData130[var_r5] = 0x100000 / (s32)((var_r5 * 0x10) + 0x400);
     }
     for (var_r5 = 0; var_r5 < 16; var_r5++) {
@@ -607,11 +584,7 @@ void sub_80A2978(s16 param0)
     s32 temp_r0_6;
 
     if (param0 < 256) {
-#ifndef NON_MATCHING
-        register s32 r0 asm("r0");
-#else
         s32 r0;
-#endif
         s16 *pUnk136 = &strc170->unk136;
         r0 = ((param0 + 32) >> 4) - 4;
         strc170->spr0.y = (u16)*pUnk136 - (r0);
@@ -787,9 +760,7 @@ void TaskDestructor_GameIntro(Task *t)
     EwramFree(strc170->ewramData12C);
     EwramFree(strc170->ewramData130);
     gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
-#if PORTABLE
     VideoConfig_SetForceNativeViewport(FALSE);
-#endif
 }
 
 void Task_170_80A2D34(void)
@@ -1328,11 +1299,7 @@ void CreateOpeningStrc94_A(u8 param0)
     s32 sp4;
 
     gDispCnt = 0x1040;
-#if PORTABLE
     strc94_A = TASK_DATA(TaskCreate(Task_94_A_80A39FC, sizeof(Opening94_A), 0x100U, 0U, TaskDestructor_94_A_80A3F10));
-#else
-    strc94_A = TASK_DATA(TaskCreate(Task_94_A_80A39FC, 0x94U, 0x100U, 0U, TaskDestructor_94_A_80A3F10));
-#endif
     strc94_A->unk0 = param0;
     strc94_A->unk10 = 0x3000;
     strc94_A->unk8 = 0x4000;
@@ -1811,13 +1778,8 @@ void Task_94_B_80A4228(void)
 void Task_94_B_80A429C(void)
 {
     Opening94_B *strc94_B = TASK_DATA(gCurTask);
-#ifndef NON_MATCHING
-    register s32 r1 asm("r1");
-    register s32 r2 asm("r2") = 0x13600;
-#else
     s32 r1;
     s32 r2 = 0x13600;
-#endif
     s32 zero;
 
     strc94_B->unk18 = r2;

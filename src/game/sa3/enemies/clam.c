@@ -303,13 +303,7 @@ bool32 sub_806437C(ClamProj *proj)
     proj->unk18 = (sp[1] + (var_r4 * a0));
     w += +(+(((sp[2] - w) >> shift) * var_r4));
     proj->unk14 = w;
-#ifndef NON_MATCHING
-    vv = 2;
-    asm("" ::"r"(vv));
-    vv <<= 8;
-#else
     vv = 0x200;
-#endif
     proj->unk8 += vv;
 
     return FALSE;

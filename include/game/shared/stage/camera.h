@@ -5,11 +5,7 @@
 //#include "tilemap.h"
 #include "constants/zones.h"
 
-#if (GAME == GAME_SA1)
-typedef s16 CamCoord;
-#else
 typedef s32 CamCoord;
-#endif
 
 // TODO: Move TILE_WIDTH into "include/tilemap.h"
 #define TILE_WIDTH              8
@@ -111,9 +107,7 @@ extern struct Camera gCamera;
 bool32 IsWorldPtActive(s32 worldX, s32 worldY);
 bool32 IsScreenPtActive128px(s32 screenX, s32 screenY);
 
-#if PORTABLE
 void Camera_UpdateStageBgTargetTiles(void);
-#endif
 
 extern const Collision *gRefCollision;
 extern const Collision *const gCollisionTable[NUM_LEVEL_IDS];

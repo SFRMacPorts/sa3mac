@@ -1,20 +1,9 @@
 #ifndef GUARD_GLOBAL_H
 #define GUARD_GLOBAL_H
 
-#ifdef M2C
-#include <stdint.h>
-#endif
-
 // TODO/BUG: genctx.py generates a cycle-error, when this is #included, but config.h doesn't include global.h?
 #include "config.h"
 #include "gba/gba.h"
-
-#if PLATFORM_GBA
-#define ENABLE_AUDIO TRUE
-#else
-#define ENABLE_AUDIO     TRUE
-#define ENABLE_VRAM_VIEW !TRUE
-#endif
 
 // TODO: Move this out of here, into a different file, for general config?
 #define FIX_SUPER_SONIC_DIAGONAL_DASH_SPEED !TRUE
@@ -22,22 +11,8 @@
 // NOTE: Highest bit set
 #define UNDEF_PTR (void *)((uintptr_t)__INTPTR_MAX__ + 1)
 
-#define CONST_DATA __attribute__((section(".data")))
-
 // #include "types.h"
 // #include "variables.h"
-
-#if !PLATFORM_GBA
-#ifdef _WIN32
-void *Platform_malloc(size_t numBytes);
-void *Platform_realloc(void *ptr, size_t numBytes);
-void Platform_free(void *ptr);
-#define malloc(numBytes)    Platform_malloc(numBytes)
-#define calloc(count, size) Platform_malloc(count *size)
-#define relloc(ptr, size)   Platform_realloc(ptr, size)
-#define free(numBytes)      Platform_free(numBytes)
-#endif
-#endif
 
 #define SIO_MULTI_CNT ((volatile struct SioMultiCnt *)REG_ADDR_SIOCNT)
 
@@ -46,62 +21,9 @@ typedef void (*VoidFn)(void);
 // helper macros
 
 // This macro is only needed while SA2 still has variables called gUnknown_XXXXXXX left
-#if ((GAME == GAME_SA1) || (GAME == GAME_SA3))
 #define SA2_LABEL(_label) sa2__##_label
-#else
-#define SA2_LABEL(_label) _label
-#endif
 
-#if (PORTABLE || (defined NON_MATCHING))
-#define BUG_FIX
-#endif
-
-#if (PORTABLE && !(defined NON_MATCHING))
-#define NON_MATCHING 1
-#endif
-
-#ifdef NON_MATCHING
-#define ASM_FUNC(path, decl)
-#else
-#define ASM_FUNC(path, decl)                                                                                                               \
-    NAKED decl { asm(".include " #path); }
-#endif
-
-#ifdef NON_MATCHING
-#define NONMATCH(path, decl) decl
-#define END_NONMATCH
-#else
-#define NONMATCH(path, decl)                                                                                                               \
-    NAKED decl                                                                                                                             \
-    {                                                                                                                                      \
-        asm(".include " #path);                                                                                                            \
-        if (0)
-#define END_NONMATCH }
-#endif
-
-/// IDE support
-#if defined(__CYGWIN__) || defined(__INTELLISENSE__)
-// We define these when using certain IDEs to fool preproc
-#define _(x)      (x)
-#define __(x)     (x)
-#define INCPAL(x) (x)
-#define INCBIN(...)                                                                                                                        \
-    {                                                                                                                                      \
-        0                                                                                                                                  \
-    }
-#define INCBIN_U8  INCBIN
-#define INCBIN_U16 INCBIN
-#define INCBIN_U32 INCBIN
-#define INCBIN_S8  INCBIN
-#define INCBIN_S16 INCBIN
-#define INCBIN_S32 INCBIN
-#endif // IDE support
-
-#if (GAME == GAME_SA1)
-#define INCBIN_MAP INCBIN_U8
-#else
 #define INCBIN_MAP INCBIN_U16
-#endif
 
 // Use STR(<macro>) to turn the macro's *content* into a string
 #define STR_(x) #x
@@ -348,7 +270,7 @@ typedef struct {
     u32 reserved : 4;
     u32 compressedType : 4;
     u32 size : 24;
-    void *data;
+    /* the compressed bytes follow this 4-byte header */
 } RLCompressed;
 
 struct BlendRegs {

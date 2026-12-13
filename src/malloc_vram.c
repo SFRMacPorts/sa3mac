@@ -2,6 +2,8 @@
 #include "core.h"
 #include "malloc_vram.h"
 
+u32 gVramHeapEpoch = 1;
+
 void *VramMalloc(u32 numTiles)
 {
     u16 i, j;
@@ -9,14 +11,12 @@ void *VramMalloc(u32 numTiles)
     u32 maxSegments = gVramHeapMaxTileSlots / VRAM_TILE_SLOTS_PER_SEGMENT;
     count = (count + (VRAM_TILE_SLOTS_PER_SEGMENT - 1)) / VRAM_TILE_SLOTS_PER_SEGMENT; // round up
 
-#if PORTABLE
     if (maxSegments > ARRAY_COUNT(gVramHeapState)) {
         maxSegments = ARRAY_COUNT(gVramHeapState);
     }
     if (count == 0 || gVramHeapStartAddr == NULL) {
         return ewram_end;
     }
-#endif
 
     for (i = 0; i < maxSegments; i++) {
         if (gVramHeapState[i] == 0) {
@@ -40,11 +40,14 @@ void *VramMalloc(u32 numTiles)
     return ewram_end;
 }
 
-void VramResetHeapState(void) { DmaFill16(3, 0, gVramHeapState, sizeof(gVramHeapState)); }
+void VramResetHeapState(void)
+{
+    gVramHeapEpoch++;
+    DmaFill16(3, 0, gVramHeapState, sizeof(gVramHeapState));
+}
 
 void VramFree(void *addr)
 {
-#if PORTABLE
     if (addr == NULL || addr == ewram_end || gVramHeapStartAddr == NULL || (uintptr_t)addr < (uintptr_t)gVramHeapStartAddr) {
         return;
     }
@@ -57,27 +60,16 @@ void VramFree(void *addr)
         return;
     }
     gVramHeapState[seg] = 0;
-#else
-    u16 segmentId;
-
-    if (ewram_end != addr) {
-        segmentId = (u32)(addr - gVramHeapStartAddr) / VRAM_HEAP_SEGMENT_SIZE;
-        gVramHeapState[segmentId] = 0;
-    }
-#endif
 }
 
-#if (GAME == GAME_SA3 || GAME == GAME_KATAM)
 u16 VramGetTotalAllocatedTiles(void)
 {
     u16 i;
     u16 count = 0;
     u32 maxSegments = gVramHeapMaxTileSlots / VRAM_TILE_SLOTS_PER_SEGMENT;
-#if PORTABLE
     if (maxSegments > ARRAY_COUNT(gVramHeapState)) {
         maxSegments = ARRAY_COUNT(gVramHeapState);
     }
-#endif
 
     for (i = 0; i < maxSegments; ++i) {
         if (gVramHeapState[i]) {
@@ -87,4 +79,3 @@ u16 VramGetTotalAllocatedTiles(void)
     }
     return count * VRAM_TILE_SLOTS_PER_SEGMENT;
 }
-#endif

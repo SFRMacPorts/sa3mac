@@ -4,6 +4,7 @@
 #include "global.h"
 #include "core.h"
 #include "platform/shared/video_config.h"
+#include "platform/shared/mod_events.h"
 
 extern void Camera_UpdateStageBgTargetTiles(void);
 
@@ -129,6 +130,11 @@ void VideoConfig_SetInGameplayStage(bool8 inStage)
         gInSpecialStage = FALSE;
     }
     if (gInGameplayStage != normalized) {
+        if (normalized) {
+            ModEvent_Screen("stage");
+        } else {
+            ModEvent_StageExit();
+        }
         gInGameplayStage = normalized;
         VideoConfig_RecalculateViewport();
     }
@@ -139,6 +145,9 @@ void VideoConfig_SetInSpecialStage(bool8 inSpecial)
     bool8 normalized = inSpecial ? TRUE : FALSE;
     if (normalized) {
         gForceNativeViewport = FALSE;
+    }
+    if (normalized) {
+        ModEvent_Screen("special_stage");
     }
     if (gInSpecialStage != normalized) {
         gInSpecialStage = normalized;

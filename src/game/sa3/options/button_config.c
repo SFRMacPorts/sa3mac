@@ -6,11 +6,9 @@
 #include "game/save.h"
 #include "code_z_1.h"
 #include "constants/songs.h"
-#if PORTABLE
 #include "platform/shared/controls_bridge.h"
 
 static bool8 sEmbeddedButtonConfigEntered = FALSE;
-#endif
 
 typedef struct {
     u8 unk0;
@@ -72,21 +70,9 @@ void Options_ButtonConfig(s16 highlitButton, u8 *vramBase, s16 *arg2, u8 *arg3)
     struct Task *t;
     OptionsButtonConfig *config;
 
-#ifndef NON_MATCHING
-    // TODO: Fake-match: shifts agbcc GCSE hash table size to match [sp, #0x18..0x2c] spill slot order
-    // (dead-code-eliminated by flow after GCSE; emits 0 instructions)
-    var_r6 = 0; var_r6 = 1; var_r6 = 2; var_r6 = 3; var_r6 = 4; var_r6 = 5; var_r6 = 6; var_r6 = 7;
-    var_r6 = 8; var_r6 = 9; var_r6 = 10; var_r6 = 11; var_r6 = 12; var_r6 = 13; var_r6 = 14; var_r6 = 15;
-    var_r6 = 16; var_r6 = 17; var_r6 = 18; var_r6 = 19; var_r6 = 20; var_r6 = 21; var_r6 = 22; var_r6 = 23;
-    var_r6 = 24; var_r6 = 25; var_r6 = 26; var_r6 = 27; var_r6 = 28; var_r6 = 29; var_r6 = 30; var_r6 = 31;
-    var_r6 = 32; var_r6 = 33; var_r6 = 34; var_r6 = 35; var_r6 = 36; var_r6 = 37; var_r6 = 38; var_r6 = 39;
-    var_r6 = 40;
-#endif
     t = TaskCreate(Task_Options_ButtonConfig_Init, sizeof(OptionsButtonConfig), 0x100U, 0U, TaskDestructor_Options_ButtonConfig);
     config = TASK_DATA(t);
-#if PORTABLE
     sEmbeddedButtonConfigEntered = FALSE;
-#endif
 
     config->highlitButton = highlitButton;
     config->initArg3 = arg3;
@@ -277,7 +263,6 @@ void Task_Options_ButtonConfig_Init(void)
     OptionsButtonConfig *config = TASK_DATA(gCurTask);
     u8 i;
 
-#if PORTABLE
     OverlayMenu_SetEmbeddedSlideOffset(-gBgScrollRegs[1][0]);
     if (gBgScrollRegs[1][0] == 0 && !sEmbeddedButtonConfigEntered) {
         sEmbeddedButtonConfigEntered = TRUE;
@@ -300,7 +285,6 @@ void Task_Options_ButtonConfig_Init(void)
     }
     config->unk5C = -gBgScrollRegs[1][0];
     return;
-#endif
 
     sub_8091A44(config);
     sub_8091AE0(config);
@@ -311,10 +295,8 @@ void Task_Options_ButtonConfig_Init(void)
     sub_8091C38(config);
 
     if (((s32)gBgScrollRegs[1][0] <= -200) && ((s64)(config->unk5C) <= -gBgScrollRegs[1][0])) {
-#if PORTABLE
         sEmbeddedButtonConfigEntered = FALSE;
         OverlayMenu_OnButtonConfigExit();
-#endif
         config->unk4 = 1;
         *config->initArg3 = 0;
         if (0x20000 & gFlags) {
@@ -581,10 +563,8 @@ void sub_8091C38(OptionsButtonConfig *config)
 
 void TaskDestructor_Options_ButtonConfig(Task *t)
 {
-#if PORTABLE
     sEmbeddedButtonConfigEntered = FALSE;
     OverlayMenu_OnButtonConfigExit();
-#endif
 }
 
 void sub_8091CA0(OptionsButtonConfig *config)

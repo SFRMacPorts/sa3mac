@@ -195,12 +195,8 @@ bool32 sub_805EEB4(BuBu *enemy)
     temp_r2 = TO_WORLD_POS_RAW(I(enemy->qPos.y), enemy->region[1]);
     if (gTask_03001CFC != NULL) {
         if ((gStageData.unk4 == 1) || (gStageData.unk4 == 2) || (gStageData.unk4 == 4)) {
-#ifndef BUG_FIX
-            return;
-#else
             // TODO: Understand whether this is the correct return value fix!
             return FALSE;
-#endif
         }
 
         strc = TASK_DATA(gTask_03001CFC);
@@ -359,12 +355,8 @@ bool32 sub_805F1A0(BuBu *enemy)
                 return TRUE;
             }
         }
-#ifndef BUG_FIX
-        return;
-#else
         // TODO: Understand whether this is the correct return value fix!
         return FALSE;
-#endif
     }
     return FALSE;
 }

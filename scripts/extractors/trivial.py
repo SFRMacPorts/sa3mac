@@ -78,20 +78,12 @@ def extract_gb_player_gfx(rom: bytes, assets_dir: Path = Path("extracted/assets"
     else:
         pal = format_u16_array("sPalette_082B5344", pal_raw, align=4)
     alias_arr = format_u8_array("Tileset_DebugAscii", pal_raw, align=4)
-    alias = (
-        "#if defined(__APPLE__) || PORTABLE\n"
-        f"{alias_arr}\n"
-        "#else\n"
-        'extern const u8 Tileset_DebugAscii[0x200] __attribute__((alias("sPalette_082B5344")));\n'
-        "#endif"
-    )
+    alias = alias_arr
     tiles_raw = rom[0x002B5544 : 0x002B5544 + 0x4000]
     png_path = assets_dir / "gb_player_gfx" / "gUnknown_082B5544.png"
-    if extract_tiles_png_verified(tiles_raw, png_path, bpp=8, width=16, palette_gbapal=pal_raw):
-        bpp_path = (assets_dir / "gb_player_gfx" / "gUnknown_082B5544.8bpp").as_posix()
-        unk1 = format_incbin_array("u8", "gUnknown_082B5544", [bpp_path])
-    else:
-        unk1 = format_u8_array("gUnknown_082B5544", tiles_raw)
+    if not extract_tiles_png_verified(tiles_raw, png_path, bpp=8, width=16, palette_gbapal=pal_raw):
+        raise RuntimeError(f"Failed to extract and verify 8bpp PNG: {png_path}")
+    unk1 = "// gUnknown_082B5544 is loaded at runtime from extracted/assets/gb_player_gfx/gUnknown_082B5544.png by runtime_assets.c"
     unk2 = format_u16_array("gUnknown_082B9544", rom[0x002B9544 : 0x002B9544 + 0x500])
     return f"{FILE_HEADER}\n{pal}\n\n{alias}\n\n{unk1}\n\n{unk2}\n"
 
@@ -129,12 +121,9 @@ def extract_gfx_data_1(rom: bytes, assets_dir: Path = Path("extracted/assets")) 
 
     raw_8bpp = rom[0x00DFE6F8 : 0x00DFE6F8 + 0x11100]
     png_8bpp = gfx_dir / "obj_tiles_8bpp.png"
-    if extract_tiles_png_verified(raw_8bpp, png_8bpp, bpp=8, width=28):
-        a3 = format_incbin_array(
-            "u8", "gObjTiles_8bpp", [(gfx_dir / "obj_tiles_8bpp.8bpp").as_posix()]
-        )
-    else:
-        a3 = format_u8_array("gObjTiles_8bpp", raw_8bpp)
+    if not extract_tiles_png_verified(raw_8bpp, png_8bpp, bpp=8, width=28):
+        raise RuntimeError(f"Failed to extract and verify 8bpp PNG: {png_8bpp}")
+    a3 = "// gObjTiles_8bpp is loaded at runtime from extracted/assets/gfx_data_1/obj_tiles_8bpp.png by runtime_assets.c"
 
     return f"{FILE_HEADER}\n{a1}\n\n{a2}\n\n{a3}\n"
 

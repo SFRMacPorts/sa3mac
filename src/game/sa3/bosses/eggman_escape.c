@@ -157,11 +157,7 @@ void sub_8078E34(s32 *param0, VoidFn fn)
     u8 *var_r1;
     u8 var_r2;
     u8 var_r3;
-#if PORTABLE
     GemerlMore_C8 *strcC8 = TASK_DATA(TaskCreate(Task_C8_807990C, sizeof(GemerlMore_C8), 0x2100U, 0U, TaskDestructor_C8_807A500));
-#else
-    GemerlMore_C8 *strcC8 = TASK_DATA(TaskCreate(Task_C8_807990C, 0xC8U, 0x2100U, 0U, TaskDestructor_C8_807A500));
-#endif
     Sprite *s, *s2, *s3;
     strcC8->unk0 = 0;
     strcC8->func = fn;
@@ -313,20 +309,12 @@ void sub_8079194(EggescNode **arg0, u8 arg1, u8 arg2, u8 *arg3)
             }
 
             camX = gCamera.x;
-#ifndef NON_MATCHING // TODO: Fake-match
-            asm("" : "+r"(qX));
-#endif
             screenX = I(qX);
             if (((camX > screenX) && (node->unk10 < 0)) || (((camX + DISPLAY_WIDTH) < screenX) && (node->unk10 > 0))) {
                 node->unk10 *= -1;
             }
 
             node->u.pos.qWorldX = qX;
-#ifndef NON_MATCHING // TODO: Fake-match
-            asm("" :: "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX));
-            asm("" :: "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX));
-            asm("" :: "r"(qY), "r"(qY), "r"(qY), "r"(qY), "r"(qY), "r"(qY), "r"(qY), "r"(qY), "r"(qY), "r"(qY));
-#endif
             node->u.pos.qWorldY = qY;
 
             if (((gStageData.timer + (i * 8)) & 0x1F) == 0) {
@@ -341,12 +329,8 @@ void sub_8079194(EggescNode **arg0, u8 arg1, u8 arg2, u8 *arg3)
             }
 
             if (node->unk2C != 0) {
-#ifndef NON_MATCHING // TODO: Fake-match
-                *(u16 *)&localRot = *(volatile u16 *)&node->unk2C;
-#else
                 s32 v = node->unk2C;
                 *(u16 *)&localRot = v;
-#endif
             }
 
             s = node->spr14;
@@ -442,28 +426,12 @@ void sub_8079468(EggescNode **arg0, u8 arg1, u8 arg2, u8 *arg3)
             }
 
             camX = gCamera.x;
-#ifndef NON_MATCHING // TODO: Fake-match
-            {
-                s32 camLeft = camX + 16;
-                asm("" : "+r"(qX), "+r"(camLeft));
-                screenX = I(qX);
-                if (((camLeft > screenX) && (node->unk10 < 0)) || (((camX + (DISPLAY_WIDTH - 16)) < screenX) && (node->unk10 > 0))) {
-                    node->unk10 *= -1;
-                }
-            }
-#else
             screenX = I(qX);
             if ((((camX + 16) > screenX) && (node->unk10 < 0)) || (((camX + (DISPLAY_WIDTH - 16)) < screenX) && (node->unk10 > 0))) {
                 node->unk10 *= -1;
             }
-#endif
 
             node->u.pos.qWorldX = qX;
-#ifndef NON_MATCHING // TODO: Fake-match
-            asm("" :: "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX));
-            asm("" :: "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX), "r"(qX));
-            asm("" :: "r"(qY), "r"(qY), "r"(qY), "r"(qY), "r"(qY), "r"(qY), "r"(qY), "r"(qY), "r"(qY), "r"(qY));
-#endif
             node->u.pos.qWorldY = qY;
 
             if (((gStageData.timer + (i * 8)) & 0x1F) == 0) {
@@ -478,12 +446,8 @@ void sub_8079468(EggescNode **arg0, u8 arg1, u8 arg2, u8 *arg3)
             }
 
             if (node->unk2C != 0) {
-#ifndef NON_MATCHING // TODO: Fake-match
-                *(u16 *)&localRot = *(volatile u16 *)&node->unk2C;
-#else
                 s32 v = node->unk2C;
                 *(u16 *)&localRot = v;
-#endif
             }
 
             s = node->spr14;
