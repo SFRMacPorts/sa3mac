@@ -1594,6 +1594,15 @@ static int SaveProxy_NewIndex(lua_State *L)
     return 0;
 }
 
+static int SaveProxy_Eq(lua_State *L)
+{
+    SaveProxy *a = (SaveProxy *)luaL_testudata(L, 1, MT_SAVE);
+    SaveProxy *b = (SaveProxy *)luaL_testudata(L, 2, MT_SAVE);
+    lua_pushboolean(
+        L, (a != NULL && b != NULL && a->instId == b->instId && a->generation == b->generation && a->isStoreAlias == b->isStoreAlias) ? 1 : 0);
+    return 1;
+}
+
 /* ============================== Public Lua VM Lifecycle ============================== */
 
 void ModSave_Install(struct lua_State *L)
@@ -1604,6 +1613,8 @@ void ModSave_Install(struct lua_State *L)
     lua_setfield(L, -2, "__index");
     lua_pushcfunction(L, SaveProxy_NewIndex);
     lua_setfield(L, -2, "__newindex");
+    lua_pushcfunction(L, SaveProxy_Eq);
+    lua_setfield(L, -2, "__eq");
     lua_pushboolean(L, 0);
     lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);

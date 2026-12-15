@@ -92,6 +92,9 @@ local function update_wheel(self)
     spr.speed = spd_raw / 16.0
 
     if not COL.is_world_pt_active(wx, wy) then
+        local p1 = p and p.partner or nil
+        if p ~= nil then spr:detach_player(p) end
+        if p1 ~= nil then spr:detach_player(p1) end
         self:despawn(true)
         return
     end
@@ -150,6 +153,8 @@ local function update_platform(self)
     end
 
     if (not COL.is_world_pt_active(wx, wy)) and (not COL.is_world_pt_active(self.world_x, self.world_y)) then
+        if p0 ~= nil then spr:detach_player(p0) end
+        if p1 ~= nil then spr:detach_player(p1) end
         self:despawn(true)
         return
     end

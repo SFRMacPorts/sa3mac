@@ -145,6 +145,7 @@ static int sActiveStageFxIdx = -1;
 static char sActiveStageId[STAGE_FX_ID_MAX] = "";
 static int sActiveStageLevel = -1;
 static int sStageGravity = 1; /* 1 = down (normal), -1 = up (flipped) */
+static bool8 sStageFxUsedWinBlend = FALSE;
 
 /* Dynamic water ranges owned by Lua (replaces fixed GBA water tables). */
 static WaterRange *sDynamicWaterRanges = NULL;
@@ -1125,6 +1126,37 @@ static int StageFx_GetParallaxMask(lua_State *L)
     return 1;
 }
 
+static winreg_t ReadWinRangeEntry(lua_State *L, int idx)
+{
+    idx = lua_absindex(L, idx);
+    if (lua_istable(L, idx)) {
+        lua_rawgeti(L, idx, 1);
+        lua_Integer left = (lua_Integer)lround((double)lua_tonumber(L, -1));
+        lua_pop(L, 1);
+        lua_rawgeti(L, idx, 2);
+        lua_Integer right = (lua_Integer)lround((double)lua_tonumber(L, -1));
+        lua_pop(L, 1);
+        if (left < 0) left = 0;
+        if (left > 0xFFFF) left = 0xFFFF;
+        if (right < 0) right = 0;
+        if (right > 0xFFFF) right = 0xFFFF;
+        return WIN_RANGE((u16)left, (u16)right);
+    }
+    return (winreg_t)(u32)lua_tointeger(L, idx);
+}
+
+static u16 ClampWinCoord(lua_State *L, int idx)
+{
+    lua_Integer v = (lua_Integer)lround((double)luaL_checknumber(L, idx));
+    if (v < 0) {
+        return 0;
+    }
+    if (v > 0xFFFF) {
+        return 0xFFFF;
+    }
+    return (u16)v;
+}
+
 static int StageFx_SetDispCntMask(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage_fx.set_disp_cnt_mask");
@@ -1138,6 +1170,106 @@ static int StageFx_SetDispCntMask(lua_State *L)
     return 0;
 }
 
+static int StageFx_SetDispCntBits(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.stage_fx.set_disp_cnt_bits");
+    u16 setMask = (u16)(u32)luaL_optinteger(L, 1, 0);
+    u16 clearMask = (u16)(u32)luaL_optinteger(L, 2, 0);
+    if (clearMask != 0) {
+        gDispCnt &= (u16)~clearMask;
+    }
+    if (setMask != 0) {
+        gDispCnt |= setMask;
+        if ((setMask & (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON)) != 0) {
+            sStageFxUsedWinBlend = TRUE;
+        }
+    }
+    return 0;
+}
+
+static int StageFx_GetDispCnt(lua_State *L)
+{
+    lua_pushinteger(L, gDispCnt);
+    return 1;
+}
+
+static int StageFx_SetWin(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.stage_fx.set_win");
+    sStageFxUsedWinBlend = TRUE;
+    int winIdx = (int)luaL_checkinteger(L, 1);
+    luaL_argcheck(L, winIdx == 0 || winIdx == 1, 1, "win_idx must be 0 or 1");
+    u16 x0 = ClampWinCoord(L, 2);
+    u16 x1 = ClampWinCoord(L, 3);
+    u16 y0 = ClampWinCoord(L, 4);
+    u16 y1 = ClampWinCoord(L, 5);
+    if (winIdx == 0) {
+        gWinRegs[WINREG_WIN0H] = WIN_RANGE(x0, x1);
+        gWinRegs[WINREG_WIN0V] = WIN_RANGE(y0, y1);
+    } else {
+        gWinRegs[WINREG_WIN1H] = WIN_RANGE(x0, x1);
+        gWinRegs[WINREG_WIN1V] = WIN_RANGE(y0, y1);
+    }
+    if (!lua_isnoneornil(L, 6)) {
+        gWinRegs[WINREG_WININ] = (winreg_t)(u32)luaL_checkinteger(L, 6);
+    }
+    if (!lua_isnoneornil(L, 7)) {
+        gWinRegs[WINREG_WINOUT] = (winreg_t)(u32)luaL_checkinteger(L, 7);
+    }
+    return 0;
+}
+
+static int StageFx_ClearWin(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.stage_fx.clear_win");
+    if (lua_isnoneornil(L, 1)) {
+        gDispCnt &= (u16)~(DISPCNT_WIN0_ON | DISPCNT_WIN1_ON);
+    } else if (lua_isboolean(L, 1)) {
+        if (lua_toboolean(L, 1)) {
+            gDispCnt &= (u16)~(DISPCNT_WIN0_ON | DISPCNT_WIN1_ON);
+        }
+    } else {
+        u16 clearMask = (u16)(u32)luaL_checkinteger(L, 1);
+        if (clearMask != 0) {
+            gDispCnt &= (u16)~clearMask;
+        }
+    }
+    memset(gWinRegs, 0, sizeof(gWinRegs));
+    return 0;
+}
+
+static int StageFx_SetBlend(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.stage_fx.set_blend");
+    sStageFxUsedWinBlend = TRUE;
+    gBldRegs.bldCnt = (u16)(u32)luaL_checkinteger(L, 1);
+    if (!lua_isnoneornil(L, 2)) {
+        gBldRegs.bldAlpha = (u16)(u32)luaL_checkinteger(L, 2);
+    }
+    if (!lua_isnoneornil(L, 3)) {
+        gBldRegs.bldY = (u16)(u32)luaL_checkinteger(L, 3);
+    }
+    return 0;
+}
+
+static int StageFx_GetBlend(lua_State *L)
+{
+    lua_pushinteger(L, gBldRegs.bldCnt);
+    lua_pushinteger(L, gBldRegs.bldAlpha);
+    lua_pushinteger(L, gBldRegs.bldY);
+    return 3;
+}
+
+static int StageFx_ClearBlend(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.stage_fx.clear_blend");
+    (void)L;
+    gBldRegs.bldCnt = 0;
+    gBldRegs.bldAlpha = 0;
+    gBldRegs.bldY = 0;
+    return 0;
+}
+
 static int StageFx_SetHBlank(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage_fx.set_hblank");
@@ -1145,6 +1277,7 @@ static int StageFx_SetHBlank(lua_State *L)
     luaL_checktype(L, 2, LUA_TTABLE);
 
     void *reg = NULL;
+    bool32 isWinH = FALSE;
     if (strcmp(target, "bg0_x") == 0) reg = (void *)&REG_BG0HOFS;
     else if (strcmp(target, "bg0_y") == 0) reg = (void *)&REG_BG0VOFS;
     else if (strcmp(target, "bg1_x") == 0) reg = (void *)&REG_BG1HOFS;
@@ -1153,11 +1286,37 @@ static int StageFx_SetHBlank(lua_State *L)
     else if (strcmp(target, "bg2_y") == 0) reg = (void *)&REG_BG2VOFS;
     else if (strcmp(target, "bg3_x") == 0) reg = (void *)&REG_BG3HOFS;
     else if (strcmp(target, "bg3_y") == 0) reg = (void *)&REG_BG3VOFS;
+    else if (strcmp(target, "win0_h") == 0) { reg = (void *)&REG_WIN0H; isWinH = TRUE; }
+    else if (strcmp(target, "win1_h") == 0) { reg = (void *)&REG_WIN1H; isWinH = TRUE; }
     else {
-        return luaL_argerror(L, 1, "target must be \"bg0_x\"..\"bg3_y\"");
+        return luaL_argerror(L, 1, "target must be \"bg0_x\"..\"bg3_y\", \"win0_h\", or \"win1_h\"");
     }
 
     if (gBgOffsetsHBlankPrimary == NULL) {
+        return 0;
+    }
+
+    if (isWinH) {
+        sStageFxUsedWinBlend = TRUE;
+        lua_Integer len = luaL_len(L, 2);
+        int limit = (len > (lua_Integer)DISPLAY_HEIGHT) ? (int)len : (int)DISPLAY_HEIGHT;
+        if (limit > MAX_HBLANK_LINES) {
+            limit = MAX_HBLANK_LINES;
+        }
+        winreg_t *dst = (winreg_t *)gBgOffsetsHBlankPrimary;
+        for (int i = 0; i < MAX_HBLANK_LINES; i++) {
+            dst[i] = 0;
+        }
+        for (int i = 0; i < limit; i++) {
+            lua_rawgeti(L, 2, i + 1);
+            if (!lua_isnil(L, -1)) {
+                dst[i] = ReadWinRangeEntry(L, -1);
+            }
+            lua_pop(L, 1);
+        }
+        gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+        gHBlankCopyTarget = reg;
+        gHBlankCopySize = (u16)sizeof(winreg_t);
         return 0;
     }
 
@@ -1626,6 +1785,13 @@ static const luaL_Reg kStageFxFuncs[] = {
     { "set_parallax_mask", StageFx_SetParallaxMask },
     { "get_parallax_mask", StageFx_GetParallaxMask },
     { "set_disp_cnt_mask", StageFx_SetDispCntMask },
+    { "set_dispcnt_bits", StageFx_SetDispCntBits },
+    { "get_dispcnt", StageFx_GetDispCnt },
+    { "set_win", StageFx_SetWin },
+    { "clear_win", StageFx_ClearWin },
+    { "set_blend", StageFx_SetBlend },
+    { "get_blend", StageFx_GetBlend },
+    { "clear_blend", StageFx_ClearBlend },
     { "set_hblank", StageFx_SetHBlank },
     { "get_hblank_lines", StageFx_GetHBlankLines },
     { "clear_hblank", StageFx_ClearHBlank },
@@ -1838,6 +2004,13 @@ void ModStageFx_OnStageUnload(void)
     }
     FreeCowTiles();
     ClearDynamicWater();
+    if (sStageFxUsedWinBlend) {
+        gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
+        gDispCnt &= (u16)~(DISPCNT_WIN0_ON | DISPCNT_WIN1_ON);
+        memset(gWinRegs, 0, sizeof(gWinRegs));
+        memset(&gBldRegs, 0, sizeof(gBldRegs));
+        sStageFxUsedWinBlend = FALSE;
+    }
     sActiveStageFxIdx = -1;
     sActiveStageId[0] = '\0';
     sActiveStageLevel = -1;

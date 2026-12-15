@@ -2,7 +2,8 @@
 -- Ported from src/game/sa3/enemies/aotento.c (Step 4B-2a).
 
 local function detect_player(self)
-    local range = self.def.detect_range or 100
+    local q_range = (self.def.detect_range or 100) * 256
+    local qx_int = sa3.int.i(self.qx) * 256
     local players = sa3.players.list(true)
     for i = 1, #players do
         local p = players[i]
@@ -10,12 +11,12 @@ local function detect_player(self)
         if self.flip_x then
             local d1 = (dir - 1) & 0xFFFF
             local d2 = (dir - 769) & 0xFFFF
-            if (d1 <= 254 or d2 <= 254) and (p.x - self.x) < range then
+            if (d1 <= 254 or d2 <= 254) and (p.x_q - qx_int) < q_range then
                 return true
             end
         else
             local d = (dir - 257) & 0xFFFF
-            if d <= 510 and (self.x - p.x) < range then
+            if d <= 510 and (qx_int - p.x_q) < q_range then
                 return true
             end
         end
@@ -28,10 +29,10 @@ local function player_is_behind(self)
     if not p then
         return false
     end
-    if p.x > self.x and not self.flip_x then
+    if p.x_q > self.qx and not self.flip_x then
         return true
     end
-    if p.x < self.x and self.flip_x then
+    if p.x_q < self.qx and self.flip_x then
         return true
     end
     return false

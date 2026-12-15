@@ -464,15 +464,20 @@ static int L_BossSetMusic(lua_State *L)
 {
     const char *cue = luaL_checkstring(L, 2);
     int cueNum;
+    ModAudioCueInfo info;
     BossInt_CheckBossSelf(L, 1);
     ModLua_DenyInAudioScope(L, "boss:set_music");
     cueNum = ModAudio_FindCue(cue);
-    if (cueNum >= 0) {
-        ModAudioPlayOpts opts;
-        memset(&opts, 0, sizeof(opts));
-        opts.volume = 1.0f;
-        opts.loop = TRUE;
-        ModAudio_Play(cueNum, &opts);
+    if (cueNum >= 0 && ModAudio_GetCueInfo(cueNum, &info)) {
+        ModAudioSource prev = ModAudio_SetSource(MOD_AUDIO_SOURCE_LUA);
+        if (info.bus == MOD_AUDIO_BUS_JINGLE) {
+            u16 n = (u16)cueNum;
+            ModAudio_MusicStop(0.0f);
+            ModAudio_RouteOn(&n, 0, 0.0f, NULL);
+        } else {
+            ModAudio_MusicPlay(cueNum, FALSE, 0.0f);
+        }
+        ModAudio_SetSource(prev);
     }
     return 0;
 }
@@ -1183,6 +1188,16 @@ static int L_BossCheckExtraEggmanHit(lua_State *L)
     return 1;
 }
 
+static int L_BossRegisterHomingTarget(lua_State *L)
+{
+    BossInt_CheckBossSelf(L, 1);
+    ModLua_DenyInAudioScope(L, "boss:register_homing_target");
+    s32 qx = (s32)lround((double)luaL_checknumber(L, 2) * 256.0);
+    s32 qy = (s32)lround((double)luaL_checknumber(L, 3) * 256.0);
+    sub_8004D68(qx, qy);
+    return 0;
+}
+
 void BossInt_RegisterBossMetatable(lua_State *L)
 {
     static const luaL_Reg kBossMethods[] = {
@@ -1220,6 +1235,7 @@ void BossInt_RegisterBossMetatable(lua_State *L)
         { "clear_camera_freeze",      L_BossClearCameraFreeze },
         { "kill_nonaggression_players", L_BossKillNonaggressionPlayers },
         { "check_extra_eggman_hit",   L_BossCheckExtraEggmanHit },
+        { "register_homing_target",   L_BossRegisterHomingTarget },
         { "destroy",                  L_BossDestroy },
         { NULL, NULL },
     };

@@ -64,6 +64,8 @@ extern u8 gUnknown_080CE438[][2];
 extern u8 gUnknown_080CE4B2[][2];
 extern ColorRaw sub_80C4C0C(ColorRaw color);
 extern void Code13_ResultsFinish(void);
+extern void sub_8003D2C(void);
+extern void sub_8053128(s16 character1, s16 character2);
 
 /* ============================== sa3.HudSprite ============================== */
 
@@ -831,6 +833,28 @@ static int Stage_ResultsFinish(lua_State *L)
     ModLua_DenyInAudioScope(L, "sa3.stage.results_finish");
     if (strcmp(action, "set_unk85") == 0) {
         gStageData.unk85 = (u8)luaL_optinteger(L, 2, 1);
+        return 0;
+    }
+    if (strcmp(action, "boss_clear") == 0) {
+        Player *p = GET_SP_PLAYER_V0(0);
+        Player *p2 = GET_SP_PLAYER_V0(1);
+        s16 character1 = p->charFlags.character;
+        s16 character2 = p2->charFlags.character;
+
+        sub_8003D2C();
+        TasksDestroyAll();
+
+        PAUSE_BACKGROUNDS_QUEUE();
+        gBgSpritesCount = 0;
+        PAUSE_GRAPHICS_QUEUE();
+
+        if (gStageData.playerIndex > p->charFlags.partnerIndex) {
+            s16 characterTemp = character1;
+            character1 = character2;
+            character2 = characterTemp;
+        }
+
+        sub_8053128(character1, character2);
         return 0;
     }
     Code13_ResultsFinish();

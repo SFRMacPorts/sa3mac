@@ -4,8 +4,9 @@
 local function player_in_range(self)
     local range = self.def.detect_range or 100
     local players = sa3.players.list(true)
+    local ex = sa3.int.i(self.qx)
     for i = 1, #players do
-        if math.abs(players[i].x - self.x) < range then
+        if math.abs(sa3.int.i(players[i].x_q) - ex) < range then
             return true
         end
     end
@@ -24,6 +25,7 @@ return {
     cooldown_frames = 60,
 
     on_spawn = function(self, data)
+        self.auto_collide = false
         self.flip_x = false
         self.sprite_offset_y = 20
         self.mound_qx = self.qx
@@ -36,6 +38,17 @@ return {
     end,
 
     on_update = function(self)
+        local function check_mole_players()
+            local qy = self.qy
+            self.qy = qy + 20 * 256
+            self:check_players()
+            if self.alive and not self.defeated then
+                self.qy = qy
+                return false
+            end
+            return true
+        end
+
         if self.state == "burrow" then
             local mx, my, mfs = self:snap_to_floor_at(self.mound_qx, self.mound_qy, self.mound_fs)
             self.mound_qx, self.mound_qy, self.mound_fs = mx, my, mfs
@@ -43,6 +56,7 @@ return {
 
             self:update_sprite()
             self:sub_draw(1, self.mound_qx, self.mound_qy)
+            if check_mole_players() then return end
 
             if not self.stage_paused and player_in_range(self) then
                 if self.cooldown == 0 then
@@ -57,6 +71,7 @@ return {
         elseif self.state == "leap" then
             self:update_sprite()
             self:sub_draw(1, self.mound_qx, self.mound_qy)
+            if check_mole_players() then return end
 
             if not self.stage_paused then
                 if self.arc_phase < 128 then

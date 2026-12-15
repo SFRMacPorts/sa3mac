@@ -124,8 +124,6 @@ return {
             end
         end
 
-        if not self.launching then
-            update_sprite(self, wx, wy)
-        end
+        update_sprite(self, wx, wy)
     end,
 }

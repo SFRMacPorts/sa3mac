@@ -23,8 +23,8 @@ end
 local function draw_vine(self)
     local qx, qy = self.qx, self.qy
     local qsx, qsy = self.qspawn_x, self.qspawn_y
-    local dx = (qsx - qx) >> 6
-    local dy = (qsy - qy) >> 6
+    local dx = sa3.int.asr(qsx - qx, 6)
+    local dy = sa3.int.asr(qsy - qy, 6)
     for i = 0, 4 do
         local ix16 = i * 16
         self:sub_draw(1, qx + dx * ix16, qy + dy * ix16)

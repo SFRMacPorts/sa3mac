@@ -128,12 +128,13 @@ return {
                     p.speed_y_q = 0
                     if COL.player_crush_down(p) < 0 then
                         if COL.is_player_interactive(p) then
-                            p:set_state("shared.death")
+                            p:kill()
                         end
                     elseif is_death_crush_anim(p.anim_state) then
                         COL.player_terrain_snap(p)
                         p:set_anim("fall")
                         p:set_state("shared.airborne_keep_anim")
+                        p:run_state()
                     end
                 end
 
@@ -148,6 +149,8 @@ return {
         local sx = wx - sa3.camera.x
         local sy = wy - sa3.camera.y
         if not COL.is_pt_or_screen_active(self.spawn_ix, self.spawn_iy, sx, sy) then
+            if p0 ~= nil then spr:detach_player(p0) end
+            if p1 ~= nil then spr:detach_player(p1) end
             self:despawn(true)
             return
         end

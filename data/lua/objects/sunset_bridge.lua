@@ -122,6 +122,8 @@ return {
         end
 
         if not COL.is_pt_or_screen_active(wx, wy, wx - sa3.camera.x, wy - sa3.camera.y) then
+            if p0 ~= nil then spr:detach_player(p0) end
+            if p1 ~= nil then spr:detach_player(p1) end
             self:despawn(true)
             return
         end

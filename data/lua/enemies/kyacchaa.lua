@@ -3,12 +3,14 @@
 
 local function detect_target(self)
     local players = sa3.players.list(true)
+    local qw_x = sa3.int.i(self.qx) * 256
+    local qw_y = sa3.int.i(self.qy) * 256
     for i = 1, #players do
         local p = players[i]
-        local dx = math.abs(p.x - self.x)
-        local dy = p.y - self.y
-        if dx < 40 and dy >= 0 and dy < 80 then
-            return math.floor(p.x * 256), math.floor(p.y * 256)
+        local pxq, pyq = p.x_q, p.y_q
+        local dyq = pyq - qw_y
+        if dyq >= 0 and dyq < 80 * 256 and math.abs(pxq - qw_x) < 40 * 256 then
+            return pxq, pyq
         end
     end
     return nil, nil

@@ -140,6 +140,8 @@ return {
 
             local bits = resolve_player(self, p0, 0) | resolve_player(self, p1, 1)
             if not COL.is_world_pt_active(wx, wy) then
+                if p0 ~= nil then self.spr:detach_player(p0) end
+                if p1 ~= nil then self.spr:detach_player(p1) end
                 self:despawn(true)
                 return
             end

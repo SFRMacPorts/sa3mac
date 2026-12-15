@@ -154,13 +154,13 @@ return {
                             end
                         end
                         if COL.player_crush_up(p) < 0 and COL.is_player_interactive(p) then
-                            p:set_state("shared.death")
+                            p:kill()
                         end
                     elseif (res & 0x20000) ~= 0 then
                         p.y_q = p.y_q + 256 + I.s16(res << 8)
                         p.speed_y_q = 0
                         if COL.player_crush_down(p) < 0 and COL.is_player_interactive(p) then
-                            p:set_state("shared.death")
+                            p:kill()
                         end
                     elseif (res & 0x40000) ~= 0 then
                         p.x_q = p.x_q + I.s16(res & 0xFF00)
@@ -170,7 +170,7 @@ return {
                             p.move_state = p.move_state | MOVESTATE_40
                         end
                         if COL.player_crush_left(p) < 0 and COL.is_player_interactive(p) then
-                            p:set_state("shared.death")
+                            p:kill()
                         end
                     elseif (res & 0x80000) ~= 0 then
                         p.x_q = p.x_q + I.s16(res & 0xFF00)
@@ -180,7 +180,7 @@ return {
                             p.move_state = p.move_state | MOVESTATE_40
                         end
                         if COL.player_crush_right(p) < 0 and COL.is_player_interactive(p) then
-                            p:set_state("shared.death")
+                            p:kill()
                         end
                     end
                 end
@@ -190,6 +190,8 @@ return {
         local wx0 = I.i(q_x0)
         local wy0 = I.i(q_y0)
         if not COL.is_pt_or_screen_active(self.origin_x, self.origin_y, wx0 - sa3.camera.x, wy0 - sa3.camera.y) then
+            if p0 ~= nil then spr:detach_player(p0) end
+            if p1 ~= nil then spr:detach_player(p1) end
             self:despawn(true)
             return
         end

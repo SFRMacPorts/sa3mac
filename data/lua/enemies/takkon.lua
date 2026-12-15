@@ -4,9 +4,11 @@
 local function player_in_front(self)
     local range_x = self.def.detect_range_x or 100
     local players = sa3.players.list(true)
+    local ex = sa3.int.i(self.qx)
     for i = 1, #players do
         local p = players[i]
-        local dx = self.flip_x and (p.x - self.x) or (self.x - p.x)
+        local px = sa3.int.i(p.x_q)
+        local dx = self.flip_x and (px - ex) or (ex - px)
         if dx > 0 and dx < range_x then
             return true
         end
@@ -33,6 +35,7 @@ local function spawn_takkon_proj(self)
         end,
         on_update = function(proj)
             if proj.exploding then
+                proj:set_hitbox(1, -3, -4, 3, 4)
                 if proj.anim_ended then
                     proj:destroy()
                 end

@@ -15,7 +15,7 @@ local I = sa3.int
 local OBJ = sa3.objects
 
 local MOVESTATE_DEAD         = 0x00000100
-local MOVESTATE_IGNORE_INPUT = 0x00008000
+local MOVESTATE_IGNORE_INPUT = 0x08000000
 
 local ACT_HUB = 2
 local NUM_DEFEATABLE_ENEMIES = 8

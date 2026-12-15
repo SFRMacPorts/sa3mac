@@ -97,6 +97,8 @@ return {
         self.y = wy
 
         if not COL.is_world_pt_active(wx, wy) then
+            if p0 ~= nil then spr:detach_player(p0) end
+            if p1 ~= nil then spr:detach_player(p1) end
             self:despawn(true)
             return
         end

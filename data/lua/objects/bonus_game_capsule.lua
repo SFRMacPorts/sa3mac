@@ -14,12 +14,12 @@ local I = sa3.int
 local OBJ = sa3.objects
 local COL = sa3.collision
 
-local MOVESTATE_IN_AIR        = 0x00000002
-local MOVESTATE_COLLIDING_ENT = 0x00000008
+local MOVESTATE_IN_AIR        = 0x00000004
+local MOVESTATE_COLLIDING_ENT = 0x00000020
 local MOVESTATE_10            = 0x00000010
 local MOVESTATE_40            = 0x00000040
 local MOVESTATE_DEAD          = 0x00000100
-local MOVESTATE_IGNORE_INPUT  = 0x00008000
+local MOVESTATE_IGNORE_INPUT  = 0x08000000
 
 local DPAD_RIGHT = 0x0010
 local DPAD_LEFT  = 0x0020
@@ -422,7 +422,7 @@ local function collide_switches_for_player(self, p, hit_this_frame, allow_hit)
         local s = sw.spr
         local wx, wy = sw.wx, sw.wy
 
-        local touching = s:collide_player(p, 0, 0, wx, wy)
+        local touching = s:collide_player(p, 0, 1, wx, wy)
         local res = s:collide_solid(p, 0, wx, wy)
         local dx = I.s16(I.band(res, 0xFF00))
         local dy = I.s8(I.band(res, 0xFF)) * 256
@@ -453,7 +453,7 @@ local function collide_switches_for_player(self, p, hit_this_frame, allow_hit)
         end
 
         if not skip and touching and sw.state ~= 2 and not hit_this_frame[i + 1] and allow_hit then
-            local anim0 = p.anim or 0
+            local anim0 = p.anim_state or 0
             local special_a = (anim0 == 170 or anim0 == 256 or anim0 == 187 or anim0 == 229)
             local special_b = (anim0 == 255)
             local can_hit = false
@@ -532,7 +532,7 @@ end
 local function collide_all_players(self, allow_hit)
     local hit_this_frame = { false, false, false, false, false }
     for_each_sp_player(function(p, pid)
-        if COL.is_player_interactive(p) then
+        if COL.is_player_active(p) then
             collide_switches_for_player(self, p, hit_this_frame, allow_hit)
             collide_capsule_body(self, p, pid)
         end

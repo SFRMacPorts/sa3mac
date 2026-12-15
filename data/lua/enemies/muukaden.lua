@@ -122,8 +122,6 @@ return {
             self.rot_scale_double = true
             self.rot_scale_slot = 10
             self.rotation = (self.move_dir < 0) and 0x300 or 0x100
-            self.sprite_offset_x = 10
-            self.sprite_offset_y = 30
         else
             self.flip_x = (self.move_dir < 0)
         end
@@ -171,7 +169,7 @@ return {
                 end
             end
 
-            if self.seg_count < 5 then
+            if self.seg_count <= 5 then
                 local thresh = (self.seg_count == 0) and 5 or 10
                 self.seg_timer = self.seg_timer + 1
                 if self.seg_timer > thresh then

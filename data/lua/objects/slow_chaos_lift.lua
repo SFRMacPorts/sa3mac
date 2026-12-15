@@ -15,6 +15,16 @@ local function update_anim_or_destroy(self)
     local sx = wx - sa3.camera.x
     local sy = wy - sa3.camera.y
     if not COL.is_screen_pt_active_128(sx, sy) then
+        local p0 = sa3.players.get(sa3.stage.player_index)
+        local p1 = p0 and p0.partner or nil
+        if p0 ~= nil then
+            self.spr:detach_player(p0)
+            self.spr2:detach_player(p0)
+        end
+        if p1 ~= nil then
+            self.spr:detach_player(p1)
+            self.spr2:detach_player(p1)
+        end
         self:despawn(true)
         return
     end
@@ -86,7 +96,7 @@ local function update_dropping(self)
                 p.y_q = p.y_q + self.q_unk6a
 
                 if (p.move_state & MOVESTATE_200) == 0 and COL.player_crush_up(p) < 0 then
-                    p:set_state("shared.death")
+                    p:kill()
                 else
                     cond = true
                 end
@@ -148,7 +158,7 @@ local function update_tracking(self)
                 p.y_q = p.y_q + self.q_unk6a
 
                 if COL.player_crush_up(p) < 0 then
-                    p:set_state("shared.death")
+                    p:kill()
                 else
                     cond = true
                 end

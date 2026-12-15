@@ -49,6 +49,7 @@ extern void BossFinal_TriggerEnding(void);
 extern void BossExtra_TriggerEnding(void);
 extern void BossExtra_KillZeroRings(void);
 extern bool32 BossExtra_CheckEggmanShellHit(f32 coreX, f32 coreY, s16 x1, s16 y1, s16 x2, s16 y2);
+extern void sub_8004D68(s32 x, s32 y);
 
 #define BOSS_ID_MAX         256
 #define BOSS_PATH_MAX       256

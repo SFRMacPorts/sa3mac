@@ -420,6 +420,14 @@ function Sa3Companion:destroy() end
 ---@field unk_a0 integer `p->unkA0`.
 ---@field unk_a2 integer `p->unkA2`.
 ---@field unk_a4 integer `p->unkA4`.
+---@field unk_a8 integer `p->unkA8` (partner-assist / homing target X in Q24.8, or `-1`).
+---@field unk_ac integer `p->unkAC` (partner-assist / homing target Y in Q24.8, or `-1`).
+---@field unk148_a_unk0 integer Safe `p->unk148.ptr->a.unk0` (Nonaggression boss state; `0` otherwise).
+---@field unk148_a_unk2 integer Safe `p->unk148.ptr->a.unk2` (Nonaggression Sonic tag charge timer; `0` otherwise).
+---@field unk148_a_unk7 integer Safe `p->unk148.ptr->a.unk7` (Nonaggression 0-lives death flag; `0` otherwise).
+---@field unk148_a_unk8 integer Safe `p->unk148.ptr->a.unk8` (Nonaggression Sonic paralysis/action state; `0` otherwise).
+---@field unk148_a_unkc integer Safe `p->unk148.ptr->a.unkC` (Nonaggression cooldown; `0` otherwise).
+---@field unk148_b_unk8 integer Safe `p->unk148.ptr->b.unk8` (Nonaggression Eggman launched-shell flag; `0` otherwise).
 ---@field scratch8 Sa3Scratch8 8-byte move scratch buffer.
 ---@field move_u8_1 integer Move state scratch byte 1 (`unk148.arr_u8[0]`).
 ---@field move_u8_2 integer Move state scratch byte 2 (`unk148.arr_u8[1]`).

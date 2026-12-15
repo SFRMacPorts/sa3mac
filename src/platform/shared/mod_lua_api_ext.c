@@ -910,6 +910,8 @@ bool32 ModLuaApiExt_StageSet(lua_State *L, const char *k)
         gStageData.flagSpKey = lua_toboolean(L, 3) ? 1 : 0;
     } else if (strcmp(k, "checkpoint_time") == 0) {
         gStageData.unk24 = (u32)ClampArg(L, 3, 0, 0xFFFF);
+    } else if (strcmp(k, "state") == 0) {
+        gStageData.unk4 = (u8)ClampArg(L, 3, 0, 255);
     } else {
         if (ModLuaMoves_StageSet(L, k)) {
             return TRUE;

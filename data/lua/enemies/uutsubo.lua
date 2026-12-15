@@ -6,7 +6,7 @@ local function detect_target(self)
     local players = sa3.players.list(true)
     for i = 1, #players do
         local p = players[i]
-        local pqx, pqy = math.floor(p.x * 256), math.floor(p.y * 256)
+        local pqx, pqy = p.x_q, p.y_q
         if self.orient <= 1 then
             if math.abs(pqy - self.qy) <= 0x500 then
                 if ((not self.flip_x) and pqx <= self.qx) or (self.flip_x and pqx >= self.qx) then
@@ -75,11 +75,11 @@ local function wave_update(self)
             end
             local sw = self.seg_wave[i] - i * 2
             if not self.rot_scale then
-                self.body_qx[i] = self.body_qx[i] - (sa3.int.cos24_8(((sw * 8) & 0xFF) * 4) >> i)
-                self.body_qy[i] = self.body_qy[i] + (sa3.int.sin24_8(((sw * 4) & 0xFF) * 4) >> i)
+                self.body_qx[i] = self.body_qx[i] - sa3.int.asr(sa3.int.cos24_8(((sw * 8) & 0xFF) * 4), i)
+                self.body_qy[i] = self.body_qy[i] + sa3.int.asr(sa3.int.sin24_8(((sw * 4) & 0xFF) * 4), i)
             else
-                self.body_qx[i] = self.body_qx[i] + (sa3.int.sin24_8(((sw * 4) & 0xFF) * 4) >> i)
-                self.body_qy[i] = self.body_qy[i] - (sa3.int.cos24_8(((sw * 8) & 0xFF) * 4) >> i)
+                self.body_qx[i] = self.body_qx[i] + sa3.int.asr(sa3.int.sin24_8(((sw * 4) & 0xFF) * 4), i)
+                self.body_qy[i] = self.body_qy[i] - sa3.int.asr(sa3.int.cos24_8(((sw * 8) & 0xFF) * 4), i)
             end
         end
     end
@@ -144,8 +144,8 @@ return {
 
         elseif self.state == "lunge" then
             local step_i = self.lunge_steps[1] >> 6
-            self.qy = self.qspawn_y + ((self.target_qy - self.qspawn_y) >> 6) * step_i
-            self.qx = self.qspawn_x + ((self.target_qx - self.qspawn_x) >> 6) * step_i
+            self.qy = self.qspawn_y + sa3.int.asr(self.target_qy - self.qspawn_y, 6) * step_i
+            self.qx = self.qspawn_x + sa3.int.asr(self.target_qx - self.qspawn_x, 6) * step_i
             self.lunge_steps[1] = self.lunge_steps[1] + 0x80
 
             local done = ((self.lunge_steps[1] >> 6) >= 0x40)
@@ -159,8 +159,8 @@ return {
                 local d = (not self.rot_scale) and math.abs(px[i] - px[i + 1]) or math.abs(py[i] - py[i + 1])
                 if d >= gap then
                     local si = self.lunge_steps[i + 1] >> 6
-                    self.body_qy[i] = self.qspawn_y + ((self.target_qy - self.qspawn_y) >> 6) * si
-                    self.body_qx[i] = self.qspawn_x + ((self.target_qx - self.qspawn_x) >> 6) * si
+                    self.body_qy[i] = self.qspawn_y + sa3.int.asr(self.target_qy - self.qspawn_y, 6) * si
+                    self.body_qx[i] = self.qspawn_x + sa3.int.asr(self.target_qx - self.qspawn_x, 6) * si
                     self.lunge_steps[i + 1] = self.lunge_steps[i + 1] + 0x80
                 end
             end
@@ -189,8 +189,8 @@ return {
         elseif self.state == "retract" then
             local finished = 0
             local s0 = self.lunge_steps[1] >> 6
-            self.qy = self.qspawn_y + ((self.target_qy - self.qspawn_y) >> 6) * s0
-            self.qx = self.qspawn_x + ((self.target_qx - self.qspawn_x) >> 6) * s0
+            self.qy = self.qspawn_y + sa3.int.asr(self.target_qy - self.qspawn_y, 6) * s0
+            self.qx = self.qspawn_x + sa3.int.asr(self.target_qx - self.qspawn_x, 6) * s0
             self.lunge_steps[1] = (self.lunge_steps[1] - 64) & 0xFFFF
             if (self.lunge_steps[1] >> 6) > 0x3F then
                 self.lunge_steps[1] = 0
@@ -199,8 +199,8 @@ return {
 
             for i = 1, 4 do
                 local si = self.lunge_steps[i + 1] >> 6
-                self.body_qy[i] = self.qspawn_y + ((self.target_qy - self.qspawn_y) >> 6) * si
-                self.body_qx[i] = self.qspawn_x + ((self.target_qx - self.qspawn_x) >> 6) * si
+                self.body_qy[i] = self.qspawn_y + sa3.int.asr(self.target_qy - self.qspawn_y, 6) * si
+                self.body_qx[i] = self.qspawn_x + sa3.int.asr(self.target_qx - self.qspawn_x, 6) * si
                 self.lunge_steps[i + 1] = (self.lunge_steps[i + 1] - 64) & 0xFFFF
                 if (self.lunge_steps[i + 1] >> 6) > 0x3F then
                     self.lunge_steps[i + 1] = 0

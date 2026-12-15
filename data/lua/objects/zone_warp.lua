@@ -198,6 +198,7 @@ return {
                 p.ground_speed_q = 0
                 p.speed_x_q = 0
                 p.speed_y_q = 0
+                p:stop_sound("fly")
                 sa3.objects.play_se("se.spin_attack")
                 self.phase = "pull"
             end

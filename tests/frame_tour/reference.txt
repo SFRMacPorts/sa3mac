@@ -1,4 +1,4 @@
-# Frame tour reference: scripts/frame_tour.sh record ./sa3.sdl, 2026-12-15 12:20
+# Frame tour reference: scripts/frame_tour.sh record ./sa3.sdl, 2026-12-15 14:42
 # name  size  frame / bgvram / pltt (background colours) / oam / io hashes (FNV-1a 64)
 000_boot_f0002 240x160 frame=3083d2fc25380ee5 bgvram=096f35b34ec9f2cb pltt=e8ecca0d938b435a oam=0fbb22e1ddb8d83e io=3e4c3a7221381c06
 000_boot_f0060 240x160 frame=31e3675ba16be2a5 bgvram=096f35b34ec9f2cb pltt=e8ecca0d938b435a oam=0fbb22e1ddb8d83e io=119d929f80925c40
@@ -193,27 +193,27 @@
 065_stage_altar_emerald_f0040 426x240 frame=97e12587c3a7882d bgvram=ea6e6d3da4b5f76f pltt=080d4f3a416a5f74 oam=51ed35b4c4780602 io=d96ba0167171c9bc
 065_stage_altar_emerald_f0160 426x240 frame=a0fcb28c0a5bf073 bgvram=ea6e6d3da4b5f76f pltt=080d4f3a416a5f74 oam=45115054ff0e9c6d io=1d0e8eef7dbb536c
 065_stage_altar_emerald_f0299 426x240 frame=dda148e7b19b5672 bgvram=0fb3a5a88a7c2d34 pltt=080d4f3a416a5f74 oam=778cd58912450252 io=58a0c250c6e5d594
-066_stage_nonaggression_f0040 426x240 frame=c2d069c2565ed2c4 bgvram=202bebb817195e8e pltt=ab358e2ccf566c6e oam=31fdf05bef689caf io=6c1ef9e48d2150da
-066_stage_nonaggression_f0160 426x240 frame=92f683073c470115 bgvram=202bebb817195e8e pltt=fbc70484d8619e73 oam=5b0265f0edd5967d io=1dd41bb7ec50e92a
-066_stage_nonaggression_f0299 426x240 frame=ef066af855a36606 bgvram=202bebb817195e8e pltt=82e34d4bc5a03ca7 oam=468637a9d6e3ae48 io=c3c2f280b700a8a2
-067_special_z1_f0100 426x240 frame=90ba7da1c42c0465 bgvram=775acfb78955d3e2 pltt=97389708a5e7059f oam=11e06ab191013737 io=9d80835f31eea83c
-067_special_z1_f0200 426x240 frame=02c113e5c7dca3e5 bgvram=355af1fd514c0164 pltt=d6083719be3d811b oam=005d69142f89211f io=c5f39c0c5dbc8239
-067_special_z1_f0299 426x240 frame=6ad0ae9dc8f18a9d bgvram=355af1fd514c0164 pltt=d6083719be3d811b oam=160a5427a5f29170 io=5371659b0bbc693d
-068_special_z2_f0100 426x240 frame=90ba7da1c42c0465 bgvram=9e695d658a5f04c2 pltt=d6083719be3d811b oam=38f3fcfddcd12b17 io=7c8a57d1fd659359
-068_special_z2_f0200 426x240 frame=55cc2fc9c5427515 bgvram=355af1fd514c0164 pltt=8f3f53ea6385c840 oam=cfadcbb5ad6a92b7 io=c5f39c0c5dbc8239
-068_special_z2_f0299 426x240 frame=2d996f1a24c025d5 bgvram=355af1fd514c0164 pltt=8f3f53ea6385c840 oam=a612a34501a588bc io=5371659b0bbc693d
-069_special_z3_f0100 426x240 frame=90ba7da1c42c0465 bgvram=9e695d658a5f04c2 pltt=8f3f53ea6385c840 oam=70003261caf6dea6 io=7c8a57d1fd659359
-069_special_z3_f0200 426x240 frame=4fdc04a42fe8f675 bgvram=355af1fd514c0164 pltt=6b3e1a5097838a30 oam=e7ac98770b3c530b io=c5f39c0c5dbc8239
-069_special_z3_f0299 426x240 frame=ff0bef381af0c19d bgvram=355af1fd514c0164 pltt=6b3e1a5097838a30 oam=ff19059e916fcf73 io=5371659b0bbc693d
-070_special_z4_f0100 426x240 frame=90ba7da1c42c0465 bgvram=9e695d658a5f04c2 pltt=6b3e1a5097838a30 oam=e69a218ac0a9b18e io=7c8a57d1fd659359
-070_special_z4_f0200 426x240 frame=5703a40dbecd6ca5 bgvram=355af1fd514c0164 pltt=64cfd86789502e77 oam=f199120c9807e602 io=c5f39c0c5dbc8239
-070_special_z4_f0299 426x240 frame=7c7b12f9e21930e5 bgvram=355af1fd514c0164 pltt=64cfd86789502e77 oam=c826ca90c14abf25 io=5371659b0bbc693d
-071_special_z5_f0100 426x240 frame=90ba7da1c42c0465 bgvram=9e695d658a5f04c2 pltt=64cfd86789502e77 oam=1b4ca42dfa8f5f82 io=7c8a57d1fd659359
-071_special_z5_f0200 426x240 frame=1b69153780cf330d bgvram=355af1fd514c0164 pltt=b70fb97fcf08abf6 oam=757e6d6ffed4e197 io=c5f39c0c5dbc8239
-071_special_z5_f0299 426x240 frame=664a41dd1d8ffc75 bgvram=355af1fd514c0164 pltt=b70fb97fcf08abf6 oam=6ebcaacd2f40751c io=5371659b0bbc693d
-072_special_z6_f0100 426x240 frame=90ba7da1c42c0465 bgvram=9e695d658a5f04c2 pltt=b70fb97fcf08abf6 oam=86c67ae88bf6ea5d io=7c8a57d1fd659359
-072_special_z6_f0200 426x240 frame=9b59775cb9ab0c8d bgvram=355af1fd514c0164 pltt=80829521236a7b11 oam=c360ddcfc2b804ca io=c5f39c0c5dbc8239
-072_special_z6_f0299 426x240 frame=33da2dd631fe0f65 bgvram=355af1fd514c0164 pltt=80829521236a7b11 oam=327c77421361df5c io=5371659b0bbc693d
-073_special_z7_f0100 426x240 frame=90ba7da1c42c0465 bgvram=9e695d658a5f04c2 pltt=80829521236a7b11 oam=7ae5beca7628c7e7 io=7c8a57d1fd659359
-073_special_z7_f0200 426x240 frame=e0f6ffebc2d2a105 bgvram=355af1fd514c0164 pltt=57fe6e5c6dffe1bf oam=175c7b0ac059a547 io=c5f39c0c5dbc8239
-073_special_z7_f0299 426x240 frame=5ad30eb28d98b065 bgvram=355af1fd514c0164 pltt=57fe6e5c6dffe1bf oam=0aa2e41af3c4f8d8 io=5371659b0bbc693d
+066_stage_nonaggression_f0040 426x240 frame=6d38805d302ede09 bgvram=202bebb817195e8e pltt=ab358e2ccf566c6e oam=d5eb47e4920e5f82 io=4a0b21df0c31d915
+066_stage_nonaggression_f0160 426x240 frame=033dd1cff32f9117 bgvram=202bebb817195e8e pltt=fbc70484d8619e73 oam=e3b896805231afea io=b87f791c5d1c5ba5
+066_stage_nonaggression_f0299 426x240 frame=b06cc02c0b0709df bgvram=202bebb817195e8e pltt=82e34d4bc5a03ca7 oam=0eb174f2ddb91ea7 io=5a41270b01ee9ccd
+067_special_z1_f0100 426x240 frame=90ba7da1c42c0465 bgvram=775acfb78955d3e2 pltt=97389708a5e7059f oam=83174a3314cf9fbd io=9d80835f31eea83c
+067_special_z1_f0200 426x240 frame=02c113e5c7dca3e5 bgvram=355af1fd514c0164 pltt=d6083719be3d811b oam=2de3a9a05e6faa64 io=c5f39c0c5dbc8239
+067_special_z1_f0299 426x240 frame=6ad0ae9dc8f18a9d bgvram=355af1fd514c0164 pltt=d6083719be3d811b oam=d82df65e7db2c0ff io=5371659b0bbc693d
+068_special_z2_f0100 426x240 frame=90ba7da1c42c0465 bgvram=9e695d658a5f04c2 pltt=d6083719be3d811b oam=305bb6585f8bbbec io=7c8a57d1fd659359
+068_special_z2_f0200 426x240 frame=55cc2fc9c5427515 bgvram=355af1fd514c0164 pltt=8f3f53ea6385c840 oam=2fb2746707ed25fc io=c5f39c0c5dbc8239
+068_special_z2_f0299 426x240 frame=2d996f1a24c025d5 bgvram=355af1fd514c0164 pltt=8f3f53ea6385c840 oam=aebf1033316a15a3 io=5371659b0bbc693d
+069_special_z3_f0100 426x240 frame=90ba7da1c42c0465 bgvram=9e695d658a5f04c2 pltt=8f3f53ea6385c840 oam=87a135f13821525d io=7c8a57d1fd659359
+069_special_z3_f0200 426x240 frame=4fdc04a42fe8f675 bgvram=355af1fd514c0164 pltt=6b3e1a5097838a30 oam=1d5c821d71e0d0a8 io=c5f39c0c5dbc8239
+069_special_z3_f0299 426x240 frame=ff0bef381af0c19d bgvram=355af1fd514c0164 pltt=6b3e1a5097838a30 oam=776fa52332eac078 io=5371659b0bbc693d
+070_special_z4_f0100 426x240 frame=90ba7da1c42c0465 bgvram=9e695d658a5f04c2 pltt=6b3e1a5097838a30 oam=48cdcd9f41fda79d io=7c8a57d1fd659359
+070_special_z4_f0200 426x240 frame=5703a40dbecd6ca5 bgvram=355af1fd514c0164 pltt=64cfd86789502e77 oam=f20171e90c2e9031 io=c5f39c0c5dbc8239
+070_special_z4_f0299 426x240 frame=7c7b12f9e21930e5 bgvram=355af1fd514c0164 pltt=64cfd86789502e77 oam=cf01d651848dce42 io=5371659b0bbc693d
+071_special_z5_f0100 426x240 frame=90ba7da1c42c0465 bgvram=9e695d658a5f04c2 pltt=64cfd86789502e77 oam=848ec0aacfaedbd9 io=7c8a57d1fd659359
+071_special_z5_f0200 426x240 frame=1b69153780cf330d bgvram=355af1fd514c0164 pltt=b70fb97fcf08abf6 oam=24fa5abe4d48ec4e io=c5f39c0c5dbc8239
+071_special_z5_f0299 426x240 frame=664a41dd1d8ffc75 bgvram=355af1fd514c0164 pltt=b70fb97fcf08abf6 oam=1e3fcab207c72d69 io=5371659b0bbc693d
+072_special_z6_f0100 426x240 frame=90ba7da1c42c0465 bgvram=9e695d658a5f04c2 pltt=b70fb97fcf08abf6 oam=47a8e6205e7ef8c4 io=7c8a57d1fd659359
+072_special_z6_f0200 426x240 frame=9b59775cb9ab0c8d bgvram=355af1fd514c0164 pltt=80829521236a7b11 oam=ef81f0393ab3923f io=c5f39c0c5dbc8239
+072_special_z6_f0299 426x240 frame=33da2dd631fe0f65 bgvram=355af1fd514c0164 pltt=80829521236a7b11 oam=4bebe8f78ebc7a39 io=5371659b0bbc693d
+073_special_z7_f0100 426x240 frame=90ba7da1c42c0465 bgvram=9e695d658a5f04c2 pltt=80829521236a7b11 oam=65d3e18e7a6f993e io=7c8a57d1fd659359
+073_special_z7_f0200 426x240 frame=e0f6ffebc2d2a105 bgvram=355af1fd514c0164 pltt=57fe6e5c6dffe1bf oam=d084ad7c6e6a2416 io=c5f39c0c5dbc8239
+073_special_z7_f0299 426x240 frame=5ad30eb28d98b065 bgvram=355af1fd514c0164 pltt=57fe6e5c6dffe1bf oam=bbe7ee6c9b4d9c55 io=5371659b0bbc693d

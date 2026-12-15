@@ -197,7 +197,7 @@ return {
                     p.y_q = p.y_q + I.s16(res << 8)
                     if self.q_y ~= self.q_target_y and self.q_y > self.q_target_y
                         and COL.player_crush_up(p) < 0 and COL.is_player_interactive(p) then
-                        p:set_state("shared.death")
+                        p:kill()
                     end
                 elseif (res & 0x20000) ~= 0 then
                     p.y_q = p.y_q + I.s16(res << 8)
@@ -230,6 +230,8 @@ return {
         local sx = wx - sa3.camera.x
         local sy = wy - sa3.camera.y
         if not COL.is_screen_pt_active_128(I.s16(sx), I.s16(sy)) then
+            if p0 ~= nil then spr:detach_player(p0) end
+            if p1 ~= nil then spr:detach_player(p1) end
             self:despawn(true)
             return
         end

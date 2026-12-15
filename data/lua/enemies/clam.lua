@@ -3,10 +3,12 @@
 
 local function player_in_range(self)
     local range = self.def.detect_range or 120
+    local wx = sa3.int.i(self.qx)
     local players = sa3.players.list(true)
     for i = 1, #players do
         local p = players[i]
-        local dx = self.flip_x and (p.x - self.x) or (self.x - p.x)
+        local px = sa3.int.i(p.x_q)
+        local dx = self.flip_x and (px - wx) or (wx - px)
         if dx > 0 and dx < range then
             return true
         end
@@ -23,8 +25,8 @@ local function spawn_clam_projectile(self)
         angle = self.on_ceiling and 0xE0 or 0xA0
     end
     local idx = (angle & 0xFF) * 4
-    local s_val = sa3.int.sin24_8(idx) >> 6
-    local c_val = sa3.int.cos24_8(idx) >> 6
+    local s_val = sa3.int.sin24_8(idx)
+    local c_val = sa3.int.cos24_8(idx)
     local target_qx = s_val * 12
     local target_qy = c_val * 12
     if angle == 0x60 or angle == 0x120 then
@@ -33,8 +35,8 @@ local function spawn_clam_projectile(self)
 
     local off_x = facing_right and 10 or -10
     local off_y = self.on_ceiling and 20 or -20
-    local step_qx = (target_qx >> 6) * 8
-    local step_qy = (target_qy >> 6) * 8
+    local step_qx = sa3.int.asr(target_qx, 6) * 8
+    local step_qy = sa3.int.asr(target_qy, 6) * 8
 
     sa3.projectiles.spawn({
         anim = self.def.projectile_anim or "clamp_proj",
@@ -49,10 +51,12 @@ local function spawn_clam_projectile(self)
         destroy_offscreen = true,
         pause_on_stage_pause = true,
         on_update = function(proj)
-            proj.total_dx = (proj.total_dx or 0) + step_qx
-            proj.total_dy = (proj.total_dy or 0) + step_qy
-            if math.abs(proj.total_dx) >= 140 * 256 and math.abs(proj.total_dy) >= 140 * 256 then
-                proj:destroy()
+            if not proj.stage_paused then
+                proj.total_dx = (proj.total_dx or 0) + step_qx
+                proj.total_dy = (proj.total_dy or 0) + step_qy
+                if math.abs(proj.total_dx) >= 140 * 256 and math.abs(proj.total_dy) >= 140 * 256 then
+                    proj:destroy()
+                end
             end
         end,
     })

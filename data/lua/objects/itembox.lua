@@ -223,6 +223,13 @@ local function check_player_break(self, wx, wy)
         end
     end
 
+    local comp = sa3.stage and sa3.stage.companion
+    if comp and comp.valid and spr:collide_cheese() then
+        self.break_kind = 2
+        self.recipient = comp.owner
+        return true
+    end
+
     return false
 end
 

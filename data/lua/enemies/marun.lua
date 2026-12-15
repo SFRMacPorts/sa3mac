@@ -3,10 +3,14 @@
 
 local function player_in_range(self)
     local players = sa3.players.list(true)
+    local ex = sa3.int.i(self.qx)
+    local ey = sa3.int.i(self.qy)
     for i = 1, #players do
         local p = players[i]
-        local dx = self.flip_x and (p.x - self.x) or (self.x - p.x)
-        if dx > 0 and dx < 120 and p.y < (self.y + 120) and p.y > (self.y - 16) then
+        local px = sa3.int.i(p.x_q)
+        local py = sa3.int.i(p.y_q)
+        local dx = self.flip_x and (px - ex) or (ex - px)
+        if dx > 0 and dx < 80 and py < (ey + 80) and py > (ey - 16) then
             return true
         end
     end
@@ -75,7 +79,9 @@ return {
                     self:set_hitbox(0, 0, 0, 0, 0)
                     self:set_hitbox(1, 0, 0, 0, 0)
                     self.curled = true
+                    self.visible = false
                     self:update_sprite()
+                    self.visible = true
                     self.state = "curl"
                     return
                 end
@@ -98,7 +104,9 @@ return {
                 self.qx = self.qx - 16 * 256
                 self:set_hitbox(0, 0, 0, 0, 0)
                 self:set_hitbox(1, 0, 0, 0, 0)
+                self.visible = false
                 self:update_sprite()
+                self.visible = true
                 self.state = "roll"
             elseif check_marun_collision(self) then
                 return
@@ -163,7 +171,9 @@ return {
                     else
                         self.qx = self.qx + 13 * 256
                     end
+                    self.visible = false
                     self:update_sprite()
+                    self.visible = true
                     self.roll_timer = 0
                     self.roll_qspeed = 512
                     self.fall_qy = 0
@@ -188,7 +198,9 @@ return {
                 self:set_anim("marrun", 0, true)
                 self:set_hitbox(0, 0, 0, 0, 0)
                 self:set_hitbox(1, 0, 0, 0, 0)
+                self.visible = false
                 self:update_sprite()
+                self.visible = true
                 self.rotation = 0
                 self.roll_timer = 0
                 self.roll_qspeed = 512

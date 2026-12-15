@@ -154,7 +154,7 @@
 ---@class Sa3Stage
 ---@field hud_state fun(): table Return live HUD snapshot (`rings`, `lives`, `timer`, `chao_count`, `special_keys`, `emerald_collected`, `mp_players`, etc.).
 ---@field results_state fun(p1_char?: integer, p2_char?: integer): table Return live Stage Clear Results snapshot.
----@field results_finish fun(action?: "act_clear"|"set_unk85", val?: integer) Signal the C host that the Lua Results screen has completed, or pass `("set_unk85", val)` to update `gStageData.unk85`.
+---@field results_finish fun(action?: "act_clear"|"boss_clear"|"set_unk85", val?: integer) Signal the C host that the Lua Results screen has completed, start the post-boss clear banner (`"boss_clear"` -> `sub_8053128`), or pass `("set_unk85", val)` to update `gStageData.unk85`.
 
 -- ============================================================================
 -- Stages & Stage Effects (Step 4A-1 / 4A-2)
@@ -237,7 +237,14 @@
 ---@field set_parallax_mask fun(mask: integer)
 ---@field get_parallax_mask fun(): integer
 ---@field set_disp_cnt_mask fun(bits: integer, replace?: boolean)
----@field set_hblank fun(target: "bg0_x"|"bg0_y"|"bg1_x"|"bg1_y"|"bg2_x"|"bg2_y"|"bg3_x"|"bg3_y", values: integer[])
+---@field set_dispcnt_bits fun(set_mask?: integer, clear_mask?: integer) Set and/or clear raw `gDispCnt` bits (e.g. `WIN0_ON`/`BG0_ON`).
+---@field get_dispcnt fun(): integer Return current `gDispCnt` bitmask.
+---@field set_win fun(win_idx: 0|1, x0: number, x1: number, y0: number, y1: number, winin?: integer, winout?: integer) Configure hardware window 0 or 1 bounds (`0..65535`) and optional `WININ`/`WINOUT` masks.
+---@field clear_win fun(clear_dispcnt?: boolean|integer) Clear hardware window registers and optionally clear `DISPCNT` window/mask bits (defaults to `WIN0_ON | WIN1_ON`).
+---@field set_blend fun(bldcnt: integer, bldalpha?: integer, bldy?: integer) Configure hardware blend registers (`gBldRegs`).
+---@field get_blend fun(): integer, integer, integer Return `(bldCnt, bldAlpha, bldY)`.
+---@field clear_blend fun() Zero all hardware blend registers (`gBldRegs`).
+---@field set_hblank fun(target: "bg0_x"|"bg0_y"|"bg1_x"|"bg1_y"|"bg2_x"|"bg2_y"|"bg3_x"|"bg3_y"|"win0_h"|"win1_h", values: (integer|{ [1]: number, [2]: number })[]) Arm HBlank copy (`"win0_h"`/`"win1_h"` accept `{left, right}` pairs or `WIN_RANGE` integers, clearing unused rows to `0`).
 ---@field get_hblank_lines fun(bg: integer|"bg0"|"bg1"|"fg"|"bg"|"hi"|"lo"|"stage_fg"|"stage_bg"): integer
 ---@field clear_hblank fun()
 ---@field set_bg_color fun(idx: integer, color: integer|string)
@@ -1174,6 +1181,11 @@ function Sa3BossInstance:kill_nonaggression_players() end
 ---@param part_name? string
 ---@return boolean hit
 function Sa3BossInstance:check_extra_eggman_hit(part_name) end
+
+--- Register world coordinates `(wx, wy)` (in pixels, fractional allowed) as an active homing/partner/Cheese target (`sub_8004D68`).
+---@param wx number
+---@param wy number
+function Sa3BossInstance:register_homing_target(wx, wy) end
 
 --- Destroy this boss instance and free all parts, projectiles, and rings.
 function Sa3BossInstance:destroy() end

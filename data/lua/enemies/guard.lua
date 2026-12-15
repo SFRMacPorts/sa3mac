@@ -5,7 +5,7 @@ local function spawn_guard_bomb(self)
     local dir = self.flip_x and 1 or -1
     local dx = (dir > 0) and ((dir + 4) << 7) or ((dir - 4) << 7)
     dx = dx + dir
-    local qvx = dx >> 1
+    local qvx = sa3.int.asr(dx, 1)
 
     sa3.projectiles.spawn({
         anim = self.def.projectile_anim or "guard_proj",
@@ -21,7 +21,14 @@ local function spawn_guard_bomb(self)
         destroy_offscreen = false,
         pause_on_stage_pause = true,
         on_hit = function(proj, p)
-            proj.hit_player = true
+            if not proj.exploding then
+                proj:set_anim("condor_proj_explosion", 0, false)
+                proj.priority = 0
+                proj.qvx = 0
+                proj.qvy = 0
+                proj.qgravity = 0
+                proj.exploding = true
+            end
             return false
         end,
         on_update = function(proj)
@@ -32,7 +39,7 @@ local function spawn_guard_bomb(self)
                 return
             end
             local res = proj:probe_floor(0, 0, 1)
-            if proj.hit_player or res < 0 then
+            if res < 0 then
                 proj:set_anim("condor_proj_explosion", 0, false)
                 proj.priority = 0
                 proj.qvx = 0

@@ -121,6 +121,14 @@ void ModLuaApi_PushPlayer(lua_State *L, void *player)
     luaL_setmetatable(L, MT_PLAYER);
 }
 
+static int Player_Eq(lua_State *L)
+{
+    PlayerProxy *a = (PlayerProxy *)luaL_testudata(L, 1, MT_PLAYER);
+    PlayerProxy *b = (PlayerProxy *)luaL_testudata(L, 2, MT_PLAYER);
+    lua_pushboolean(L, (a != NULL && b != NULL && a->index == b->index) ? 1 : 0);
+    return 1;
+}
+
 static int Player_Bounce(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:bounce");
@@ -723,6 +731,14 @@ static HudProxy *CheckHud(lua_State *L, int idx)
 }
 
 void ModLuaApi_CheckHudScope(lua_State *L, int idx) { (void)CheckHud(L, idx); }
+
+static int Hud_Eq(lua_State *L)
+{
+    HudProxy *a = (HudProxy *)luaL_testudata(L, 1, MT_HUD);
+    HudProxy *b = (HudProxy *)luaL_testudata(L, 2, MT_HUD);
+    lua_pushboolean(L, (a != NULL && b != NULL && a->fb == b->fb && a->generation == b->generation) ? 1 : 0);
+    return 1;
+}
 
 static int Hud_Rgb(lua_State *L)
 {
@@ -1607,7 +1623,7 @@ static int Assets_Get(lua_State *L)
 
 /* ============================== Install ============================== */
 
-static void NewProxyType(lua_State *L, const char *name, lua_CFunction index, lua_CFunction newindex)
+static void NewProxyType(lua_State *L, const char *name, lua_CFunction index, lua_CFunction newindex, lua_CFunction eq)
 {
     luaL_newmetatable(L, name);
     lua_pushcfunction(L, index);
@@ -1615,6 +1631,10 @@ static void NewProxyType(lua_State *L, const char *name, lua_CFunction index, lu
     if (newindex != NULL) {
         lua_pushcfunction(L, newindex);
         lua_setfield(L, -2, "__newindex");
+    }
+    if (eq != NULL) {
+        lua_pushcfunction(L, eq);
+        lua_setfield(L, -2, "__eq");
     }
     lua_pushboolean(L, 0);
     lua_setfield(L, -2, "__metatable");
@@ -1787,10 +1807,10 @@ static int Collectibles_Has(lua_State *L)
 void ModLuaApi_Install(lua_State *L)
 {
     /* stack top: the plain `sa3` table */
-    NewProxyType(L, MT_PLAYER, Player_Index, Player_NewIndex);
-    NewProxyType(L, MT_STAGE, Stage_Index, Stage_NewIndex);
-    NewProxyType(L, MT_CAMERA, Camera_Index, Camera_NewIndex);
-    NewProxyType(L, MT_HUD, Hud_Index, NULL);
+    NewProxyType(L, MT_PLAYER, Player_Index, Player_NewIndex, Player_Eq);
+    NewProxyType(L, MT_STAGE, Stage_Index, Stage_NewIndex, NULL);
+    NewProxyType(L, MT_CAMERA, Camera_Index, Camera_NewIndex, NULL);
+    NewProxyType(L, MT_HUD, Hud_Index, NULL, Hud_Eq);
 
     lua_pushcfunction(L, Sa3_Player);
     lua_setfield(L, -2, "player");

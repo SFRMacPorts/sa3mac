@@ -6,7 +6,7 @@ local function detect_target(self)
     local players = sa3.players.list(true)
     for i = 1, #players do
         local p = players[i]
-        local pqx, pqy = math.floor(p.x * 256), math.floor(p.y * 256)
+        local pqx, pqy = p.x_q, p.y_q
         if math.abs(pqy - self.qy) <= 512 then -- Q(2)
             if self.flip_x then
                 if pqx <= self.qx then
@@ -85,12 +85,18 @@ return {
             if not self.stage_paused then
                 local done = 0
                 local qsy = math.floor((self.def.swoop_speed_y or 4.0) * 256 + 0.5)
-                if self.qy < self.target_qy then
-                    self.qy = math.min(self.qy + qsy, self.target_qy)
-                    if self.qy == self.target_qy then done = done + 1 end
+                if self.qspawn_y < self.target_qy then
+                    self.qy = self.qy + qsy
+                    if self.qy > self.target_qy then
+                        self.qy = self.target_qy
+                        done = done + 1
+                    end
                 else
-                    self.qy = math.max(self.qy - qsy, self.target_qy)
-                    if self.qy == self.target_qy then done = done + 1 end
+                    self.qy = self.qy - qsy
+                    if self.qy < self.target_qy then
+                        self.qy = self.target_qy
+                        done = done + 1
+                    end
                 end
 
                 local qsx = math.floor((self.def.swoop_speed_x or 4.0) * 256 + 0.5)

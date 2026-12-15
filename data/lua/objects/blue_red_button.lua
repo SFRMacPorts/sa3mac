@@ -176,6 +176,9 @@ return {
         end
 
         if not COL.is_world_pt_active(wx, wy) then
+            local p1 = p and p.partner or nil
+            if p ~= nil then spr:detach_player(p) end
+            if p1 ~= nil then spr:detach_player(p1) end
             self:despawn(true)
             return
         end

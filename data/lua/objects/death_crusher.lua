@@ -208,9 +208,9 @@ return {
         end
 
         spr:update()
-        spr.flip_h = false
-        spr:display(cur_ix, cur_iy)
         spr.flip_h = true
+        spr:display(cur_ix, cur_iy)
+        spr.flip_h = false
         spr:display(cur_ix, cur_iy)
     end,
 }

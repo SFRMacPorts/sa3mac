@@ -15,9 +15,10 @@ local function detect_target(self)
             in_cone = ((dir - 257) & 0xFFFF) <= 254
         end
         if in_cone then
-            local wx, wy = self.x, self.y
-            if math.abs(wx - p.x) < range_x and math.abs((wy + 26) - p.y) < range_y and wy < (p.y - 26) then
-                return math.floor(p.x * 256), math.floor(p.y * 256) - 26 * 256
+            local wx, wy = sa3.int.i(self.qx), sa3.int.i(self.qy)
+            local px, py = sa3.int.i(p.x_q), sa3.int.i(p.y_q)
+            if math.abs(wx - px) < range_x and math.abs((wy + 26) - py) < range_y and wy < (py - 26) then
+                return p.x_q, p.y_q - 26 * 256
             end
         end
     end
@@ -37,7 +38,13 @@ local function spawn_condor_bomb(self)
         destroy_on_hit = false,
         destroy_offscreen = false,
         on_hit = function(proj, p)
-            proj.hit_player = true
+            if not proj.exploding then
+                proj:set_anim("condor_proj_explosion", 0, false)
+                proj.priority = 0
+                proj.qvx = 0
+                proj.qvy = 0
+                proj.exploding = true
+            end
             return false
         end,
         on_update = function(proj)
@@ -48,7 +55,7 @@ local function spawn_condor_bomb(self)
                 return
             end
             local res = proj:probe_floor(0, 0, 1)
-            if proj.hit_player or res < 0 then
+            if res < 0 then
                 proj:set_anim("condor_proj_explosion", 0, false)
                 proj.priority = 0
                 proj.qvx = 0
@@ -132,8 +139,8 @@ return {
             self:update_sprite()
             if not self.stage_paused then
                 local step_i = (self.swoop_step >> 6)
-                self.qy = self.origin_qy + ((self.target_qy - self.origin_qy) >> 6) * step_i
-                self.qx = self.origin_qx + ((self.target_qx - self.origin_qx) >> 6) * step_i
+                self.qy = self.origin_qy + sa3.int.asr(self.target_qy - self.origin_qy, 6) * step_i
+                self.qx = self.origin_qx + sa3.int.asr(self.target_qx - self.origin_qx, 6) * step_i
                 self.swoop_step = self.swoop_step + 0x80
                 if (self.swoop_step >> 6) >= 64 then
                     self:set_anim("condor", 3, false)
@@ -165,8 +172,8 @@ return {
         elseif self.state == "climb" then
             if not self.stage_paused then
                 local step_i = (self.swoop_step >> 6)
-                self.qy = self.origin_qy + ((self.target_qy - self.origin_qy) >> 6) * step_i
-                self.qx = self.origin_qx + ((self.target_qx - self.origin_qx) >> 6) * step_i
+                self.qy = self.origin_qy + sa3.int.asr(self.target_qy - self.origin_qy, 6) * step_i
+                self.qx = self.origin_qx + sa3.int.asr(self.target_qx - self.origin_qx, 6) * step_i
                 self.swoop_step = (self.swoop_step - 0x80) & 0xFFFF
                 if (self.swoop_step >> 6) >= 64 then
                     self.swoop_step = 0

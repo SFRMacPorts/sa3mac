@@ -119,6 +119,7 @@ RING_FIX_PLAN.md
 SOUND_THREAD_PLAN.md
 /plan/
 /plan_inbox/
+planning-sample-mod/
 
 # Local mod runtime state, generated test fixtures, saves, logs & archives
 /saves/

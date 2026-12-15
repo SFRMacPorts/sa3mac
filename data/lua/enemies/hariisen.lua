@@ -9,7 +9,7 @@ local function detect_player(self)
     local players = sa3.players.list(true)
     for i = 1, #players do
         local p = players[i]
-        if math.abs(p.y - self.y) <= 120 and math.abs(p.x - self.x) <= 120 then
+        if math.abs(p.y_q - self.qy) <= 120 * 256 and math.abs(p.x_q - self.qx) <= 120 * 256 then
             return true
         end
     end
@@ -29,8 +29,8 @@ local function update_attached_spikes(self, charging)
             ty = ty + 0x100
         end
         local d = self.spike_a[i] >> 6
-        self.ax[i] = (tx >> 6) * d
-        self.ay[i] = (ty >> 6) * d
+        self.ax[i] = sa3.int.asr(tx, 6) * d
+        self.ay[i] = sa3.int.asr(ty, 6) * d
         if d < max_a then
             self.spike_a[i] = self.spike_a[i] + step_a
         else
@@ -53,8 +53,8 @@ local function update_attached_spikes(self, charging)
             ty = ty + 0x200
         end
         local d = self.spike_b[i] >> 6
-        self.bx[i] = (tx >> 6) * d
-        self.by[i] = (ty >> 6) * d
+        self.bx[i] = sa3.int.asr(tx, 6) * d
+        self.by[i] = sa3.int.asr(ty, 6) * d
         if d < max_b then
             self.spike_b[i] = self.spike_b[i] + step_b
         else
@@ -111,10 +111,10 @@ local function spawn_detached_spikes(self)
             destroy_offscreen = true,
             on_update = function(proj)
                 local d = dist >> 6
-                proj.qx = base_qx + (tx >> 6) * d
-                proj.qy = base_qy + (ty >> 6) * d
+                proj.qx = base_qx + sa3.int.asr(tx, 6) * d
+                proj.qy = base_qy + sa3.int.asr(ty, 6) * d
                 dist = dist + (3 << 8)
-                if math.abs(proj.qx - base_qx) >= 200 * 256 or math.abs(proj.qy - base_qy) >= 200 * 256 then
+                if math.abs(proj.qy - base_qy) >= 200 * 256 then
                     proj:destroy()
                 end
             end,
@@ -146,8 +146,8 @@ local function spawn_detached_spikes(self)
             destroy_offscreen = true,
             on_update = function(proj)
                 local d = dist >> 6
-                proj.qx = base_qx + (tx >> 6) * d
-                proj.qy = base_qy + (ty >> 6) * d
+                proj.qx = base_qx + sa3.int.asr(tx, 6) * d
+                proj.qy = base_qy + sa3.int.asr(ty, 6) * d
                 dist = dist + (3 << 8)
                 if math.abs(proj.qx - base_qx) >= 140 * 256 and math.abs(proj.qy - base_qy) >= 140 * 256 then
                     proj:destroy()

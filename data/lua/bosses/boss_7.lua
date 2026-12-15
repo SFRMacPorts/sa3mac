@@ -14,9 +14,19 @@ local escape = require("bosses/eggman_escape")
 local MS_GRAVITY_SWITCHED = 0x00010000
 local MS_IGNORE_INPUT = 0x08000000
 local MS_DEAD = 0x00000100
+local MS_1000000 = 0x01000000
+local MS_4000 = 0x00004000
 local ARENA_HALF_W = 200 -- [832..1232] around spawn (1032, 585)
 local CHAIN_COUNT = 21 -- indices 0..20 spanning origin_x - 160 .. origin_x + 160 (step 16)
-local HURT_FLASH_FRAMES = 58 -- 0x3A in boss_7.c:711-712
+local HURT_FLASH_FRAMES = 58 -- 0x3A in boss_7.c:709-710
+local TWO_PI = math.pi * 2.0
+
+-- Exact gUnknown_080D5998[0..20] downward/upward spring impulses from baserom_sa3.gba @ 0x0D5998
+local CHAIN_IMPULSE_TABLE = {
+    [0] = 0,
+    768, 1024, 1280, 1536, 1536, 1536, 1536, 1536, 1536, 1536,
+    1536, 1536, 1536, 1536, 1536, 1536, 1280, 1024, 768, 0,
+}
 
 -- Corner gravity tube offsets relative to (1032, 585) matching gUnknown_080D59EC:
 -- (852, 553), (852, 615), (1211, 553), (1211, 615)
@@ -133,102 +143,285 @@ local function apply_hit_flash(self, step_flash)
     end
 end
 
--- Map world X to sphere-chain link index [0..20] (boss_7.c:1167-1178,1837-1848)
+-- Map world X to sphere-chain link index [0..20] (boss_7.c:1165-1178,1816-1828)
 local function world_x_to_chain_idx(self, wx)
-    local base_x = self.origin_x - 168 -- 1032 - 168 = 864 (0x360)
-    local idx = math.floor((wx - base_x) / 16)
+    local base_x = math.floor(self.origin_x) - 168 -- 1032 - 168 = 864 (0x360)
+    local I = sa3 and sa3.int
+    local idx
+    if I and I.div then
+        idx = I.div(math.floor(wx) - base_x, 16)
+    else
+        idx = math.floor((wx - base_x) / 16)
+    end
     if idx < 0 then idx = 0 elseif idx > CHAIN_COUNT - 1 then idx = CHAIN_COUNT - 1 end
     return idx
 end
 
+-- Exact sub_8077174 (boss_7.c:1745-1802)
 local function is_chain_settled(self)
+    local zero_y = 0
+    local zero_vy = 0
     for i = 0, CHAIN_COUNT - 1 do
-        if math.abs(self.chain_y[i]) > 0.25 or math.abs(self.chain_vy[i]) > 0.05 then
-            return false
+        if self.chain_y_q[i] == 0 then
+            zero_y = zero_y + 1
+        end
+        if self.chain_vy_q[i] == 0 then
+            zero_vy = zero_vy + 1
         end
     end
-    return true
+    if zero_y == CHAIN_COUNT then
+        self.chain_pivot_b7 = 0
+        return true
+    end
+    if zero_vy == CHAIN_COUNT then
+        local max_abs = 0
+        local max_idx = 0
+        for i = 0, CHAIN_COUNT - 1 do
+            local ay = math.abs(self.chain_y_q[i])
+            if ay > max_abs then
+                max_abs = ay
+                max_idx = i
+            end
+        end
+        if self.chain_y_q[max_idx] < 0 then
+            self.chain_vy_q[max_idx] = 0x20
+        else
+            self.chain_vy_q[max_idx] = -0x20
+        end
+    end
+    return false
 end
 
--- Trigger cosine-interpolated spring shockwave on the 21-link sphere floor (sub_8077238)
-local function trigger_chain_wave(self, dir_down, wx, impulse, bounces)
+-- Trigger cosine-interpolated spring shockwave on the 21-link sphere floor (sub_8077238, boss_7.c:1804-1845)
+local function trigger_chain_wave(self, dir_down, wx, impulse_q, bounces)
     local idx = world_x_to_chain_idx(self, wx)
-    if idx < 1 then idx = 1 elseif idx > CHAIN_COUNT - 2 then idx = CHAIN_COUNT - 2 end
-
     for i = 0, CHAIN_COUNT - 1 do
-        self.chain_vy[i] = 0.0
+        if i ~= idx then
+            self.chain_vy_q[i] = 0
+        end
     end
-    self.chain_pivot = idx
     self.chain_bounces = bounces or 3
+    self.chain_pivot_b7 = idx
     if dir_down then
-        self.chain_vy[idx] = impulse
-        self.chain_acc = -0.5 -- -0x80 / 256
+        self.chain_vy_q[idx] = impulse_q + 1
+        self.chain_acc_q = -0x80
     else
-        self.chain_vy[idx] = -impulse
-        self.chain_acc = 0.5 -- +0x80 / 256
+        self.chain_vy_q[idx] = -impulse_q + 1
+        self.chain_acc_q = 0x80
     end
 end
 
--- Step the 21-link sphere-chain spring physics & sync sprites (sub_8076DD4 / Task_100_8076B58)
+-- Step the 21-link sphere-chain spring physics & player interaction (sub_8076DD4 / sub_80772F0 / Task_100_8076B58)
 local function tick_chain_floor(self, players)
     if self.chain_broken then
         return
     end
+    local I = sa3 and sa3.int
 
-    local sp0 = self.chain_pivot
-    if sp0 and sp0 >= 1 and sp0 <= CHAIN_COUNT - 2 and math.abs(self.chain_vy[sp0]) > 0.001 then
-        local prev_y = self.chain_y[sp0]
-        self.chain_vy[sp0] = self.chain_vy[sp0] + self.chain_acc
-        self.chain_y[sp0] = self.chain_y[sp0] + self.chain_vy[sp0]
-
-        local crossed = (prev_y < 0 and self.chain_y[sp0] >= 0) or (prev_y > 0 and self.chain_y[sp0] <= 0)
-        if crossed then
-            if self.chain_bounces > 0 then
-                self.chain_vy[sp0] = self.chain_vy[sp0] * 0.5
-                self.chain_acc = -self.chain_acc
-                self.chain_bounces = self.chain_bounces - 1
-            else
-                self.chain_vy[sp0] = 0.0
-                self.chain_y[sp0] = 0.0
-                self.chain_pivot = nil
-            end
+    -- 1. sub_8076DD4 (boss_7.c:1606-1742)
+    local sp0 = nil
+    for i = 0, CHAIN_COUNT - 1 do
+        if self.chain_vy_q[i] ~= 0 then
+            sp0 = i
+            break
         end
-
-        -- Cosine bell interpolation across left [1..sp0-1] and right [sp0+1..19] spans
-        local peak = self.chain_y[sp0]
-        for i = 1, sp0 - 1 do
-            local frac = (sp0 - i) / sp0
-            self.chain_y[i] = peak * 0.5 * (1.0 + math.cos(math.pi * frac))
-        end
-        local right_span = (CHAIN_COUNT - 1) - sp0
-        for i = sp0 + 1, CHAIN_COUNT - 2 do
-            local frac = (i - sp0) / right_span
-            self.chain_y[i] = peak * 0.5 * (1.0 + math.cos(math.pi * frac))
-        end
-    else
-        for i = 0, CHAIN_COUNT - 1 do
-            self.chain_y[i] = 0.0
-            self.chain_vy[i] = 0.0
-        end
-        self.chain_pivot = nil
     end
 
-    self.chain_y[0] = 0.0
-    self.chain_y[CHAIN_COUNT - 1] = 0.0
-
-    -- Slam knockup on player standing near active wave pivot on opposite gravity side (boss_7.c:2001-2019)
-    if self.chain_locked and self.chain_pivot and self.hp > 0 then
-        local lead = players[1]
-        if lead and not lead.dead and not lead.in_air and sa3 and sa3.int then
-            local p_inv = (sa3.int.band(lead.move_state or 0, MS_GRAVITY_SWITCHED) ~= 0)
-            local opposite = (self.inverted and not p_inv) or (not self.inverted and p_inv)
-            local p_idx = world_x_to_chain_idx(self, lead.x)
-            if opposite and math.abs(p_idx - self.chain_pivot) <= 3 then
-                if lead.set_state then
-                    lead:set_state("eject_spin_jump")
+    if not sp0 or sp0 < 1 or sp0 > CHAIN_COUNT - 2 then
+        for i = 0, CHAIN_COUNT - 1 do
+            self.chain_y_q[i] = 0
+        end
+        self.chain_prev_delta_q = 0
+    else
+        local prev_bc = self.chain_y_q[sp0]
+        if self.chain_b5 ~= 0 then
+            local b5 = self.chain_b5
+            local var_r5 = 0
+            while true do
+                if self.chain_acc_q < 0 then
+                    if var_r5 < self.chain_y_q[b5] and self.chain_vy_q[b5] > 0 then
+                        self.chain_vy_q[b5] = self.chain_vy_q[b5] + self.chain_acc_q
+                        var_r5 = var_r5 + self.chain_vy_q[b5]
+                    else
+                        break
+                    end
+                else
+                    if var_r5 > self.chain_y_q[b5] and self.chain_vy_q[b5] < 0 then
+                        self.chain_vy_q[b5] = self.chain_vy_q[b5] + self.chain_acc_q
+                        var_r5 = var_r5 + self.chain_vy_q[b5]
+                    else
+                        break
+                    end
                 end
-                lead.speed_y = p_inv and 4.0 or -4.0
             end
+            self.chain_b5 = 0
+        end
+
+        self.chain_vy_q[sp0] = self.chain_vy_q[sp0] + self.chain_acc_q
+        self.chain_y_q[sp0] = self.chain_y_q[sp0] + self.chain_vy_q[sp0]
+
+        if self.chain_pivot_b7 ~= 0 then
+            local b7 = self.chain_pivot_b7
+            if self.chain_acc_q < 0 then
+                if self.chain_vy_q[b7] < 0 then
+                    self.chain_pivot_b7 = 0
+                end
+            elseif self.chain_vy_q[b7] > 0 then
+                self.chain_pivot_b7 = 0
+            end
+        end
+
+        if self.chain_bounces > 0 then
+            if prev_bc < 0 and self.chain_y_q[sp0] >= 0 then
+                self.chain_vy_q[sp0] = I and I.asr(self.chain_vy_q[sp0], 1) or math.floor(self.chain_vy_q[sp0] / 2)
+                self.chain_acc_q = -self.chain_acc_q
+                self.chain_bounces = self.chain_bounces - 1
+            elseif prev_bc ~= 0 and self.chain_y_q[sp0] < 0 and prev_bc > 0 then
+                self.chain_vy_q[sp0] = I and I.asr(self.chain_vy_q[sp0], 1) or math.floor(self.chain_vy_q[sp0] / 2)
+                self.chain_acc_q = -self.chain_acc_q
+                self.chain_bounces = self.chain_bounces - 1
+            end
+        else
+            if (prev_bc < 0 and self.chain_y_q[sp0] >= 0) or (prev_bc ~= 0 and prev_bc > 0 and self.chain_y_q[sp0] < 0) then
+                self.chain_vy_q[sp0] = 0
+                self.chain_y_q[sp0] = 0
+            end
+        end
+
+        self.chain_prev_delta_q = prev_bc - self.chain_y_q[sp0]
+
+        local half_peak = I and I.asr(self.chain_y_q[sp0], 1) or math.floor(self.chain_y_q[sp0] / 2)
+        local amp = math.abs(half_peak)
+        local step_l = math.floor(0x200 / sp0)
+        local step_r = math.floor(0x200 / (20 - sp0))
+        if self.chain_acc_q < 0 then
+            local ang = step_l
+            for i = sp0 - 1, 1, -1 do
+                local c = (I and I.cos) and I.div(amp * I.cos(ang % 1024), 0x4000) or math.floor(amp * math.cos((ang % 1024) * TWO_PI / 1024.0))
+                self.chain_y_q[i] = half_peak + c
+                ang = ang + step_l
+            end
+            ang = step_r
+            for i = sp0 + 1, 19 do
+                local c = (I and I.cos) and I.div(amp * I.cos(ang % 1024), 0x4000) or math.floor(amp * math.cos((ang % 1024) * TWO_PI / 1024.0))
+                self.chain_y_q[i] = half_peak + c
+                ang = ang + step_r
+            end
+        else
+            local ang = 512 - step_l
+            for i = sp0 - 1, 1, -1 do
+                local c = (I and I.cos) and I.div(amp * I.cos(ang % 1024), 0x4000) or math.floor(amp * math.cos((ang % 1024) * TWO_PI / 1024.0))
+                self.chain_y_q[i] = half_peak + c
+                ang = ang - step_l
+            end
+            ang = 512 - step_r
+            for i = sp0 + 1, 19 do
+                local c = (I and I.cos) and I.div(amp * I.cos(ang % 1024), 0x4000) or math.floor(amp * math.cos((ang % 1024) * TWO_PI / 1024.0))
+                self.chain_y_q[i] = half_peak + c
+                ang = ang - step_r
+            end
+        end
+    end
+
+    self.chain_y_q[0] = 0
+    self.chain_y_q[CHAIN_COUNT - 1] = 0
+    for i = 0, CHAIN_COUNT - 1 do
+        self.chain_y[i] = self.chain_y_q[i] / 256.0
+    end
+
+    -- 2. sub_80772F0: player standing/depressing/slam-eject on sphere chain (boss_7.c:1847-2029)
+    local lead = players[1]
+    if lead and not lead.dead and I then
+        local p_idx = world_x_to_chain_idx(self, lead.x)
+        local link_y = self.origin_y + self.chain_y[p_idx]
+        local link_x = (self.origin_x - 160) + p_idx * 16
+        local hw = lead.half_width or 8
+        local hh = lead.half_height or 16
+        local p_inv = (I.band(lead.move_state or 0, MS_GRAVITY_SWITCHED) ~= 0)
+
+        -- Resolve inverted-gravity landing on underside of sphere chain (sub_8020950 parity)
+        if p_inv and (lead.speed_y or 0) >= 0 and (lead.x + hw) >= (link_x - 10) and (lead.x - hw) <= (link_x + 10)
+            and (lead.y - hh) <= (link_y + 11 + 4) and (lead.y - hh) >= (link_y - 11) and lead.y >= link_y then
+            lead.y = math.ceil(link_y + 11 + hh)
+            lead.speed_y = 0
+            lead.in_air = false
+        end
+
+        local on_chain = (not lead.in_air)
+            and (lead.x + hw) >= (self.origin_x - 160 - 10) and (lead.x - hw) <= (self.origin_x + 160 + 10)
+            and (lead.y + hh) >= (link_y - 14) and (lead.y - hh) <= (link_y + 14)
+
+        local fast_land = (math.abs(self.prev_lead_vy_q or 0) > 0x300)
+        self.prev_lead_vy_q = lead.speed_y_q or 0
+
+        if on_chain and self.chain_standing_idx == p_idx then
+            local delta_px = (self.chain_prev_delta_q or 0) / 256.0
+            if delta_px ~= 0 then
+                lead.y = lead.y - delta_px
+            end
+        end
+
+        if self.chain_locked then
+            if self.chain_pivot_b7 ~= 0 and self.hp > 0 and on_chain then
+                local opposite = (self.inverted and not p_inv) or (not self.inverted and p_inv)
+                if opposite and math.abs(p_idx - self.chain_pivot_b7) <= 3 then
+                    if lead.set_state then
+                        lead:set_state("eject_spin_jump")
+                    end
+                    lead.speed_y = -4.0 -- -0x400 in boss_7.c:1956 (local-gravity upward/away)
+                end
+            end
+        elseif on_chain then
+            local prev_idx = self.chain_standing_idx
+            if prev_idx == p_idx then
+                if prev_idx ~= 0 and prev_idx ~= 20 then
+                    if math.abs(self.chain_vy_q[prev_idx]) <= 0x80 and math.abs(self.chain_y_q[prev_idx]) <= 0xE00 then
+                        if self.chain_y_q[prev_idx] ~= 0 then
+                            self.chain_vy_q[prev_idx] = -self.chain_acc_q
+                        elseif p_inv then
+                            self.chain_vy_q[prev_idx] = -0x400
+                            self.chain_acc_q = 0x80
+                        else
+                            self.chain_vy_q[prev_idx] = 0x400
+                            self.chain_acc_q = -0x80
+                        end
+                    end
+                end
+            elseif ((prev_idx ~= -1 and math.abs(self.chain_y_q[prev_idx]) <= 0xE00) or fast_land) then
+                if p_idx ~= 0 and p_idx ~= 20 then
+                    for k = 0, 20 do
+                        if k ~= p_idx then
+                            self.chain_vy_q[k] = 0
+                        end
+                    end
+                    if not fast_land and math.abs(self.chain_y_q[p_idx]) <= 0xDFF then
+                        self.chain_vy_q[p_idx] = 0x400
+                    else
+                        self.chain_vy_q[p_idx] = CHAIN_IMPULSE_TABLE[p_idx] + 1
+                    end
+                    self.chain_b5 = p_idx
+                    if p_inv then
+                        self.chain_vy_q[p_idx] = -self.chain_vy_q[p_idx]
+                        self.chain_acc_q = 0x80
+                    else
+                        self.chain_acc_q = -0x80
+                    end
+                end
+            end
+            self.chain_standing_idx = p_idx
+        else
+            local prev_idx = self.chain_standing_idx
+            if prev_idx ~= -1 and self.chain_y_q[prev_idx] ~= 0 then
+                for k = 0, 20 do
+                    if k ~= prev_idx then
+                        self.chain_vy_q[k] = 0
+                    end
+                end
+                if self.chain_vy_q[prev_idx] == 0 then
+                    self.chain_vy_q[prev_idx] = p_inv and -0x20 or 0x20
+                end
+            end
+            self.chain_standing_idx = -1
         end
     end
 
@@ -242,7 +435,7 @@ local function tick_chain_floor(self, players)
     end
 end
 
-local function update_cockpit_attack_box(self, enabled)
+local function update_cockpit_attack_box(self, enabled, flip_mode)
     local cp = self:get_part("cockpit")
     if not cp then
         return
@@ -251,7 +444,14 @@ local function update_cockpit_attack_box(self, enabled)
         cp:set_box("attack", nil)
         return
     end
-    if self.inverted then
+    -- Exact boss_7_cockpit.lua frame hitboxes (var 0/1 always active, var 2/3 active first 4f of 12f)
+    if flip_mode == 2 then
+        cp:set_box("attack", { x1 = -22, y1 = -4, x2 = 22, y2 = 40 })
+    elseif flip_mode == 3 then
+        cp:set_box("attack", { x1 = -22, y1 = -40, x2 = 22, y2 = 4 })
+    elseif flip_mode == -1 then
+        cp:set_box("attack", nil)
+    elseif self.inverted then
         cp:set_box("attack", { x1 = -22, y1 = 14, x2 = 22, y2 = 58 })
     else
         cp:set_box("attack", { x1 = -22, y1 = -58, x2 = 22, y2 = -14 })
@@ -278,6 +478,7 @@ end
 -- Start 12-frame (0xC) 90-degree rotated gravity flip transition (boss_7.c:614-645)
 local function start_flip_anim(self, to_inverted)
     self.inverted = to_inverted
+    self.flip_anim_frame = 0
     local var = to_inverted and 3 or 2
     local cp = self:get_part("cockpit")
     local gm = self:get_part("gemerl")
@@ -287,6 +488,14 @@ local function start_flip_anim(self, to_inverted)
         gm:set_flip(false, false)
     end
     set_eggman_anim(self, var)
+    update_cockpit_attack_box(self, self.state ~= "wait_trigger" and self.state ~= "wait_drop" and self.state ~= "intro", var)
+end
+
+local function step_flip_attack_box(self)
+    self.flip_anim_frame = (self.flip_anim_frame or 0) + 1
+    if self.flip_anim_frame >= 4 then
+        update_cockpit_attack_box(self, true, -1)
+    end
 end
 
 -- Sync cockpit/eggman to (boss_x, rail_y + launch_y) and docked gemerl to (boss_x, rail_y) (sub_8076328)
@@ -315,13 +524,17 @@ local function step_patrol_x(self, speed_override)
     end
 end
 
--- Check player/Cheese hitting Gemerl's docked center clamp to launch Eggman (sub_8076420, boss_7.c:1199-1239)
+-- Check player/Cheese hitting Gemerl's docked center clamp to launch Eggman (sub_8076420, boss_7.c:1198-1238)
 local function check_gemerl_anchor_hit(self, players)
     if self.defeated or self.hp <= 0 then
         return false
     end
+    local I = sa3 and sa3.int
     local idx = world_x_to_chain_idx(self, self.boss_x)
     local rail_y = self.origin_y + (self.chain_y[idx] or 0.0)
+    if self.register_homing_target and I and I.q then
+        self:register_homing_target(I.q(self.boss_x), I.q(rail_y))
+    end
     local x1 = self.boss_x - 11
     local x2 = self.boss_x + 11
     local y1, y2
@@ -337,18 +550,30 @@ local function check_gemerl_anchor_hit(self, players)
         local attacker, is_cheese = self:check_attack_overlap(x1, y1, x2, y2)
         if attacker then
             if not is_cheese then
-                attacker.speed_y = self.inverted and -4.0 or 4.0
+                -- Exact sub_80044CC (player.c:572-586): MOVESTATE_4000, air bounce -3.0 + Player_800DB30
+                if I then
+                    attacker.move_state = I.bor(attacker.move_state or 0, MS_4000)
+                end
+                if attacker.in_air then
+                    attacker.speed_x = 0
+                    attacker.speed_y = -3.0
+                    if attacker.set_state then
+                        attacker:set_state("airborne_spin_ball")
+                    end
+                end
             end
             return true
         end
     end
 
-    -- Non-attacking player touching Gemerl's anchor takes contact damage (boss_7.c:1230)
+    -- Non-attacking player touching Gemerl's anchor takes contact damage (boss_7.c:1229)
     if self.hurt_player then
         for i = 1, #players do
             local p = players[i]
             if p and not p.dead then
-                if p.x + 8 >= x1 and p.x - 8 <= x2 and p.y + 16 >= y1 and p.y - 16 <= y2 then
+                local hw = p.half_width or 8
+                local hh = p.half_height or 16
+                if p.x + hw >= x1 and p.x - hw <= x2 and p.y + hh >= y1 and p.y - hh <= y2 then
                     self:hurt_player(p)
                     break
                 end
@@ -373,7 +598,7 @@ local function check_spike_bounds(self, players)
     end
 end
 
--- 4 corner gravity tubes toggling MOVESTATE_GRAVITY_SWITCHED (Task_4C_A_8076618, boss_7.c:1275-1425)
+-- 4 corner gravity tubes toggling MOVESTATE_GRAVITY_SWITCHED (Task_4C_A_8076618, boss_7.c:1277-1427)
 local function tick_gravity_tubes(self, players)
     local I = sa3 and sa3.int
     if not I then
@@ -394,37 +619,61 @@ local function tick_gravity_tubes(self, players)
                 if self.tube_cd[idx] == 0 and not self.defeated then
                     p.move_state = I.band(p.move_state or 0, I.bnot(MS_IGNORE_INPUT))
                 end
-            elseif I.band(p.move_state or 0, MS_IGNORE_INPUT) == 0 and p.y >= min_y then
-                local entered = false
-                local exit_dir = 0
-                local new_grav = false
+            elseif I.band(p.move_state or 0, MS_IGNORE_INPUT) == 0 then
+                local px_i = p.x_q and I.i(p.x_q) or math.floor(p.x)
+                local py_i = p.y_q and I.i(p.y_q) or math.floor(p.y)
+                if py_i >= min_y then
+                    local entered = false
+                    local exit_dir = 0
+                    local new_grav = false
 
-                if p.x <= left_x then
-                    entered = true
-                    exit_dir = 1
-                    new_grav = (p.y < mid_y)
-                elseif p.x >= right_x then
-                    entered = true
-                    exit_dir = -1
-                    new_grav = (p.y < mid_y)
-                end
-
-                if entered then
-                    if new_grav then
-                        p.move_state = I.bor(p.move_state or 0, MS_GRAVITY_SWITCHED)
+                    if px_i < self.origin_x then
+                        if py_i < mid_y and px_i <= left_x then
+                            entered = true
+                            exit_dir = 1
+                            new_grav = true
+                        elseif py_i > mid_y and px_i <= left_x then
+                            entered = true
+                            exit_dir = 1
+                            new_grav = false
+                        end
                     else
-                        p.move_state = I.band(p.move_state or 0, I.bnot(MS_GRAVITY_SWITCHED))
+                        if py_i < mid_y and px_i >= right_x then
+                            entered = true
+                            exit_dir = -1
+                            new_grav = true
+                        elseif py_i > mid_y and px_i >= right_x then
+                            entered = true
+                            exit_dir = -1
+                            new_grav = false
+                        end
                     end
-                    p.facing_left = (exit_dir < 0)
-                    local dy = mid_y - p.y
-                    if dy > 32 then dy = 32 elseif dy < -32 then dy = -32 end
-                    p.y = mid_y + dy
-                    p.x = (exit_dir > 0) and (left_x + 10) or (right_x - 10)
-                    p.speed_x = exit_dir * 2.0
-                    p.ground_speed = exit_dir * 2.0
-                    p.speed_y = 0
-                    p.move_state = I.bor(p.move_state or 0, MS_IGNORE_INPUT)
-                    self.tube_cd[idx] = 4 -- 4 frames in boss_7.c:1350
+
+                    if entered then
+                        if new_grav then
+                            p.move_state = I.bor(p.move_state or 0, MS_GRAVITY_SWITCHED)
+                        else
+                            p.move_state = I.band(p.move_state or 0, I.bnot(MS_GRAVITY_SWITCHED))
+                        end
+                        p.facing_left = (exit_dir < 0)
+                        local dy = mid_y - py_i
+                        if dy > 32 then dy = 32 elseif dy < -32 then dy = -32 end
+                        p.y = mid_y + dy
+                        local hw = p.half_width or 8
+                        p.x = (exit_dir > 0) and (left_x + hw) or (right_x - hw)
+                        p.speed_x = exit_dir * 2.0
+                        p.ground_speed = exit_dir * 2.0
+                        p.speed_y = 0
+                        p.move_state = I.bor(p.move_state or 0, MS_IGNORE_INPUT)
+                        if p.anim_id == 514 or p.anim_id == 515 then
+                            p.move_u8_1 = 0x80 - (p.move_u8_1 or 0)
+                            p.speed_x = -(p.speed_x or 0)
+                            if p.set_state then
+                                p:set_state("shared.run")
+                            end
+                        end
+                        self.tube_cd[idx] = 4 -- 4 frames in boss_7.c:1352
+                    end
                 end
             end
         end
@@ -456,8 +705,8 @@ local def = {
     pinch_music = "mus.vs.7_boss_pinch",
 
     on_intro = function(self)
-        self.origin_x = self.x -- 1032 (0x408)
-        self.origin_y = self.y -- 585  (0x249)
+        self.origin_x = math.floor(self.x + 0.5) -- 1032 (0x408)
+        self.origin_y = math.floor(self.y + 0.5) -- 585  (0x249)
         self.min_x = self.origin_x - ARENA_HALF_W -- 832
         self.max_x = self.origin_x + ARENA_HALF_W -- 1232
         self.arena_min_y = 440 -- 0x1B8
@@ -482,14 +731,21 @@ local def = {
         self.tube_cd = {}
         self.chain_broken = false
         self.chain_locked = false
-        self.chain_pivot = nil
-        self.chain_acc = 0.0
+        self.chain_pivot_b7 = 0
+        self.chain_acc_q = 0
         self.chain_bounces = 0
+        self.chain_b5 = 0
+        self.chain_prev_delta_q = 0
+        self.chain_standing_idx = -1
+        self.prev_lead_vy_q = 0
+        self.flip_anim_frame = 0
         self.chain_y = {}
-        self.chain_vy = {}
+        self.chain_y_q = {}
+        self.chain_vy_q = {}
         for i = 0, CHAIN_COUNT - 1 do
             self.chain_y[i] = 0.0
-            self.chain_vy[i] = 0.0
+            self.chain_y_q[i] = 0
+            self.chain_vy_q[i] = 0
         end
 
         self.pinch_hp = is_easy_mode() and 3 or 4
@@ -555,17 +811,166 @@ local def = {
     end,
 
     on_update = function(self)
-        if self.defeated then
-            apply_hit_flash(self, false)
-            if escape.tick_escape(self) then
-                self:destroy()
-            end
-            return
-        end
-
         local players = get_players()
         local lead = players[1]
         local I = sa3 and sa3.int
+
+        if self.defeated then
+            apply_hit_flash(self, false)
+            if self.hurt_anim_timer > 0 then
+                self.hurt_anim_timer = self.hurt_anim_timer - 1
+                apply_hit_flash(self, true)
+                if self.hurt_anim_timer == 0 then
+                    apply_hit_flash(self, false)
+                end
+            end
+
+            local st = self.defeat_stage
+            if st == "return_to_rail" then
+                tick_chain_floor(self, players)
+                local landed = false
+                if self.inverted then
+                    self.launch_vy = self.launch_vy - 0.25
+                    self.launch_y = self.launch_y + self.launch_vy
+                    if self.launch_y < 0.0 then
+                        self.launch_y = 0.0
+                        landed = true
+                    end
+                else
+                    self.launch_vy = self.launch_vy + 0.25
+                    self.launch_y = self.launch_y + self.launch_vy
+                    if self.launch_y > 0.0 then
+                        self.launch_y = 0.0
+                        landed = true
+                    end
+                end
+                sync_boss_to_chain(self)
+                if landed then
+                    self.launch_vy = 0.0
+                    set_eggman_anim(self, self.inverted and 1 or 0)
+                    self.defeat_stage = "return_wave_wait"
+                end
+            elseif st == "return_wave_wait" then
+                tick_chain_floor(self, players)
+                sync_boss_to_chain(self)
+                if is_chain_settled(self) then
+                    self:play_sound("se.boss_7.fire") -- SE_565
+                    trigger_chain_wave(self, not self.inverted, self.boss_x, 0x800, 3)
+                    self.defeat_stage = "return_wave"
+                end
+            elseif st == "return_wave" then
+                tick_chain_floor(self, players)
+                sync_boss_to_chain(self)
+                if is_chain_settled(self) then
+                    self.chain_locked = false
+                    self:screen_shake(0x800, 0x40, 0x40)
+                    if self.inverted then
+                        start_flip_anim(self, false)
+                    end
+                    self.defeat_delay = 12 -- 0xC
+                    self.defeat_stage = "flip_defeat"
+                end
+            elseif st == "flip_defeat" then
+                tick_chain_floor(self, players)
+                sync_boss_to_chain(self)
+                self.defeat_delay = self.defeat_delay - 1
+                if self.defeat_delay <= 0 then
+                    apply_orientation(self, false)
+                    set_eggman_anim(self, 6) -- boss_7_eggman var 2 (defeat normal)
+                    self:play_sound("se.boss_hit") -- SE_545
+                    self.defeat_vy = -6.0
+                    self.defeat_ticks = 0
+                    self.defeat_angles = { 0, 0, 0, 0 }
+                    self.defeat_stage = "fall"
+                end
+            elseif st == "fall" then
+                tick_chain_floor(self, players)
+                self.defeat_vy = self.defeat_vy + 0.25
+                self.launch_y = self.launch_y + self.defeat_vy
+                self.defeat_ticks = self.defeat_ticks + 1
+                sync_boss_to_chain(self)
+
+                for k = 1, 4 do
+                    local delta = (k % 2 == 0) and -0x40 or 0x40
+                    self.defeat_angles[k] = (self.defeat_angles[k] + delta) % 1024
+                    local ang = self.defeat_angles[k]
+                    local want = ((self.defeat_ticks % 2) == 1) and (k % 2 == 0) or ((self.defeat_ticks % 2) == 0 and (k % 2 == 1))
+                    if want then
+                        local ex = (I and I.cos) and I.asr(I.cos(ang) * 5, 12) or (math.cos(ang * TWO_PI / 1024.0) * 1.25)
+                        local ey = (I and I.sin) and I.asr(I.sin(ang) * 5, 12) or (math.sin(ang * TWO_PI / 1024.0) * 1.25)
+                        escape.spawn_explosion(self, ex, ey)
+                    end
+                end
+                if (self.defeat_ticks % 64) == 0 then
+                    self:play_sound("se.boss_hit") -- SE_545
+                end
+                if math.floor(self.launch_y) > 300 then -- > 0x12C
+                    self:play_sound("se.boss_hit") -- SE_545
+                    self.defeat_delay = 120 -- 0x78
+                    for _, name in ipairs({ "cockpit", "eggman", "gemerl" }) do
+                        local pt = self:get_part(name)
+                        if pt then pt:set_visible(false) end
+                    end
+                    self.defeat_stage = "post_fall_wait"
+                end
+            elseif st == "post_fall_wait" then
+                self.defeat_delay = self.defeat_delay - 1
+                if self.defeat_delay <= 0 then
+                    -- Break sphere chain & drop players to Goal Ring floor (boss_7.c:1123,1560-1583)
+                    self.chain_broken = true
+                    for i = 0, CHAIN_COUNT - 1 do
+                        local link = self:get_part("chain_" .. i)
+                        if link then
+                            link:set_visible(false)
+                            link:set_box("solid", nil)
+                        end
+                    end
+                    self:play_sound("se.boss_7.slam") -- SE_566
+                    if I then
+                        for i = 1, #players do
+                            local p = players[i]
+                            if p then
+                                local ms = I.band(p.move_state or 0, I.bnot(I.bor(MS_GRAVITY_SWITCHED, MS_DEAD)))
+                                p.move_state = ms
+                                if p.set_state then
+                                    p:set_state("spin_launch_rise")
+                                end
+                                local px_i = p.x_q and I.i(p.x_q) or math.floor(p.x)
+                                if px_i < 874 then
+                                    p.x = 874
+                                elseif px_i > 1189 then
+                                    p.x = 1189
+                                end
+                                p.speed_x = 0
+                            end
+                        end
+                    end
+                    if sa3 and sa3.camera then
+                        sa3.camera.max_y = 980
+                    end
+                    self.x = self.boss_x
+                    self.y = 0x3AE -- 942 (boss_7.c:1140)
+                    self.defeat_stage = "escape"
+                    escape.start_escape(self, {
+                        zone = 7,
+                        explode_frames = 150,
+                        flee_vx = 1.0,
+                        flee_vy = 0.0,
+                        use_world_exit = true,
+                        gemerl_ox = 0,
+                        gemerl_oy = 8,
+                        unlock_add_x = 480,
+                        unlock_max_y = 980,
+                    })
+                end
+            elseif st == "escape" then
+                if escape.tick_escape(self) then
+                    clear_all_player_flags(players, true)
+                    self:destroy()
+                end
+            end
+            return
+        end
 
         -- Countdown 58-frame (0x3A) hit palette flash
         if self.hurt_anim_timer > 0 then
@@ -576,10 +981,11 @@ local def = {
             end
         end
 
-        -- 1. Wait for TriggerBossOrGoal camera settle (Task_D8_8077764, boss_7.c:2346-2358)
+        -- 1. Wait for TriggerBossOrGoal camera settle (Task_D8_8077764, boss_7.c:2061-2073)
         if self.state == "wait_trigger" then
             tick_chain_floor(self, players)
             sync_boss_to_chain(self)
+            tick_gravity_tubes(self, players)
             self:check_player_hits()
             if self.trigger_phase == nil or self.trigger_phase == 2 then
                 self.state = "wait_drop"
@@ -587,26 +993,31 @@ local def = {
             end
             return
 
-        -- 2. Wait for player to drop down the entry shaft (Task_D8_8075064, boss_7.c:414-474)
+        -- 2. Wait for player to drop down the entry shaft (Task_D8_8075064, boss_7.c:417-477)
         elseif self.state == "wait_drop" then
             if I then
                 for i = 1, #players do
                     local p = players[i]
-                    if p and not p.dead then
+                    if p then
                         local ms = p.move_state or 0
                         if I.band(ms, I.bor(MS_IGNORE_INPUT, MS_DEAD)) == 0 then
-                            if p.y >= 215 then -- 0xD7 in boss_7.c:425
+                            local py_q = p.y_q or math.floor(p.y * 256)
+                            if py_q >= 0xD700 then -- 0xD7 in boss_7.c:428
                                 ms = I.bor(ms, MS_IGNORE_INPUT)
-                                ms = I.band(ms, I.bnot(0x01000000))
+                                ms = I.band(ms, I.bnot(MS_1000000))
                                 p.move_state = ms
-                                if p.run_state then
-                                    p:run_state("spin_launch_rise") -- Player_800E67C (boss_7.c:433)
+                                if p.set_state then
+                                    p:set_state("spin_launch_rise") -- Player_800E67C (boss_7.c:436)
                                 end
                             end
-                        elseif I.band(ms, MS_IGNORE_INPUT) ~= 0 and p.y < 215 then
-                            p.move_state = I.band(ms, I.bnot(MS_IGNORE_INPUT))
+                        elseif I.band(ms, MS_IGNORE_INPUT) ~= 0 then
+                            local py_q = p.y_q or math.floor(p.y * 256)
+                            if py_q < 0xD700 then
+                                p.move_state = I.band(ms, I.bnot(MS_IGNORE_INPUT))
+                            end
                         end
-                        if p.x > 1190 then -- 0x4A6 in boss_7.c:438
+                        local px_q = p.x_q or math.floor(p.x * 256)
+                        if px_q > 0x4A5FF then -- 0x4A6 in boss_7.c:441
                             p.x = 1190
                             p.speed_x = 0
                             p.ground_speed = 0
@@ -617,9 +1028,34 @@ local def = {
 
             tick_chain_floor(self, players)
             sync_boss_to_chain(self)
+            tick_gravity_tubes(self, players)
             self:check_player_hits()
 
-            if lead and not lead.dead and lead.y > 549 then -- 0x225FF in boss_7.c:447
+            local lead_y_q = (lead and lead.y_q) or (lead and math.floor(lead.y * 256) or 0)
+            if lead and not lead.dead and lead_y_q > 0x225FF then -- 0x225FF in boss_7.c:450
+                -- Partner rescue warp (boss_7.c:457-469)
+                local partner = players[2]
+                if partner then
+                    local part_y_q = partner.y_q or math.floor(partner.y * 256)
+                    if part_y_q >= 0x28A00 and partner.role == 2 then
+                        partner.ground_speed = 0
+                        partner.speed_y = 0
+                        partner.speed_x = 0
+                        if partner.teleport then
+                            partner:teleport(lead.x, lead.y)
+                        else
+                            partner.x = lead.x
+                            partner.y = lead.y
+                        end
+                        partner.invulnerable_frames = 0x78
+                        if I then
+                            partner.move_state = I.band(partner.move_state or 0, I.bnot(MS_DEAD))
+                        end
+                        if partner.set_state then
+                            partner:set_state("shared.ground")
+                        end
+                    end
+                end
                 self:lock_arena(self.min_x, self.max_x, self.arena_min_y, self.arena_max_y)
                 self:set_music("mus.vs.7_boss")
                 self.state = "intro"
@@ -627,7 +1063,7 @@ local def = {
             end
             return
 
-        -- 3. 127-frame intro sequence (Task_D8_8075204, boss_7.c:476-527)
+        -- 3. 127-frame intro sequence (Task_D8_8075204, boss_7.c:479-530)
         elseif self.state == "intro" then
             self.state_timer = self.state_timer + 1
             if self.state_timer == 30 then
@@ -645,16 +1081,20 @@ local def = {
             if I then
                 for i = 1, #players do
                     local p = players[i]
-                    if p and not p.dead and I.band(p.move_state or 0, MS_IGNORE_INPUT) ~= 0 and p.x >= 1190 then
-                        p.x = 1190
-                        p.speed_x = 0
-                        p.ground_speed = 0
+                    if p and not p.dead and I.band(p.move_state or 0, MS_IGNORE_INPUT) ~= 0 then
+                        local px_q = p.x_q or math.floor(p.x * 256)
+                        if px_q >= 0x4A600 then
+                            p.x = 1190
+                            p.speed_x = 0
+                            p.ground_speed = 0
+                        end
                     end
                 end
             end
 
             tick_chain_floor(self, players)
             sync_boss_to_chain(self)
+            tick_gravity_tubes(self, players)
             self:check_player_hits()
             return
         end
@@ -707,8 +1147,9 @@ local def = {
                 end
             end
 
-        -- 5. 12-frame 90-degree rotated gravity flip (Task_D8_8075DA4, boss_7.c:950-983)
+        -- 5. 12-frame 90-degree rotated gravity flip (Task_D8_8075DA4, boss_7.c:949-982)
         elseif self.state == "flip" then
+            step_flip_attack_box(self)
             self.state_timer = self.state_timer - 1
             if self.state_timer <= 0 then
                 apply_orientation(self, self.inverted)
@@ -719,7 +1160,7 @@ local def = {
             end
             sync_boss_to_chain(self)
 
-        -- 6. Bounce-slam wave attack (Task_D8_8075C40, boss_7.c:884-948)
+        -- 6. Bounce-slam wave attack (Task_D8_8075C40, boss_7.c:883-947)
         elseif self.state == "slam" then
             if self.sub_phase == 0 then
                 self.launch_vy = self.inverted and 6.0 or -6.0
@@ -747,7 +1188,7 @@ local def = {
             elseif self.sub_phase == 20 then
                 if is_chain_settled(self) then
                     self:play_sound("se.boss_7.fire") -- SE_565
-                    trigger_chain_wave(self, not self.inverted, self.boss_x, 8.0, 3)
+                    trigger_chain_wave(self, not self.inverted, self.boss_x, 0x800, 3)
                     self.sub_phase = 30
                 end
             elseif self.sub_phase == 30 then
@@ -759,7 +1200,7 @@ local def = {
             end
             sync_boss_to_chain(self)
 
-        -- 7. Player hit docked Gemerl anchor -> launch Eggman into spikes! (Task_D8_8075674, boss_7.c:665-795)
+        -- 7. Player hit docked Gemerl anchor -> launch Eggman into spikes! (Task_D8_8075674, boss_7.c:663-794)
         elseif self.state == "hit_launch" then
             if self.sub_phase == 0 then
                 local gm = self:get_part("gemerl")
@@ -774,7 +1215,7 @@ local def = {
             elseif self.sub_phase == 10 then
                 self.launch_y = self.launch_y + self.launch_vy
                 sync_boss_to_chain(self)
-                local hit_spikes = (self.inverted and self.y > 0x2C8) or (not self.inverted and self.y < 456)
+                local hit_spikes = (self.inverted and math.floor(self.y) > 0x2C8) or (not self.inverted and math.floor(self.y) < 456)
                 if hit_spikes then
                     self.launch_vy = 0.0
                     self.sub_phase = 11
@@ -810,7 +1251,7 @@ local def = {
             elseif self.sub_phase == 20 then
                 if is_chain_settled(self) then
                     self:play_sound("se.boss_7.fire") -- SE_565
-                    trigger_chain_wave(self, not self.inverted, self.boss_x, 8.0, 3)
+                    trigger_chain_wave(self, not self.inverted, self.boss_x, 0x800, 3)
                     self.sub_phase = 30
                 end
             elseif self.sub_phase == 30 then
@@ -828,7 +1269,7 @@ local def = {
             end
             sync_boss_to_chain(self)
 
-        -- 8. Pinch rapid-spin patrol across rail (Task_D8_80759B4, boss_7.c:797-882)
+        -- 8. Pinch rapid-spin patrol across rail (Task_D8_80759B4, boss_7.c:796-881)
         elseif self.state == "rapid_spin" then
             if self.spin_step == 0 then
                 self.spin_timer = 1
@@ -837,6 +1278,9 @@ local def = {
                 self.spin_speed = (self.hp > 1) and 2.0 or 4.0
             else
                 step_patrol_x(self, self.spin_speed)
+                if (self.spin_step % 2) == 0 then
+                    step_flip_attack_box(self)
+                end
                 self.spin_timer = self.spin_timer - 1
                 if self.spin_timer <= 0 then
                     if (self.spin_step % 2) == 1 then
@@ -878,26 +1322,27 @@ local def = {
     end,
 
     on_defeat = function(self)
-        self.hurt_anim_timer = 0
-        apply_hit_flash(self, false)
-        self.chain_broken = true
-        for i = 0, CHAIN_COUNT - 1 do
-            local link = self:get_part("chain_" .. i)
-            if link then
-                link:set_visible(false)
-                link:set_box("solid", nil)
+        update_cockpit_attack_box(self, false)
+        local players = get_players()
+        local I = sa3 and sa3.int
+        if I then
+            for i = 1, #players do
+                local p = players[i]
+                if p then
+                    p.move_state = I.bor(p.move_state or 0, MS_IGNORE_INPUT)
+                end
             end
         end
-        self:play_sound("se.boss_7.slam") -- SE_566
-        clear_all_player_flags(get_players(), true)
-        -- Unlock gCamera.maxY = 980 (boss_7.c:1124) so player can drop to the Goal Ring at (1600, 888)
-        escape.start_escape(self, {
-            zone = 7,
-            explode_frames = 100,
-            flee_frames = 120,
-            unlock_add_x = 480,
-            unlock_max_y = 980,
-        })
+        if math.abs(self.launch_y or 0.0) > 0.5 then
+            self.defeat_stage = "return_to_rail"
+        else
+            self:screen_shake(0x800, 0x40, 0x40)
+            if self.inverted then
+                start_flip_anim(self, false)
+            end
+            self.defeat_delay = 12 -- 0xC
+            self.defeat_stage = "flip_defeat"
+        end
     end,
 
     on_despawn = function(self)

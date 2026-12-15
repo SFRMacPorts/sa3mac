@@ -2654,6 +2654,22 @@ static int Sa3Players_List(lua_State *L)
 
 /* ---- Public C API ---- */
 
+static int Enemy_Eq(lua_State *L)
+{
+    LuaEnemyProxy *a = (LuaEnemyProxy *)luaL_testudata(L, 1, MT_LUA_ENEMY);
+    LuaEnemyProxy *b = (LuaEnemyProxy *)luaL_testudata(L, 2, MT_LUA_ENEMY);
+    lua_pushboolean(L, (a != NULL && b != NULL && a->handle == b->handle) ? 1 : 0);
+    return 1;
+}
+
+static int Proj_Eq(lua_State *L)
+{
+    LuaProjProxy *a = (LuaProjProxy *)luaL_testudata(L, 1, MT_LUA_PROJ);
+    LuaProjProxy *b = (LuaProjProxy *)luaL_testudata(L, 2, MT_LUA_PROJ);
+    lua_pushboolean(L, (a != NULL && b != NULL && a->handle == b->handle) ? 1 : 0);
+    return 1;
+}
+
 void ModEnemies_Install(lua_State *L)
 {
     EnsureStorage();
@@ -2664,6 +2680,8 @@ void ModEnemies_Install(lua_State *L)
     lua_setfield(L, -2, "__index");
     lua_pushcfunction(L, Enemy_NewIndex);
     lua_setfield(L, -2, "__newindex");
+    lua_pushcfunction(L, Enemy_Eq);
+    lua_setfield(L, -2, "__eq");
     lua_pushboolean(L, 0);
     lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);
@@ -2674,6 +2692,8 @@ void ModEnemies_Install(lua_State *L)
     lua_setfield(L, -2, "__index");
     lua_pushcfunction(L, Proj_NewIndex);
     lua_setfield(L, -2, "__newindex");
+    lua_pushcfunction(L, Proj_Eq);
+    lua_setfield(L, -2, "__eq");
     lua_pushboolean(L, 0);
     lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);

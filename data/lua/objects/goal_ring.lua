@@ -130,6 +130,7 @@ local function update_goal_ring_055(self)
 
     -- sub_803414C: cull check and sprite update/display BEFORE collision check (matches GBA).
     if not sa3.collision.is_world_pt_active(wx, wy) then
+        self.impl_phase = "culled"
         self:despawn(true)
         return
     end
@@ -205,6 +206,9 @@ local function init_trigger_cam_origin(self)
 end
 
 local function expand_trigger_cam_for_viewport(self)
+    local is_single_pak = (sa3.stage.game_mode == 7)
+    local max_lvl_x = (not is_single_pak) and I.shl(sa3.camera.max_level_x or 0, 8) or 0
+    local max_lvl_y = (not is_single_pak) and I.shl(sa3.camera.max_level_y or 0, 8) or 0
     local vw = sa3.camera.view_width
     local vh = sa3.camera.view_height
     local q_vw = I.shl(vw, 8)
@@ -220,11 +224,28 @@ local function expand_trigger_cam_for_viewport(self)
         end
         self.q_max_x = self.q_min_x + q_vw
     end
+    if max_lvl_x > 0 and self.q_max_x > max_lvl_x then
+        local overflow = self.q_max_x - max_lvl_x
+        self.q_max_x = max_lvl_x
+        self.q_min_x = self.q_min_x - overflow
+        if self.q_min_x < 0 then
+            self.q_min_x = 0
+        end
+    end
+
     if dy < q_vh then
         self.q_min_y = self.q_max_y - q_vh
         if self.q_min_y < 0 then
             self.q_min_y = 0
             self.q_max_y = q_vh
+        end
+    end
+    if max_lvl_y > 0 and self.q_max_y > max_lvl_y then
+        local overflow = self.q_max_y - max_lvl_y
+        self.q_max_y = max_lvl_y
+        self.q_min_y = self.q_min_y - overflow
+        if self.q_min_y < 0 then
+            self.q_min_y = 0
         end
     end
 end
@@ -246,19 +267,7 @@ local function update_goal_impl(self)
                 self:despawn(false)
                 return
             else
-                sa3.objects.stop_all_se()
-                local next_zone = sa3.stage.zone + 1
-                if next_zone <= 6 then
-                    sa3.stage.warp(sa3.stage.level_id(next_zone, 2), 0)
-                else
-                    for i = 0, 1 do
-                        local pl = sa3.player(i)
-                        if pl then
-                            pl:set_state("goal_pose")
-                        end
-                    end
-                end
-                self:despawn(false)
+                sa3.stage.results_finish("boss_clear")
                 return
             end
         end
@@ -288,6 +297,7 @@ local function update_goal_impl(self)
     end
 
     if not sa3.collision.is_world_pt_active(wx, wy) then
+        self.impl_phase = "culled"
         self:despawn(true)
         return
     end
@@ -393,9 +403,11 @@ local function resolve_boss_spawn_pos(boss_name, wx, wy)
 end
 
 local function update_trigger_087(self)
-    if self.phase == "impl_idle" or self.phase == "impl_rising" then
+    if self.impl_phase ~= nil then
         update_goal_impl(self)
-        return
+        if self.impl_phase == "culled" or self.phase == "impl_rising" then
+            return
+        end
     end
 
     if self.phase == "trig_reenter_wait" then
@@ -427,8 +439,7 @@ local function update_trigger_087(self)
         if tc.boss == "goal_impl" then
             local anim_id = (self.config and self.config.anim) or "goal_ring"
             spawn_goal_ring_sprites(self, anim_id, 24)
-            self.phase = "impl_idle"
-            return
+            self.impl_phase = "idle"
         elseif sa3.bosses and sa3.bosses.spawn then
             local boss_name = self.boss_id or tc.boss
             local sx, sy = resolve_boss_spawn_pos(boss_name, self.world_x, self.world_y)
@@ -473,10 +484,15 @@ local function update_trigger_087(self)
     local max_x_i = I.asr(self.q_max_x, 8)
     local min_y_i = I.asr(self.q_min_y, 8)
     local max_y_i = I.asr(self.q_max_y, 8)
+    local is_single_pak = (sa3.stage.game_mode == 7)
+    local level_max_x = (not is_single_pak) and (cam.max_level_x or 0) or 0
+    local level_max_y = (not is_single_pak) and (cam.max_level_y or 0) or 0
+    local x_ready = (cam.x >= min_x_i and cam.x + cam.view_width <= max_x_i)
+        or (level_max_x > 0 and cam.view_width > level_max_x and cam.x == 0 and self.q_cam_x <= self.q_min_x)
+    local y_ready = (cam.y >= min_y_i and cam.y + cam.view_height <= max_y_i)
+        or (level_max_y > 0 and cam.view_height > level_max_y and cam.y == 0 and self.q_cam_y <= self.q_min_y)
 
-    if cam.x >= min_x_i and cam.x + cam.view_width <= max_x_i
-        and cam.y >= min_y_i and cam.y + cam.view_height <= max_y_i
-        and self.unk3c > 4 then
+    if x_ready and y_ready and self.unk3c > 4 then
         cam.min_x = min_x_i
         cam.max_x = max_x_i
         cam.min_y = min_y_i

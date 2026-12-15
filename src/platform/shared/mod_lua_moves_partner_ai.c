@@ -372,6 +372,14 @@ static int PartnerAi_NewIndex(lua_State *L)
     return 0;
 }
 
+static int PartnerAi_Eq(lua_State *L)
+{
+    PartnerAiProxy *a = (PartnerAiProxy *)luaL_testudata(L, 1, MT_PARTNER_AI);
+    PartnerAiProxy *b = (PartnerAiProxy *)luaL_testudata(L, 2, MT_PARTNER_AI);
+    lua_pushboolean(L, (a != NULL && b != NULL && a->ai == b->ai && a->aiSlot == b->aiSlot) ? 1 : 0);
+    return 1;
+}
+
 static void PushPartnerAi(lua_State *L, Struc_3001150 *ai, int aiSlot)
 {
     PartnerAiProxy *pp = (PartnerAiProxy *)lua_newuserdatauv(L, sizeof(PartnerAiProxy), 0);
@@ -563,6 +571,8 @@ void ModLuaMovesInt_PartnerAiInstall(lua_State *L)
     lua_setfield(L, -2, "__index");
     lua_pushcfunction(L, PartnerAi_NewIndex);
     lua_setfield(L, -2, "__newindex");
+    lua_pushcfunction(L, PartnerAi_Eq);
+    lua_setfield(L, -2, "__eq");
     lua_pushboolean(L, 0);
     lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);

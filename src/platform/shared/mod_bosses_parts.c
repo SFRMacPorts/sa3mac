@@ -645,6 +645,14 @@ void BossInt_PushPartUD(lua_State *L, LuaBoss *b, int partIdx)
     lua_setmetatable(L, -2);
 }
 
+static int L_PartEq(lua_State *L)
+{
+    BossPartUD *a = (BossPartUD *)luaL_testudata(L, 1, BOSS_PART_MT);
+    BossPartUD *b = (BossPartUD *)luaL_testudata(L, 2, BOSS_PART_MT);
+    lua_pushboolean(L, (a != NULL && b != NULL && a->boss == b->boss && a->gen == b->gen && a->partIdx == b->partIdx) ? 1 : 0);
+    return 1;
+}
+
 void BossInt_RegisterPartMetatable(lua_State *L)
 {
     static const luaL_Reg kPartMethods[] = {
@@ -672,5 +680,7 @@ void BossInt_RegisterPartMetatable(lua_State *L)
     lua_setfield(L, -2, "_methods");
     lua_pushcfunction(L, L_PartIndex);
     lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, L_PartEq);
+    lua_setfield(L, -2, "__eq");
     lua_pop(L, 1);
 }

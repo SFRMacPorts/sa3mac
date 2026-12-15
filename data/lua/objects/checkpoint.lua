@@ -1,7 +1,7 @@
 -- Checkpoint / Star Post (SP 054).
 -- 1:1 GBA parity port of src/game/sa3/interactables/checkpoint.c.
 
-local OBJ_MODE_SEMI_TRANS = 0x0400
+local OBJ_MODE_SEMI_TRANS = 0x0080 -- SPRITE_FLAG(OBJ_MODE, 1)
 
 return {
     anim = "checkpoint",

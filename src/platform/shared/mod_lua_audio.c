@@ -1284,6 +1284,22 @@ static int StageAudio_PlayJingle(lua_State *L)
     return 1;
 }
 
+static int Handle_Eq(lua_State *L)
+{
+    LuaAudioHandle *a = (LuaAudioHandle *)luaL_testudata(L, 1, MT_AUDIO_HANDLE);
+    LuaAudioHandle *b = (LuaAudioHandle *)luaL_testudata(L, 2, MT_AUDIO_HANDLE);
+    lua_pushboolean(L, (a != NULL && b != NULL && a->handle == b->handle && a->cue == b->cue) ? 1 : 0);
+    return 1;
+}
+
+static int Bus_Eq(lua_State *L)
+{
+    int *a = (int *)luaL_testudata(L, 1, MT_AUDIO_BUS);
+    int *b = (int *)luaL_testudata(L, 2, MT_AUDIO_BUS);
+    lua_pushboolean(L, (a != NULL && b != NULL && *a == *b) ? 1 : 0);
+    return 1;
+}
+
 void ModLuaAudio_Install(lua_State *L)
 {
     static const luaL_Reg kAudio[] = {
@@ -1313,8 +1329,8 @@ void ModLuaAudio_Install(lua_State *L)
         { "play_jingle", StageAudio_PlayJingle },
         { NULL, NULL },
     };
-    static const luaL_Reg kHandleMeta[] = { { "__index", Handle_Index }, { "__newindex", Handle_NewIndex }, { NULL, NULL } };
-    static const luaL_Reg kBusMeta[] = { { "__index", Bus_Index }, { "__newindex", Bus_NewIndex }, { NULL, NULL } };
+    static const luaL_Reg kHandleMeta[] = { { "__index", Handle_Index }, { "__newindex", Handle_NewIndex }, { "__eq", Handle_Eq }, { NULL, NULL } };
+    static const luaL_Reg kBusMeta[] = { { "__index", Bus_Index }, { "__newindex", Bus_NewIndex }, { "__eq", Bus_Eq }, { NULL, NULL } };
     luaL_newmetatable(L, MT_AUDIO_HANDLE);
     luaL_setfuncs(L, kHandleMeta, 0);
     lua_pushboolean(L, 0);

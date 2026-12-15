@@ -4,9 +4,11 @@
 local function player_in_front(self)
     local range = self.def.detect_range or 80
     local players = sa3.players.list(true)
+    local ex = sa3.int.i(self.qx)
     for i = 1, #players do
         local p = players[i]
-        local dx = self.flip_x and (p.x - self.x) or (self.x - p.x)
+        local px = sa3.int.i(p.x_q)
+        local dx = self.flip_x and (px - ex) or (ex - px)
         if dx > 0 and dx < range then
             return true
         end
@@ -51,7 +53,7 @@ local function spawn_juggling_pin(self, hand_idx)
 
             if self.alive then
                 local theta = ((proj.phase >> 4) & 0xFF) * 4
-                local val = ((sa3.int.sin24_8(theta) >> 6) * 64) + 0x2000
+                local val = (sa3.int.sin24_8(theta) * 64) + 0x2000
                 proj.qx = self.qx + x_off
                 proj.qy = self.qy - val
             end
@@ -119,7 +121,7 @@ return {
                         self.pin_phase[i] = 0
                     end
                     local theta = ((self.pin_phase[i] >> 4) & 0xFF) * 4
-                    local s_val = sa3.int.sin24_8(theta) >> 6
+                    local s_val = sa3.int.sin24_8(theta)
                     if self.pin_phase[i] > 8 * 256 then
                         self.pin_qy[i] = self.qy - (s_val * 4 + 0x1200)
                     else

@@ -235,8 +235,7 @@ return {
                 if p then
                     local res = spr:collide_rect(p, 0, 0, 0, ix, iy)
                     if res ~= 0 and (p.move_state & 0x01000000) == 0 then
-                        p:set_state("shared.death")
-                        p:run_state()
+                        p:kill()
                     end
                 end
             end

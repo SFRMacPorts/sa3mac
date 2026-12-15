@@ -256,7 +256,7 @@ function Sa3Terrain.probe_far(a, b, layer, dir) end
 ---@field jump_button integer Configured jump button mask (read-only).
 ---@field attack_button integer Configured attack button mask (read-only).
 ---@field trick_button integer Configured trick/tag button mask (read-only).
----@field state table Mod-shared per-stage state table (read-only).
+---@field state integer Engine stage state (`gStageData.unk4`: `3` = playing, `6` = cleared, `7` = game over, `9` = scripted boss intro/cutscene).
 ---@field water_y? integer Current dynamic water surface Y in pixels (write `nil` to clear).
 ---@field water_target_y? integer Target water surface Y in pixels.
 ---@field water_active boolean Whether a stage water task is active (read-only).

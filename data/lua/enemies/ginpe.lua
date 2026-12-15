@@ -5,12 +5,12 @@ local function spawn_ginpe_projectile(self)
     local unk1 = self.flip_x and 0 or 1
     local r5
     if unk1 > 0 then
-        r5 = ((unk1 + 4) * 256) >> 1
+        r5 = sa3.int.asr((unk1 + 4) * 256, 1)
     else
-        r5 = ((unk1 - 4) * 256) >> 1
+        r5 = sa3.int.asr((unk1 - 4) * 256, 1)
     end
     r5 = r5 + unk1
-    local qvx = r5 >> 1
+    local qvx = sa3.int.asr(r5, 1)
 
     sa3.projectiles.spawn({
         anim = self.def.projectile_anim or "ginpe_proj",
@@ -25,7 +25,14 @@ local function spawn_ginpe_projectile(self)
         destroy_on_hit = false,
         destroy_offscreen = false,
         on_hit = function(proj, p)
-            proj.hit_player = true
+            if not proj.exploding then
+                proj:set_anim("condor_proj_explosion", 0, false)
+                proj.priority = 0
+                proj.qvx = 0
+                proj.qvy = 0
+                proj.qgravity = 0
+                proj.exploding = true
+            end
             return false
         end,
         on_update = function(proj)
@@ -35,14 +42,7 @@ local function spawn_ginpe_projectile(self)
                 end
                 return
             end
-            if proj.hit_player then
-                proj:set_anim("condor_proj_explosion", 0, false)
-                proj.priority = 0
-                proj.qvx = 0
-                proj.qvy = 0
-                proj.qgravity = 0
-                proj.exploding = true
-            elseif proj:check_cam_range() then
+            if proj:check_cam_range() then
                 proj:destroy()
             end
         end,

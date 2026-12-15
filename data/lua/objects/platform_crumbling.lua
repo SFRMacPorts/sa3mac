@@ -198,6 +198,8 @@ return {
         local sx = wx - sa3.camera.x
         local sy = wy - sa3.camera.y
         if not COL.is_pt_or_screen_active(self.spawn_ix, self.spawn_iy, sx, sy) then
+            if p0 ~= nil then spr:detach_player(p0) end
+            if p1 ~= nil then spr:detach_player(p1) end
             self:despawn(true)
             return
         end

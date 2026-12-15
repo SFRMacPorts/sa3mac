@@ -673,6 +673,14 @@ bool32 ModBosses_Has(const char *id)
     return (e != NULL && e->disabledBy < 0) ? TRUE : FALSE;
 }
 
+static int L_BossHandleEq(lua_State *L)
+{
+    BossHandleUD *a = (BossHandleUD *)luaL_testudata(L, 1, BOSS_HANDLE_MT);
+    BossHandleUD *b = (BossHandleUD *)luaL_testudata(L, 2, BOSS_HANDLE_MT);
+    lua_pushboolean(L, (a != NULL && b != NULL && a->boss == b->boss && a->gen == b->gen) ? 1 : 0);
+    return 1;
+}
+
 void ModBosses_Install(lua_State *L)
 {
     static const luaL_Reg kBossesApi[] = {
@@ -696,6 +704,8 @@ void ModBosses_Install(lua_State *L)
     sBossVm = L;
 
     luaL_newmetatable(L, BOSS_HANDLE_MT);
+    lua_pushcfunction(L, L_BossHandleEq);
+    lua_setfield(L, -2, "__eq");
     lua_pop(L, 1);
 
     BossInt_RegisterBossMetatable(L);

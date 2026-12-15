@@ -119,6 +119,11 @@ return {
         end
 
         if should_cull then
+            for i = 1, 4 do
+                local spr = self.sprs[i]
+                if p0 ~= nil then spr:detach_player(p0) end
+                if p1 ~= nil then spr:detach_player(p1) end
+            end
             self:despawn(true)
         end
     end,

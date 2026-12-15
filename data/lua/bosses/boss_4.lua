@@ -1,43 +1,96 @@
--- Zone 4 Boss: Egg Cube / Jack-in-the-Box (Toy Kingdom) — Full GBA-faithful Lua port
--- Ported from src/game/sa3/bosses/boss_4.c.
+-- Zone 4 Boss: Egg Cube / Jack-in-the-Box (Toy Kingdom)
+-- True 1:1 GBA C-to-Lua port of src/game/sa3/bosses/boss_4.c.
 -- Win condition: push the boss off the arena right cliff edge (`hp = nil`).
 --
--- GBA C sprites (CreateEggCube / sub_806FA0C / sub_8070370):
---   - box / box_r:       boss_4_box (1225, var 0/1/2, normal + X_FLIP), OAM order 9
---   - lid / lid_r:       boss_4_lid (1226, var 0/1/2, normal + X_FLIP, oy=0), OAM order 9
---   - cockpit:           boss_4_cockpit (1227, var 0/1/2, ox=-24, oy=-28), OAM order 10
---   - clown_face/coup/neck: OAM order 11/12
---   - mace_node_1..3 / mace_head: OAM order 19/11
---   - target_arrow:      boss_4_arrow (1230, var 0), OAM order 4
+-- GBA C sprites (CreateEggCube / sub_806FA0C / sub_8070370 / sub_8070450):
+--   - box / box_r:          boss_4_box (1225, var 0/1/2, normal + X_FLIP), OAM order 9, prio 1
+--   - lid / lid_r:          boss_4_lid (1226, var 0/1/2, normal + X_FLIP, oy=0), OAM order 9, prio 1
+--   - cockpit:              boss_4_cockpit (1227, var 0/1/2, ox=-24, oy=-28), OAM order 10, prio 1
+--   - clown_face/coup/neck: 1233/1234/1235, OAM order 11/12, prio 1
+--   - mace_node_1..8:       boss_4_gemerl_mace_node (1232, var 0), OAM order 19, prio 1
+--   - mace_head:            boss_4_gemerl_mace (1231, var 0), OAM order 11, prio 1
+--   - missile_gemerl:       boss_4_gemerl_missile (1228, var 0/1) -> boss_4_gemerl_impact (1229, var 0), OAM order 11, prio 1
+--   - missile_sub:          boss_4_arrow (1230, var 0, OAM order 4) -> gemerl_idle (1286) -> gemerl_dash (1291 var 2) -> gemerl_hover_away (1290), OAM order 11, prio 1
 
 local escape = require("bosses/eggman_escape")
 
-local LEFT_CLAMP_OFF = 128.0  -- 1488 - 128 = 1360 (0x550 in boss_4.c)
-local CLIFF_WIN_OFF = 168.0   -- 1488 + 168 = 1656 (0x678 in boss_4.c)
-local PINCH_X_OFF = 72.0      -- 1488 + 72 = 1560 (0x618 in boss_4.c)
-local PUSH_STEP_NORMAL = 16.0 -- 0x1000 / 256 in boss_4.c
-local PUSH_STEP_EASY = 24.0   -- 0x1800 / 256 in boss_4.c (1.5x Easy scaling)
-local PUSH_SLIDE_SPEED = 2.0
-local SLOW_RETURN_SPEED = 0.25
-local INVULN_FRAMES = 64      -- 0x40 in boss_4.c:2263
-local GUARD_INIT_TIMER = 300  -- 0x12C in boss_4.c:211
-local GUARD_REFILL_TIMERS = { 630, 540, 360, 225 } -- gUnknown_080D5880 in boss_4.c:154-159
-local GUARD_GRAVITY_Q = 24    -- 0x18 in boss_4.c:1049
-local GUARD_INIT_VY_Q = -1024 -- (s16)0xFC00 in boss_4.c:985
-local GUARD_POOF_FRAMES = 24  -- 0x18 in boss_4.c:1002
-local GUARD_MAX_ACTIVE = 9
+local I = sa3.int
+
+local ARENA_LEFT_Q = 0x55000     -- Q(0x550) = Q(1360)
+local ARENA_CENTER_Q = 0x5D000   -- Q(0x5D0) = Q(1488)
+local ARENA_RIGHT_Q = 0x65000    -- Q(0x650) = Q(1616)
+local PINCH_X = 0x618            -- 1560
+local CLIFF_MAX_X = 0x677        -- I(qWorldX) > 0x677 -> >= 0x678 (1656) triggers fall defeat
+local PLAYER_CLAMP_MIN_Q = 0x54100 -- Q(0x541) = Q(1345)
+local PLAYER_CLAMP_MAX_Q = 0x65F00 -- Q(0x65F) = Q(1631)
+local MACE_FLOOR_Y_Q = 0xAE00    -- Q(174)
+
+local INVULN_FRAMES = 64         -- 0x40 in boss_4.c:2135
+local GUARD_INIT_TIMER = 300     -- 0x12C in boss_4.c:212
+local GUARD_REFILL_TIMERS = { 630, 540, 360, 225 } -- gUnknown_080D5880 in boss_4.c:155-160
+local GUARD_GRAVITY_Q = 24       -- 0x18 in boss_4.c:1051
+local GUARD_INIT_VY_Q = -1024    -- (s16)0xFC00 in boss_4.c:987
+local GUARD_POOF_FRAMES = 24     -- 0x18 in boss_4.c:1004
+local GUARD_MAX_ACTIVE = 12
+
+local MOVESTATE_IN_AIR           = 0x00000004
+local MOVESTATE_COLLIDING_ENT    = 0x00000020
+local MOVESTATE_40               = 0x00000040
+local MOVESTATE_DEAD             = 0x00000100
+local MOVESTATE_GRAVITY_SWITCHED = 0x00010000
+local MOVESTATE_IGNORE_INPUT     = 0x08000000
+
+local DPAD_RIGHT = 0x10
+local DPAD_LEFT  = 0x20
+
+local COCKPIT_BOX      = { x1 = -20, y1 = -20, x2 = 20, y2 = 20 }
+local CLOWN_ATTACK_BOX = { x1 = -24, y1 = -23, x2 = 26, y2 = 15 }
+local MACE_ATTACK_BOX  = { x1 = -20, y1 = -19, x2 = 20, y2 = 20 }
+local MISSILE_VAR0_BOX = { x1 = -14, y1 = -28, x2 = 14, y2 = 26 }
+local MISSILE_VAR1_BOX = { x1 = -14, y1 = -18, x2 = 14, y2 = 36 }
+
+-- Exact per-frame hurtboxes of boss_4_gemerl_impact (vanilla/sprites/boss_4_gemerl_impact.lua)
+local IMPACT_FRAME_BOXES = {
+    { until_f = 4,  box = { x1 = -24, y1 = -33, x2 = 24, y2 = 0 } },
+    { until_f = 8,  box = { x1 = -24, y1 = -34, x2 = 24, y2 = 0 } },
+    { until_f = 12, box = { x1 = -24, y1 = -53, x2 = 24, y2 = 0 } },
+    { until_f = 17, box = { x1 = -24, y1 = -58, x2 = 24, y2 = 0 } },
+    { until_f = 22, box = { x1 = -24, y1 = -61, x2 = 24, y2 = 0 } },
+    { until_f = 28, box = { x1 = -24, y1 = -64, x2 = 24, y2 = -17 } },
+    { until_f = 34, box = { x1 = -24, y1 = -64, x2 = 24, y2 = -38 } },
+}
 
 local FLASH_PARTS = {
     "box", "box_r", "lid", "lid_r", "cockpit",
     "clown_face", "clown_coupling",
     "clown_neck_1", "clown_neck_2", "clown_neck_3", "clown_neck_4",
-    "mace_node_1", "mace_node_2", "mace_node_3", "mace_head",
+    "mace_node_1", "mace_node_2", "mace_node_3", "mace_node_4",
+    "mace_node_5", "mace_node_6", "mace_node_7", "mace_node_8",
+    "mace_head",
 }
 
 local function is_easy_mode()
     return sa3 and sa3.stage and sa3.stage.difficulty ~= nil and sa3.stage.difficulty ~= 0
 end
 
+local function get_floor_y()
+    if sa3 and sa3.stage and sa3.stage.game_mode == 7 then
+        return (sa3.camera and sa3.camera.max_y) or 224
+    end
+    return (sa3 and sa3.camera and (sa3.camera.max_level_y or sa3.camera.max_y)) or 224
+end
+
+local function get_players()
+    local plist = (sa3 and sa3.players and sa3.players.list) and sa3.players.list(true) or {}
+    return plist
+end
+
+local function sync_world_xy(self)
+    self.x = self.qx / 256.0
+    self.y = self.qy / 256.0
+end
+
+-- Exact sub_8078DB0(ANIM_PALETTE_BOSS_4_A, 0, 0x40, 0) hit flash (palette_boss_4_a.lua)
 local function apply_hit_flash(self, step_flash)
     local active = (self.hurt_flash_timer or 0) > 0
     local show_a = true
@@ -66,150 +119,18 @@ local function apply_hit_flash(self, step_flash)
             p:set_colors(col)
         end
     end
-end
-
-local function set_cockpit_hurtbox(self, enabled)
-    self.cockpit_open = enabled
-    local cp = self:get_part("cockpit")
-    if cp then
-        if enabled then
-            cp:set_box("hurtbox", { x1 = -20, y1 = -20, x2 = 20, y2 = 20 })
-        else
-            cp:set_box("hurtbox", nil)
-        end
+    local mg = self:get_part("missile_gemerl")
+    if mg then
+        mg:set_colors((self.missile_is_impact) and nil or col)
     end
 end
 
-local function set_mace_visible(self, vis)
-    for i = 1, 3 do
-        local node = self:get_part("mace_node_" .. i)
-        if node then node:set_visible(vis) end
-    end
-    local mace = self:get_part("mace_head")
-    if mace then
-        mace:set_visible(vis)
-        if vis then
-            mace:set_box("attack", { x1 = -16, y1 = -16, x2 = 16, y2 = 16 })
-        else
-            mace:set_box("attack", nil)
-        end
-    end
-end
-
-local function position_clown_spring(self, cy)
-    -- Exact GBA boss_4.c:2220-2231:
-    --   step = (ground_y - (clown_y + 60)) / 5
-    --   segment 0: clown_coupling at clown_y + 24
-    --   segments 1..4: 4 stacked clown_neck rings at clown_y + 24 + step * i
-    local clown_y = self.y + cy
-    local step = ((self.ground_y or self.y) - (clown_y + 60.0)) / 5.0
-    local base_oy = cy + 24.0
-    local coup = self:get_part("clown_coupling")
-    if coup then
-        coup:set_offset(0, base_oy)
-    end
-    for i = 1, 4 do
-        local neck = self:get_part("clown_neck_" .. i)
-        if neck then
-            neck:set_offset(0, base_oy + step * i)
-        end
-    end
-end
-
-local function set_clown_visible(self, vis, can_attack)
-    local face = self:get_part("clown_face")
-    local coup = self:get_part("clown_coupling")
-    if face then
-        face:set_visible(vis)
-        if vis and can_attack ~= false then
-            face:set_box("attack", { x1 = -24, y1 = -16, x2 = 24, y2 = 16 })
-        else
-            face:set_box("attack", nil)
-        end
-    end
-    if coup then coup:set_visible(vis) end
-    for i = 1, 4 do
-        local neck = self:get_part("clown_neck_" .. i)
-        if neck then neck:set_visible(vis) end
-    end
-end
-
-local function start_clown_pop(self, can_attack)
-    self.clown_stage = "rise"
-    self.clown_oy = -32.0
-    self.clown_angle = 0
-    self.clown_amp = 24
-    self.clown_hold = 0
-    self.clown_can_attack = (can_attack ~= false)
-    set_clown_visible(self, true, self.clown_can_attack)
-    local face = self:get_part("clown_face")
-    if face then
-        face:set_offset(0, self.clown_oy)
-        face:set_anim("boss_4_clown_face", 4)
-    end
-    position_clown_spring(self, self.clown_oy)
-end
-
-local function update_clown_pop(self)
-    if not self.clown_stage then
-        return true
-    end
-    local bounce_dy = 0.0
-    local fv = 4
-    if self.clown_stage == "rise" then
-        self.clown_oy = self.clown_oy - 8.0
-        if self.clown_oy <= -100.0 then
-            self.clown_oy = -100.0
-            self.clown_stage = "bounce"
-        end
-    elseif self.clown_stage == "bounce" then
-        bounce_dy = math.sin((self.clown_angle / 1024.0) * math.pi * 2.0) * self.clown_amp
-        self.clown_angle = (self.clown_angle - 32) % 1024
-        if self.clown_angle == 0 then
-            self.clown_amp = self.clown_amp - 8
-            if self.clown_amp <= 0 then
-                self.clown_stage = "pause"
-                self.clown_hold = 60
-            end
-        end
-        if self.clown_angle >= 0xC0 and self.clown_angle <= 0x140 then
-            fv = 1
-        elseif self.clown_angle > 0x140 and self.clown_angle < 0x2C0 then
-            fv = 2
-        elseif self.clown_angle >= 0x2C0 and self.clown_angle <= 0x340 then
-            fv = 3
-        end
-    elseif self.clown_stage == "pause" then
-        fv = 0
-        self.clown_hold = self.clown_hold - 1
-        if self.clown_hold <= 0 then
-            self.clown_stage = "retract"
-        end
-    elseif self.clown_stage == "retract" then
-        self.clown_oy = self.clown_oy + 4.0
-        if self.clown_oy >= -32.0 then
-            self.clown_oy = -32.0
-            self.clown_stage = nil
-            set_clown_visible(self, false, false)
-            return true
-        end
-    end
-
-    local cy = self.clown_oy + bounce_dy
-    local face = self:get_part("clown_face")
-    if face then
-        face:set_offset(0, cy)
-        face:set_anim("boss_4_clown_face", fv)
-    end
-    position_clown_spring(self, cy)
-    return false
-end
-
+-- sub_806FAFC(boss, param1)
 local function set_box_lid_variant(self, v)
-    if self.box_lid_var == v then
+    if self.unk30 == v then
         return
     end
-    self.box_lid_var = v
+    self.unk30 = v
     for _, name in ipairs({ "box", "box_r" }) do
         local p = self:get_part(name)
         if p then p:set_anim("boss_4_box", v) end
@@ -220,71 +141,1150 @@ local function set_box_lid_variant(self, v)
     end
 end
 
-local function spawn_confetti_burst(self)
-    for i = 0, 23 do
-        local vx_q = (i - 16) * 16 + (((i % 2) == 1) and -16 or 16)
-        local vy_q = -512 - (((i % 4) >= 2) and 64 or 0) - (((i % 2) == 1) and 64 or 0)
-        local grav = (i >= 8 and i < 16) and (8.0 / 256.0) or (7.0 / 256.0)
-        self:spawn_projectile({
-            x = self.x + 20.0,
-            y = self.y - 40.0,
-            vx = vx_q / 256.0,
-            vy = vy_q / 256.0,
-            gravity = grav,
-            radius = 0,
-            life = 150, -- 0x96 in boss_4.c:1258
-            damage = false,
-            anim = "boss_4_confetti",
-            variant = i % 6,
-        })
-    end
-end
-
-local function update_cockpit_emergence(self)
+-- sub_8071968(boss, param1)
+local function set_cockpit_variant(self, v)
     local cp = self:get_part("cockpit")
     if not cp then
         return
     end
-    local st = self.cp_state
-    if st == "hurt_wait" then
-        self.cp_timer = self.cp_timer - 1
-        if self.cp_timer <= 0 then
-            cp:set_anim("boss_4_cockpit", 0)
-            self.cp_rot = 0
-            self.cp_state = "tuck_in"
-        end
-    elseif st == "tuck_in" then
-        if self.cp_rot < 512 then
-            self.cp_rot = self.cp_rot + 16
-        end
-        if self.cp_rot >= 256 then
-            self.cp_ox = math.min(-8.0, self.cp_ox + 1.0)
-            if self.cp_ox >= -8.0 then
-                self.cp_state = "tucked"
-            end
-        end
-    elseif st == "emerge_wait" then
-        self.cp_timer = self.cp_timer - 1
-        if self.cp_timer <= 0 then
-            self.cp_state = "emerge_out"
-        end
-    elseif st == "emerge_out" then
-        if self.cp_rot > 0 then
-            self.cp_rot = self.cp_rot - 16
-        end
-        self.cp_ox = math.max(-24.0, self.cp_ox - 1.0)
-        if self.cp_ox <= -24.0 and self.cp_rot <= 0 then
-            self.cp_rot = 0
-            self.cp_ox = -24.0
-            self.cp_state = "exposed"
-            set_cockpit_hurtbox(self, true)
-        end
+    self.cockpit_var = v
+    cp:set_anim("boss_4_cockpit", v)
+    if v ~= 0 then
+        cp:set_rotation(0)
     end
-    cp:set_offset(self.cp_ox, -28.0)
-    cp:set_rotation((self.cp_rot * 360.0) / 1024.0)
 end
 
--- Periodic bouncing Toy Guard enemies (boss_4.c:420-437, 974-1102; anim = 0x49F "guard")
+-- sub_8071904 / sub_8071904_inline
+local function set_move_mode(self, arg1)
+    if self.unk10 ~= arg1 then
+        self.unk10 = arg1
+        if arg1 == 0 then
+            self.unk1A = 0
+            self.unk8 = 0
+            self.unkC = 0
+        elseif arg1 == 1 then
+            self.unk8 = -8
+            self.unkC = 0
+        elseif arg1 == 2 then
+            self.unk8 = 0x80
+            self.unkC = 0
+            if I.asr(self.qx, 8) > 0x66F then
+                self.unk10 = 3
+            end
+        elseif arg1 == 4 then
+            self.unk1A = 0
+            self.unk8 = 0x800
+            self.unkC = 0
+        end
+    end
+end
+
+local function is_cockpit_hittable(self)
+    return self.state == "active"
+        and not self.defeated
+        and self.unk12 == 0
+        and self.unk13 == 0
+        and self.unk24 == 0
+        and self.unk22 == 0
+        and self.unk19 == 0
+end
+
+local function sync_cockpit_boxes(self)
+    local cp = self:get_part("cockpit")
+    if not cp then
+        return
+    end
+    if is_cockpit_hittable(self) then
+        cp:set_box("hurtbox", COCKPIT_BOX)
+        cp:set_box("attack", COCKPIT_BOX)
+    else
+        cp:set_box("hurtbox", nil)
+        cp:set_box("attack", nil)
+    end
+end
+
+local function set_mace_visible(self, vis)
+    for i = 1, 8 do
+        local node = self:get_part("mace_node_" .. i)
+        if node then node:set_visible(vis) end
+    end
+    local mace = self:get_part("mace_head")
+    if mace then
+        mace:set_visible(vis)
+        mace:set_box("attack", vis and MACE_ATTACK_BOX or nil)
+    end
+end
+
+local function set_clown_visible(self, vis, can_attack)
+    local face = self:get_part("clown_face")
+    local coup = self:get_part("clown_coupling")
+    if face then
+        face:set_visible(vis)
+        face:set_box("attack", (vis and can_attack) and CLOWN_ATTACK_BOX or nil)
+    end
+    if coup then coup:set_visible(vis) end
+    for i = 1, 4 do
+        local neck = self:get_part("clown_neck_" .. i)
+        if neck then neck:set_visible(vis) end
+    end
+end
+
+local function set_missile_visible(self, vis)
+    local mg = self:get_part("missile_gemerl")
+    if mg then
+        mg:set_visible(vis)
+        if not vis then
+            mg:set_box("attack", nil)
+        end
+    end
+    local ms = self:get_part("missile_sub")
+    if ms then
+        ms:set_visible(vis)
+    end
+end
+
+-- Exact sub_806FE98 + Task_26C_806FFCC (24 confetti particles, 150f, flicker last 30f, grav 7 or 8)
+local function spawn_confetti_burst(self)
+    self.confetti_timer = 0x96 -- 150
+    local sp4 = self.qx + I.q(20)
+    local sp8 = self.qy - I.q(40)
+    local list = {}
+    for i = 0, 23 do
+        local vx = (i - 16) * 16
+        if I.band(i, 1) ~= 0 then
+            vx = vx - 16
+        else
+            vx = vx + 16
+        end
+        local vy = -512
+        vy = vy - I.shl(I.band(i, 2), 5)
+        vy = vy - I.shl(I.band(i, 1), 6)
+        local grav = (i >= 8 and i < 16) and 8 or 7
+        local idx = i % 8
+        local var = (idx >= 6) and (idx - 6) or idx
+        list[i + 1] = {
+            x_q = sp4,
+            y_q = sp8,
+            vx_q = vx,
+            vy_q = vy,
+            grav_q = grav,
+            var = var,
+        }
+    end
+    self.confetti = list
+end
+
+local function update_confetti(self)
+    local list = self.confetti
+    if not list or (self.confetti_timer or 0) <= 0 then
+        return
+    end
+    self.confetti_timer = self.confetti_timer - 1
+    if self.confetti_timer == 0 then
+        self.confetti = nil
+        return
+    end
+    if self.confetti_timer < 30 and I.band(self.confetti_timer, 2) ~= 0 then
+        return
+    end
+    for i = 1, 24 do
+        local c = list[i]
+        c.x_q = c.x_q + c.vx_q
+        c.vy_q = c.vy_q + c.grav_q
+        c.y_q = c.y_q + c.vy_q
+        -- Spawn 1-frame visual projectile at exact Q24.8 pixel coords
+        self:spawn_projectile({
+            x = I.asr(c.x_q, 8),
+            y = I.asr(c.y_q, 8),
+            vx = 0,
+            vy = 0,
+            gravity = 0,
+            radius = 0,
+            life = 2,
+            damage = false,
+            anim = "boss_4_confetti",
+            variant = c.var,
+        })
+    end
+end
+
+-- Forward declaration for mutual references
+local start_attack
+
+-- sub_8070450 + sub_8071720 / sub_8071764 / sub_80717A8
+local function init_attack_state(self, index)
+    local s14 = {
+        unk4 = 1,
+        unk6 = 0,
+        unk8 = 0,
+        unkA = 0,
+        unkC = 0,
+        unk10 = 0,
+        impact_frame = 0,
+    }
+    self.strc14 = s14
+    set_mace_visible(self, false)
+    set_clown_visible(self, false, false)
+    set_missile_visible(self, false)
+
+    if index == 0 then
+        self.unk28 = 0
+        self.unkA8 = self.qx + I.q(8)
+        self.unkAC = self.qy - I.q(32)
+        local mace = self:get_part("mace_head")
+        if mace then
+            mace:set_anim("boss_4_gemerl_mace", 0)
+            mace:set_oam_order(11)
+            mace:set_priority(1)
+            mace:set_rotation(0)
+            mace:set_pos(I.asr(self.unkA8, 8), I.asr(self.unkAC, 8))
+            mace:set_visible(true)
+            mace:set_box("attack", MACE_ATTACK_BOX)
+        end
+        for i = 1, 8 do
+            local node = self:get_part("mace_node_" .. i)
+            if node then
+                node:set_anim("boss_4_gemerl_mace_node", 0)
+                node:set_oam_order(19)
+                node:set_priority(1)
+                node:set_pos(I.asr(self.unkA8, 8), I.asr(self.unkAC, 8))
+                node:set_visible(false)
+            end
+        end
+    elseif index == 1 then
+        self.unkA8 = self.qx
+        self.unkAC = self.qy - I.q(32)
+        local face = self:get_part("clown_face")
+        if face then
+            face:set_anim("boss_4_clown_face", 4)
+            face:set_oam_order(11)
+            face:set_priority(1)
+            face:set_pos(I.asr(self.unkA8, 8), I.asr(self.unkAC, 8))
+            face:set_visible(true)
+            face:set_box("attack", (self.unk12 == 0) and CLOWN_ATTACK_BOX or nil)
+        end
+        local coup = self:get_part("clown_coupling")
+        if coup then
+            coup:set_anim("boss_4_clown_coupling", 0)
+            coup:set_oam_order(12)
+            coup:set_priority(1)
+            coup:set_pos(I.asr(self.unkA8, 8), I.asr(self.unkAC, 8))
+            coup:set_visible(true)
+        end
+        for i = 1, 4 do
+            local neck = self:get_part("clown_neck_" .. i)
+            if neck then
+                neck:set_anim("boss_4_clown_neck", 0)
+                neck:set_oam_order(12)
+                neck:set_priority(1)
+                neck:set_pos(I.asr(self.unkA8, 8), I.asr(self.unkAC, 8))
+                neck:set_visible(true)
+            end
+        end
+    elseif index == 2 then
+        self.unkA8 = I.q(500)
+        self.unkAC = 0
+        self.unkB8 = I.q(500)
+        self.unkBC = 0
+        self.missile_is_impact = false
+        local mg = self:get_part("missile_gemerl")
+        if mg then
+            mg:set_anim("boss_4_gemerl_missile", 0)
+            mg:set_oam_order(11)
+            mg:set_priority(1)
+            mg:set_pos(500, 0)
+            mg:set_visible(true)
+            mg:set_box("attack", MISSILE_VAR0_BOX)
+        end
+        local ms = self:get_part("missile_sub")
+        if ms then
+            ms:set_anim("boss_4_arrow", 0)
+            ms:set_oam_order(4)
+            ms:set_priority(1)
+            ms:set_flip(false, false)
+            ms:set_pos(500, 0)
+            ms:set_visible(true)
+        end
+    end
+end
+
+-- sub_806F2B8(boss)
+start_attack = function(self)
+    local qx = self.qx
+    local band_idx
+    if qx > 0x62FFF then
+        band_idx = 3
+    elseif qx > 0x611FF then
+        band_idx = 2
+    elseif qx > 0x5D5FF then
+        band_idx = 1
+    else
+        band_idx = 0
+    end
+
+    local atk = 0
+    local rnd = (I.rand32 and (I.rand32() % 100)) or math.random(0, 99)
+    if band_idx == 0 then
+        atk = 1
+        if rnd < 0x1E then
+            atk = 2
+        end
+    elseif band_idx == 1 then
+        atk = 2
+        if rnd > 0x27 then
+            atk = 1
+            if rnd < 0x46 then
+                atk = 0
+            end
+        end
+    elseif band_idx == 2 then
+        atk = 2
+        if rnd > 0x31 then
+            atk = 1
+            if rnd <= 0x59 then
+                atk = 0
+            end
+        end
+    elseif band_idx == 3 then
+        if rnd <= 0x31 then
+            atk = 2
+        end
+    end
+
+    self.unk18 = atk
+    if self.unk12 ~= 0 then
+        self.unk18 = 1
+    end
+
+    init_attack_state(self, self.unk18)
+    if self.unk18 == 1 then
+        spawn_confetti_burst(self)
+    end
+    self.unk13 = 1
+end
+
+-- sub_8070B08: Attack 0 (Gemerl Mace)
+local function tick_mace_logic(self, s14)
+    local st = s14.unk6
+    if st == 0 then
+        s14.unk8 = 0x3C
+        self.unk28 = 0
+        s14.unk6 = 10
+    elseif st == 0xA then
+        s14.unk8 = s14.unk8 - 1
+        if s14.unk8 == 0 then
+            self.unkB0 = 0
+            self.unkB4 = -0x400
+            s14.unk6 = 100
+        end
+    elseif st == 100 then
+        self.unkAC = self.unkAC + self.unkB4
+        if self.unkAC <= (self.qy - I.q(80)) then
+            self.unkB0 = -0x100
+            self.unkB4 = -0x300
+            s14.unk6 = 0xC8
+        end
+    elseif st == 0xC8 then
+        self.unkA8 = self.unkA8 + self.unkB0
+        self.unkB4 = self.unkB4 + 0x20
+        self.unkAC = self.unkAC + self.unkB4
+        if self.unkAC > 0xADFF then
+            self.unkAC = MACE_FLOOR_Y_Q
+            self.unkB0 = -0x100
+            self.unkB4 = -0x300
+            self:play_sound("se.boss_4.slam") -- SE_556
+            self:screen_shake(0x800, 0x40, 0, 0x91)
+            s14.unk6 = 0xD2
+        end
+        local rot = I.u16(self.unk28)
+        if rot == 0x380 then
+            return
+        end
+        self.unk28 = I.band(rot - 2, 0x3FF)
+    elseif st == 0xD2 then
+        self.unkA8 = self.unkA8 + self.unkB0
+        self.unkB4 = self.unkB4 + 0x20
+        self.unkAC = self.unkAC + self.unkB4
+        if self.unkAC <= 0xADFF then
+            return
+        end
+        self.unkAC = MACE_FLOOR_Y_Q
+        self.unkB0 = -0x100
+        self.unkB4 = -0x200
+        self:play_sound("se.boss_4.slam") -- SE_556
+        self:screen_shake(0x800, 0x40, 0, 0x91)
+        s14.unk6 = 0xDC
+    elseif st == 0xDC then
+        self.unkA8 = self.unkA8 + self.unkB0
+        self.unkB4 = self.unkB4 + 0x20
+        self.unkAC = self.unkAC + self.unkB4
+        if self.unkAC >= MACE_FLOOR_Y_Q then
+            self.unkAC = MACE_FLOOR_Y_Q
+            self.unkB0 = 0
+            self.unkB4 = 0
+            self:play_sound("se.boss_4.slam") -- SE_556
+            self:screen_shake(0x800, 0x80, 0, 0x91)
+            s14.unk8 = 0x3C
+            s14.unk6 = 0xE6
+        end
+    elseif st == 0xE6 then
+        s14.unk8 = s14.unk8 - 1
+        if s14.unk8 == 0 then
+            s14.unkA = 0
+            self.unk2A = 0
+            self.unk2B = 0
+            self.unk28 = 0x380
+            if I.band(I.u16(self.unk20), 1) ~= 0 then
+                s14.unk6 = 0x12C
+            else
+                s14.unk6 = 0x15E
+            end
+            self:play_sound("se.boss_4.laser") -- SE_557
+        end
+    elseif st == 0x12C then
+        self.unkB0 = I.div(I.sin(s14.unkA), 64)
+        self.unkA8 = self.unkA8 + self.unkB0
+        if self.unk2B == 0 then
+            self.unk28 = I.band(self.unk28 - 4, 0x3FF)
+            if self.unk28 == 0x300 then
+                self.unk2B = 1
+            end
+        elseif self.unk2B == 1 then
+            self.unk28 = I.band(I.u16(self.unk28) + 4, 0x3FF)
+            if self.unk28 == 0x380 then
+                self.unk2B = 2
+            end
+        end
+        s14.unkA = s14.unkA + 8
+        if s14.unkA > 0x01FF then
+            s14.unkA = 0
+            self.unk2B = 0
+            self.unk2A = self.unk2A + 1
+            if self.unk2A > 1 then
+                s14.unk8 = 0x3C
+                s14.unk6 = 0x190
+            else
+                self:play_sound("se.boss_4.laser") -- SE_557
+            end
+        end
+        if I.band(s14.unkA, 0x7F) == 0 then
+            self:spawn_projectile({
+                x = I.asr(self.unkA8, 8) - 16,
+                y = I.asr(self.qy, 8) - 4,
+                vx = 0,
+                vy = 0,
+                gravity = 0,
+                radius = 0,
+                life = 0x10,
+                damage = false,
+                anim = "small_dust_particle",
+                variant = 0,
+            })
+        end
+    elseif st == 0x15E then
+        self.unkB0 = I.div(I.sin(s14.unkA), 64)
+        self.unkA8 = self.unkA8 + self.unkB0
+        if self.unk2B == 0 then
+            self.unk28 = I.band(I.u16(self.unk28) - 8, 0x3FF)
+            if self.unk28 == 0x300 then
+                self.unk2B = 1
+            end
+        elseif self.unk2B == 1 then
+            self.unk28 = I.band(self.unk28 + 8, 0x3FF)
+            if self.unk28 == 0x380 then
+                self.unk2B = 2
+            end
+        end
+        s14.unkA = s14.unkA + 0x10
+        if s14.unkA > 0x01FF then
+            s14.unkA = 0
+            self.unk2B = 0
+            self.unk2A = self.unk2A + 1
+            if self.unk2A > 3 then
+                s14.unk8 = 0x3C
+                s14.unk6 = 0x190
+            else
+                self:play_sound("se.boss_4.laser") -- SE_557
+            end
+        end
+        if I.band(s14.unkA, 0x7F) == 0 then
+            self:spawn_projectile({
+                x = I.asr(self.unkA8, 8) - 16,
+                y = I.asr(self.qy, 8) - 4,
+                vx = 0,
+                vy = 0,
+                gravity = 0,
+                radius = 0,
+                life = 0x10,
+                damage = false,
+                anim = "small_dust_particle",
+                variant = 0,
+            })
+        end
+    elseif st == 0x190 then
+        s14.unk8 = s14.unk8 - 1
+        if s14.unk8 == 0 then
+            s14.unkA = 0
+            self.unk2B = 0
+            local r0 = self.unkA8 - I.q(8)
+            local r1 = self.qx
+            self.unkB0 = I.div(r1 - r0, 64)
+            self.unkBC = self.unkAC
+            s14.unk6 = 0x19A
+        end
+    elseif st == 0x19A then
+        self.unkA8 = self.unkA8 + self.unkB0
+        local arc_y = I.div(I.sin(s14.unkA) * 0x50, 0x40)
+        self.unkAC = self.unkBC - arc_y
+        if self.unk2B == 0 then
+            self.unk28 = I.band(self.unk28 - 0x10, 0x3FF)
+            if self.unk28 == 0x280 then
+                self.unk2B = 2
+            end
+        elseif self.unk2B == 1 then
+            if s14.unkA >= 0x100 then
+                self.unk2B = 2
+            end
+        elseif self.unk2B == 2 then
+            self.unk28 = I.band(I.u16(self.unk28) + 0x10, 0x3FF)
+            if self.unk28 == 0 then
+                self.unk2B = 10
+            end
+        end
+        s14.unkA = s14.unkA + 8
+        if s14.unkA > 0x01E0 then
+            s14.unk6 = 0x3E8
+        end
+    elseif st == 0x7D0 then
+        s14.unk8 = s14.unk8 - 1
+        if s14.unk8 == 0 then
+            s14.unk6 = 0x3E8
+            return
+        end
+    elseif st == 0x3E8 then
+        s14.unk4 = 0
+        s14.unk6 = 0x3F2
+    end
+end
+
+-- sub_8071034: Attack 1 (Jack-in-the-Box Clown)
+local function tick_clown_logic(self, s14)
+    local var_r6 = 0
+    local st = s14.unk6
+    local face = self:get_part("clown_face")
+    if st == 0 then
+        s14.unk8 = 0
+        s14.unkA = 0
+        s14.unkC = -0x2000
+        s14.unk10 = 0x18
+        s14.unk6 = 10
+    elseif st == 10 then
+        s14.unkC = s14.unkC - I.q(8)
+        if s14.unkC <= -I.q(100) then
+            s14.unkC = -I.q(100)
+            s14.unk6 = 100
+        end
+    elseif st == 100 then
+        var_r6 = I.div(I.sin(s14.unkA) * s14.unk10, 64)
+        s14.unkA = I.band(s14.unkA - 32, 0x3FF)
+        if s14.unkA == 0 then
+            s14.unk10 = s14.unk10 - 8
+            if s14.unk10 <= 0 then
+                s14.unk6 = 0xC8
+            end
+        end
+        local fv = 4
+        if s14.unkA >= 0xC0 and s14.unkA <= 0x140 then
+            fv = 1
+        elseif s14.unkA > 0x140 and s14.unkA < 0x2C0 then
+            fv = 2
+        elseif s14.unkA >= 0x2C0 and s14.unkA <= 0x340 then
+            fv = 3
+        end
+        if face then face:set_anim("boss_4_clown_face", fv) end
+    elseif st == 200 then
+        if face then face:set_anim("boss_4_clown_face", 0) end
+        s14.unk8 = 0x3C
+        s14.unk6 = 210
+    elseif st == 210 then
+        s14.unk8 = s14.unk8 - 1
+        if s14.unk8 == 0 then
+            s14.unk6 = 0x12C
+        end
+    elseif st == 300 then
+        s14.unkC = s14.unkC + 0x400
+        if s14.unkC >= -I.q(32) then
+            s14.unkC = -0x2000
+            s14.unk6 = 0x3E8
+        end
+    elseif st == 1000 then
+        s14.unk4 = 0
+        s14.unk6 = 0x3F2
+    end
+
+    self.unkA8 = self.qx
+    self.unkAC = self.qy + s14.unkC + var_r6
+end
+
+-- sub_80707A0: Attack 2 (Gemerl Missile Dive)
+local function tick_missile_logic(self, s14, plist)
+    local r9 = false
+    local st = s14.unk6
+    local mg = self:get_part("missile_gemerl")
+    local ms = self:get_part("missile_sub")
+
+    if st == 0x0 then
+        s14.unk8 = 0x3C
+        s14.unk6 = 0xA
+    elseif st == 0xA then
+        s14.unk8 = s14.unk8 - 1
+        if s14.unk8 == 0 then
+            s14.unkA = 0
+            self.unkA8 = self.qx
+            self.unkAC = self.qy - 0x1C00 -- + 0xFFFFE400
+            self.unkB0 = 0
+            self.unkB4 = -I.q(4)
+            s14.unk6 = 0x64
+            self:play_sound("se.boss_4.attack_1") -- SE_554
+        end
+    elseif st == 0x64 then
+        self.unkAC = self.unkAC + self.unkB4
+        if I.asr(self.unkAC, 8) < -0x28 then
+            s14.unk8 = 0xB4
+            s14.unk6 = 0xC8
+        end
+    elseif st == 0xC8 then
+        s14.unk8 = s14.unk8 - 1
+        if s14.unk8 == 0 then
+            s14.unk8 = 0xA
+            s14.unk6 = 0xD2
+        else
+            r9 = true
+        end
+    elseif st == 0xD2 then
+        s14.unk8 = s14.unk8 - 1
+        if s14.unk8 == 0 then
+            if mg then
+                mg:set_anim("boss_4_gemerl_missile", 1)
+                mg:set_box("attack", MISSILE_VAR1_BOX)
+            end
+            self.unkA8 = self.unkB8
+            self.unkB4 = 0x800
+            self.unkBC = 0x12C00
+            s14.unk6 = 0x12C
+        end
+    elseif st == 0x12C then
+        self.unkAC = self.unkAC + self.unkB4
+        local dist = 16
+        if sa3 and sa3.terrain and sa3.terrain.probe then
+            dist = sa3.terrain.probe(I.asr(self.unkAC, 8), I.asr(self.unkA8, 8), 1, "down")
+        end
+        local floor_y = get_floor_y()
+        if dist < 0 or I.asr(self.unkAC, 8) > floor_y then
+            self.unkAC = self.unkAC + I.q(dist)
+            self.missile_is_impact = true
+            s14.impact_frame = 0
+            if mg then
+                mg:set_colors(nil)
+                mg:set_anim("boss_4_gemerl_impact", 0)
+                mg:set_box("attack", IMPACT_FRAME_BOXES[1].box)
+            end
+            self.unkB8 = self.unkA8
+            self.unkBC = self.unkAC - 0xA00 -- + 0xFFFFF600
+            if ms then
+                ms:set_anim("gemerl_idle", 0)
+                ms:set_oam_order(11)
+                ms:set_priority(1)
+                ms:set_flip(true, false)
+            end
+            self:screen_shake(0x800, 0x40, 0, 0x91)
+            self:play_sound("se.boss_4.attack_2") -- SE_555
+            s14.unk8 = 0x22
+            s14.unk6 = 0x190
+        end
+    elseif st == 0x190 then
+        if mg and self.missile_is_impact then
+            s14.impact_frame = s14.impact_frame + 1
+            for k = 1, #IMPACT_FRAME_BOXES do
+                if s14.impact_frame < IMPACT_FRAME_BOXES[k].until_f then
+                    mg:set_box("attack", IMPACT_FRAME_BOXES[k].box)
+                    break
+                end
+            end
+        end
+        s14.unk8 = s14.unk8 - 1
+        if s14.unk8 == 0 then
+            self.unkA8 = 0x1F400 -- Q(500)
+            self.missile_is_impact = false
+            if mg then
+                mg:set_box("attack", nil)
+            end
+            s14.unk8 = 0x78
+            s14.unk6 = 0x19A
+        end
+    elseif st == 0x19A then
+        s14.unk8 = s14.unk8 - 1
+        if s14.unk8 == 0 then
+            if ms then
+                ms:set_anim("gemerl_dash", 2) -- 0x50B var 2
+            end
+            s14.unk8 = 0x64
+            s14.unk6 = 0x1A4
+        end
+    elseif st == 0x1A4 then
+        s14.unk8 = s14.unk8 - 1
+        if s14.unk8 == 0 then
+            if ms then
+                ms:set_anim("gemerl_hover_away", 0) -- 0x50A var 0
+            end
+            self.unkB0 = I.div(self.qx - self.unkB8, 64)
+            self.unkAC = self.unkBC
+            s14.unkA = 0
+            s14.unk6 = 0x1F4
+            self:play_sound("se.jump") -- SE_JUMP
+        end
+    elseif st == 0x1F4 then
+        local arc_y = I.div(I.sin(s14.unkA) * 0x60, 64)
+        self.unkBC = self.unkAC - arc_y
+        self.unkB8 = self.unkB8 + self.unkB0
+        s14.unkA = s14.unkA + 8
+        if s14.unkA > 0x0200 then
+            s14.unk6 = 0x3E8
+        end
+    elseif st == 0x3E8 then
+        s14.unk4 = 0
+        s14.unk6 = 0x3F2
+    end
+
+    if r9 then
+        local p1 = plist[1]
+        local p_qx = p1 and p1.x_q or ARENA_CENTER_Q
+        local px_i = I.asr(p_qx, 8)
+        if px_i <= 0x540 then
+            self.unkB8 = 0x54000
+        elseif px_i > 0x63F then
+            self.unkB8 = 0x64000
+        else
+            self.unkB8 = p_qx
+        end
+        self.unkBC = 0x9600
+    end
+end
+
+-- sub_80711C8: sync active attack sprites
+local function sync_attack_sprites(self)
+    if not self.strc14 or self.strc14.unk4 == 0 or self.unk1C == 0 then
+        return
+    end
+    if self.unk18 == 0 then
+        local mx = I.asr(self.unkA8, 8)
+        local my = I.asr(self.unkAC, 8)
+        local mace = self:get_part("mace_head")
+        if mace then
+            mace:set_pos(mx, my)
+            mace:set_rotation((self.unk28 * 360.0) / 1024.0)
+        end
+        local show_chain = (self.unkAC ~= (self.qy - I.q(32)))
+        if show_chain then
+            local cx_q = self.qx
+            local cy_q = self.qy - I.q(56)
+            local dx_q = self.unkA8 - cx_q
+            local dy_q = self.unkAC - cy_q
+            local ang = I.atan2_1024(I.asr(dy_q, 8), I.asr(dx_q, 8))
+            local dist_sq = dx_q * dx_q + dy_q * dy_q
+            local dist = math.floor(math.sqrt(dist_sq))
+            local seg_len = I.div(dist, 8)
+            local step_x = I.div(seg_len * I.cos(ang), 0x4000)
+            local step_y = I.div(seg_len * I.sin(ang), 0x4000)
+            for i = 1, 8 do
+                local node = self:get_part("mace_node_" .. i)
+                if node then
+                    node:set_visible(true)
+                    node:set_pos(I.asr(cx_q, 8), I.asr(cy_q, 8))
+                end
+                cx_q = cx_q + step_x
+                cy_q = cy_q + step_y
+            end
+        else
+            for i = 1, 8 do
+                local node = self:get_part("mace_node_" .. i)
+                if node then node:set_visible(false) end
+            end
+        end
+    elseif self.unk18 == 1 then
+        local fx = I.asr(self.unkA8, 8)
+        local fy = I.asr(self.unkAC, 8)
+        local face = self:get_part("clown_face")
+        if face then
+            face:set_pos(fx, fy)
+            face:set_box("attack", (self.unk12 == 0) and CLOWN_ATTACK_BOX or nil)
+        end
+        local step_q = I.div(-(self.unkAC + 0x3C00) + self.qy, 5)
+        local seg_y_q = self.unkAC + 0x1800
+        local coup = self:get_part("clown_coupling")
+        if coup then
+            coup:set_pos(fx, I.asr(seg_y_q, 8))
+        end
+        for i = 1, 4 do
+            seg_y_q = seg_y_q + step_q
+            local neck = self:get_part("clown_neck_" .. i)
+            if neck then
+                neck:set_pos(fx, I.asr(seg_y_q, 8))
+            end
+        end
+    elseif self.unk18 == 2 then
+        local mg = self:get_part("missile_gemerl")
+        if mg then
+            mg:set_pos(I.asr(self.unkA8, 8), I.asr(self.unkAC, 8))
+        end
+        local ms = self:get_part("missile_sub")
+        if ms then
+            ms:set_pos(I.asr(self.unkB8, 8), I.asr(self.unkBC, 8))
+        end
+    end
+end
+
+-- Task_14_80717EC / Task_14_80703D4 / Task_14_8071864 + TaskDestructor_EggCube14
+local function tick_active_attack(self, plist)
+    local s14 = self.strc14
+    if not s14 then
+        return
+    end
+    if s14.unk4 == 0 or self.unk1C == 0 then
+        self.strc14 = nil
+        set_mace_visible(self, false)
+        set_clown_visible(self, false, false)
+        set_missile_visible(self, false)
+        -- TaskDestructor_EggCube14 (boss_4.c:2402-2413)
+        if self.unk12 ~= 0 then
+            self.unk24 = 0
+        else
+            self.unk24 = 0xC8
+        end
+        return
+    end
+
+    if self.unk18 == 0 then
+        tick_mace_logic(self, s14)
+    elseif self.unk18 == 1 then
+        tick_clown_logic(self, s14)
+    elseif self.unk18 == 2 then
+        tick_missile_logic(self, s14, plist)
+    end
+
+    if s14.unk4 == 0 or self.unk1C == 0 then
+        self.strc14 = nil
+        set_mace_visible(self, false)
+        set_clown_visible(self, false, false)
+        set_missile_visible(self, false)
+        if self.unk12 ~= 0 then
+            self.unk24 = 0
+        else
+            self.unk24 = 0xC8
+        end
+        return
+    end
+
+    sync_attack_sprites(self)
+end
+
+-- sub_8070208(boss): Cockpit emergence / hurt / tuck-in state machine
+local function update_cockpit_state(self)
+    local st = self.unk24
+    if st == 100 then
+        set_box_lid_variant(self, 1)
+        -- fallthrough to 101
+        set_cockpit_variant(self, 2)
+        self.unk26 = 30
+        self.unk24 = 110
+    elseif st == 101 then
+        set_cockpit_variant(self, 2)
+        self.unk26 = 30
+        self.unk24 = 110
+    elseif st == 110 then
+        self.unk26 = self.unk26 - 1
+        if self.unk26 == 0 then
+            set_cockpit_variant(self, 0)
+            self.unk22 = 0
+            self.unk24 = 120
+            escape.play_hit_voice(self, self.hit_count)
+        end
+    elseif st == 120 then
+        self.unk22 = self.unk22 + 0x10
+        if self.unk22 >= 0x100 then
+            self.unk24 = 130
+        end
+    elseif st == 130 then
+        if self.unk22 ~= 0x200 then
+            self.unk22 = self.unk22 + 0x10
+        end
+        self.unkA0 = self.unkA0 + I.q(1)
+        if self.unkA0 >= -I.q(8) then
+            self.unk24 = 0
+        end
+    elseif st == 200 then
+        self.unk26 = 60
+        self.unk24 = 210
+        set_box_lid_variant(self, 2)
+    elseif st == 210 then
+        self.unk26 = self.unk26 - 1
+        if self.unk26 == 0 then
+            self.unk24 = 220
+        end
+    elseif st == 220 then
+        self.unk22 = self.unk22 - 0x10
+        self.unkA0 = self.unkA0 - I.q(1)
+        if self.unkA0 <= -I.q(24) then
+            self.unk24 = 230
+        end
+    elseif st == 230 then
+        self.unk22 = self.unk22 - 0x10
+        if self.unk22 == 0 then
+            set_box_lid_variant(self, 0)
+            set_move_mode(self, 1)
+            self.unk13 = 0
+            self.unk24 = 0
+        end
+    end
+
+    self.unk98 = self.qx + self.unkA0
+    self.unk9C = self.qy + self.unkA4
+end
+
+-- sub_8070370 + sub_806FA0C: Sync cockpit transform & optional player arena clamp (unk32)
+local function sync_boss_visuals_and_clamp(self, plist)
+    local cp = self:get_part("cockpit")
+    if cp then
+        cp:set_offset(I.asr(self.unkA0, 8), I.asr(self.unkA4, 8))
+        if (self.cockpit_var or 0) == 0 then
+            cp:set_rotation((self.unk22 * 360.0) / 1024.0)
+        else
+            cp:set_rotation(0)
+        end
+    end
+    sync_cockpit_boxes(self)
+
+    if self.unk32 ~= 0 then
+        for i = 1, #plist do
+            local p = plist[i]
+            if p then
+                local clamped = false
+                if p.x_q >= PLAYER_CLAMP_MAX_Q then
+                    p.x_q = PLAYER_CLAMP_MAX_Q
+                    clamped = true
+                elseif p.x_q <= PLAYER_CLAMP_MIN_Q then
+                    p.x_q = PLAYER_CLAMP_MIN_Q
+                    clamped = true
+                end
+                if clamped then
+                    p.speed_x_q = 0
+                    p.ground_speed_q = 0
+                end
+            end
+        end
+    end
+end
+
+-- Exact GBA sub_8020950 / sub_8020A58 solid box resolver for spr70 (box) and sprD0 (cockpit when unk12 != 0)
+local function resolve_solid_box(self, stand_table, pi, p, b_left, b_top, b_right, b_bottom, wx, wy, param4)
+    if not p or p.dead then
+        return 0
+    end
+    local ms = p.move_state or 0
+    local was_standing = (I.band(ms, MOVESTATE_COLLIDING_ENT) ~= 0) and (stand_table[pi] == true)
+    if was_standing then
+        ms = I.bor(I.band(ms, I.bnot(MOVESTATE_COLLIDING_ENT)), MOVESTATE_IN_AIR)
+        p.move_state = ms
+    end
+
+    local anim0 = p.anim or 0
+    if anim0 == 206 or anim0 == 207 or anim0 == 208 or anim0 == 188 or anim0 == 189 or anim0 == 190 then
+        param4 = 1
+    end
+
+    local px = I.asr(p.x_q, 8)
+    local py = I.asr(p.y_q, 8)
+    local anim_slot = p.animation
+    if anim_slot == "hanging" or anim_slot == "hanging_turn" then
+        if p.gravity_flipped then
+            py = py - 32
+        else
+            py = py + 32
+        end
+    end
+
+    local hw = p.half_width or 8
+    local hh = p.half_height or 16
+    local p_left, p_top, p_right, p_bottom = -hw, -hh, hw, hh
+
+    local sx1, sy1, sx2, sy2 = wx + b_left, wy + b_top, wx + b_right, wy + b_bottom
+    local px1, py1, px2, py2 = px + p_left, py + p_top, px + p_right, py + p_bottom
+
+    local res = 0
+    if (sx1 <= px2 and sx2 >= px1) and (sy1 <= py2 and sy2 >= py1) then
+        local mid_x = I.asr(b_left + b_right, 1) + wx
+        local mid_y = wy + I.asr(b_top + b_bottom, 1)
+        local dx, dy
+        if mid_x <= px then
+            dx = (wx + b_right) - (p_left + px)
+            res = I.bor(res, 0x40000)
+        else
+            dx = (wx + b_left) - (p_right + px)
+            res = I.bor(res, 0x80000)
+        end
+
+        local grav = (I.band(p.move_state or 0, MOVESTATE_GRAVITY_SWITCHED) ~= 0)
+        if mid_y > py then
+            mid_y = (wy + b_top) - (py + p_bottom)
+            if grav then
+                dy = math.min(mid_y - 2, 0)
+                res = I.bor(res, 0x20000)
+            else
+                dy = math.min(mid_y + 5, 0)
+                res = I.bor(res, 0x10000)
+            end
+        else
+            mid_y = (wy + b_bottom) - (py + p_top)
+            if grav then
+                dy = math.max(mid_y - 5, 0)
+                res = I.bor(res, 0x10000)
+            else
+                dy = math.max(mid_y + 2, 0)
+                res = I.bor(res, 0x20000)
+            end
+        end
+
+        if math.abs(dx) < math.abs(dy) then
+            res = I.band(res, 0xC0000)
+        else
+            res = I.band(res, 0x30000)
+            if I.band(res, 0x10000) ~= 0 then
+                if (p.speed_y_q or 0) < 0 and param4 == 0 then
+                    return 0
+                end
+                if (I.band(p.move_state or 0, MOVESTATE_IN_AIR) == 0) and (I.band((p.angle or 0) + 0x20, 0x40) ~= 0) then
+                    p.ground_speed_q = 0
+                end
+            end
+        end
+
+        res = I.bor(res, I.band(I.shl(dx, 8), 0xFF00), I.band(mid_y, 0xFF))
+        if I.band(res, 0xC0000) ~= 0 then
+            if I.band(res, 0xFF00) == 0 then
+                res = I.band(res, 0xFFF300FF)
+            end
+        else
+            res = I.band(res, 0xFFFF00FF)
+        end
+        if I.band(res, 0x30000) == 0 then
+            res = I.band(res, 0xFFFFFF00)
+        end
+    end
+
+    if res ~= 0 then
+        if I.band(res, 0x10000) ~= 0 then
+            p.move_state = I.band(I.bor(p.move_state or 0, MOVESTATE_COLLIDING_ENT), I.bnot(MOVESTATE_IN_AIR))
+            stand_table[pi] = true
+        else
+            stand_table[pi] = false
+        end
+    elseif was_standing then
+        if I.band(p.move_state or 0, MOVESTATE_COLLIDING_ENT) == 0 then
+            p.move_state = I.bor(I.band(p.move_state or 0, I.bnot(MOVESTATE_40)), MOVESTATE_IN_AIR)
+        end
+        stand_table[pi] = false
+    else
+        stand_table[pi] = false
+    end
+
+    return res
+end
+
+local function apply_solid_push_response(res, p)
+    if I.band(res, 0x40000) ~= 0 then
+        p.x_q = p.x_q + I.s16(I.band(res, 0xFF00))
+        if (p.speed_x_q or 0) < 0 then
+            p.speed_x_q = 0
+        end
+        p.ground_speed_q = 0
+        if I.band(p.keys or 0, DPAD_LEFT) ~= 0 then
+            p.x_q = p.x_q - 256
+            p.move_state = I.bor(p.move_state or 0, MOVESTATE_40)
+        end
+    end
+    if I.band(res, 0x80000) ~= 0 then
+        p.x_q = p.x_q + I.s16(I.band(res, 0xFF00))
+        if (p.speed_x_q or 0) > 0 then
+            p.speed_x_q = 0
+        end
+        p.ground_speed_q = 0
+        if I.band(p.keys or 0, DPAD_RIGHT) ~= 0 then
+            p.x_q = p.x_q + 256
+            p.move_state = I.bor(p.move_state or 0, MOVESTATE_40)
+        end
+    end
+end
+
+-- sub_806F5F0(Player *p): Box & cockpit solid collision + Cheese target + open-lid top bounce/hurt
+local function handle_player_box_collision(self, plist)
+    local bx = I.asr(self.qx, 8)
+    local by = I.asr(self.qy, 8)
+    local cx = I.asr(self.unk98, 8)
+    local cy = I.asr(self.unk9C, 8)
+
+    for pi = 1, #plist do
+        local p = plist[pi]
+        if p and p.interactive then
+            if self.state == "active" and self.unk22 == 0 and self.unk19 == 0 then
+                if sa3.objects and sa3.objects.cheese_register_target then
+                    sa3.objects.cheese_register_target(cx, cy)
+                end
+            end
+
+            -- spr70 solid box: {-30, -53, +30, 0} (boss_4.c:767-772)
+            local was_standing = (I.band(p.move_state or 0, MOVESTATE_COLLIDING_ENT) ~= 0) and (self.standing_box[pi] == true)
+            local res = resolve_solid_box(self, self.standing_box, pi, p, -30, -53, 30, 0, bx, by, 0)
+            if I.band(res, 0x10000) ~= 0 then
+                if self.unk30 == 1 and self.unk12 == 0 then
+                    -- boss_4.c:775-781: open box top
+                    if was_standing or (I.band(p.move_state or 0, MOVESTATE_COLLIDING_ENT) ~= 0) then
+                        self:hurt_player(p)
+                        self.standing_box[pi] = false
+                        p.standing_on_object = false
+                    else
+                        p:set_state("spin_launch_rise")
+                        p.speed_y_q = (p.speed_y_q or 0) - 768
+                        self.standing_box[pi] = false
+                        p.standing_on_object = false
+                    end
+                else
+                    local q_snap = I.s16(I.shl(I.band(res, 0xFF) + 1, 8))
+                    p.y_q = I.band(p.y_q + q_snap, I.bnot(0xFF)) - 1
+                    p.speed_y_q = 0
+                end
+            else
+                apply_solid_push_response(res, p)
+            end
+
+            -- boss_4.c:812-845: when unk12 != 0, cockpit sprD0 is also solid
+            if (self.unk24 ~= 0 or self.unk12 ~= 0 or self.unk13 ~= 0) and self.unk12 ~= 0 then
+                local cp_res = resolve_solid_box(self, self.standing_cp, pi, p, -20, -20, 20, 20, cx, cy, 0)
+                if I.band(cp_res, 0x10000) ~= 0 then
+                    local q_snap = I.s16(I.shl(I.band(cp_res, 0xFF) + 1, 8))
+                    p.y_q = I.band(p.y_q + q_snap, I.bnot(0xFF)) - 1
+                    p.speed_y_q = 0
+                else
+                    apply_solid_push_response(cp_res, p)
+                end
+            end
+        else
+            self.standing_box[pi] = false
+            self.standing_cp[pi] = false
+        end
+    end
+end
+
+-- Periodic bouncing Toy Guard enemies (boss_4.c:421-438, 976-1107; anim = 0x49F "guard")
 local function poof_guard(self, g)
     if g.poofing then
         return
@@ -311,27 +1311,23 @@ local function spawn_guard_enemy(self, idx, p1)
         end
     end
 
-    -- boss_4.c:981-985: vx_q = -Q(1) - idx * 0xC0, mirrored if player 1 is right of boss
     local vx_q = -256 - idx * 192
-    if p1 and p1.x > self.x then
+    if p1 and p1.x_q > self.qx then
         vx_q = -vx_q
     end
     local vy_q = GUARD_INIT_VY_Q
 
-    local bx_q = math.floor(self.x * 256.0 + 0.5)
-    local by_q = math.floor(self.y * 256.0 + 0.5)
-    local x_q = bx_q
-    if self.guard_flip_off == 1 then
+    local x_q = self.qx
+    if self.unk1B == 1 then
         if vx_q >= 0 then
-            x_q = bx_q - 4096 -- Q(16)
+            x_q = self.qx - 4096 -- Q(16)
         else
-            x_q = bx_q + 4096 -- Q(16)
+            x_q = self.qx + 4096 -- Q(16)
         end
     end
-    local y_q = by_q - 2048 -- Q(8)
+    local y_q = self.qy - 2048 -- Q(8)
 
     local flip_h = (vx_q >= 0)
-    -- Match guard.lua variant 0 hitbox { -3, -22, 8, -4 } (mirrored when flip_h)
     local hb_x1 = flip_h and -8 or -3
     local hb_x2 = flip_h and 3 or 8
     local hb_y1 = -22
@@ -339,8 +1335,8 @@ local function spawn_guard_enemy(self, idx, p1)
 
     self.guard_seq = (self.guard_seq or 0) + 1
     local part_name = "guard_" .. self.guard_seq
-    local wx = math.floor(x_q / 256)
-    local wy = math.floor(y_q / 256)
+    local wx = I.asr(x_q, 8)
+    local wy = I.asr(y_q, 8)
 
     self:add_part(part_name, {
         anim = "guard",
@@ -349,8 +1345,8 @@ local function spawn_guard_enemy(self, idx, p1)
         y = wy,
         flip_h = flip_h,
         attack = { x1 = hb_x1, y1 = hb_y1, x2 = hb_x2, y2 = hb_y2 },
-        oam_order = 18, -- 0x480 >> 6 in boss_4.c:1007
-        priority = 1,   -- 0x1000 in boss_4.c:1014
+        oam_order = 18,
+        priority = 1,
     })
 
     self.guards[#self.guards + 1] = {
@@ -373,10 +1369,10 @@ local function update_guards(self, boss_dead)
     if not self.guards or #self.guards == 0 then
         return
     end
-    local cam_max_y = (sa3 and sa3.camera and sa3.camera.max_y) or ((self.ground_y or self.y) + 64)
+    local floor_y = get_floor_y()
     for i = #self.guards, 1, -1 do
         local g = self.guards[i]
-        if boss_dead and not g.poofing then
+        if (boss_dead or self.unk1C == 0) and not g.poofing then
             poof_guard(self, g)
         end
         if g.poofing then
@@ -390,38 +1386,183 @@ local function update_guards(self, boss_dead)
             g.x_q = g.x_q + g.vx_q
             g.y_q = g.y_q + g.vy_q
 
-            local gx = math.floor(g.x_q / 256)
-            local gy = math.floor(g.y_q / 256)
-            if gy > cam_max_y + 32 then
+            local gx = I.asr(g.x_q, 8)
+            local gy = I.asr(g.y_q, 8)
+            if gy > floor_y + 32 then
                 self:remove_part(g.part_name)
                 table.remove(self.guards, i)
             else
                 if (not g.bounced) and sa3 and sa3.terrain and sa3.terrain.probe then
                     local dist = sa3.terrain.probe(gy, gx, 1, "down")
                     if dist <= 0 then
-                        g.y_q = g.y_q + dist * 256
-                        g.vy_q = math.floor((-(g.vy_q * 3)) / 8)
+                        g.y_q = g.y_q + I.q(dist)
+                        g.vy_q = I.asr(-(g.vy_q * 3), 3)
                         g.bounced = true
                     end
+                end
+
+                if sa3 and sa3.objects and sa3.objects.cheese_register_target then
+                    sa3.objects.cheese_register_target(gx, gy)
                 end
 
                 local atk_p, via_cheese = self:check_attack_overlap(
                     gx + g.hb_x1, gy + g.hb_y1, gx + g.hb_x2, gy + g.hb_y2
                 )
-                if atk_p and (via_cheese or (((atk_p.move_state or 0) & 0x10) == 0)) then
-                    if (not via_cheese) and atk_p.in_air and (atk_p.speed_y or 0) > 0 then
-                        atk_p.speed_y = -(atk_p.speed_y * 0.5)
+                if atk_p and (via_cheese or (I.band(atk_p.move_state or 0, 0x10) == 0)) then
+                    if (not via_cheese) and atk_p.in_air and (atk_p.speed_y_q or 0) > 0 then
+                        atk_p.speed_y_q = -I.div(atk_p.speed_y_q, 2)
                     end
                     poof_guard(self, g)
                 end
 
                 local part = self:get_part(g.part_name)
                 if part then
-                    part:set_pos(math.floor(g.x_q / 256), math.floor(g.y_q / 256))
+                    part:set_pos(gx, gy)
                 end
             end
         end
     end
+end
+
+-- sub_806EFE8(boss): Boss horizontal movement, dust, pinch music, left-wall dash, player carry
+local function update_box_movement(self, plist)
+    if (self.unk10 == 2 or self.unk10 == 3) and I.band(I.asr(self.unkC, 8), 3) == 0 then
+        self:spawn_projectile({
+            x = I.asr(self.qx, 8) - 32,
+            y = I.asr(self.qy, 8) - 4,
+            vx = 0,
+            vy = 0,
+            gravity = 0,
+            radius = 0,
+            life = 0x10,
+            damage = false,
+            anim = "small_dust_particle",
+            variant = 0,
+        })
+    end
+
+    if self.unk10 ~= 4 then
+        local ix = I.asr(self.qx, 8)
+        if self.unk1D == 0 then
+            if ix >= PINCH_X then
+                self:set_phase(2)
+                self:set_music("mus.vs.boss_pinch")
+                self.unk1D = 1
+            end
+        elseif ix < PINCH_X then
+            self:set_phase(1)
+            self:set_music("mus.vs.boss")
+            self.unk1D = 0
+        end
+    end
+
+    local prev_qx = self.qx
+    local m = self.unk10
+    if m == 1 then
+        self.qx = self.qx + self.unk8
+        if I.asr(self.qx, 8) <= 0x550 then
+            self.qx = ARENA_LEFT_Q
+            if self.unk13 == 0 then
+                self.unk24 = 0x65
+                self.unk13 = 1
+                set_move_mode(self, 4)
+            end
+        end
+    elseif m == 2 then
+        self.qx = self.qx + self.unk8
+        local limit = is_easy_mode() and 0x1800 or 0x1000
+        self.unkC = self.unkC + self.unk8
+        if self.unkC >= limit then
+            set_move_mode(self, 0)
+        end
+    elseif m == 3 then
+        self.qx = self.qx + self.unk8
+        self.unkC = self.unkC + self.unk8
+        if self.unkC >= 0x2000 then
+            set_move_mode(self, 0)
+        end
+    elseif m == 4 then
+        self.qx = self.qx + self.unk8
+        if I.band(self.unk1A, 1) ~= 0 then
+            if I.asr(self.qx, 8) <= 0x550 then
+                self.qx = ARENA_LEFT_Q
+                self.unk8 = -self.unk8
+                self.unk1A = self.unk1A + 1
+            end
+        elseif I.asr(self.qx, 8) > 0x64F then
+            self.qx = ARENA_RIGHT_Q
+            self.unk8 = -self.unk8
+            self.unk1A = self.unk1A + 1
+        end
+
+        if I.s8(self.unk1A) == 10 and I.asr(self.qx, 8) > 0x5CF then
+            self.qx = ARENA_CENTER_Q
+            set_move_mode(self, 0)
+            self.unk12 = 1
+            start_attack(self)
+            self.unk12 = 0
+            set_box_lid_variant(self, 1)
+            self:play_sound("se.boss_4.push") -- SE_558
+        end
+    end
+
+    local dx_q = self.qx - prev_qx
+    if dx_q ~= 0 then
+        for pi = 1, #plist do
+            local p = plist[pi]
+            if p and self.standing_box[pi] and I.band(p.move_state or 0, MOVESTATE_COLLIDING_ENT) ~= 0 then
+                p.x_q = p.x_q + dx_q
+            end
+        end
+    end
+    sync_world_xy(self)
+end
+
+-- sub_8071410(boss): Triggered when Eggman takes a hit
+local function apply_boss_hit(self)
+    if self.unk19 ~= 0 then
+        return
+    end
+    self.hit_count = (self.hit_count or 0) + 1
+    self.unk19 = INVULN_FRAMES
+    self.invuln_frames = INVULN_FRAMES
+    self.unk24 = 0x64
+    self.hurt_flash_timer = INVULN_FRAMES
+    self.flash_qdelay = 0
+    self.flash_phase = false
+    apply_hit_flash(self, true)
+
+    start_attack(self)
+    self:play_sound((self.unk18 == 1) and "se.boss_4.push" or "se.boss_4.move")
+    set_move_mode(self, 2)
+
+    local push_q = is_easy_mode() and 0x1800 or 0x1000
+    if (self.qx + push_q) > 0x677FF then
+        self.unk32 = 1
+    end
+    sync_cockpit_boxes(self)
+end
+
+-- sub_80719C8(boss): Freeze players and begin pit fall
+local function start_cliff_fall(self, plist)
+    self.unk1C = 0
+    for i = 1, #plist do
+        local p = plist[i]
+        if p then
+            p.move_state = I.band(I.bor(p.move_state or 0, MOVESTATE_IGNORE_INPUT), I.bnot(MOVESTATE_COLLIDING_ENT))
+            p.ground_speed_q = 0
+            p.speed_x_q = 0
+        end
+        self.standing_box[i] = false
+        self.standing_cp[i] = false
+    end
+    self.unk2C = 0
+    self.state = "fall_defeat"
+    set_mace_visible(self, false)
+    set_clown_visible(self, false, false)
+    set_missile_visible(self, false)
+    self.strc14 = nil
+    sync_cockpit_boxes(self)
 end
 
 local def = {
@@ -432,51 +1573,75 @@ local def = {
     pinch_music = "mus.vs.boss_pinch",
 
     on_intro = function(self)
-        -- CreateEggCube spawns at worldX = 1488 (trigger_boss_or_goal is at 1536, 192)
-        self.center_x = self.x
-        self.ground_y = self.y
-        self.left_wall_x = self.center_x - LEFT_CLAMP_OFF
-        self.cliff_x = self.center_x + CLIFF_WIN_OFF
-        self.pinch_x = self.center_x + PINCH_X_OFF
-        self.push_remaining = 0.0
-        self.return_delay = 0
+        -- CreateEggCube (boss_4.c:192-268)
+        self.qx = ARENA_CENTER_Q -- Q(1488)
+        self.qy = I.q(math.floor(self.y + 0.5))
+        sync_world_xy(self)
+
+        self.unk2C = 0
+        self.unk18 = 0
+        self.unk19 = 0
+        self.unk20 = GUARD_INIT_TIMER
+        self.unk1A = 0
+        self.unk2E = 0
+        self.unk30 = 0
+        self.unk1B = 0
+        self.unk12 = 1
+        self.unk13 = 0
+        self.unk1C = 1
+        self.unk1D = 0
+        self.unk1E = 0
+        self.unk32 = 0
+        self.unk10 = nil
+        set_move_mode(self, 0)
+
+        -- Cockpit init (sub_8070138)
+        self.unk22 = 0
+        self.unk24 = 0
+        self.unk26 = 1
+        self.unkA0 = -I.q(24)
+        self.unkA4 = -I.q(28)
+        self.unk98 = self.qx + self.unkA0
+        self.unk9C = self.qy + self.unkA4
+        self.cockpit_var = 0
+
+        -- Attack working fields
+        self.unk28 = 0
+        self.unk2A = 0
+        self.unk2B = 0
+        self.unkA8 = self.qx
+        self.unkAC = self.qy - I.q(32)
+        self.unkB0 = 0
+        self.unkB4 = 0
+        self.unkB8 = self.qx
+        self.unkBC = self.qy
+        self.strc14 = nil
+        self.confetti = nil
+        self.confetti_timer = 0
+        self.missile_is_impact = false
+
         self.hurt_flash_timer = 0
         self.flash_qdelay = 0
         self.flash_phase = false
         self.flash_applied = nil
-        self.closing_lid = false
-        self.cockpit_open = false
-        self.cp_state = "exposed"
-        self.cp_ox = -24.0
-        self.cp_rot = 0
-        self.cp_timer = 0
-        self.box_lid_var = nil
-        self.dir = -1
-        self.timer = 0
-        self.state_timer = 0
         self.hit_count = 0
-        self.attack_idx = 1 -- boss_4.c:589-591 forces clown + confetti (unk18 = 1) first
-        self.state = "wait_trigger"
-        self.mace_angle = 0.0
-        self.clown_ext = 0.0
-        self.drop_x = self.center_x
-        self.missile_impacted = false
-        self.guard_timer = GUARD_INIT_TIMER
-        self.guard_flip_off = 0
         self.guards = {}
         self.guard_seq = 0
+        self.standing_box = {}
+        self.standing_cp = {}
+        self.pre_hit_snap = {}
+        self.state = "wait_trigger"
 
         -- Match zone_4_act_boss_fg/entities.tmj trigger bounds [1296, 1712]
-        self:lock_arena(self.center_x - 192, self.center_x + 224)
+        self:lock_arena(1296, 1712)
 
-        -- Mirrored Egg Cube box halves (boss_4.c:233-250, 914-922: variant 1 red front, OAM order 9)
+        -- Mirrored Egg Cube box halves (boss_4.c:233-260, 903-924)
         self:add_part("box", {
             anim = "boss_4_box",
             variant = 1,
             ox = 0,
             oy = 0,
             flip_h = false,
-            solid = { x1 = -26, y1 = -53, x2 = 26, y2 = 0 },
             oam_order = 9,
             priority = 1,
         })
@@ -489,7 +1654,6 @@ local def = {
             oam_order = 9,
             priority = 1,
         })
-        -- Mirrored lid halves at oy = 0 (boss_4.c:249-258, 903-912)
         self:add_part("lid", {
             anim = "boss_4_lid",
             variant = 0,
@@ -508,7 +1672,7 @@ local def = {
             oam_order = 9,
             priority = 1,
         })
-        -- Cockpit emerging on the left (-24, -28) behind box (boss_4.c:1377-1386, OAM order 10)
+        -- Cockpit emerging on the left (-24, -28) behind box (OAM order 10, prio 1)
         self:add_part("cockpit", {
             anim = "boss_4_cockpit",
             variant = 0,
@@ -517,7 +1681,7 @@ local def = {
             oam_order = 10,
             priority = 1,
         })
-        -- Attack 1: Jack-in-the-Box Clown (1 coupling + 4 stacked spring neck rings, boss_4.c:1612-1643, 2215-2232)
+        -- Attack 1: Jack-in-the-Box Clown
         self:add_part("clown_coupling", {
             anim = "boss_4_clown_coupling",
             variant = 0,
@@ -547,13 +1711,13 @@ local def = {
             oam_order = 11,
             priority = 1,
         })
-        -- Attack 0: Swinging Gemerl Mace
-        for i = 1, 3 do
+        -- Attack 0: Gemerl Mace + 8 chain links (boss_4.c:2077)
+        for i = 1, 8 do
             self:add_part("mace_node_" .. i, {
                 anim = "boss_4_gemerl_mace_node",
                 variant = 0,
-                ox = -i * 14,
-                oy = -24,
+                ox = 0,
+                oy = -32,
                 visible = false,
                 oam_order = 19,
                 priority = 1,
@@ -562,14 +1726,23 @@ local def = {
         self:add_part("mace_head", {
             anim = "boss_4_gemerl_mace",
             variant = 0,
-            ox = -52,
-            oy = -24,
+            ox = 8,
+            oy = -32,
             visible = false,
             oam_order = 11,
             priority = 1,
         })
-        -- Attack 2: Targeting Arrow for Gemerl Missile Dive
-        self:add_part("target_arrow", {
+        -- Attack 2: Gemerl Missile Dive + Targeting Arrow / Embedded Gemerl
+        self:add_part("missile_gemerl", {
+            anim = "boss_4_gemerl_missile",
+            variant = 0,
+            ox = 0,
+            oy = -28,
+            visible = false,
+            oam_order = 11,
+            priority = 1,
+        })
+        self:add_part("missile_sub", {
             anim = "boss_4_arrow",
             variant = 0,
             ox = 0,
@@ -581,6 +1754,8 @@ local def = {
     end,
 
     on_update = function(self)
+        local plist = get_players()
+
         if self.defeated then
             if self.hurt_flash_timer > 0 then
                 apply_hit_flash(self, true)
@@ -590,11 +1765,18 @@ local def = {
                 end
             end
             update_guards(self, true)
+            update_confetti(self)
             if escape.tick_escape(self) then
                 self:destroy()
             end
             return
         end
+
+        -- Sync invuln counter (Task_LuaBoss decrements b->invulnFrames before on_update)
+        if self.unk19 > 0 then
+            self.unk19 = self.unk19 - 1
+        end
+        self.invuln_frames = self.unk19
 
         if self.hurt_flash_timer > 0 then
             apply_hit_flash(self, true)
@@ -604,113 +1786,168 @@ local def = {
             end
         end
 
-        local plist = (sa3 and sa3.players and sa3.players.list) and sa3.players.list(true) or {}
-
-        -- Wait for pan + both players inside [1296..1711] (boss_4.c:313-332)
+        -- Wait for pan + both players inside [1296..1711] (Task_EggCube_806ED00)
         if self.state == "wait_trigger" then
+            handle_player_box_collision(self, plist)
+            update_cockpit_state(self)
+            sync_boss_visuals_and_clamp(self, plist)
             if (self.trigger_phase or 0) == 2 and #plist > 0 then
                 local all_in = true
                 for i = 1, #plist do
-                    local px = math.floor(plist[i].x)
+                    local px = I.asr(plist[i].x_q, 8)
                     if px < 1296 or px >= 1712 then
                         all_in = false
                         break
                     end
                 end
                 if all_in then
-                    if #plist >= 2 and math.floor(plist[1].x) < 1342 and plist[2].x > plist[1].x then
-                        plist[1].x = 1342
+                    if #plist >= 2 and I.asr(plist[1].x_q, 8) < 1342 and plist[2].x_q > plist[1].x_q then
+                        plist[1].x_q = I.q(1342)
                     end
                     self:set_music("mus.vs.boss")
+                    self.unk13 = 1
                     self.state = "intro"
-                    self.state_timer = 0
+                    self.unk2C = 0
                 end
             end
-            self:check_player_hits()
             return
         end
 
-        self.timer = self.timer + 1
-        self.state_timer = self.state_timer + 1
-        local pinch = (self.phase >= 2)
-
-        -- Intro sequence (Task_EggCube_806EDE8, boss_4.c:335-376: 400 frames)
+        -- Intro sequence (Task_EggCube_806EDE8: 400 frames)
         if self.state == "intro" then
-            if self.state_timer == 60 then
-                local cp = self:get_part("cockpit")
-                if cp then cp:set_anim("boss_4_cockpit", 1) end
+            self.unk2C = self.unk2C + 1
+            handle_player_box_collision(self, plist)
+
+            if self.unk2C == 60 then
+                set_cockpit_variant(self, 1)
+                self:play_sound("se.boss_4.push") -- SE_558
                 set_box_lid_variant(self, 1)
-                self:play_sound("se.boss_4.attack_2")
-                spawn_confetti_burst(self)
-                start_clown_pop(self, true)
-            elseif self.state_timer == 240 then
-                local cp = self:get_part("cockpit")
-                if cp then cp:set_anim("boss_4_cockpit", 0) end
-            elseif self.state_timer == 300 then
+                self.unk18 = 1
+                start_attack(self)
+            elseif self.unk2C == 240 then
+                set_cockpit_variant(self, 0)
+            elseif self.unk2C == 300 then
                 set_box_lid_variant(self, 2)
-                set_clown_visible(self, false, false)
-                self.clown_stage = nil
-            elseif self.state_timer >= 400 then
+            elseif self.unk2C == 400 then
+                self.unk2C = 0
+                self.unk18 = 1
+                self.unk12 = 0
+                self.unk13 = 0
                 set_box_lid_variant(self, 0)
-                set_clown_visible(self, false, false)
-                self.clown_stage = nil
-                set_cockpit_hurtbox(self, true)
-                self.attack_idx = 1 -- force clown + confetti first
-                self.state = "idle"
-                self.state_timer = 0
+                set_move_mode(self, 1)
+                self.state = "active"
             end
-            update_clown_pop(self)
-            self:check_player_hits()
+
+            update_cockpit_state(self)
+            tick_active_attack(self, plist)
+            update_confetti(self)
+            sync_boss_visuals_and_clamp(self, plist)
             return
         end
 
-        -- GBA step-push rightward + slow leftward creep only after return cooldown (boss_4.c:456-483)
-        if self.push_remaining > 0.0 then
-            local step = math.min(PUSH_SLIDE_SPEED, self.push_remaining)
-            self.x = self.x + step
-            self.push_remaining = self.push_remaining - step
-        elseif self.return_delay > 0 then
-            self.return_delay = self.return_delay - 1
-        elseif self.state == "idle" and self.x > self.center_x then
-            self.x = math.max(self.center_x, self.x - SLOW_RETURN_SPEED)
-        end
+        -- Cliff fall + pit explosions + eggman_escape (Task_EggCube_806F3A0 + sub_806F56C)
+        if self.state == "fall_defeat" then
+            local c = self.unk2C
+            if c == 0 then
+                self.unk8 = 0
+                self.unk20 = 1
+                self.unk2C = 10
+            elseif c == 10 then
+                self.unk8 = math.min(self.unk8 + 0x20, 0x400)
+                self.qy = self.qy + self.unk8
+                sync_world_xy(self)
+                local floor_y = get_floor_y()
+                if I.asr(self.qy, 8) > floor_y + 80 then
+                    self.unk2C = 100
+                end
+            elseif c == 100 then
+                self.unk1C = 0
+                self:play_sound("se.boss_hit") -- SE_545
+                self:screen_shake(0x800, 8, 0, 0x91)
+                self.unk20 = 0xB4
+                self.unk2C = 200
+            elseif c == 200 then
+                local timer = (sa3 and sa3.stage and sa3.stage.timer) or 0
+                if I.band(timer, 1) ~= 0 then
+                    local ex = I.asr(self.qx, 8)
+                    if I.band(timer, 2) ~= 0 then
+                        ex = (ex + 32) - I.band(timer, 0x1F) * 2
+                    else
+                        ex = (ex - 32) + I.band(timer, 0x1F) * 2
+                    end
+                    local floor_y = get_floor_y()
+                    -- sub_8079758(6, ex, floorY+16, 0x500, 0x300, 0x14, -0xA)
+                    self:spawn_projectile({
+                        x = ex,
+                        y = floor_y + 16,
+                        vx = 0,
+                        vy = -5.0,
+                        gravity = -10.0 / 256.0,
+                        radius = 0,
+                        life = 0x14,
+                        damage = false,
+                        anim = "explosion_1273",
+                        variant = 0,
+                    })
+                end
+                if I.band(timer, 0x3F) == 0 then
+                    self:play_sound("se.boss_hit") -- SE_545
+                end
+                self.unk20 = self.unk20 - 1
+                if self.unk20 == 0 then
+                    self.unk20 = 0x3C
+                    self.unk2C = 1000
+                end
+            elseif c == 1000 then
+                self.unk20 = self.unk20 - 1
+                if self.unk20 == 0 then
+                    self.qy = self.qy - I.q(40)
+                    sync_world_xy(self)
+                    self:set_world_pos(self.x, self.y)
+                    self:defeat()
+                    return
+                end
+            end
 
-        -- Clamp left side at entrance wall (1360) — never win on left wall!
-        if self.x < self.left_wall_x then
-            self.x = self.left_wall_x
-        end
-
-        -- Pinch phase triggers when Egg Cube approaches the right cliff (x >= 1560)
-        if self.x >= self.pinch_x and (self.phase or 1) < 2 then
-            self:set_phase(2)
-            self:set_music("mus.vs.boss_pinch")
-        end
-
-        -- Right-cliff-only push-off win condition (x >= 1656 / 0x678 in boss_4.c:374)
-        if self.x >= self.cliff_x then
-            self:play_sound("se.boss_explosion")
-            self:screen_shake(0x900, 0x10, 0x30)
-            self:defeat()
+            for i = 1, #plist do
+                local p = plist[i]
+                if p then
+                    p.move_state = I.bor(p.move_state or 0, MOVESTATE_IGNORE_INPUT)
+                end
+            end
+            update_cockpit_state(self)
+            update_guards(self, true)
+            update_confetti(self)
+            sync_boss_visuals_and_clamp(self, plist)
             return
         end
 
-        update_cockpit_emergence(self)
+        -- Active combat (Task_EggCube_806EEB8)
+        self.unk2C = self.unk2C + 1
+        if I.asr(self.qx, 8) > CLIFF_MAX_X then
+            start_cliff_fall(self, plist)
+            sync_boss_visuals_and_clamp(self, plist)
+            return
+        end
 
-        -- Periodic 3 bouncing Toy Guard enemies (boss_4.c:420-437, 974-1102)
-        self.guard_timer = (self.guard_timer or GUARD_INIT_TIMER) - 1
-        if self.guard_timer <= 0 then
+        -- 1. Solid collision + Cheese target + open-box bounce/hurt
+        handle_player_box_collision(self, plist)
+
+        -- 2. Guards tick (attack overlap clears guard attack box before check_player_hits Pass 3)
+        self.unk20 = self.unk20 - 1
+        if self.unk20 == 0 then
             local idx
-            if self.x >= self.center_x + 96.0 then       -- >= 1584 (0x630)
+            if self.qx >= 0x63000 then     -- Q(0x630)
                 idx = 4
-            elseif self.x >= self.center_x + 66.0 then   -- >= 1554 (0x612)
+            elseif self.qx >= 0x61200 then -- Q(0x612)
                 idx = 3
-            elseif self.x >= self.center_x + 6.0 then    -- >= 1494 (0x5D6)
+            elseif self.qx >= 0x5D600 then -- Q(0x5D6)
                 idx = 2
             else
                 idx = 1
             end
-            self.guard_timer = GUARD_REFILL_TIMERS[idx]
-            self.guard_flip_off = (self.guard_flip_off == 0) and 1 or 0
+            self.unk20 = GUARD_REFILL_TIMERS[idx]
+            self.unk1B = I.bxor(self.unk1B, 1)
             local p1 = plist[1]
             spawn_guard_enemy(self, 0, p1)
             spawn_guard_enemy(self, 1, p1)
@@ -718,214 +1955,95 @@ local def = {
         end
         update_guards(self, false)
 
-        local arrow = self:get_part("target_arrow")
-
-        if self.state == "idle" then
-            set_mace_visible(self, false)
-            set_clown_visible(self, false)
-            if arrow then arrow:set_visible(false) end
-
-            local idle_dur = pinch and 44 or 64
-            if self.state_timer < math.floor(idle_dur * 0.5) then
-                if self.closing_lid and self.state_timer <= 8 then
-                    set_box_lid_variant(self, 2)
-                else
-                    self.closing_lid = false
-                    set_box_lid_variant(self, 0)
-                end
-            else
-                self.closing_lid = false
-                set_box_lid_variant(self, 1)
-            end
-
-            if self.state_timer >= idle_dur then
-                self.state_timer = 0
-                set_box_lid_variant(self, 1)
-                if self.attack_idx == 1 then
-                    self.state = "clown"
-                    self.clown_ext = 0.0
-                    self:play_sound("se.boss_4.attack_2")
-                    spawn_confetti_burst(self)
-                    start_clown_pop(self, true)
-                elseif self.attack_idx == 2 then
-                    self.state = "missile"
-                    self.missile_impacted = false
-                    self.drop_x = self.center_x
-                    self:stop_sound("se.boss_4.laser")
-                    self:play_sound("se.boss_4.laser")
-                    self:spawn_projectile({
-                        x = self.x,
-                        y = self.y - 44,
-                        vx = 0,
-                        vy = -4.0,
-                        radius = 10,
-                        life = 45,
-                        anim = "boss_4_gemerl_missile",
-                    })
-                else
-                    self.state = "mace"
-                    self.mace_angle = 0.0
-                    set_mace_visible(self, true)
-                    self:play_sound("se.boss_4.attack_1")
-                end
-                -- Cycle: 1 (clown) -> 2 (missile) -> 0 (mace)
-                if self.attack_idx == 1 then
-                    self.attack_idx = 2
-                elseif self.attack_idx == 2 then
-                    self.attack_idx = 0
-                else
-                    self.attack_idx = 1
-                end
-            end
-
-        elseif self.state == "mace" then
-            local mace_speed = pinch and 0.10 or 0.065
-            self.mace_angle = self.mace_angle + mace_speed
-            local mx = math.cos(self.mace_angle) * 56
-            local my = -24 + math.sin(self.mace_angle) * 32
-            for i = 1, 3 do
-                local t = i / 4.0
-                local node = self:get_part("mace_node_" .. i)
-                if node then
-                    node:set_offset(mx * t, -24 + (my + 24) * t)
-                end
-            end
-            local mace = self:get_part("mace_head")
-            if mace then
-                mace:set_offset(mx, my)
-                mace:set_rotation((self.state_timer * 8) % 360)
-            end
-            if self.state_timer >= (pinch and 100 or 130) then
-                set_mace_visible(self, false)
-                self.closing_lid = true
-                self.state = "idle"
-                self.state_timer = 0
-            end
-
-        elseif self.state == "clown" then
-            if update_clown_pop(self) then
-                self.closing_lid = true
-                self.state = "idle"
-                self.state_timer = 0
-            end
-
-        elseif self.state == "missile" then
-            -- Target player on platform [1344..1600] (boss_4.c:1822-1833), NOT Egg Cube box
-            if self.state_timer < 50 then
-                local target_p = plist[1]
-                local tx = target_p and target_p.x or self.center_x
-                if tx < 1344 then tx = 1344 end
-                if tx > 1600 then tx = 1600 end
-                self.drop_x = tx
-                if arrow then
-                    arrow:set_visible(true)
-                    arrow:set_offset(self.drop_x - self.x, 150.0 - self.y)
-                end
-            elseif self.state_timer < 60 then
-                -- 10f target lock pause (case 0xD2 in boss_4.c)
-                if arrow then
-                    arrow:set_visible(true)
-                    arrow:set_offset(self.drop_x - self.x, 150.0 - self.y)
-                end
-            elseif self.state_timer == 60 then
-                if arrow then arrow:set_visible(false) end
-                self:play_sound("se.boss_4.attack_1")
-                local cam_y = (sa3.camera and sa3.camera.y) or (self.ground_y - 160)
-                self:spawn_projectile({
-                    x = self.drop_x,
-                    y = cam_y - 16,
-                    vx = 0,
-                    vy = 8.0,
-                    radius = 12,
-                    life = 30,
-                    anim = "boss_4_gemerl_missile",
-                    variant = 1,
-                })
-                if pinch then
-                    local opp_x = math.max(1344, math.min(1600, 2976 - self.drop_x))
-                    self:spawn_projectile({
-                        x = opp_x,
-                        y = cam_y - 16,
-                        vx = 0,
-                        vy = 8.0,
-                        radius = 12,
-                        life = 30,
-                        anim = "boss_4_gemerl_missile",
-                        variant = 1,
-                    })
-                end
-            elseif self.state_timer == 84 then
-                -- Ground impact burst at target X (boss_4.c:1750-1774)
-                self:play_sound("se.boss_4.slam")
-                self:screen_shake(0x700, 0x10, 0x18)
-                self:spawn_projectile({
-                    x = self.drop_x - 16,
-                    y = self.ground_y,
-                    vx = -2.8,
-                    vy = 0,
-                    radius = 10,
-                    life = 48,
-                    anim = "boss_4_gemerl_impact",
-                })
-                self:spawn_projectile({
-                    x = self.drop_x + 16,
-                    y = self.ground_y,
-                    vx = 2.8,
-                    vy = 0,
-                    radius = 10,
-                    life = 48,
-                    anim = "boss_4_gemerl_impact",
-                })
-            elseif self.state_timer >= 108 then
-                self:stop_sound("se.boss_4.laser")
-                self.closing_lid = true
-                self.state = "idle"
-                self.state_timer = 0
+        -- 3. Sync cockpit hurtbox/attack box + snapshot players for exact bounce in on_hit
+        sync_cockpit_boxes(self)
+        for i = 1, #plist do
+            local p = plist[i]
+            if p then
+                self.pre_hit_snap[i] = {
+                    player = p,
+                    in_air = p.in_air,
+                    vx = p.speed_x_q or 0,
+                    vy = p.speed_y_q or 0,
+                    gv = p.ground_speed_q or 0,
+                    anim = p.anim or 0,
+                }
             end
         end
 
         self:check_player_hits()
+
+        -- 4. Box horizontal movement + cockpit state + active attack + confetti
+        update_box_movement(self, plist)
+        update_cockpit_state(self)
+        tick_active_attack(self, plist)
+        update_confetti(self)
+        sync_boss_visuals_and_clamp(self, plist)
     end,
 
     on_hit = function(self, player, part)
-        self.hit_count = (self.hit_count or 0) + 1
-        local step = is_easy_mode() and PUSH_STEP_EASY or PUSH_STEP_NORMAL
-        self.push_remaining = self.push_remaining + step
-        self.return_delay = 90
-        self:play_sound((self.attack_idx == 2) and "se.boss_4.push" or "se.boss_4.move")
-        self:screen_shake(0x500, 0x10, 0x12)
-        escape.play_hit_voice(self, self.hit_count)
-
-        self.hurt_flash_timer = INVULN_FRAMES
-        self.flash_qdelay = 0
-        self.flash_phase = false
-        apply_hit_flash(self, true)
-
-        local cp = self:get_part("cockpit")
-        if cp then
-            cp:set_anim("boss_4_cockpit", 2)
+        -- Restore exact GBA sub_806F5F0:851-885 bounce when hit directly by a player (not Cheese)
+        if player and self.pre_hit_snap then
+            for i = 1, #self.pre_hit_snap do
+                local snap = self.pre_hit_snap[i]
+                if snap and snap.player == player then
+                    local touched_by_c = (player.speed_x_q ~= snap.vx) or (player.speed_y_q ~= snap.vy)
+                    if touched_by_c then
+                        if snap.in_air then
+                            local q_vx = I.asr(I.s16(-snap.vx), 1)
+                            local q_vy = I.asr(I.s16(-snap.vy), 1)
+                            if math.abs(q_vx) < 384 then -- Q(1.5)
+                                q_vx = (q_vx <= 0) and -384 or 384
+                            end
+                            if math.abs(q_vy) < 384 then -- Q(1.5)
+                                q_vy = (q_vy <= 0) and -384 or 384
+                            end
+                            player.speed_x_q = q_vx
+                            player.speed_y_q = q_vy
+                            player.x_q = player.x_q + q_vx
+                            player.y_q = player.y_q + q_vy
+                        else
+                            local gv = -snap.gv
+                            gv = I.s16(I.div(gv, 2))
+                            player.ground_speed_q = gv
+                            player.speed_x_q = snap.vx
+                            player.speed_y_q = snap.vy
+                            player.x_q = player.x_q + gv
+                        end
+                        if snap.anim == 0xD4 then
+                            player:set_state("airborne_spin_ball") -- Player_800DB30
+                        end
+                    end
+                    break
+                end
+            end
         end
-        set_cockpit_hurtbox(self, false)
-        self.cp_state = "hurt_wait"
-        self.cp_timer = 30
-        set_box_lid_variant(self, 1)
 
-        if self.x >= self.pinch_x and (self.phase or 1) < 2 then
-            self:set_phase(2)
-            self:set_music("mus.vs.boss_pinch")
-        end
-    end,
-
-    on_phase_change = function(self, phase)
-        self:play_sound("se.boss_4.slam")
+        apply_boss_hit(self)
     end,
 
     on_defeat = function(self)
-        self:stop_sound("se.boss_4.laser")
-        set_cockpit_hurtbox(self, false)
+        self.unk1C = 0
+        self.strc14 = nil
         set_mace_visible(self, false)
-        set_clown_visible(self, false)
-        escape.start_escape(self, { zone = 4, explode_frames = 90, flee_frames = 120, unlock_add_x = 480 })
+        set_clown_visible(self, false, false)
+        set_missile_visible(self, false)
+        local cp = self:get_part("cockpit")
+        if cp then
+            cp:set_box("hurtbox", nil)
+            cp:set_box("attack", nil)
+        end
+        escape.start_escape(self, {
+            zone = 4,
+            explode_frames = 150,
+            rise_frames = 140,
+            flee_vx = 1.0,
+            flee_vy = 0.0,
+            use_world_exit = true,
+            gemerl_ox = 0,
+            gemerl_oy = 32,
+            unlock_add_x = 480,
+        })
         if self.guards then
             for i = 1, #self.guards do
                 local g = self.guards[i]
@@ -940,7 +2058,14 @@ local def = {
     end,
 
     on_despawn = function(self)
-        self:stop_sound("se.boss_4.laser")
+        self.unk1C = 0
+        local plist = get_players()
+        for i = 1, #plist do
+            local p = plist[i]
+            if p and (self.standing_box and self.standing_box[i] or self.standing_cp and self.standing_cp[i]) then
+                p.move_state = I.band(p.move_state or 0, I.bnot(MOVESTATE_COLLIDING_ENT))
+            end
+        end
     end,
 }
 

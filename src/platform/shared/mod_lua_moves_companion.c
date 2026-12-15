@@ -466,6 +466,14 @@ static int Companion_NewIndex(lua_State *L)
     return 0;
 }
 
+static int Companion_Eq(lua_State *L)
+{
+    CompanionProxy *a = (CompanionProxy *)luaL_testudata(L, 1, MT_COMPANION);
+    CompanionProxy *b = (CompanionProxy *)luaL_testudata(L, 2, MT_COMPANION);
+    lua_pushboolean(L, (a != NULL && b != NULL && a->compSlot == b->compSlot) ? 1 : 0);
+    return 1;
+}
+
 static void PushCompanionWithSlot(lua_State *L, int slot)
 {
     CompanionProxy *cp = (CompanionProxy *)lua_newuserdatauv(L, sizeof(CompanionProxy), 0);
@@ -593,6 +601,8 @@ void ModLuaMovesInt_CompanionInstall(lua_State *L)
     lua_setfield(L, -2, "__index");
     lua_pushcfunction(L, Companion_NewIndex);
     lua_setfield(L, -2, "__newindex");
+    lua_pushcfunction(L, Companion_Eq);
+    lua_setfield(L, -2, "__eq");
     lua_pushboolean(L, 0);
     lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);

@@ -6,9 +6,11 @@ local SHELL_VEL_TABLE = { 1, 1, 1, 1, 2, 2, 3, 4, 5, 6, 7, 0 }
 local function player_in_front(self)
     local range = self.def.detect_range or 40
     local players = sa3.players.list(true)
+    local ex = sa3.int.i(self.qx)
     for i = 1, #players do
         local p = players[i]
-        local dx = self.flip_x and (p.x - self.x) or (self.x - p.x)
+        local px = sa3.int.i(p.x_q)
+        local dx = self.flip_x and (px - ex) or (ex - px)
         if dx > 0 and dx < range then
             return true
         end

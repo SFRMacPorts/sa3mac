@@ -12,6 +12,7 @@ return {
 
     on_spawn = function(self, data)
         -- Standard badnik collision & sprite drawing are handled automatically by Task_LuaEnemy.
+        self.flip_x = false
     end,
 
     on_update = function(self)

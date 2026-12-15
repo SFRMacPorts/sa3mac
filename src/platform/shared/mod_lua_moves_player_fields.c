@@ -1,5 +1,17 @@
+#include <stdint.h>
 #include "mod_lua_moves_internal.h"
 #include "platform/shared/color_store.h"
+
+static PlayerUnk148 *SafeExtraUnk148Ptr(const Player *p)
+{
+    if (p == NULL || !IS_EXTRA_STAGE(gStageData.currentLevel)) {
+        return NULL;
+    }
+    if ((uintptr_t)p->unk148.ptr < 0x10000U) {
+        return NULL;
+    }
+    return p->unk148.ptr;
+}
 
 /*
  * Step 3C4 / 3D — Player Q24.8 / Raw Fields, Scratch8 Proxy & Generic Tag Effect Tasks.
@@ -52,6 +64,14 @@ static int Scratch8_Len(lua_State *L)
     return 1;
 }
 
+static int Scratch8_Eq(lua_State *L)
+{
+    Scratch8Proxy *a = (Scratch8Proxy *)luaL_testudata(L, 1, MT_SCRATCH8);
+    Scratch8Proxy *b = (Scratch8Proxy *)luaL_testudata(L, 2, MT_SCRATCH8);
+    lua_pushboolean(L, (a != NULL && b != NULL && a->playerIndex == b->playerIndex) ? 1 : 0);
+    return 1;
+}
+
 void ModLuaMovesInt_PushScratch8(lua_State *L, Player *p)
 {
     Scratch8Proxy *sp = (Scratch8Proxy *)lua_newuserdatauv(L, sizeof(Scratch8Proxy), 0);
@@ -68,6 +88,8 @@ void ModLuaMovesInt_RegisterScratch8(lua_State *L)
     lua_setfield(L, -2, "__newindex");
     lua_pushcfunction(L, Scratch8_Len);
     lua_setfield(L, -2, "__len");
+    lua_pushcfunction(L, Scratch8_Eq);
+    lua_setfield(L, -2, "__eq");
     lua_pushboolean(L, 0);
     lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);
@@ -484,6 +506,28 @@ bool32 ModLuaMoves_PlayerGet(lua_State *L, struct Player *p, const char *k)
         lua_pushinteger(L, (lua_Integer)p->unkA2);
     } else if (strcmp(k, "unk_a4") == 0) {
         lua_pushinteger(L, (lua_Integer)p->unkA4);
+    } else if (strcmp(k, "unk_a8") == 0) {
+        lua_pushinteger(L, (lua_Integer)(s32)p->unkA8);
+    } else if (strcmp(k, "unk_ac") == 0) {
+        lua_pushinteger(L, (lua_Integer)(s32)p->unkAC);
+    } else if (strcmp(k, "unk148_a_unk0") == 0) {
+        const PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        lua_pushinteger(L, u != NULL ? (lua_Integer)u->a.unk0 : 0);
+    } else if (strcmp(k, "unk148_a_unk2") == 0) {
+        const PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        lua_pushinteger(L, u != NULL ? (lua_Integer)u->a.unk2 : 0);
+    } else if (strcmp(k, "unk148_a_unk7") == 0) {
+        const PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        lua_pushinteger(L, u != NULL ? (lua_Integer)u->a.unk7 : 0);
+    } else if (strcmp(k, "unk148_a_unk8") == 0) {
+        const PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        lua_pushinteger(L, u != NULL ? (lua_Integer)u->a.unk8 : 0);
+    } else if (strcmp(k, "unk148_a_unkc") == 0) {
+        const PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        lua_pushinteger(L, u != NULL ? (lua_Integer)u->a.unkC : 0);
+    } else if (strcmp(k, "unk148_b_unk8") == 0) {
+        const PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        lua_pushinteger(L, u != NULL ? (lua_Integer)u->b.unk8 : 0);
     } else if (strcmp(k, "scratch8") == 0) {
         ModLuaMovesInt_PushScratch8(L, p);
     } else if (strcmp(k, "move_u8_1") == 0) {
@@ -646,6 +690,40 @@ bool32 ModLuaMoves_PlayerSet(lua_State *L, struct Player *p, const char *k)
         p->unkA2 = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk_a4") == 0) {
         p->unkA4 = (u8)(u32)luaL_checkinteger(L, 3);
+    } else if (strcmp(k, "unk_a8") == 0) {
+        p->unkA8 = (u32)(s32)luaL_checkinteger(L, 3);
+    } else if (strcmp(k, "unk_ac") == 0) {
+        p->unkAC = (u32)(s32)luaL_checkinteger(L, 3);
+    } else if (strcmp(k, "unk148_a_unk0") == 0) {
+        PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        if (u != NULL) {
+            u->a.unk0 = (s16)(u32)luaL_checkinteger(L, 3);
+        }
+    } else if (strcmp(k, "unk148_a_unk2") == 0) {
+        PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        if (u != NULL) {
+            u->a.unk2 = (s16)(u32)luaL_checkinteger(L, 3);
+        }
+    } else if (strcmp(k, "unk148_a_unk7") == 0) {
+        PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        if (u != NULL) {
+            u->a.unk7 = (u8)(u32)luaL_checkinteger(L, 3);
+        }
+    } else if (strcmp(k, "unk148_a_unk8") == 0) {
+        PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        if (u != NULL) {
+            u->a.unk8 = (s16)(u32)luaL_checkinteger(L, 3);
+        }
+    } else if (strcmp(k, "unk148_a_unkc") == 0) {
+        PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        if (u != NULL) {
+            u->a.unkC = (s16)(u32)luaL_checkinteger(L, 3);
+        }
+    } else if (strcmp(k, "unk148_b_unk8") == 0) {
+        PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        if (u != NULL) {
+            u->b.unk8 = (u8)(u32)luaL_checkinteger(L, 3);
+        }
     } else if (strcmp(k, "move_u8_1") == 0) {
         p->unk148.arr_u8[0] = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move_u8_2") == 0) {

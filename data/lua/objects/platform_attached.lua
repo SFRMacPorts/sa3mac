@@ -118,6 +118,8 @@ return {
         local hook_sy = hook_wy - sa3.camera.y
 
         if not COL.is_pt_or_screen_active(hook_wx, hook_wy, hook_sx, hook_sy) then
+            if p0 ~= nil then spr:detach_player(p0) end
+            if p1 ~= nil then spr:detach_player(p1) end
             self:despawn(true)
             return
         end

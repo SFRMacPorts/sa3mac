@@ -13,7 +13,7 @@ local function detect_target(self)
         else
             in_cone = ((dir - 257) & 0xFFFF) <= 254
         end
-        if in_cone and math.abs(self.x - p.x) < range and math.abs(self.y - p.y) < range then
+        if in_cone and math.abs(sa3.int.i(self.qx) - sa3.int.i(p.x_q)) < range and math.abs(sa3.int.i(self.qy) - sa3.int.i(p.y_q)) < range then
             return dir
         end
     end
@@ -97,8 +97,8 @@ return {
                     local dx = self.flip_x and 10 or -10
                     sa3.projectiles.spawn({
                         anim = self.def.projectile_anim or "buzzer_proj",
-                        x = self.x + dx,
-                        y = self.y + 14,
+                        qx = self.qx + dx * 256,
+                        qy = self.qy + 14 * 256,
                         angle = self.aim_angle,
                         speed = self.def.projectile_speed or 2.0,
                         oam_order = 19,

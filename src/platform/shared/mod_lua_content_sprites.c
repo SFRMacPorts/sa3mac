@@ -824,6 +824,14 @@ static int Sprites_Spawn(lua_State *L)
     return 1;
 }
 
+static int SpriteInst_Eq(lua_State *L)
+{
+    LuaSpriteUd *a = (LuaSpriteUd *)luaL_testudata(L, 1, MT_SPRITE_INST);
+    LuaSpriteUd *b = (LuaSpriteUd *)luaL_testudata(L, 2, MT_SPRITE_INST);
+    lua_pushboolean(L, (a != NULL && b != NULL && a->idx == b->idx && a->gen == b->gen) ? 1 : 0);
+    return 1;
+}
+
 void ModLuaContent_InstallSprites(lua_State *L)
 {
     if (luaL_newmetatable(L, MT_SPRITE_INST)) {
@@ -834,6 +842,7 @@ void ModLuaContent_InstallSprites(lua_State *L)
             { "reset", SpriteInst_Reset },
             { "__index", SpriteInst_Index },
             { "__newindex", SpriteInst_NewIndex },
+            { "__eq", SpriteInst_Eq },
             { NULL, NULL },
         };
         luaL_setfuncs(L, kInstMethods, 0);

@@ -15,7 +15,7 @@ local function spawn_sickles(self)
             qx = base_qx + (is_right and 8 * 256 or -8 * 256),
             qy = base_qy,
             qvx = is_right and 128 or -128,
-            qvy = on_ceil and 0x1F0 or -0x1F0,
+            qvy = on_ceil and 0x200 or -0x200,
             qgravity = on_ceil and -0x10 or 0x10,
             rotation = is_right and 0x100 or 0,
             rot_scale = true,
@@ -25,11 +25,16 @@ local function spawn_sickles(self)
             priority = 1,
             hurt_players = true,
             destroy_on_hit = false,
-            destroy_offscreen = true,
+            destroy_offscreen = false,
             pause_on_stage_pause = true,
             on_update = function(proj)
                 if not proj.stage_paused then
                     proj.rotation = (proj.rotation + 64) & 0x3FF
+                end
+                local sx = sa3.int.i(proj.qx) - sa3.camera.x
+                local sy = sa3.int.i(proj.qy) - sa3.camera.y
+                if sx < 0 or sx > sa3.camera.view_width or sy > sa3.camera.view_height then
+                    proj:destroy()
                 end
             end,
         })
@@ -52,6 +57,7 @@ return {
         self.on_ceiling = (flags & 0x10) ~= 0
         if self.on_ceiling then
             self.flip_y = true
+            self.auto_collide = false
         end
         self.timer = 0
         self.state = "idle"
@@ -65,6 +71,16 @@ return {
         end
 
         local ended = self:update_sprite()
+        if self.on_ceiling then
+            local qy = self.qy
+            self.qy = qy + 4096
+            self:check_players()
+            if self.alive and not self.defeated then
+                self.qy = qy
+            else
+                return
+            end
+        end
         if self.stage_paused then
             return
         end

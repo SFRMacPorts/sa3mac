@@ -155,6 +155,10 @@ local function check_cull(self)
     local cur_sx = I.i(self.q_x) - cam_x
     local cur_sy = I.i(self.q_y) - cam_y
     if not COL.is_pt_or_screen_active(self.spawn_ix, self.spawn_iy, cur_sx, cur_sy) then
+        local p0 = sa3.players.get(sa3.stage.player_index)
+        local p1 = p0 and p0.partner or nil
+        if p0 ~= nil then self.spr:detach_player(p0) end
+        if p1 ~= nil then self.spr:detach_player(p1) end
         self:despawn(true)
         return true
     end
@@ -196,7 +200,7 @@ local function resolve_falling_player_collision(self, p, res)
         p.y_q = p.y_q + I.s16(res << 8)
         p.angle = 0
         if COL.player_crush_up(p) < 0 and COL.is_player_interactive(p) then
-            p:set_state("shared.death")
+            p:kill()
         end
     elseif self.flags_3 and (res & 0x20000) ~= 0 then
         if (p.move_state & MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
@@ -208,12 +212,13 @@ local function resolve_falling_player_collision(self, p, res)
         if not single_pak then
             if COL.player_crush_down(p) < 0 then
                 if COL.is_player_interactive(p) then
-                    p:set_state("shared.death")
+                    p:kill()
                 end
             elseif is_death_crush_anim(p.anim_state) then
                 COL.player_terrain_snap(p)
                 p:set_anim("fall")
                 p:set_state("shared.airborne_keep_anim")
+                p:run_state()
             end
         end
     end
@@ -229,15 +234,15 @@ local function resolve_falling_player_collision(self, p, res)
         end
 
         if is_death_crush_anim(p.anim_state) and COL.is_player_interactive(p) then
-            p:set_state("shared.death")
+            p:kill()
         end
 
         if COL.player_crush_left(p) < 0 and COL.is_player_interactive(p) then
-            p:set_state("shared.death")
+            p:kill()
         end
 
         if COL.player_crush_right(p) < 0 and COL.is_player_interactive(p) then
-            p:set_state("shared.death")
+            p:kill()
         end
     end
 end
@@ -293,7 +298,7 @@ local function update_idle(self)
                     if not single_pak then
                         if (sp10 == 1 and q_init_dy > 512) or (sp10 ~= 1 and q_init_dy > 0) then
                             if COL.player_crush_up(p) < 0 and COL.is_player_interactive(p) then
-                                p:set_state("shared.death")
+                                p:kill()
                             end
                         end
                     end
@@ -319,11 +324,12 @@ local function update_idle(self)
 
                         if COL.is_player_interactive(p) and not single_pak then
                             if COL.player_crush_down(p) < 0 then
-                                p:set_state("shared.death")
+                                p:kill()
                             elseif (p.move_state & MOVESTATE_IN_AIR) == 0 then
                                 COL.player_terrain_snap(p)
                                 p:set_anim("fall")
                                 p:set_state("shared.airborne_keep_anim")
+                                p:run_state()
                             end
                         end
                     end
@@ -361,12 +367,12 @@ local function update_idle(self)
                         end
 
                         if is_death_crush_anim(p.anim_state) then
-                            p:set_state("shared.death")
+                            p:kill()
                         end
 
                         if COL.player_crush_left(p) < 0 or COL.player_crush_right(p) < 0 then
                             if COL.is_player_interactive(p) then
-                                p:set_state("shared.death")
+                                p:kill()
                             end
                         end
                     end

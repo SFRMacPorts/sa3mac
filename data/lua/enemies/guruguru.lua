@@ -11,7 +11,7 @@ local function step_segment(self, seg_idx)
     elseif seg_idx == 4 then
         p[4] = (p[3] - (r5 << 9) - (r5 << 6)) & 0xFFFF
     else
-        p[seg_idx] = (p[seg_idx - 1] - ((r5 << 16) >> 7)) & 0xFFFF
+        p[seg_idx] = (p[seg_idx - 1] - sa3.int.asr(r5 << 16, 7)) & 0xFFFF
     end
 
     if self.direction < 0 then
@@ -25,9 +25,9 @@ local function step_segment(self, seg_idx)
     end
 
     local ph = p[seg_idx]
-    local sx = sa3.int.sin24_8(((ph >> 8) % 256) * 4) >> 6
-    local sy = sa3.int.sin24_8(((ph >> 7) % 256) * 4) >> 6
-    local qx = self.qspawn_x + (sx << 5)
+    local sx = sa3.int.sin24_8(((ph >> 8) % 256) * 4)
+    local sy = sa3.int.sin24_8(((ph >> 7) % 256) * 4)
+    local qx = self.qspawn_x + sx * 32
     local qy = self.qspawn_y + sy * 16
     return qx, qy
 end
@@ -71,7 +71,7 @@ return {
             self:sub_draw(slot, self.seg_x[i], self.seg_y[i], {
                 flip_x = segment_flip_x(self, self.phases[i + 1]),
                 flip_y = self.on_ceiling,
-                update_anim = (i == 1 or i == 3),
+                update_anim = false,
                 hitbox1 = { -6, -6, 6, 6 },
                 check_players = (i >= 2),
             })
