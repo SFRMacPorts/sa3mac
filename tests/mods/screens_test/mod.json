@@ -1,0 +1,8 @@
+{
+  "id": "screens_test.main",
+  "name": "Step 6D2 game screens test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Check 6D2': overwrites title menu_entries, replaces pause screen, and adds a custom screen reached from main_menu.",
+  "api_version": 2
+}

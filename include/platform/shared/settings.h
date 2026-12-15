@@ -5,8 +5,6 @@
 #include "platform/shared/input_config.h"
 #include "platform/shared/video_config.h"
 
-#define SETTINGS_MAX_ENABLED_MODS 64
-
 typedef struct {
     AspectRatioMode aspectRatio;
     f32 cameraZoom;
@@ -14,9 +12,6 @@ typedef struct {
     bool8 menuPillarbox;
     bool8 vsync;
     bool8 fullscreen;
-    // Sampled sound: FALSE plays each stored sample as it is, like the original hardware (default);
-    // TRUE interpolates between samples, which is smoother and duller.
-    bool8 audioSmoothing;
     // Sound buses: music, sfx, voice, jingle, master (the order of ModAudioBus, master last).
     f32 audioBusVolume[5]; // 0 .. 1
     bool8 audioBusMuted[5];
@@ -26,8 +21,6 @@ typedef struct {
     char kbMouseBinds[INPUT_ACT_COUNT][32];
     char padBinds[INPUT_ACT_COUNT][32];
 
-    char enabledMods[SETTINGS_MAX_ENABLED_MODS][128];
-    int enabledModsCount;
     s32 inputSchemaVersion;
 } UserSettings;
 
@@ -37,5 +30,14 @@ void Settings_InitDefaults(void);
 bool32 Settings_Load(void);
 bool32 Settings_Save(void);
 void Settings_SyncFromVideoConfig(void);
+
+/* The enabled mods the settings file lists (the fallback when mods_order.json is missing). The
+ * list is sized by its entries, up to 65,535. It is kept outside UserSettings, so a copy of
+ * gUserSettings (a check that puts the settings back) does not share or lose it; Settings_Load
+ * reads it again, Settings_InitDefaults leaves it alone. */
+int Settings_EnabledModCount(void);
+const char *Settings_EnabledMod(int index); /* "" out of range */
+void Settings_ClearEnabledMods(void);
+bool32 Settings_AddEnabledMod(const char *id); /* FALSE past the ceiling (an error in the console) */
 
 #endif // GUARD_PLATFORM_SHARED_SETTINGS_H

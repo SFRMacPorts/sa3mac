@@ -1,0 +1,8 @@
+{
+  "id": "char3g.main",
+  "name": "Step 3G limbs and large frames test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Check 3G' (Step 3G): 96x64 and 96x96 large frames (>64 tiles) with matching collision boxes and custom limbs (velocity, ground_angle, fixed).",
+  "api_version": 2
+}

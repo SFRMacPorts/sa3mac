@@ -108,19 +108,9 @@ void sub_80A1A4C(u8 errorCode)
 
 void sub_80A1B68(StrcCode3 *strc)
 {
-    typedef u32 numtiles_t;
-
     Sprite *s;
-    u8 *vram = (u8 *)OBJ_VRAM0;
-
-    // BUG: This will overflow, in all cases, with gTileInfo_PressStart's entries.
-    //      That is why numtiles_t was added, to increase numTiles size to 32bit.
-    numtiles_t numTiles = gTileInfo_PressStart[strc->language].numTiles * TILE_SIZE_4BPP;
-
-    CpuFastFill(0, vram, numTiles);
 
     s = &strc->spr94;
-    s->tiles = vram;
     s->anim = gTileInfo_PressStart[strc->language].anim;
     s->variant = gTileInfo_PressStart[strc->language].variant;
     s->prevVariant = -1;
@@ -130,7 +120,6 @@ void sub_80A1B68(StrcCode3 *strc)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = 0x10;
-    s->palId = 0;
     s->frameFlags = 0;
     s->hitboxes[0].index = -1;
     UpdateSpriteAnimation(s);

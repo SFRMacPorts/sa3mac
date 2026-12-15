@@ -26,6 +26,7 @@
 #include "constants/songs.h"
 #include "constants/zones.h"
 #include "platform/shared/mod_sprites.h"
+#include "platform/shared/mod_characters.h"
 
 typedef struct {
     u8 unk0;
@@ -76,6 +77,25 @@ typedef struct {
     /* 0x14 */ u8 raw14[4];
 } SioPlayerPacket;
 
+/* A linked player's animation travels as the slot of its own character that shows it (Step 3C3): each
+ * side shows that slot of the player's character from its own definitions. */
+#define SIO_ANIM_NO_SLOT 0x7FF /* the 11-bit field's "none of its slots": the animation is kept */
+
+static u16 Sio_AnimToPacket(const Player *p)
+{
+    int slot = ModChar_PlayerSlotOfAnim(p, p->charFlags.anim2);
+    return (slot >= 0 && slot < SIO_ANIM_NO_SLOT) ? (u16)slot : SIO_ANIM_NO_SLOT;
+}
+
+static void Sio_AnimFromPacket(Player *p, u16 slot)
+{
+    s16 anim;
+    u16 variant;
+    if (slot != SIO_ANIM_NO_SLOT && ModChar_PlayerSlot(p, slot, &anim, &variant)) {
+        p->charFlags.anim2 = anim;
+    }
+}
+
 typedef struct {
     u8 unk0;
     u8 unk1;
@@ -116,14 +136,10 @@ typedef struct {
 } Task_80288F0_Data; /* size: 0x494 */
 
 extern RectU8 gUnknown_03000970[4];
-extern const void *const gUnknown_080CEED8[];
-extern void *const gUnknown_080CEF08[];
 extern const u16 gUnknown_080CEF2C[6][3];
 extern const u16 gUnknown_080CEF50[4];
 extern Tilemap *gUnknown_080D1C0C[];
 extern u8 gUnknown_02035000[0xA000];
-extern u8 gUnknown_08E5C244[];
-extern u8 gUnknown_08E5F6B0[];
 extern u8 gUnknown_03001CC0[8][5];
 
 extern void sub_80C6168(void);
@@ -255,7 +271,7 @@ void sub_8026254(Player *p)
     }
     send->pat1.unk6 = y;
     send->pat3.unk8 = p->moveState;
-    ((SioPlayerPacket *)send)->anim2 = p->charFlags.anim2;
+    ((SioPlayerPacket *)send)->anim2 = Sio_AnimToPacket(p);
     ((SioPlayerPacket *)send)->state1 = p->charFlags.state1;
     if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
         if (CURRENT_GAME_MODE == GAME_MODE_MP_STORY_COOP && gStageData.act == ACT_BONUS_CAPSULE) {
@@ -447,7 +463,7 @@ void sub_8026720(void)
     send->x = (s32)p->qWorldX >> 8;
     send->y = (s32)p->qWorldY >> 8;
     send->moveState = p->moveState;
-    send->anim2 = p->charFlags.anim2;
+    send->anim2 = Sio_AnimToPacket(p);
     send->state1 = p->charFlags.state1;
     send->rings = gStageData.rings;
     send->unkE_10 = 0;
@@ -527,7 +543,7 @@ u16 sub_80268B8(u16 arg0)
         p->qWorldX = recv->pat1.unk4 << 8;
         p->qWorldY = recv->pat1.unk6 << 8;
         p->charFlags.anim0 = -1;
-        p->charFlags.anim2 = ((SioPlayerPacket *)recv)->anim2;
+        Sio_AnimFromPacket(p, ((SioPlayerPacket *)recv)->anim2);
         p->charFlags.state1 = ((SioPlayerPacket *)recv)->state1;
         p->unk26 = recv->pat4.unk11;
         p->qSpeedGround = recv->pat4.unk10 << 8;
@@ -683,7 +699,7 @@ void sub_8026B10(s16 arg0)
                     sub_8016F28(partnerP);
                 }
                 if (!(partnerP->moveState & 0x01000000)) {
-                    Player_8005380(partnerP);
+                    Player_EnterStateNow(partnerP, "shared.ground");
                 }
             }
             gStageData.unkB7 = 2;
@@ -1209,8 +1225,10 @@ void sub_8027960(void)
     ((Task_F4_Data *)TASK_PTR(dataOffset))->unkF0 = res;
     ((Task_F4_Data *)TASK_PTR(dataOffset))->unkDC = 0;
     ((Task_F4_Data *)TASK_PTR(dataOffset))->unkDD = 0;
-    ((Task_F4_Data *)TASK_PTR(dataOffset))->unkE0 = (void *)(src = gUnknown_080CEED8[lang * 2]);
-    ((Task_F4_Data *)TASK_PTR(dataOffset))->unkE4 = (uintptr_t)(gUnknown_080CEED8 + 1)[lang * 2] - (uintptr_t)src;
+    (void)lang;
+    (void)src;
+    ((Task_F4_Data *)TASK_PTR(dataOffset))->unkE0 = NULL;
+    ((Task_F4_Data *)TASK_PTR(dataOffset))->unkE4 = 0;
     ((Task_F4_Data *)TASK_PTR(dataOffset))->unkE8 = res;
     ((Task_F4_Data *)TASK_PTR(dataOffset))->unkEC = res;
 
@@ -1284,8 +1302,10 @@ void sa2__sub_8081604(void)
                 DmaStop(1);
                 DmaStop(2);
                 DmaStop(3);
-                MultiBootStartMaster(&gMultiBootParam, ((Task_F4_Data *)TASK_PTR(dataOffset))->unkE0 + 0xC0,
-                                     ((Task_F4_Data *)TASK_PTR(dataOffset))->unkE4 - 0xC0, 4, 1);
+                if (((Task_F4_Data *)TASK_PTR(dataOffset))->unkE0 != NULL && ((Task_F4_Data *)TASK_PTR(dataOffset))->unkE4 > 0xC0) {
+                    MultiBootStartMaster(&gMultiBootParam, ((Task_F4_Data *)TASK_PTR(dataOffset))->unkE0 + 0xC0,
+                                         ((Task_F4_Data *)TASK_PTR(dataOffset))->unkE4 - 0xC0, 4, 1);
+                }
             }
         }
     } else {
@@ -1339,15 +1359,8 @@ void sub_8027D3C(void)
     REG_IME = 1;
 
     unkDE = &((Task_F4_Data *)TASK_PTR(dataOffset))->unkDE;
-    if (*unkDE == 4) {
-        if (LOADED_SAVE->language != 0) {
-            Sio32MultiLoadInit(gMultiSioStatusFlags & 0x80, gUnknown_08E5F6B0);
-        } else {
-            Sio32MultiLoadInit(gMultiSioStatusFlags & 0x80, gUnknown_08E5C244);
-        }
-    } else {
-        Sio32MultiLoadInit(gMultiSioStatusFlags & 0x80, gUnknown_080CEF08[*unkDE]);
-    }
+    (void)unkDE;
+    /* GBA single-pak link-cable MultiBoot slave ARM binaries are not shipped on native port. */
 
     gCurTask->main = sa2__sub_8081A5C;
     sub_8028338();
@@ -1441,7 +1454,6 @@ void Task_F4_8027E70(void)
 void sub_8027FD4(Task_F4_Data *data)
 {
     u16 table[6][3];
-    u8 *tiles = (u8 *)OBJ_VRAM0;
     s32 lang;
     Sprite *s;
 
@@ -1449,7 +1461,6 @@ void sub_8027FD4(Task_F4_Data *data)
     lang = LOADED_SAVE->language;
 
     s = &data->s8C;
-    s->tiles = tiles;
     s->anim = table[lang][0];
     s->variant = table[lang][1];
     s->prevVariant = -1;
@@ -1459,14 +1470,11 @@ void sub_8027FD4(Task_F4_Data *data)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->palId = 0;
     s->frameFlags = 0;
     s->hitboxes[0].index = -1;
     UpdateSpriteAnimation(s);
 
-    tiles = (table[lang][2] << 5) + tiles;
     s = &data->sB4;
-    s->tiles = tiles;
     s->anim = ANIM_MP_TXT_CHARS_AND_ACTS;
     s->variant = 15;
     s->prevVariant = -1;
@@ -1476,7 +1484,6 @@ void sub_8027FD4(Task_F4_Data *data)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->palId = 0;
     s->frameFlags = 0;
     s->hitboxes[0].index = -1;
     UpdateSpriteAnimation(s);
@@ -1526,7 +1533,6 @@ void sub_80280AC(Task_F4_Data *data)
 
 void sub_8028160(Task_F4_Data *data)
 {
-    u8 *tiles = (u8 *)OBJ_VRAM0;
     Background *bg;
     Sprite *s;
 
@@ -1585,7 +1591,6 @@ void sub_8028160(Task_F4_Data *data)
     gWinRegs[WINREG_WINOUT] = 0x13;
 
     s = &data->s8C;
-    s->tiles = tiles;
     s->anim = ANIM_MP_SINGLEPAK_TRANSFER_SCREEN_CHAO;
     s->variant = 0;
     s->prevVariant = -1;
@@ -1595,14 +1600,11 @@ void sub_8028160(Task_F4_Data *data)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->palId = 0;
     s->frameFlags = 0;
     s->hitboxes[0].index = -1;
     UpdateSpriteAnimation(s);
 
-    tiles += 0x600;
     s = &data->sB4;
-    s->tiles = tiles;
     s->anim = ANIM_MP_SINGLEPAK_TRANSFER_SCREEN_CHAO;
     s->variant = 1;
     s->prevVariant = -1;
@@ -1612,7 +1614,6 @@ void sub_8028160(Task_F4_Data *data)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->palId = 0;
     s->frameFlags = 0;
     s->hitboxes[0].index = -1;
     UpdateSpriteAnimation(s);
@@ -2048,7 +2049,6 @@ void sub_8028DEC(Task_80288F0_Data *data)
     Sprite spr;
     u16 anims[4];
     Background *bg40 = &data->bg40;
-    u8 *tiles;
     s16 i;
     Sprite *s;
     s32 y;
@@ -2093,10 +2093,8 @@ void sub_8028DEC(Task_80288F0_Data *data)
     gBgSprites_Unknown2[0][2] = 0xFF;
     gBgSprites_Unknown2[0][3] = 0x20;
 
-    tiles = (u8 *)OBJ_VRAM0;
-    for (i = 0; i < 4; i++, tiles += 0x800) {
+    for (i = 0; i < 4; i++) {
         s = (Sprite *)&data->s80[i];
-        s->tiles = tiles;
         s->frameFlags = SPRITE_FLAG(PRIORITY, 1);
         s->anim = anims[i];
         s->variant = 0;
@@ -2107,7 +2105,6 @@ void sub_8028DEC(Task_80288F0_Data *data)
         s->prevAnim = -1;
         s->prevVariant = -1;
         s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-        s->palId = i;
         s->hitboxes[0].index = -1;
         ((Sprite2 *)s)->hitboxes[1].index = -1;
         UpdateSpriteAnimation(s);
@@ -2115,7 +2112,6 @@ void sub_8028DEC(Task_80288F0_Data *data)
 
     CpuFill32(0, &spr, sizeof(spr));
     spr.frameFlags = SPRITE_FLAG(PRIORITY, 1);
-    spr.tiles = tiles;
     spr.prevAnim |= -1;
     spr.prevVariant |= -1;
     spr.animSpeed = SPRITE_ANIM_SPEED(1.0);
@@ -2167,9 +2163,7 @@ void sub_8028DEC(Task_80288F0_Data *data)
         s->y = y;
     }
 
-    tiles += 0xB40;
     s = &data->s460;
-    s->tiles = tiles;
     s->anim = ANIM_PRESS_START;
     s->variant = (gStageData.language != 0) ? 1 : 0;
     s->frameFlags = SPRITE_FLAG(PRIORITY, 1);

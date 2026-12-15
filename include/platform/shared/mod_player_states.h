@@ -35,9 +35,31 @@ const struct ModSoundTable *ModPlayerState_ActiveSounds(const struct Player *p);
 s32 ModPlayerState_NamedSound(const struct Player *p, const char *name);
 void ModPlayerState_OnCallbackChanged(struct Player *p, void (*newCb)(struct Player *));
 const char *ModPlayerState_ActiveName(const struct Player *p);
+bool32 ModPlayerState_IsActive(const struct Player *p, const char *id);
 bool32 ModPlayerState_CanResolve(const char *nameOrMoveId);
 bool32 ModPlayerState_Enter(struct Player *p, const char *nameOrMoveId);
+/* Step 3C4: move tunables & character tuning lookup (checks character `tuning` then move `tunables`). */
+struct ModTunable;
+const struct ModTunable *ModPlayerState_GetTunable(const struct Player *p, const char *path);
+/* Pushes the resolved tunable onto L (preserving integer/float/bool) and returns TRUE, or pushes
+ * nothing and returns FALSE when not found. */
+bool32 ModPlayerState_PushTunable(lua_State *L, const struct Player *p, const char *path);
+/* Step 3C4 Item 7: move-driven itembox bounce skip & breakable-wall damage tier (1..3). */
+bool32 ModPlayerState_NoItemBoxBounce(const struct Player *p);
+s16 ModPlayerState_BreakTier(const struct Player *p);
 void ModPlayerState_Reset(void);
+/* Step 3C3: a Lua move's own sound events (`sound_events`, ModAudio_AddPlayerEvent indices) and
+ * effect slots (`effects`, ModChar_AddEffect indices); a character whose abilities bind the move
+ * names each (its `slots` go to ModChar_SetMoveSlots). Returns how many (0: a move made in C, or
+ * no such move) and points *out at the move's own list (as long as it says; not to be kept across
+ * a load). */
+int ModPlayerState_MoveSoundEvents(const char *moveId, const int **out);
+int ModPlayerState_MoveEffects(const char *moveId, const int **out);
+/* After every folder has loaded (ModLuaContent_ResolveCharacters): each Lua move's sound table is
+ * trimmed to what it sets (LIMITS_PLAN.md Section 2 item 3). */
+void ModLuaStates_FitAfterLoad(void);
 void ModLuaStates_Install(lua_State *L);
+/* Records the engine's moves as the vanilla folder's (sa3.moves). */
+void ModLuaStates_RecordGame(void);
 
 #endif

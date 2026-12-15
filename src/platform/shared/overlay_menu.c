@@ -9,9 +9,11 @@
 #include "game/save.h"
 #include "game/sa3/stage/stage.h"
 #include "lib/m4a/m4a.h"
+#include "platform/shared/c_extractor.h"
 #include "platform/shared/controls_bridge.h"
 #include "platform/shared/input_config.h"
 #include "platform/shared/mod_loader.h"
+#include "platform/shared/mod_content.h"
 #include "platform/shared/overlay_menu.h"
 #include "platform/shared/sa3_ui_assets.h"
 #include "platform/shared/settings.h"
@@ -26,9 +28,9 @@ extern s32 sub_8001E58(void);
 #define PARITY_TAB_COUNT  4 /* 0=Display, 1=Keyboard, 2=Gamepad, 3=Actions (NO Mods) */
 #define BTN_TAB_COUNT     3 /* 0=Keyboard, 1=Controller, 2=In-Game Actions */
 #define DISPLAY_TAB_COUNT 1 /* 0=Display / FOV (NO Mods) */
-/* Rows of the Display tab: 0-5 display, 6 audio smoothing, then the sound buses, then the buttons. */
-#define DISPLAY_ROW_BUS_FIRST 7
-#define DISPLAY_ROW_SAVE      12
+/* Rows of the Display tab: 0-5 display, then the sound buses, then the buttons. */
+#define DISPLAY_ROW_BUS_FIRST 6
+#define DISPLAY_ROW_SAVE      11
 static const int kDisplayRowBus[5] = { MOD_AUDIO_BUS_MASTER, MOD_AUDIO_BUS_MUSIC, MOD_AUDIO_BUS_SFX, MOD_AUDIO_BUS_VOICE, MOD_AUDIO_BUS_JINGLE };
 #define MODS_TAB_COUNT    1 /* 0=Mod Loader (Options ONLY) */
 
@@ -411,11 +413,54 @@ static TabKind GetTabKind(ActiveUiMode mode, int tab)
     return TAB_KIND_MODS;
 }
 
+/* The Mods tab's row `row`: its words, and whether it is a mod (with ON / OFF / GONE in `right`),
+ * a line of information or a button. Rows: the mods (or a notice that there are none), a line for
+ * each field two mods both changed (the later one's value is in force; the console has the whole
+ * line), then the buttons. */
+const char *OverlayMenu_ModsRow(int row, int *kind, char *right, size_t rightSize)
+{
+    int count = ModLoader_GetModCount();
+    int listEnd = (count == 0) ? 1 : count;
+    int btnStart = listEnd + Content_ConflictCount();
+    if (right != NULL && rightSize > 0) {
+        right[0] = '\0';
+    }
+    *kind = OVERLAY_MODS_ROW_BUTTON;
+    if (count == 0 && row == 0) {
+        *kind = OVERLAY_MODS_ROW_INFO;
+        return "NO .ZIP MODS FOUND";
+    }
+    if (count > 0 && row < count) {
+        const ModInfo *m = ModLoader_GetMod(row);
+        *kind = OVERLAY_MODS_ROW_MOD;
+        if (right != NULL) {
+            snprintf(right, rightSize, "%s", (m != NULL && m->missing) ? "GONE" : ((m != NULL && m->enabled) ? "ON" : "OFF"));
+        }
+        return (m != NULL) ? m->name : "MOD";
+    }
+    if (row >= listEnd && row < btnStart) {
+        *kind = OVERLAY_MODS_ROW_INFO;
+        return Content_Conflict(row - listEnd);
+    }
+    return (row == btnStart)       ? "OPEN MOD FOLDER"
+           : (row == btnStart + 1) ? "RESET GAME TO APPLY"
+           : (row == btnStart + 2) ? "RE-EXTRACT FROM ROM"
+                                   : "BACK TO OPTIONS";
+}
+
+int OverlayMenu_ModsRowCount(void)
+{
+    int count = ModLoader_GetModCount();
+    return ((count == 0) ? 5 : (count + 4)) + Content_ConflictCount();
+}
+
+int OverlayMenu_GetReturnToTitleRow(void) { return DISPLAY_ROW_SAVE + 1; }
+
 static int GetRowCount(ActiveUiMode mode, TabKind kind)
 {
     switch (kind) {
         case TAB_KIND_DISPLAY:
-            /* 6 display/FOV settings + audio smoothing + 5 sound buses + Save/Back (+ Return to Title in-game) */
+            /* 6 display/FOV settings + 5 sound buses + Save/Back (+ Return to Title in-game) */
             return (mode == UI_MODE_DISPLAY_CONFIG) ? DISPLAY_ROW_SAVE + 1 : DISPLAY_ROW_SAVE + 2;
         case TAB_KIND_KEYBOARD:
             return INPUT_ACT_COUNT + 2; /* 11 actions + Reset Defaults + Save/Back */
@@ -423,10 +468,8 @@ static int GetRowCount(ActiveUiMode mode, TabKind kind)
             return INPUT_ACT_COUNT + 4; /* Stick + Deadzone + 11 actions + Reset Defaults + Save/Back */
         case TAB_KIND_ACTIONS:
             return 5; /* A, B, R + Reset Defaults + Save/Back */
-        case TAB_KIND_MODS: {
-            int count = ModLoader_GetModCount();
-            return (count == 0) ? 4 : (count + 3); /* (mods or empty notice) + Open Folder + Reset Game + Back */
-        }
+        case TAB_KIND_MODS:
+            return OverlayMenu_ModsRowCount();
         default:
             return 0;
     }
@@ -454,6 +497,23 @@ static void SetTabForMode(ActiveUiMode mode, int newTab)
     m4aSongNumStart(SE_DPAD_SELECT);
 }
 
+static void ClearGameInputEdges(void)
+{
+    gInput = 0;
+    gPrevInput = 0;
+    gPhysicalInput = 0;
+    gPressedKeys = 0;
+    gReleasedKeys = 0;
+    gRepeatedKeys = 0;
+    REG_KEYINPUT = KEYS_MASK;
+}
+
+static void ClearQuickSurface(void)
+{
+    memset(sQuickBgr555, 0, sizeof(sQuickBgr555));
+    memset(sQuickRgba, 0, sizeof(sQuickRgba));
+}
+
 static void RequestExitForMode(ActiveUiMode mode)
 {
     if (mode == UI_MODE_QUICK) {
@@ -461,6 +521,10 @@ static void RequestExitForMode(ActiveUiMode mode)
     } else if (mode == UI_MODE_PAUSE_CONFIG) {
         sPauseConfigExitRequested = TRUE;
         sListeningMode = 0;
+        Input_SuppressButtonsUntilReleased(SELECT_BUTTON | A_BUTTON | B_BUTTON | START_BUTTON);
+        Input_ClearTransientState();
+        ClearGameInputEdges();
+        ClearQuickSurface();
     } else if (mode == UI_MODE_BTN_CONFIG) {
         sEmbeddedExitRequested = TRUE;
     } else if (mode == UI_MODE_DISPLAY_CONFIG) {
@@ -501,17 +565,25 @@ void OverlayMenu_Init(void)
     sToastFrames = 0;
     sAnimFrame = 0;
     sPrevPadMask = 0;
+    ClearQuickSurface();
 }
 
 bool32 OverlayMenu_IsOpen(void) { return sMenuOpen ? TRUE : FALSE; }
 
 void OverlayMenu_Toggle(void)
 {
+    if (sPauseConfigOpen && !sMenuOpen) {
+        /* Close pause pop-up config cleanly instead of stacking quick menu on top */
+        RequestExitForMode(UI_MODE_PAUSE_CONFIG);
+        return;
+    }
     sMenuOpen = !sMenuOpen;
     sCursor = 0;
     sListeningMode = 0;
     if (!sMenuOpen) {
         Input_SuppressButtonsUntilReleased(SELECT_BUTTON | A_BUTTON | B_BUTTON | START_BUTTON);
+        ClearGameInputEdges();
+        ClearQuickSurface();
     }
     Input_ClearTransientState();
 }
@@ -522,6 +594,8 @@ void OverlayMenu_Close(void)
     sListeningMode = 0;
     Input_SuppressButtonsUntilReleased(SELECT_BUTTON | A_BUTTON | B_BUTTON | START_BUTTON);
     Input_ClearTransientState();
+    ClearGameInputEdges();
+    ClearQuickSurface();
 }
 
 void OverlayMenu_OnButtonConfigEnter(void)
@@ -676,6 +750,7 @@ void OverlayMenu_SetPauseMenuActive(bool32 active)
         sPauseConfigOpen = FALSE;
         sPauseConfigExitRequested = FALSE;
         sListeningMode = 0;
+        ClearQuickSurface();
     }
 }
 
@@ -691,9 +766,16 @@ void OverlayMenu_OnPauseConfigEnter(void)
 
 void OverlayMenu_OnPauseConfigExit(void)
 {
+    bool32 wasOpen = (sPauseConfigOpen || sPauseConfigExitRequested);
     sPauseConfigOpen = FALSE;
     sPauseConfigExitRequested = FALSE;
     sListeningMode = 0;
+    ClearQuickSurface();
+    if (wasOpen) {
+        Input_SuppressButtonsUntilReleased(SELECT_BUTTON | A_BUTTON | B_BUTTON | START_BUTTON);
+        Input_ClearTransientState();
+        ClearGameInputEdges();
+    }
 }
 
 bool32 OverlayMenu_IsPauseConfigOpen(void) { return sPauseConfigOpen ? TRUE : FALSE; }
@@ -708,6 +790,8 @@ bool32 OverlayMenu_ConsumePauseConfigExitRequest(void)
     sListeningMode = 0;
     Input_SuppressButtonsUntilReleased(SELECT_BUTTON | A_BUTTON | B_BUTTON | START_BUTTON);
     Input_ClearTransientState();
+    ClearGameInputEdges();
+    ClearQuickSurface();
     return TRUE;
 }
 
@@ -791,12 +875,6 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                     }
                     SDL_SetWindowFullscreen(window, *fullScreenFlags);
                 }
-                m4aSongNumStart(SE_DPAD_SELECT);
-                if (saveImmediately)
-                    Settings_Save();
-                break;
-            case 6:
-                gUserSettings.audioSmoothing = !gUserSettings.audioSmoothing;
                 m4aSongNumStart(SE_DPAD_SELECT);
                 if (saveImmediately)
                     Settings_Save();
@@ -931,7 +1009,7 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
         }
     } else if (kind == TAB_KIND_MODS) {
         int count = ModLoader_GetModCount();
-        int btnStart = (count == 0) ? 1 : count;
+        int btnStart = ((count == 0) ? 1 : count) + Content_ConflictCount();
         if (count > 0 && cursor < count) {
             if (isConfirm || dir != 0) {
                 const ModInfo *m = ModLoader_GetMod(cursor);
@@ -952,7 +1030,7 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                 int newCount = ModLoader_GetModCount();
                 if (newCount == 0) {
                     sModsCursor = 0;
-                } else if (sModsCursor >= newCount + 3) {
+                } else if (sModsCursor >= newCount + 4) {
                     sModsCursor = newCount;
                 }
             } else {
@@ -966,6 +1044,18 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
             OverlayMenu_Init();
             Platform_RequestSoftResetApplyingMods();
         } else if (cursor == btnStart + 2 && isConfirm) {
+            if (CExtractor_EnsureVanilla(TRUE)) {
+                m4aSongNumStart(SE_SELECT);
+                /* re-extracted vanilla/ on disk: apply cleanly via soft reset + ModLoader_Reload() */
+                ModLoader_SaveOrder();
+                Settings_Save();
+                OverlayMenu_Init();
+                Platform_RequestSoftResetApplyingMods();
+            } else {
+                m4aSongNumStart(SE_ABORT);
+                SetToast("RE-EXTRACT FAILED");
+            }
+        } else if (cursor == btnStart + 3 && isConfirm) {
             RequestExitForMode(mode);
         }
     }
@@ -1142,9 +1232,9 @@ static void RenderSa3UiView(u16 *fb, int fbW, int fbH, ActiveUiMode mode)
         bool isInfoOnly = FALSE;
 
         if (kind == TAB_KIND_DISPLAY) {
-            static const char *const kDispLabels[DISPLAY_ROW_SAVE] = { "ASPECT RATIO", "FIELD OF VIEW",   "HUD SCALE",    "PILLARBOX",
-                                                                      "VSYNC",        "FULLSCREEN",      "AUDIO SMOOTHING", "MASTER VOLUME",
-                                                                      "MUSIC VOLUME", "SFX VOLUME",      "VOICE VOLUME", "JINGLE VOLUME" };
+            static const char *const kDispLabels[DISPLAY_ROW_SAVE] = { "ASPECT RATIO", "FIELD OF VIEW", "HUD SCALE",     "PILLARBOX",
+                                                                      "VSYNC",        "FULLSCREEN",    "MASTER VOLUME", "MUSIC VOLUME",
+                                                                      "SFX VOLUME",   "VOICE VOLUME",  "JINGLE VOLUME" };
             if (i < DISPLAY_ROW_SAVE) {
                 leftLabel = kDispLabels[i];
                 hasArrows = TRUE;
@@ -1166,9 +1256,6 @@ static void RenderSa3UiView(u16 *fb, int fbW, int fbH, ActiveUiMode mode)
                         break;
                     case 5:
                         snprintf(rightVal, sizeof(rightVal), "%s", gUserSettings.fullscreen ? "ON" : "OFF");
-                        break;
-                    case 6:
-                        snprintf(rightVal, sizeof(rightVal), "%s", gUserSettings.audioSmoothing ? "ON" : "OFF");
                         break;
                     default: {
                         int bus = kDisplayRowBus[i - DISPLAY_ROW_BUS_FIRST];
@@ -1234,25 +1321,10 @@ static void RenderSa3UiView(u16 *fb, int fbW, int fbH, ActiveUiMode mode)
                 leftLabel = isEmbeddedInOptions ? "BACK TO OPTIONS" : "SAVE SETTINGS";
             }
         } else {
-            int count = ModLoader_GetModCount();
-            int btnStart = (count == 0) ? 1 : count;
-            if (count == 0 && i == 0) {
-                isInfoOnly = TRUE;
-                leftLabel = "NO .ZIP MODS FOUND";
-            } else if (count > 0 && i < count) {
-                const ModInfo *m = ModLoader_GetMod(i);
-                leftLabel = (m != NULL) ? m->name : "MOD";
-                snprintf(rightVal, sizeof(rightVal), "%s", (m != NULL && m->missing) ? "GONE" : ((m != NULL && m->enabled) ? "ON" : "OFF"));
-            } else if (i == btnStart) {
-                isFullActionBtn = TRUE;
-                leftLabel = "OPEN MOD FOLDER";
-            } else if (i == btnStart + 1) {
-                isFullActionBtn = TRUE;
-                leftLabel = "RESET GAME TO APPLY";
-            } else {
-                isFullActionBtn = TRUE;
-                leftLabel = "BACK TO OPTIONS";
-            }
+            int rowKind;
+            leftLabel = OverlayMenu_ModsRow(i, &rowKind, rightVal, sizeof(rightVal));
+            isInfoOnly = (rowKind == OVERLAY_MODS_ROW_INFO);
+            isFullActionBtn = (rowKind == OVERLAY_MODS_ROW_BUTTON);
         }
 
         if (isInfoOnly) {
@@ -1339,18 +1411,21 @@ void OverlayMenu_RenderInEngine(u16 *fb, int fbW, int fbH)
 
 void OverlayMenu_Render(SDL_Renderer *renderer, int logicalW, int logicalH, const SDL_Rect *worldDstRect)
 {
-    if (renderer == NULL || (!sMenuOpen && !sPauseMenuActive && !sPauseConfigOpen)) {
+    bool32 drawPauseCfg = (sPauseConfigOpen && !sPauseConfigExitRequested && !sMenuOpen);
+    bool32 drawPauseBanner = (!drawPauseCfg && sPauseMenuActive && !sMenuOpen);
+    bool32 drawQuick = sMenuOpen;
+    if (renderer == NULL || (!drawPauseCfg && !drawPauseBanner && !drawQuick)) {
         return;
     }
     sAnimFrame++;
     memset(sQuickBgr555, 0, sizeof(sQuickBgr555));
 
-    if (sPauseConfigOpen && !sPauseConfigExitRequested && !sMenuOpen) {
+    if (drawPauseCfg) {
         DrawPauseSelectBanner(sQuickBgr555, QUICK_W, QUICK_H, 2, "SELECT FOR GAME");
         RenderSa3UiView(sQuickBgr555, QUICK_W, QUICK_H, UI_MODE_PAUSE_CONFIG);
-    } else if (sPauseMenuActive && !sMenuOpen) {
+    } else if (drawPauseBanner) {
         DrawPauseSelectBanner(sQuickBgr555, QUICK_W, QUICK_H, 4, "SELECT FOR CONFIG");
-    } else if (sMenuOpen) {
+    } else if (drawQuick) {
         RenderSa3UiView(sQuickBgr555, QUICK_W, QUICK_H, UI_MODE_QUICK);
     }
 
@@ -1580,6 +1655,9 @@ bool32 OverlayMenu_HandleMouseButtonDown(u8 button, int logicalX, int logicalY, 
     if (mode == UI_MODE_NONE) {
         return FALSE;
     }
+    if (mode == UI_MODE_PAUSE_CONFIG && sPauseConfigExitRequested) {
+        return TRUE;
+    }
     if (sListeningMode == 1) {
         InputConfig_FormatMouseButton(button, gUserSettings.kbMouseBinds[sListeningAction], 32);
         sListeningMode = 0;
@@ -1644,6 +1722,9 @@ bool32 OverlayMenu_HandleMouseWheel(s32 wheelY)
     ActiveUiMode mode = GetActiveUiMode();
     if (mode == UI_MODE_NONE) {
         return FALSE;
+    }
+    if (mode == UI_MODE_PAUSE_CONFIG && sPauseConfigExitRequested) {
+        return TRUE;
     }
     if (wheelY == 0) {
         return TRUE;

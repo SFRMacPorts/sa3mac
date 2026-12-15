@@ -3,8 +3,6 @@
 
 #include "lib/m4a/m4a_internal.h"
 
-extern struct SoundMixerState gSoundInfo;
-
 extern struct MP2KPlayerState gMPlayInfo_BGM;
 extern struct MP2KPlayerState gMPlayInfo_SE1;
 extern struct MP2KPlayerState gMPlayInfo_SE2;
@@ -31,8 +29,6 @@ void m4aSongNumContinue(u16 n);
 // `mplayInfo` (the caller goes on to set that player up, as after MPlayStart); FALSE: there is
 // nothing for the sequencer to do (cancelled, or a mod sound played instead).
 bool32 m4aSongNumStartOn(struct MP2KPlayerState *mplayInfo, u16 n, s8 pan);
-// A replaced sample (mod_loader.c) is going away: channels reading from it stop.
-void m4aSoundReleaseWave(const void *wave, size_t size);
 void m4aMPlayAllStop(void);
 void m4aMPlayAllContinue(void);
 void m4aMPlayContinue(struct MP2KPlayerState *mplayInfo);

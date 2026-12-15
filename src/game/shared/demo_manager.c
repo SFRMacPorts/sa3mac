@@ -1,6 +1,5 @@
 #include "global.h"
 #include "core.h"
-#include "malloc_vram.h"
 #include "lib/m4a/m4a.h"
 #include "code_0_1.h" // WarpToMap, sub_800214C
 #include "game/game.h"
@@ -73,16 +72,34 @@ void DemoPlay_Init(void)
     CURRENT_LEVEL = LEVEL_INDEX(ZONE_1, ACT_1);
     sub_800214C();
 
-    ModChar_ClearSelectPicks();
-    ModChar_ClearPlayerChars();
-    gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
-    gPlayers[PLAYER_1].charFlags.character = SONIC;
-    gPlayers[PLAYER_1].charFlags.someIndex = 4;
-    gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;
-    gPlayers[PLAYER_2].charFlags.character = TAILS;
-    gPlayers[PLAYER_2].charFlags.someIndex = 2;
-    gPlayers[PLAYER_3].charFlags.someIndex = 0;
-    gPlayers[PLAYER_4].charFlags.someIndex = 0;
+    {
+        int demoLeader = ModChar_Find("sonic");
+        int demoPartner = ModChar_Find("tails");
+        if (demoLeader < 0 || !ModChar_IsPlayable(demoLeader) || demoPartner < 0 || !ModChar_IsPlayable(demoPartner)) {
+            int fallbackLeader = 0;
+            int fallbackPartner = 0;
+            if (ModChar_StartingTeam(&fallbackLeader, &fallbackPartner)) {
+                if (demoLeader < 0 || !ModChar_IsPlayable(demoLeader)) {
+                    demoLeader = fallbackLeader;
+                }
+                if (demoPartner < 0 || !ModChar_IsPlayable(demoPartner)) {
+                    demoPartner = fallbackPartner;
+                }
+            } else {
+                if (demoLeader < 0) demoLeader = 0;
+                if (demoPartner < 0) demoPartner = 0;
+            }
+        }
+        ModChar_ClearPlayerChars();
+        gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
+        gPlayers[PLAYER_1].charFlags.character = (u16)demoLeader;
+        gPlayers[PLAYER_1].charFlags.someIndex = 4;
+        gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;
+        gPlayers[PLAYER_2].charFlags.character = (u16)demoPartner;
+        gPlayers[PLAYER_2].charFlags.someIndex = 2;
+        gPlayers[PLAYER_3].charFlags.someIndex = 0;
+        gPlayers[PLAYER_4].charFlags.someIndex = 0;
+    }
 
     WarpToMap(CURRENT_LEVEL, 0);
 }
@@ -100,7 +117,6 @@ void DemoPlay_InitSprites(void)
     demo->tBlink = 0;
 
     s = &demo->sprPressStart;
-    s->tiles = OBJ_VRAM0 + 0x3800;
     s->anim = sTileInfoPressStart[gStageData.language].anim;
     s->x = TXT_POS_PRESS_START_X;
     s->y = TXT_POS_PRESS_START_Y;
@@ -110,13 +126,11 @@ void DemoPlay_InitSprites(void)
     s->variant = sTileInfoPressStart[gStageData.language].variant;
     s->prevVariant = -1;
     s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->palId = 15;
     s->frameFlags = 0;
     s->hitboxes[0].index = -1;
     UpdateSpriteAnimation(s);
 
     s = &demo->sprDemoPlay;
-    s->tiles = ALLOC_TILES(ANIM_DEMO_PLAY);
     s->anim = ANIM_DEMO_PLAY;
     s->x = TXT_POS_DEMO_PLAY_X;
     s->y = TXT_POS_DEMO_PLAY_Y;
@@ -126,7 +140,6 @@ void DemoPlay_InitSprites(void)
     s->variant = 0;
     s->prevVariant = -1;
     s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->palId = 0;
     s->frameFlags = 0;
     s->hitboxes[0].index = HITBOX_STATE_INACTIVE;
     UpdateSpriteAnimation(s);
@@ -202,7 +215,6 @@ void sub_8053030(void)
 void TaskDestructor_DemoPlaySplashText(struct Task *t)
 {
     DemoPlay *demo = TASK_DATA(t);
-    VramFree(demo->sprDemoPlay.tiles);
 }
 
 void Task_8053094(void)

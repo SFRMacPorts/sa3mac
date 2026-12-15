@@ -14,6 +14,17 @@
 #include "platform/shared/mod_loader.h"
 #include "platform/shared/video_config.h"
 #include "platform/shared/mod_events.h"
+#include "platform/shared/mod_characters.h"
+#include "platform/shared/mod_stage_fx.h"
+#include "platform/shared/mod_levels.h"
+#include "platform/shared/mod_bosses.h"
+#include "platform/shared/mod_objects.h"
+#include "platform/shared/tilemap_store.h"
+
+static void Task_StageFxBgScroll(void)
+{
+    ModStageFx_OnBgScroll(gCamera.x, gCamera.y);
+}
 
 // From SA2 - Start
 #define STGBG_SCRN_DIM(w, h, charBase, screenBase)                                                                                         \
@@ -475,6 +486,60 @@ const s8 gUnknown_080D096C[] = { 0x01, 0x02, 0x02, 0x03, 0x03, 0x03, 0x02, 0x02,
 const s8 gUnknown_080D098C[] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x02, 0x03,
                                  0x03, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 };
 
+static const char *StageCamera_StageId(int level)
+{
+    const char *id = ModLevels_GetId(level);
+    return (id != NULL && id[0] != '\0') ? id : ModStageFx_VanillaStageId(level);
+}
+
+static void StageCamera_ResolveMaxCoords(int level, u16 *outMaxX, u16 *outMaxY)
+{
+    u16 maxX = 0;
+    u16 maxY = 0;
+    ModLevel_ResolveCameraMax(level, &maxX, &maxY);
+    if (level >= 0 && level < NUM_LEVEL_IDS) {
+        const ModStageMeta *meta = ModStage_GetMeta(level);
+        const Collision *coll = StageContentStore_GetCollision(level);
+        bool32 isVanillaDefault = (meta == NULL || !meta->isCustom)
+            && (coll != NULL && maxX == (u16)coll->pxWidth && maxY == (u16)coll->pxHeight);
+        if (isVanillaDefault || (maxX == 0 && maxY == 0)) {
+            maxX = gCameraMaxCoords[level][0];
+            maxY = gCameraMaxCoords[level][1];
+        }
+    }
+    *outMaxX = maxX;
+    *outMaxY = maxY;
+}
+
+static bool32 StageCamera_SetupStageBgLayer(int level, u32 bgSlot, bool32 isBg1)
+{
+    const BgPicture *customPic = isBg1 ? ModLevel_ResolveBg1Picture(level) : ModLevel_ResolveBg0Picture(level);
+    Background *bg = &gStageBackgroundsRam[bgSlot];
+    u32 bgId = bg->flags & BACKGROUND_FLAGS_MASK_BG_ID;
+
+    if (customPic != NULL) {
+        bg->xTiles = (u16)((customPic->width + TILE_WIDTH - 1) / TILE_WIDTH);
+        bg->yTiles = (u16)((customPic->height + TILE_WIDTH - 1) / TILE_WIDTH);
+        if (!(bg->flags & BACKGROUND_DISABLE_TILESET_UPDATE)) {
+            bg->flags ^= BACKGROUND_DISABLE_TILESET_UPDATE;
+        }
+        gBgPictureLayers[bgId].pic = customPic;
+        gBgPictureLayers[bgId].frameIdx = 0;
+        return TRUE;
+    }
+    if (level >= 0 && level < NUM_LEVEL_IDS) {
+        u16 tmId = isBg1 ? TM_LEVEL_BG1(level) : TM_LEVEL_BG0(level);
+        if (gTilemaps[tmId] != NULL) {
+            bg->tilemapId = tmId;
+            DrawBackground(bg);
+            return TRUE;
+        }
+    }
+    gBgPictureLayers[bgId].pic = NULL;
+    gBgPictureLayers[bgId].frameIdx = 0;
+    return FALSE;
+}
+
 void InitCamera(s32 level, u8 UNUSED entryIndex)
 {
     s16 layer;
@@ -544,28 +609,14 @@ void InitCamera(s32 level, u8 UNUSED entryIndex)
         }
 
         if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-            if (sBackgroundProcs[level].init) {
-                sBackgroundProcs[level].init();
-            }
-            if (sBackgroundProcs[level].update) {
-                cam->task50 = TaskCreate(sBackgroundProcs[level].update, sizeof(StrcCamera0C), 0x1002U, 0U, TaskDestructor_80511A4);
-                strcC = TASK_DATA(cam->task50);
-                strcC->x = 0;
-                strcC->y = 0;
-                strcC->data = 0;
-            } else {
-                cam->task50 = NULL;
-            }
+            ModStageFx_OnStageLoad(level, StageCamera_StageId(level));
+            cam->task50 = TaskCreate(Task_StageFxBgScroll, 0, 0x1002U, 0U, NULL);
 
-            if (gTilemaps[TM_LEVEL_BG0(level)] != NULL) {
-                gStageBackgroundsRam[BGID_BACKGROUND_LO].tilemapId = TM_LEVEL_BG0(level);
-                DrawBackground(&gStageBackgroundsRam[BGID_BACKGROUND_LO]);
+            if (StageCamera_SetupStageBgLayer(level, BGID_BACKGROUND_LO, FALSE)) {
                 sd->unk10 |= 0x800;
             }
 
-            if (gTilemaps[TM_LEVEL_BG1(level)] != NULL) {
-                gStageBackgroundsRam[BGID_BACKGROUND_HI].tilemapId = TM_LEVEL_BG1(level);
-                DrawBackground(&gStageBackgroundsRam[BGID_BACKGROUND_HI]);
+            if (StageCamera_SetupStageBgLayer(level, BGID_BACKGROUND_HI, TRUE)) {
                 sd->unk10 |= 0x100;
             }
         } else {
@@ -619,8 +670,7 @@ void InitCamera(s32 level, u8 UNUSED entryIndex)
                 gStageBackgroundsRam[0].flags = 0x10;
                 gStageBackgroundsRam[1].flags = 0x61;
                 gStageBackgroundsRam[2].flags = 0x16;
-                gStageBackgroundsRam[0].tilemapId = TM_LEVEL_BG0(level);
-                DrawBackground(&gStageBackgroundsRam[0]);
+                StageCamera_SetupStageBgLayer(level, 0, FALSE);
                 gStageBackgroundsRam[1].tilemapId = TM_LEVEL_METATILES_1(level);
                 DrawBackground(&gStageBackgroundsRam[1]);
 
@@ -656,25 +706,13 @@ void InitCamera(s32 level, u8 UNUSED entryIndex)
                 gStageBackgroundsRam[BGID_STAGE_HI].tilemapId = TM_LEVEL_METATILES_1(level);
                 DrawBackground(&gStageBackgroundsRam[BGID_STAGE_HI]);
 
-                if (sBackgroundProcs[level].init != NULL) {
-                    sBackgroundProcs[level].init();
-                }
+                ModStageFx_OnStageLoad(level, StageCamera_StageId(level));
 
-                if (gTilemaps[TM_LEVEL_BG0(level)]) {
-                    gStageBackgroundsRam[BGID_BACKGROUND_LO].tilemapId = TM_LEVEL_BG0(level);
-                    DrawBackground(&gStageBackgroundsRam[BGID_BACKGROUND_LO]);
+                if (StageCamera_SetupStageBgLayer(level, BGID_BACKGROUND_LO, FALSE)) {
                     sd->unk10 |= 0x800;
                 }
 
-                if (sBackgroundProcs[level].update != NULL) {
-                    cam->task50 = TaskCreate(sBackgroundProcs[level].update, sizeof(StrcCamera0C), 0x1002U, 0U, TaskDestructor_80511A4);
-                    strcC = TASK_DATA(cam->task50);
-                    strcC->x = 0;
-                    strcC->y = 0;
-                    strcC->data = 0;
-                } else {
-                    cam->task50 = NULL;
-                }
+                cam->task50 = TaskCreate(Task_StageFxBgScroll, 0, 0x1002U, 0U, NULL);
 
             } break;
 
@@ -714,36 +752,20 @@ void InitCamera(s32 level, u8 UNUSED entryIndex)
                     DrawBackground(&gStageBackgroundsRam[layer + BGID_STAGE_HI]);
                 }
 
-                if (sBackgroundProcs[level].init != NULL) {
-                    sBackgroundProcs[level].init();
-                }
+                ModStageFx_OnStageLoad(level, StageCamera_StageId(level));
+                cam->task50 = TaskCreate(Task_StageFxBgScroll, 0, 0x1002U, 0U, NULL);
 
-                if (sBackgroundProcs[level].update != NULL) {
-                    cam->task50 = TaskCreate(sBackgroundProcs[level].update, sizeof(StrcCamera0C), 0x1002U, 0U, TaskDestructor_80511A4);
-                    strcC = TASK_DATA(cam->task50);
-                    strcC->x = 0;
-                    strcC->y = 0;
-                    strcC->data = 0;
-                } else {
-                    cam->task50 = NULL;
-                }
-
-                if (gTilemaps[TM_LEVEL_BG0(level)] != NULL) {
-                    gStageBackgroundsRam[BGID_BACKGROUND_LO].tilemapId = TM_LEVEL_BG0(level);
-                    DrawBackground(&gStageBackgroundsRam[BGID_BACKGROUND_LO]);
+                if (StageCamera_SetupStageBgLayer(level, BGID_BACKGROUND_LO, FALSE)) {
                     sd->unk10 |= 0x800;
                 }
 
-                if (gTilemaps[TM_LEVEL_BG1(level)] != NULL) {
-                    gStageBackgroundsRam[BGID_BACKGROUND_HI].tilemapId = TM_LEVEL_BG1(level);
-                    DrawBackground(&gStageBackgroundsRam[BGID_BACKGROUND_HI]);
-                }
+                StageCamera_SetupStageBgLayer(level, BGID_BACKGROUND_HI, TRUE);
             } break;
         }
     }
 
     if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-        gRefCollision = gCollisionTable[level];
+        TerrainCollision_SetLevel(level);
     } else {
         gRefCollision = &CollHeader_85D8C64_fg;
     }
@@ -758,8 +780,10 @@ void InitCamera(s32 level, u8 UNUSED entryIndex)
         cam->y = 0;
     }
     if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-        cam->maxY = gCameraMaxCoords[level][1];
-        cam->maxX = gCameraMaxCoords[level][0];
+        u16 maxX, maxY;
+        StageCamera_ResolveMaxCoords(level, &maxX, &maxY);
+        cam->maxY = maxY;
+        cam->maxX = maxX;
     } else {
         cam->maxY = ((DISPLAY_CENTER_Y + 4) << 4);
         cam->maxX = (DISPLAY_CENTER_X << 4);
@@ -818,6 +842,9 @@ void Camera_UpdateStageBgTargetTiles(void)
 
 void UpdateCamera(s16 arg0)
 {
+    if (ModStageFx_UpdateCamera(arg0)) {
+        return;
+    }
     s32 temp_r0_2;
     s32 temp_r1_4;
     s32 temp_r1_6;
@@ -835,11 +862,13 @@ void UpdateCamera(s16 arg0)
     s32 newY = cam->y;
 
     if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-        temp_r2 = gCameraMaxCoords[gStageData.currentLevel][1];
+        u16 maxX, maxY;
+        StageCamera_ResolveMaxCoords(gStageData.currentLevel, &maxX, &maxY);
+        temp_r2 = maxY;
         if (cam->maxY > temp_r2) {
             cam->maxY = temp_r2;
         }
-        temp_r1 = gCameraMaxCoords[gStageData.currentLevel][0];
+        temp_r1 = maxX;
         if (cam->maxX > temp_r1) {
             cam->maxX = temp_r1;
         }
@@ -927,12 +956,15 @@ void UpdateCamera(s16 arg0)
         if (cam->SA2_LABEL(qUnk8) < Q(16)) {
             cam->SA2_LABEL(qUnk8) += Q(0.125);
         }
-        if ((p->moveState & MOVESTATE_IN_AIR) && ((p->charFlags.character != KNUCKLES) || (p->charFlags.SA2_LABEL(unk61) != 9))) {
-            cam->SA2_LABEL(unk48) += 4;
-            cam->SA2_LABEL(unk48) = MIN(cam->SA2_LABEL(unk48), 24);
-        } else {
-            cam->SA2_LABEL(unk48) -= 4;
-            cam->SA2_LABEL(unk48) = MAX(cam->SA2_LABEL(unk48), 0);
+        {
+            const ModCharDef *cdef = ModChar_GetForPlayer(p);
+            if ((p->moveState & MOVESTATE_IN_AIR) && (!(cdef != NULL && cdef->abilities.canClimb) || (p->charFlags.SA2_LABEL(unk61) != 9))) {
+                cam->SA2_LABEL(unk48) += 4;
+                cam->SA2_LABEL(unk48) = MIN(cam->SA2_LABEL(unk48), 24);
+            } else {
+                cam->SA2_LABEL(unk48) -= 4;
+                cam->SA2_LABEL(unk48) = MAX(cam->SA2_LABEL(unk48), 0);
+            }
         }
 
         if ((cam->SA2_LABEL(unk14) - newY) > cam->SA2_LABEL(unk48)) {
@@ -983,6 +1015,9 @@ void UpdateCamera(s16 arg0)
 // TODO: Gravity checks were removed here, so maybe just Single-Pak mode?
 void UpdateCameraMultiplayer()
 {
+    if (ModStageFx_UpdateCameraMultiplayer()) {
+        return;
+    }
     s32 temp_r0_2;
     s32 temp_r1_4;
     s32 temp_r1_6;
@@ -1069,12 +1104,15 @@ void UpdateCameraMultiplayer()
         if (cam->SA2_LABEL(qUnk8) < Q(16)) {
             cam->SA2_LABEL(qUnk8) += Q(0.125);
         }
-        if ((p->moveState & MOVESTATE_IN_AIR) && ((p->charFlags.character != KNUCKLES) || (p->charFlags.SA2_LABEL(unk61) != 9))) {
-            cam->SA2_LABEL(unk48) += 4;
-            cam->SA2_LABEL(unk48) = MIN(cam->SA2_LABEL(unk48), 24);
-        } else {
-            cam->SA2_LABEL(unk48) -= 4;
-            cam->SA2_LABEL(unk48) = MAX(cam->SA2_LABEL(unk48), 0);
+        {
+            const ModCharDef *cdef = ModChar_GetForPlayer(p);
+            if ((p->moveState & MOVESTATE_IN_AIR) && (!(cdef != NULL && cdef->abilities.canClimb) || (p->charFlags.SA2_LABEL(unk61) != 9))) {
+                cam->SA2_LABEL(unk48) += 4;
+                cam->SA2_LABEL(unk48) = MIN(cam->SA2_LABEL(unk48), 24);
+            } else {
+                cam->SA2_LABEL(unk48) -= 4;
+                cam->SA2_LABEL(unk48) = MAX(cam->SA2_LABEL(unk48), 0);
+            }
         }
 
         if ((cam->SA2_LABEL(unk14) - newY) > cam->SA2_LABEL(unk48)) {
@@ -1751,6 +1789,9 @@ void TaskDestructor_805116C(struct Task *t)
 
     gFlags &= ~4;
 
+    ModStageFx_OnStageUnload();
+    ModBosses_OnStageUnload();
+    ModObjects_OnStageUnload();
     VideoConfig_SetInGameplayStage(FALSE);
 }
 

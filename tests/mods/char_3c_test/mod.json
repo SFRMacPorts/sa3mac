@@ -3,7 +3,6 @@
   "name": "Step 3C Ability & Lua State Test",
   "version": "1.0.0",
   "author": "sa3mac tests",
-  "description": "Verifies Step 3C: composed vanilla moves, custom Lua player state with per-frame attackbox, and Lua movement replacement.",
-  "api_version": 2,
-  "entry": "main.lua"
+  "description": "Verifies Step 3C: composed vanilla moves, custom Lua player state with a per-frame attack box, and Lua movement replacement.",
+  "api_version": 2
 }

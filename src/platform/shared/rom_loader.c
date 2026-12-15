@@ -5,7 +5,6 @@
 
 #include "global.h"
 #include <SDL.h>
-#include "platform/shared/mod_loader.h"
 #include "platform/shared/platform_paths.h"
 #include "platform/shared/rom_loader.h"
 
@@ -16,6 +15,8 @@
 
 static u8 *sRomData = NULL;
 static size_t sRomSize = 0;
+static int sSavedArgc = 0;
+static char **sSavedArgv = NULL;
 
 static bool32 FileExistsReadable(const char *path)
 {
@@ -90,9 +91,25 @@ static const char *ResolveRomPath(int argc, char **argv, char *fallbackBuf, size
 static void ShowRomErrorDialog(const char *title, const char *msg)
 {
     const char *headlessEnv = getenv("HEADLESS");
-    if (headlessEnv == NULL || strcmp(headlessEnv, "true") != 0) {
+    if (headlessEnv == NULL || (strcmp(headlessEnv, "true") != 0 && strcmp(headlessEnv, "1") != 0)) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, msg, NULL);
     }
+}
+
+void RomLoader_SetArgs(int argc, char **argv)
+{
+    sSavedArgc = argc;
+    sSavedArgv = argv;
+}
+
+bool32 RomLoader_IsLoaded(void) { return sRomData != NULL ? TRUE : FALSE; }
+
+bool32 RomLoader_EnsureLoaded(void)
+{
+    if (sRomData != NULL) {
+        return TRUE;
+    }
+    return RomLoader_Init(sSavedArgc, sSavedArgv);
 }
 
 bool32 RomLoader_Init(int argc, char **argv)
@@ -104,6 +121,11 @@ bool32 RomLoader_Init(int argc, char **argv)
     long fileSizeLong;
     size_t bytesRead;
     u8 *buf;
+
+    if (argc > 0 && argv != NULL) {
+        sSavedArgc = argc;
+        sSavedArgv = argv;
+    }
 
     RomLoader_Shutdown();
 
@@ -206,25 +228,4 @@ const u8 *RomLoader_GetData(void)
 size_t RomLoader_GetSize(void)
 {
     return sRomSize;
-}
-
-const void *RomLoader_OffsetToPtr(u32 gbaAddrOrOffset)
-{
-    u32 offset;
-
-    if (sRomData == NULL) {
-        return NULL;
-    }
-
-    if (gbaAddrOrOffset >= SA3_GBA_ROM_BASE) {
-        offset = gbaAddrOrOffset - SA3_GBA_ROM_BASE;
-    } else {
-        offset = gbaAddrOrOffset;
-    }
-
-    if (offset >= sRomSize) {
-        return NULL;
-    }
-
-    return ModAsset_ResolveRomOffset(offset, sRomData + offset);
 }

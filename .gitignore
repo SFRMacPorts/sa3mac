@@ -97,24 +97,39 @@ libagbsyscall/*.s
 # Tier B/C extracted assets & Python cache
 baserom*.gba
 /extracted/
+/vanilla/
 *.aif
 *.pcm.bin
+scripts/extractors/sprite_census.json
 __pycache__/
 *.pyc
 
 # Local planning docs & fork policy
 docs/*.md
+!docs/MODDING_LUA.md
 FORK_POLICY.md
+CHARACTER_LUA_PLAN.md
 LUA_MOD_PLAN.md
 STEP_3C_REMAINING.md
 PROGRESS.md
 AUDIO_PLAN.md
+NEXT_PROMPT.md
+LIMITS_PLAN.md
+RING_FIX_PLAN.md
+SOUND_THREAD_PLAN.md
+/plan/
+/plan_inbox/
 
-# Local mod runtime state & generated mod archives
+# Local mod runtime state, generated test fixtures, saves, logs & archives
+/saves/
 /mod_cache/
 /mod_data/
 /mods_order.json
 /settings.json
+*.modsave.json
+*.tas.log
+*.log
+/tests/mods/limits_*/
 mods/.sa3mac_seeded
 mods/*.zip
 

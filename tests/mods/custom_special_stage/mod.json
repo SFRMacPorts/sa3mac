@@ -1,0 +1,8 @@
+{
+  "id": "custom_special_stage",
+  "name": "Custom Lua Special Stage Demo",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Standalone test mod proving arbitrary pure-Lua special stages on sa3.special_stage (custom update, 2D HUD canvas draw, pause, win/lose flow, and campaign/custom collectible rewards).",
+  "api_version": 2
+}

@@ -1,0 +1,7 @@
+{
+  "id": "teamups.main",
+  "name": "TEAMUPS Contract Fixture",
+  "version": "1.0.0",
+  "api_version": 2,
+  "description": "Step 3D TEAMUPS contract fixture: custom char X+Sonic, unlisted char Y (anyone), pair anims/sounds/hooks, companion."
+}

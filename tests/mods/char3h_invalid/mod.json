@@ -1,0 +1,7 @@
+{
+  "id": "char3h.invalid",
+  "name": "Step 3H Invalid Fixture",
+  "version": "1.0.0",
+  "api_version": 2,
+  "description": "Step 3H CHAR3H negative fixture: broken character definition that must fail --validate-mod with exit code 1."
+}

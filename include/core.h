@@ -16,14 +16,6 @@
 #include "animation_commands.h"
 #include "constants/zones.h" // NUM_COURSE_ZONES
 
-#define VRAM_HEAP_TILE_SIZE         TILE_SIZE_4BPP
-#define VRAM_HEAP_SEGMENT_SIZE      (4 * VRAM_HEAP_TILE_SIZE)
-#define VRAM_TILE_SLOTS_PER_SEGMENT (VRAM_HEAP_SEGMENT_SIZE / VRAM_HEAP_TILE_SIZE)
-
-// TODO: Find out where these numbers come from
-#define VRAM_TILE_SEGMENTS   188
-#define VRAM_HEAP_TILE_COUNT 240
-
 struct MultiSioData_0_0 {
     // id
     u16 unk0;
@@ -235,14 +227,13 @@ struct Unk_03003674 {
     const s32 *unk18;
 }; /* size = 0x1C */
 
+/* The animations, the game's and the mods', by number (sprite_store.h). */
 typedef struct {
-    /* 0x00 */ const ACmd **const *animations;
-    /* 0x04 */ const SpriteOffset *const *dimensions;
-    /* 0x08 */ const u16 **const oamData;
-    /* 0x0C */ const u16 *const palettes;
-    /* 0x10 */ const u8 *const tiles_4bpp;
-    /* 0x14 */ const u8 *const tiles_8bpp;
-    /* 0x18 */ const u32 *const unk18;
+    const ACmd **const *animations;       /* the variants' commands */
+    const SpriteFrame *const *frames;     /* the frames a "show" names */
+    const u16 *frameCounts;
+    const u16 *variantCounts;
+    const u16 *colors;                    /* the colour list the animation's pictures are in */
 } SpriteTables;
 
 // No idea why this exists when there is a
@@ -314,9 +305,6 @@ extern HBlankIntrFunc gHBlankCallbacks[4];
 extern u8 gNumHBlankCallbacks;
 extern u8 gNumHBlankIntrs;
 
-extern void *gVramHeapStartAddr;
-extern u16 gVramHeapMaxTileSlots;
-extern u16 gVramHeapState[OBJ_VRAM_EXT_TILES / VRAM_TILE_SLOTS_PER_SEGMENT];
 
 extern bool8 gExecSoundMain;
 
@@ -332,15 +320,12 @@ extern u16 gDispCnt;
 
 // TODO: Use these everywhere in SA3!
 #define PALETTE_LEN_4BPP                                    16u
-#define GET_PALETTE_COLOR_OBJ(_paletteId, _colorId)         gObjPalette[(_paletteId)*PALETTE_LEN_4BPP + (_colorId)]
 #define GET_PALETTE_COLOR_BG(_paletteId, _colorId)          gBgPalette[(_paletteId)*PALETTE_LEN_4BPP + (_colorId)]
-#define SET_PALETTE_COLOR_OBJ(_paletteId, _colorId, _color) GET_PALETTE_COLOR_OBJ(_paletteId, _colorId) = (_color);
 #define SET_PALETTE_COLOR_BG(_paletteId, _colorId, _color)  GET_PALETTE_COLOR_BG(_paletteId, _colorId) = (_color);
 
 extern winreg_t gWinRegs[6];
 extern struct BlendRegs gBldRegs;
 extern BgAffineReg gBgAffineRegs[NUM_AFFINE_BACKGROUNDS];
-extern u16 gObjPalette[OBJ_PLTT_SIZE / sizeof(u16)];
 extern u16 gBgPalette[BG_PLTT_SIZE / sizeof(u16)];
 extern u16 gBgCntRegs[4];
 
@@ -436,29 +421,43 @@ extern struct MultiBootParam gMultiBootParam;
 
 #define OAM_EXT_FLAG_HAS_XY   (1 << 0)
 #define OAM_EXT_FLAG_IS_HUD   (1 << 1)
-#define OAM_EXT_FLAG_HAS_TILE (1 << 2)
+#define OAM_EXT_FLAG_PICTURE  (1 << 2)
+
+/* What an OAM entry draws: one whole picture (picture_store.h) with a colour list, a look and the
+ * sprite's underwater choice (sprite.h). The renderer reads nothing else from sprite memory. */
+typedef struct OamPicture {
+    u32 picture;
+    u16 colors;     /* COLORS_NONE: the picture's own (its list, if it is one of a list) */
+    u16 look;
+    u16 underwaterColors; /* Sprite.underwaterColors */
+    u16 underwaterLook;   /* Sprite.underwaterLook */
+    u16 flags;      /* OAM_PICTURE_* */
+    u16 pad;
+} OamPicture;
+/* `colors` is the sprite's own choice (Sprite.colors), not its animation's: it applies to a mod's
+ * picture drawn in its own colours too (the renderer's rule, sdl2.c SpriteListFor). */
+#define OAM_PICTURE_CHOSEN_COLORS 1
 
 extern oam_index_t gOamMallocNext[OAM_ENTRY_COUNT];
 extern s16 gOamMallocExtX[OAM_ENTRY_COUNT];
 extern s16 gOamMallocExtY[OAM_ENTRY_COUNT];
 extern u8 gOamMallocExtFlags[OAM_ENTRY_COUNT];
-extern u16 gOamMallocExtTileNum[OAM_ENTRY_COUNT];
+extern OamPicture gOamMallocExtPic[OAM_ENTRY_COUNT];
 
 extern s16 gOamBufferExtX[OAM_ENTRY_COUNT];
 extern s16 gOamBufferExtY[OAM_ENTRY_COUNT];
 extern u8 gOamBufferExtFlags[OAM_ENTRY_COUNT];
-extern u16 gOamBufferExtTileNum[OAM_ENTRY_COUNT];
+extern OamPicture gOamBufferExtPic[OAM_ENTRY_COUNT];
 
 extern s16 gOamHwExtX[OAM_ENTRY_COUNT];
 extern s16 gOamHwExtY[OAM_ENTRY_COUNT];
 extern u8 gOamHwExtFlags[OAM_ENTRY_COUNT];
-extern u16 gOamHwExtTileNum[OAM_ENTRY_COUNT];
+extern OamPicture gOamHwExtPic[OAM_ENTRY_COUNT];
 
 extern bool8 gHudOamTaggingActive;
 void OamSetExtXY(OamData *oam, s32 x, s32 y);
-void OamSetExtTileNum(OamData *oam, u32 tileNum);
-void OamAddTileOffset(OamData *oam, const void *tiles);
-void OamCopyExtTile(OamData *dst, const OamData *src);
+void OamSetPicture(OamData *oam, u32 picture, u16 colors, u16 look, u16 underwaterColors, u16 underwaterLook, u16 flags);
+void OamCopyExtPicture(OamData *dst, const OamData *src);
 
 extern const SpriteTables *gRefSpriteTables;
 

@@ -1,20 +1,22 @@
+/*
+ * Shared stage/entity helpers retained from enemy_unknown_code.c for external callers
+ * (src/game/sa3/itembox.c, special_key.c, blue_red_button.c, and mod_enemies.c).
+ * Legacy enemy-only collision helpers moved into src/platform/shared/mod_enemies.c.
+ */
+
 #include "global.h"
 #include "core.h"
 #include "trig.h"
-#include "malloc_vram.h"
 #include "game/gTask_03001CFC.h" // gTask_03001CFC
 #include "lib/m4a/m4a.h"
 #include "game/enemy_unknown.h"
 #include "game/sa3/stage/stage.h"
 #include "game/shared/stage/camera.h"
-#include "game/shared/stage/player.h" // PlayerCallback
-#include "game/shared/stage/player_callbacks.h"
+#include "game/shared/stage/player.h"
 #include "game/shared/stage/terrain_collision.h"
 #include "game/interactables/bonus_game_enemies.h"
 #include "constants/animations.h"
-#include "constants/move_states.h" // MOVESTATE_1000000
 #include "constants/songs.h"
-#include "platform/shared/mod_events.h"
 
 typedef struct EUC_Strc14 {
     /* 0x00 */ u8 unk0;
@@ -28,9 +30,9 @@ typedef struct EUC_Strc14 {
 typedef struct EUC_Strc40 {
     /* 0x00 */ u8 filler0[0x4];
     /* 0x04 */ u8 unk4;
-    /* 0x04 */ u8 unk5;
+    /* 0x05 */ u8 unk5;
     /* 0x06 */ u16 regionX;
-    /* 0x06 */ u16 regionY;
+    /* 0x08 */ u16 regionY;
     /* 0x0A */ s16 unkA;
     /* 0x0C */ s32 qWorldX;
     /* 0x10 */ s32 qWorldY;
@@ -38,19 +40,13 @@ typedef struct EUC_Strc40 {
     /* 0x18 */ Sprite s;
 } EUC_Strc40;
 
-void Task_14_805C03C(void);
-void sub_805C138(EUC_Strc40 *arg0);
-void Task_40_805C198(void);
-void TaskDestructor_805C03C(struct Task *t);
+static void Task_14_805C03C(void);
+static void sub_805C138(EUC_Strc40 *arg0);
+static void Task_40_805C198(void);
+static void TaskDestructor_805C03C(struct Task *t);
 bool32 sub_805CF90(s32 worldX, s32 worldY, s32 spriteX, s32 spriteY);
-void sub_805CB70(Player *p, Sprite *s, u32 collision, s32 x, UNUSED s32 y, s8 dir);
-void sub_805CC5C(Player *p, Sprite *s, s32 collision, s32 x, u32 y, s8 dir);
-void sub_805CFE8(Player *p, Sprite *s, s32 collision, s32 x, u32 y, s8 dir);
-AnimCmdResult sub_805D058(EUC_Strc40 *strc40);
-void TaskDestructor_805D09C(struct Task *t);
-extern void sub_8027578(MapEntity *me);
-extern void sub_8004D68(s32 x, s32 y);
-extern void sub_80044CC(Player *p);
+static AnimCmdResult sub_805D058(EUC_Strc40 *strc40);
+static void TaskDestructor_805D09C(struct Task *t);
 
 static inline void sub_805CF38__inline(s32 qWorldX, s32 qWorldY, u16 regionX, u16 regionY, Player *p)
 {
@@ -65,47 +61,12 @@ static inline void sub_805CF38__inline(s32 qWorldX, s32 qWorldY, u16 regionX, u1
     }
 }
 
-static inline void sub_805CEBC__inline(s32 qWorldX, s32 qWorldY, u16 regionX, u16 regionY, u8 arg4, Player *p)
-{
-    EUC_Strc40 *strc = TASK_DATA(TaskCreate(Task_40_805C198, sizeof(EUC_Strc40), 0x4040U, 0U, TaskDestructor_805D09C));
-    strc->unkA = 60;
-    strc->qWorldX = qWorldX;
-    strc->qWorldY = qWorldY;
-    strc->regionX = regionX;
-    strc->regionY = regionY;
-    strc->p = p;
-    strc->unk4 = arg4;
-    strc->unk5 = 0;
-    sub_805C138(strc);
-    if (arg4 == 0) {
-        m4aSongNumStart(SE_POOF);
-    }
-}
-
-static inline Player *GetPlayer__inline(u8 pid)
-{
-    Player *p = NULL;
-
-    if (pid == PLAYER_1) {
-        p = GET_SP_PLAYER_V0(pid);
-    } else {
-        // TODO: Not sure whether this is the correct assignment to fix this NULLPTR
-        p = GET_SP_PLAYER_V0(PLAYER_1);
-        if (p->charFlags.someIndex == 1) {
-            p = &gPlayers[p->charFlags.partnerIndex];
-        }
-    }
-    return p;
-}
-
-void Task_14_805C03C(void)
+static void Task_14_805C03C(void)
 {
     s32 temp_r0_4;
     s32 var_r2_2;
-    s16 mask;
     Player *p;
     u8 i;
-    s32 r1;
     s32 temp_r5 = 0;
     Strc_3001CFC *strc3001CFC = TASK_DATA(gTask_03001CFC);
     Strc_3001CFC_sub *strcSub = &strc3001CFC->unk28[0];
@@ -158,11 +119,9 @@ void Task_14_805C03C(void)
     TaskDestroy(gCurTask);
 }
 
-void sub_805C138(EUC_Strc40 *arg0)
+static void sub_805C138(EUC_Strc40 *arg0)
 {
-    u8 *tiles = ALLOC_TILES(ANIM_ITEM_BOX_CLOUD_EFFECT);
     Sprite *s = &arg0->s;
-    s->tiles = tiles;
     s->anim = ANIM_ITEM_BOX_CLOUD_EFFECT;
     s->variant = 0;
     s->prevVariant = -1;
@@ -172,13 +131,12 @@ void sub_805C138(EUC_Strc40 *arg0)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->palId = 0;
     s->frameFlags = 0;
     s->hitboxes[0].index = -1;
     UpdateSpriteAnimation(s);
 }
 
-void Task_40_805C198(void)
+static void Task_40_805C198(void)
 {
     EUC_Strc40 *strc40 = TASK_DATA(gCurTask);
     s16 worldX = I(strc40->qWorldX);
@@ -203,74 +161,6 @@ void Task_40_805C198(void)
     if (sub_805D058(strc40) == ACMD_RESULT__ENDED) {
         TaskDestroy(gCurTask);
     }
-}
-
-// (78.64%) https://decomp.me/scratch/gRwMF
-bool32 sub_805C280(EnemyUnknownStruc0 *arg0)
-{
-    u16 zero = 0;
-    s16 worldX = I(arg0->posX);
-    s16 worldY = I(arg0->posY);
-    u16 spawnX = TO_WORLD_POS_RAW(worldX, arg0->regionX);
-    u16 spawnY = TO_WORLD_POS_RAW(worldY, arg0->regionY);
-    Sprite *s;
-    u16 qWorldX, qWorldY;
-    s8 meX;
-
-    s = arg0->spr;
-    qWorldX = (s->x + gCamera.x);
-    qWorldY = (s->y + gCamera.y);
-    if (arg0->unk4 != 0) {
-        ModEvent_EnemyDefeated((s16)qWorldX, (s16)qWorldY, arg0->p);
-        if (gStageData.act != 9) {
-            sub_805CEBC__inline(Q((s16)qWorldX), Q((s16)qWorldY), zero, zero, 0, arg0->p);
-        } else {
-            sub_805CEBC__inline(Q(s->x + gCamera.x), Q(s->y + gCamera.y), zero, zero, 0, arg0->p);
-        }
-        if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) {
-            sub_8027578(arg0->me);
-        }
-
-        return 1U;
-    }
-
-    if (arg0->me)
-    {
-        meX = arg0->me->x;
-        if ((GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) && !(meX < -6) && !(meX > -3)) {
-            if (gStageData.act != 9) {
-                u16 temp_r4_3 = arg0->regionX;
-                u16 temp_r5_3 = arg0->regionY;
-                Player *temp_sb_3 = arg0->p;
-                u16 temp_sb_4;
-                u16 temp_sl_2;
-                s32 posX, posY;
-                Player *temp_r4_4;
-
-                sub_805CEBC__inline(arg0->posX, arg0->posY, temp_r4_3, temp_r5_3, 0, temp_sb_3);
-                temp_sb_4 = arg0->regionX;
-                temp_sl_2 = arg0->regionY;
-                posX = arg0->posX;
-                posY = arg0->posY;
-                temp_r4_4 = &gPlayers[6 + meX];
-                sub_805CF38__inline(posX, posY, temp_sb_4, temp_sl_2, temp_r4_4);
-            } else {
-                sub_805CEBC__inline(arg0->posX, arg0->posY, arg0->regionX, arg0->regionY, 0, arg0->p);
-            }
-
-            return 1U;
-        } else {
-            if (!sub_805CF90((s16)spawnX, (s16)spawnY, arg0->spr->x, arg0->spr->y)) {
-                if (arg0->me != NULL) {
-                    SET_MAP_ENTITY_NOT_INITIALIZED(arg0->me, arg0->meX);
-                }
-
-                return 1U;
-            }
-        }
-    }
-
-    return 0;
 }
 
 bool32 sub_805C510(Sprite *s)
@@ -306,276 +196,6 @@ bool32 sub_805C510(Sprite *s)
     return result;
 }
 
-// (97.62%) https://decomp.me/scratch/xn8lP
-u32 sub_805C63C(EnemyUnknownStruc0 *arg0)
-{
-    Sprite *s;
-    s32 worldY;
-    s32 worldX;
-    s32 qWorldY;
-    s32 qWorldX;
-    u8 i;
-    Player *p = NULL;
-    u32 sp8 = 0;
-
-    worldX = I(arg0->posX);
-    worldY = I(arg0->posY);
-    worldX = TO_WORLD_POS_RAW(worldX, arg0->regionX);
-    worldY = TO_WORLD_POS_RAW(worldY, arg0->regionY);
-    s = arg0->spr;
-    qWorldX = Q(worldX);
-    qWorldY = Q(worldY);
-    if (s->anim == 1201) {
-        qWorldY -= Q(16);
-        qWorldX -= Q(16);
-    }
-    sub_8004D68(qWorldX, qWorldY);
-
-    i = 0;
-    do {
-        p = GET_SP_PLAYER_V0(i);
-
-        if (sub_802C080(p) == 0) {
-            if (gStageData.taskCheese != NULL) {
-                Cheese *cheese = TASK_DATA(gStageData.taskCheese);
-                if ((cheese->player == p) && (sub_805C510(s) == 1)) {
-                    sp8 = 1;
-                }
-            }
-            if (sub_8020700(s, worldX, worldY, 1, p, 0)) {
-                if (p->framesInvincible) {
-                    if (sub_8020700(s, worldX, worldY, 0, p, 0)) {
-                        if (i == 0) {
-                            arg0->playerIndex = gStageData.playerIndex;
-                        } else {
-                            arg0->playerIndex = p->charFlags.partnerIndex;
-                        }
-                        sp8 = 1;
-                    }
-                } else {
-                    goto hurt_player;
-                }
-            } else {
-                if (sub_8020700(s, worldX, worldY, 0, p, 1)) {
-                    if (I(p->qWorldX) < worldX) {
-                        arg0->dirX = +1;
-                    } else {
-                        arg0->dirX = -1;
-                    }
-                    if (I(p->qWorldY) < worldY) {
-                        arg0->dirY = +1;
-                    } else {
-                        arg0->dirY = -1;
-                    }
-
-                    sub_80044CC(p);
-                    if (i == 0) {
-                        arg0->playerIndex = gStageData.playerIndex;
-                    } else {
-                        arg0->playerIndex = p->charFlags.partnerIndex;
-                    }
-
-                    sp8 = 1;
-                } else if (sub_8020700(s, worldX, worldY, 0, p, 0)) {
-                    if (p->framesInvincible == 0) {
-                    hurt_player:
-                        sub_8020CE0(s, worldX, worldY, 0, p);
-                        sub_8020CE0(s, worldX, worldY, 1, p);
-                    } else {
-                        if (I(p->qWorldX) < worldX) {
-                            arg0->dirX = +1;
-                        } else {
-                            arg0->dirX = -1;
-                        }
-
-                        if (I(p->qWorldY) < worldY) {
-                            arg0->dirY = +1;
-                        } else {
-                            arg0->dirY = -1;
-                        }
-                        sub_80044CC(p);
-                        if (i == 0) {
-                            arg0->playerIndex = gStageData.playerIndex;
-                        } else {
-                            arg0->playerIndex = p->charFlags.partnerIndex;
-                        }
-                        sp8 = 1;
-                    }
-                } else if ((sub_8020700(s, worldX, worldY, 1, p, 1)) && (p->framesInvincible == 0)) {
-                    sub_8020CE0(s, worldX, worldY, 0, p);
-                    sub_8020CE0(s, worldX, worldY, 1, p);
-                }
-            }
-        }
-    } while (++i < NUM_SINGLE_PLAYER_CHARS);
-    arg0->p = p;
-
-    return sp8;
-}
-
-bool32 sub_805C890(EnemyUnknownStruc0 *param0, s8 param1)
-{
-    bool32 result;
-    u8 i;
-    Sprite *s;
-    u32 temp_r0_2;
-    u32 temp_r4;
-    s32 worldX, worldY;
-
-    Player *p = NULL;
-    result = FALSE;
-    worldX = I(param0->posX);
-    worldY = I(param0->posY);
-    worldX = TO_WORLD_POS_RAW(worldX, param0->regionX);
-    worldY = TO_WORLD_POS_RAW(worldY, param0->regionY);
-    s = param0->spr;
-    sub_8004D68(Q(worldX), Q(worldY));
-    i = 0;
-    do {
-        p = GET_SP_PLAYER_V0(i);
-        if (gStageData.taskCheese != NULL) {
-            Cheese *cheese = TASK_DATA(gStageData.taskCheese);
-            if ((cheese->player == p) && (sub_805C510(s) == 1)) {
-                result = TRUE;
-            }
-        }
-        if (!(p->moveState & MOVESTATE_DEAD)) {
-            if (p->charFlags.someIndex == 1 || p->charFlags.someIndex == 2 || p->charFlags.someIndex == 4) {
-                temp_r0_2 = sub_8020700(s, worldX, worldY, 1, p, 1);
-                if (temp_r0_2 != 0) {
-                    if (!(MOVESTATE_1000000 & p->moveState)) {
-                        if (((p->moveState & MOVESTATE_2) && (p->framesInvincible == 0) && (p->framesInvulnerable == 0))) {
-                            temp_r4 = sub_8020874(s, worldX, worldY, 1, p, 1, 0);
-                            if (p->moveState & MOVESTATE_IN_AIR) {
-                                sub_805CFE8(p, s, temp_r4, worldX, worldY, param1);
-                                sub_805CC5C(p, s, temp_r4, worldX, worldY, param1);
-                                p->charFlags.state1 = 0;
-                                SetPlayerCallback(p, Player_800DB30);
-                            } else {
-                                sub_805CB70(p, s, temp_r4, worldX, worldY, param1);
-                                Player_800891C(p);
-                            }
-
-                            if (p->moveState & MOVESTATE_FACING_LEFT) {
-                                p->moveState &= ~MOVESTATE_FACING_LEFT;
-                            } else {
-                                p->moveState |= MOVESTATE_FACING_LEFT;
-                            }
-                        } else {
-                            if (p->spriteInfoBody->s.hitboxes[1].index != -1) {
-                                goto lbl0;
-                            } else {
-                                continue;
-                            }
-                        lbl0:
-                            goto lbl;
-                        }
-                    }
-                } else if (sub_8020700(s, worldX, worldY, 1, p, 0) != 0) {
-                    if (!(p->moveState & MOVESTATE_1000000) && (p->framesInvulnerable == 0)) {
-                        if (p->framesInvincible == 0) {
-                            Player *players;
-                            Player *innerPartner;
-                            u32 *moveState;
-                            sub_8020CE0(s, worldX, worldY, 0, p);
-                            sub_8020CE0(s, worldX, worldY, 1, p);
-                            if (gPlayers[p->charFlags.partnerIndex].moveState & MOVESTATE_1000000) {
-                                innerPartner = GET_SP_PLAYER_V1(PLAYER_2);
-                                sub_8020CE0(s, worldX, worldY, 0, innerPartner);
-                                innerPartner = GET_SP_PLAYER_V1(PLAYER_2);
-                                sub_8020CE0(s, worldX, worldY, 1, innerPartner);
-                            }
-                        } else {
-                        lbl:
-                            sub_80044CC(p);
-                            result = TRUE;
-                        }
-                    }
-                } else if (sub_8020700(s, worldX, worldY, 0, p, 1) != 0) {
-                    if (!(p->moveState & MOVESTATE_1000000)) {
-                        if (p->moveState & MOVESTATE_TAG_ACTION_CHARGED) {
-                            sub_8016F28(p);
-                        }
-                        sub_80044CC(p);
-                        result = TRUE;
-                    }
-                }
-            }
-        }
-    } while (++i < NUM_SINGLE_PLAYER_CHARS);
-
-    param0->p = p;
-
-    return result;
-}
-
-void sub_805CB70(Player *p, Sprite *s, u32 collision, s32 x, UNUSED s32 y, s8 dir)
-{
-    if (0x30000 & collision) {
-        p->qWorldY += Q_8_8(collision);
-    } else if (0xC0000 & collision) {
-        if (dir < 0) {
-            if (p->qWorldX < Q(HB_LEFT(x, s->hitboxes[1].b))) {
-                p->qWorldX = Q(x - 16);
-            } else if (p->qWorldX > Q(x + s->hitboxes[1].b.right)) {
-                p->qWorldX = Q(x + 16);
-            }
-        } else if (p->qWorldX < Q(HB_LEFT(x, s->hitboxes[1].b))) {
-            p->qWorldX = Q(x - 16);
-        } else if (p->qWorldX > Q(x + s->hitboxes[1].b.right)) {
-            p->qWorldX = Q(x + 16);
-        }
-    }
-
-    if (dir < 0) {
-        if (ABS(p->qSpeedAirX) < Q(2)) {
-            if (p->qSpeedAirX > 0) {
-                p->qSpeedAirX += Q(2);
-            } else {
-                p->qSpeedAirX -= Q(2);
-            }
-        }
-    } else {
-        if (ABS(p->qSpeedAirX) < Q(2)) {
-            if (p->qSpeedAirX >= 0) {
-                p->qSpeedAirX += Q(2);
-            } else {
-                p->qSpeedAirX -= Q(2);
-            }
-        }
-    }
-
-    p->qSpeedGround = p->qSpeedAirX;
-    p->qSpeedGround *= -1;
-}
-
-void sub_805CC5C(Player *p, Sprite *s, s32 arg2, s32 x, u32 y, s8 dir)
-{
-    if (((0x80000 & arg2) && (p->qSpeedAirX < 0)) || ((0x40000 & arg2) && (p->qSpeedAirY > 0))) {
-        p->qWorldY = Q(y - 48);
-        p->qSpeedAirY = -Q(3);
-        if (dir < 0) {
-            if (p->qWorldX < Q(x + s->hitboxes[1].b.left)) {
-                p->qWorldX = Q(x - 16);
-            } else if (p->qWorldX > Q(x + s->hitboxes[1].b.right)) {
-                p->qWorldX = Q(x + 16);
-            }
-        } else if (p->qWorldX < Q(x + s->hitboxes[1].b.left)) {
-            p->qWorldX = Q(x - 16);
-        } else if (p->qWorldX > Q(x + s->hitboxes[1].b.right)) {
-            p->qWorldX = Q(x + 16);
-        }
-
-        if (((dir < 0) && (p->qSpeedAirX < 0)) || ((dir > 0) && (p->qSpeedAirX > 0))) {
-            if (dir < 0) {
-                p->qSpeedAirX = +Q(3);
-            } else {
-                p->qSpeedAirX = -Q(3);
-            }
-        }
-    }
-}
-
 Player *EUC_GetPlayer(u8 pid)
 {
     Player *p = NULL;
@@ -583,7 +203,6 @@ Player *EUC_GetPlayer(u8 pid)
     if (pid == PLAYER_1) {
         p = GET_SP_PLAYER_V0(pid);
     } else {
-        // TODO: Not sure whether this is the correct assignment to fix this NULLPTR
         p = GET_SP_PLAYER_V0(PLAYER_1);
         if (p->charFlags.someIndex == 1) {
             p = &gPlayers[p->charFlags.partnerIndex];
@@ -668,7 +287,7 @@ void sub_805CF38(s32 qWorldX, s32 qWorldY, u16 regionX, u16 regionY, Player *p)
     }
 }
 
-void TaskDestructor_805C03C(Task *arg0) { }
+static void TaskDestructor_805C03C(Task *arg0) { }
 
 bool32 sub_805CF90(s32 worldX, s32 worldY, s32 spriteX, s32 spriteY)
 {
@@ -685,23 +304,7 @@ bool32 sub_805CF90(s32 worldX, s32 worldY, s32 spriteX, s32 spriteY)
     return TRUE;
 }
 
-void sub_805CFE8(Player *p, Sprite *s, s32 collision, s32 x, u32 y, s8 dir)
-{
-    if (((0x10000 & collision) && (p->qSpeedAirY < 0)) || ((0x20000 & collision) && (p->qSpeedAirY > 0))) {
-        p->qWorldY = Q(y - 48);
-        p->qSpeedAirY = -Q(3);
-
-        if (((dir < 0) && (p->qSpeedAirX < 0)) || ((dir > 0) && (p->qSpeedAirX > 0))) {
-            if (dir < 0) {
-                p->qSpeedAirX = -Q(3);
-            } else {
-                p->qSpeedAirX = +Q(3);
-            }
-        }
-    }
-}
-
-AnimCmdResult sub_805D058(EUC_Strc40 *strc40)
+static AnimCmdResult sub_805D058(EUC_Strc40 *strc40)
 {
     Sprite *s;
     s32 acmdRes;
@@ -714,8 +317,4 @@ AnimCmdResult sub_805D058(EUC_Strc40 *strc40)
     return acmdRes;
 }
 
-void TaskDestructor_805D09C(Task *t)
-{
-    EUC_Strc40 *strc = TASK_DATA(t);
-    VramFree(strc->s.tiles);
-}
+static void TaskDestructor_805D09C(Task *t) { }

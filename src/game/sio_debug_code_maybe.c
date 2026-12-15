@@ -11,6 +11,7 @@
 #include "constants/characters.h"
 #include "constants/songs.h"
 #include "platform/shared/mod_events.h"
+#include "platform/shared/mod_characters.h"
 
 typedef struct {
     /* 0x000 */ u8 filler0[0x10];
@@ -121,8 +122,56 @@ extern void CreateCharacterSelectMultiplayer(SDC_EC *strcEC);
 extern s32 sub_8024984(u8);
 extern s32 sub_8024C68(u8);
 
-extern u8 gUnknown_080D6EE0[NUM_CHARACTERS];
-extern const u16 gCharacterSelectedVoices[NUM_CHARACTERS];
+static u8 SioDebug_SelectOrder(int charId)
+{
+    const ModCharDef *def = ModChar_Get(charId);
+    if (def != NULL && def->selectOrder >= 0 && def->selectOrder < 255) {
+        return (u8)def->selectOrder;
+    }
+    return 0;
+}
+
+static void SioDebug_PlaySelectVoice(int charId)
+{
+    u16 cue = ModChar_SoundCueForPair(charId, -1, FALSE, MOD_SND_VOICE_SELECT, 0);
+    if (cue != 0) {
+        m4aSongNumStart(cue);
+    }
+}
+
+static u16 SioDebug_CharAtOrder(int orderIdx)
+{
+    int count = ModChar_GetCount();
+    int bestId = -1;
+    int target = (orderIdx < 0) ? 0 : orderIdx;
+    int step;
+    int lastOrder = -32768;
+    int lastId = -1;
+    for (step = 0; step <= target; step++) {
+        int i;
+        int curOrder = 32767;
+        int curId = -1;
+        for (i = 0; i < count; i++) {
+            const ModCharDef *d = ModChar_Get(i);
+            if (d == NULL || !ModChar_IsPlayable(i)) {
+                continue;
+            }
+            if (d->selectOrder > lastOrder || (d->selectOrder == lastOrder && i > lastId)) {
+                if (d->selectOrder < curOrder || (d->selectOrder == curOrder && (curId < 0 || i < curId))) {
+                    curOrder = d->selectOrder;
+                    curId = i;
+                }
+            }
+        }
+        if (curId < 0) {
+            break;
+        }
+        bestId = curId;
+        lastOrder = curOrder;
+        lastId = curId;
+    }
+    return (bestId >= 0) ? (u16)bestId : 0;
+}
 
 void Task_FCC_808D00C(void)
 {
@@ -462,7 +511,6 @@ void sub_808D648(SDC_EC *arg0, s8 arg1)
 
     if (arg1 > 0) {
         s = &arg0->sprC4;
-        arg0->sprC4.tiles = OBJ_VRAM0 + (gTileInfo_PressStart[arg0->unk18].numTiles << 5);
         s->anim = gUnknown_080D6EE8[arg1 - 1].anim;
         s->variant = gUnknown_080D6EE8[arg1 - 1].variant;
         s->prevVariant = -1;
@@ -472,7 +520,6 @@ void sub_808D648(SDC_EC *arg0, s8 arg1)
         s->animCursor = 0;
         s->qAnimDelay = 0;
         s->animSpeed = 0x10;
-        s->palId = 0;
         s->frameFlags = 0;
         s->hitboxes[0].index = -1;
         UpdateSpriteAnimation(s);
@@ -483,7 +530,6 @@ void sub_808D648(SDC_EC *arg0, s8 arg1)
 void sub_808D6BC(SDC_EC *arg0)
 {
     Sprite *s = &arg0->spr9C;
-    s->tiles = (u8 *)OBJ_VRAM0;
     s->anim = gTileInfo_PressStart[arg0->unk18].anim;
     s->variant = gTileInfo_PressStart[arg0->unk18].variant;
     s->prevVariant = -1;
@@ -493,7 +539,6 @@ void sub_808D6BC(SDC_EC *arg0)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = 0x10;
-    s->palId = 0;
     s->frameFlags = 0;
     s->hitboxes[0].index = -1;
     UpdateSpriteAnimation(s);
@@ -561,9 +606,9 @@ void Task_EC_808D7F0(void)
     union MultiSioData *temp_r0;
     s16 playerIndex = gStageData.playerIndex;
     if (playerIndex == 0) {
-        var_r0 = sub_8025908(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_8025908(SioDebug_CharAtOrder(strcEC->unk13));
     } else {
-        var_r0 = sub_8024A4C(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_8024A4C(SioDebug_CharAtOrder(strcEC->unk13));
     }
     if (var_r0 < 0) {
         sub_802613C();
@@ -579,17 +624,17 @@ void Task_EC_808D7F0(void)
     if ((UpdateScreenFade(fade) != 0) && (strcEC->unk16 != 0)) {
         if (A_BUTTON & gPressedKeys) {
             for (i = 0; i < MULTI_SIO_PLAYERS_MAX; i++) {
-                if (gUnknown_03001060.unk4C[i] == gCharSelect_DisplayOrder[strcEC->unk13]) {
+                if (gUnknown_03001060.unk4C[i] == SioDebug_CharAtOrder(strcEC->unk13)) {
                     return;
                 }
             }
             if (i >= MULTI_SIO_PLAYERS_MAX) {
                 if (playerIndex == 0) {
-                    gUnknown_03001060.unk4C[playerIndex] = gCharSelect_DisplayOrder[strcEC->unk13];
+                    gUnknown_03001060.unk4C[playerIndex] = SioDebug_CharAtOrder(strcEC->unk13);
                     strcEC->unk17 = 0xC;
                     gCurTask->main = Task_EC_808DA44;
                 } else {
-                    gUnknown_03001060.unk4C[playerIndex] = gCharSelect_DisplayOrder[strcEC->unk13];
+                    gUnknown_03001060.unk4C[playerIndex] = SioDebug_CharAtOrder(strcEC->unk13);
                     strcEC->unk17 = 0xC;
                     gCurTask->main = Task_EC_808D988;
                 }
@@ -622,13 +667,13 @@ void Task_EC_808D988(void)
     s16 var_r0_2;
     u16 temp_r1;
     s16 temp_r5 = gStageData.playerIndex;
-    temp_r0 = sub_8024AC0(gCharSelect_DisplayOrder[strcEC->unk13]);
+    temp_r0 = sub_8024AC0(SioDebug_CharAtOrder(strcEC->unk13));
     if (temp_r0 < 0) {
         sub_802613C();
         return;
     }
     if (temp_r0 == 1) {
-        gUnknown_03001060.unk4C[temp_r5] = gCharSelect_DisplayOrder[strcEC->unk13];
+        gUnknown_03001060.unk4C[temp_r5] = SioDebug_CharAtOrder(strcEC->unk13);
         gCurTask->main = Task_EC_808DA44;
     } else if (temp_r0 == 2) {
         strcEC->unk17 = 2;
@@ -653,9 +698,9 @@ void Task_EC_808DA44(void)
     s16 playerIndex = gStageData.playerIndex;
 
     if (playerIndex == 0) {
-        var_r0 = sub_8024984(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_8024984(SioDebug_CharAtOrder(strcEC->unk13));
     } else {
-        var_r0 = sub_8024C68(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_8024C68(SioDebug_CharAtOrder(strcEC->unk13));
     }
     for (i = 0; i < 4; i++) {
         union MultiSioData *recv = gMultiSioRecv;
@@ -672,7 +717,7 @@ void Task_EC_808DA44(void)
         strcEC->unkC = 0x3C;
         if (playerIndex == 0) {
             u8 index = gUnknown_03001060.unk4C[0];
-            m4aSongNumStart(gCharacterSelectedVoices[gUnknown_080D6EE0[index]]);
+            SioDebug_PlaySelectVoice(index);
             gCurTask->main = Task_EC_808DCFC;
             return;
         }
@@ -683,23 +728,23 @@ void Task_EC_808DA44(void)
                 gCurTask->main = Task_EC_808D7F0;
                 return;
             }
-            gUnknown_03001060.unk4C[1] = gCharSelect_DisplayOrder[strcEC->unk13];
+            gUnknown_03001060.unk4C[1] = (u8)SioDebug_CharAtOrder(strcEC->unk13);
             gUnknown_03001060.unk4C[0] = strcEC->unkE[0];
-            voice = &gCharacterSelectedVoices[gUnknown_080D6EE0[gUnknown_03001060.unk4C[1]]];
+            SioDebug_PlaySelectVoice(gUnknown_03001060.unk4C[1]);
         } else {
             for (i = 0; i < 4; i++) {
                 gUnknown_03001060.unk4C[i] = strcEC->unkE[i];
             }
-            voice = &gCharacterSelectedVoices[gUnknown_080D6EE0[gUnknown_03001060.unk4C[playerIndex - 2]]];
+            SioDebug_PlaySelectVoice(gUnknown_03001060.unk4C[playerIndex - 2]);
         }
-        m4aSongNumStart(*voice);
+        (void)voice;
         strcEC->unk17 = 0xC;
         gCurTask->main = Task_EC_808DD6C;
     } else {
         if (playerIndex == 2) {
-            strcEC->unk12 = gUnknown_080D6EE0[gMultiSioRecv[0].pat3_0.unk4];
+            strcEC->unk12 = SioDebug_SelectOrder(gMultiSioRecv[0].pat3_0.unk4);
         } else if (playerIndex == 3) {
-            strcEC->unk12 = gUnknown_080D6EE0[gMultiSioRecv[1].pat3_0.unk4];
+            strcEC->unk12 = SioDebug_SelectOrder(gMultiSioRecv[1].pat3_0.unk4);
         }
         if (playerIndex > 1) {
             UpdateScreenFade(fade);
@@ -718,9 +763,9 @@ void Task_EC_808DC38(void)
     s16 playerIndex = gStageData.playerIndex;
 
     if (playerIndex == 0) {
-        var_r0 = sub_8025948(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_8025948(SioDebug_CharAtOrder(strcEC->unk13));
     } else {
-        var_r0 = sub_8024B84(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_8024B84(SioDebug_CharAtOrder(strcEC->unk13));
     }
 
     if (var_r0 < 0) {
@@ -775,9 +820,9 @@ void Task_EC_808DD6C(void)
     s16 var_r3;
     s16 playerIndex = gStageData.playerIndex;
     if (playerIndex == 0) {
-        var_r0 = sub_80259F8(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_80259F8(SioDebug_CharAtOrder(strcEC->unk13));
     } else {
-        var_r0 = sub_8024F84(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_8024F84(SioDebug_CharAtOrder(strcEC->unk13));
     }
     if (var_r0 < 0) {
         sub_802613C();
@@ -786,16 +831,16 @@ void Task_EC_808DD6C(void)
 
     if (++strcEC->unkC > 0x3B) {
         if (playerIndex < 2) {
-            gPlayers[playerIndex].charFlags.character = gCharSelect_DisplayOrder[strcEC->unk13];
+            gPlayers[playerIndex].charFlags.character = SioDebug_CharAtOrder(strcEC->unk13);
             ;
         } else {
-            gPlayers[playerIndex % 2u].charFlags.character = gCharSelect_DisplayOrder[strcEC->unk13];
+            gPlayers[playerIndex % 2u].charFlags.character = SioDebug_CharAtOrder(strcEC->unk13);
             ;
         }
 
         for (var_r7 = 0; var_r7 < 5; var_r7++) {
             for (var_r3 = 0; var_r3 < 2; var_r3++) {
-                if (gUnknown_03001060.unk4C[var_r3] == gCharSelect_DisplayOrder[var_r7]) {
+                if (gUnknown_03001060.unk4C[var_r3] == SioDebug_CharAtOrder(var_r7)) {
                     break;
                 }
             }
@@ -827,9 +872,9 @@ void Task_EC_808DEB8(void)
     Struct_03001060 *s;
 
     if (playerIndex == 0) {
-        var_r0 = sub_80259F8(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_80259F8(SioDebug_CharAtOrder(strcEC->unk13));
     } else {
-        var_r0 = sub_8024F84(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_8024F84(SioDebug_CharAtOrder(strcEC->unk13));
     }
     if (var_r0 < 0) {
         sub_802613C();
@@ -837,7 +882,7 @@ void Task_EC_808DEB8(void)
     }
 
     if ((playerIndex << 0x10) == 0) {
-        targetChar = gCharSelect_DisplayOrder[strcEC->unk13];
+        targetChar = SioDebug_CharAtOrder(strcEC->unk13);
     } else {
         targetChar = gMultiSioRecv->raw[4];
     }
@@ -914,9 +959,9 @@ void Task_EC_808E068(void)
     union MultiSioData *recv;
 
     if (playerIndex == 0) {
-        var_r0 = sub_80259F8(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_80259F8(SioDebug_CharAtOrder(strcEC->unk13));
     } else {
-        var_r0 = sub_8024F84(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_8024F84(SioDebug_CharAtOrder(strcEC->unk13));
     }
     if (var_r0 < 0) {
         sub_802613C();
@@ -938,7 +983,7 @@ void Task_EC_808E068(void)
     }
     if (A_BUTTON & gPressedKeys) {
         for (i = 0; i < 4; i++) {
-            if (gUnknown_03001060.unk4C[i] == gCharSelect_DisplayOrder[strcEC->unk13]) {
+            if (gUnknown_03001060.unk4C[i] == SioDebug_CharAtOrder(strcEC->unk13)) {
                 return;
             }
         }
@@ -946,7 +991,7 @@ void Task_EC_808E068(void)
         if ((u16)playerIndex <= 1U) {
             playerIndex += 2;
         }
-        gUnknown_03001060.unk4C[playerIndex] = gCharSelect_DisplayOrder[strcEC->unk13];
+        gUnknown_03001060.unk4C[playerIndex] = SioDebug_CharAtOrder(strcEC->unk13);
         if (!(1 & playerIndex)) {
             strcEC->unk17 = 0x15;
             gCurTask->main = Task_EC_808E430;
@@ -957,7 +1002,7 @@ void Task_EC_808E068(void)
         if ((playerIndex <= 1) && !(gUnknown_03001060.unk7 & (4 << playerIndex))) {
             playerIndex += 2;
         }
-        gUnknown_03001060.unk4C[playerIndex] = gCharSelect_DisplayOrder[strcEC->unk13];
+        gUnknown_03001060.unk4C[playerIndex] = SioDebug_CharAtOrder(strcEC->unk13);
         return;
     } else if (DPAD_LEFT & gPressedKeys) {
         m4aSongNumStart(SE_CHARSELECT_SLIDE);
@@ -969,7 +1014,7 @@ void Task_EC_808E068(void)
                 strcEC->unk13 = 4;
             }
             for (i = 0; i < 2; i++) {
-                if (gUnknown_030010AC[i] == gCharSelect_DisplayOrder[strcEC->unk13]) {
+                if (gUnknown_030010AC[i] == SioDebug_CharAtOrder(strcEC->unk13)) {
                     found = 1;
                     break;
                 }
@@ -985,7 +1030,7 @@ void Task_EC_808E068(void)
                 strcEC->unk13 = 0;
             }
             for (i = 0; i < 2; i++) {
-                if (gUnknown_030010AC[i] == gCharSelect_DisplayOrder[strcEC->unk13]) {
+                if (gUnknown_030010AC[i] == SioDebug_CharAtOrder(strcEC->unk13)) {
                     found = 1;
                     break;
                 }
@@ -1006,7 +1051,7 @@ void Task_EC_808E2E8(void)
     s16 temp_r5 = gUnknown_03001060.unk7;
     s16 var_r6 = gStageData.playerIndex;
 
-    temp_sb = sub_8025024(gCharSelect_DisplayOrder[strcEC->unk13]);
+    temp_sb = sub_8025024(SioDebug_CharAtOrder(strcEC->unk13));
     for (i = 0; i < 2; i++) {
         if ((4 << i) & temp_r5) {
             temp_r3 = &gMultiSioRecv[i + 2];
@@ -1060,9 +1105,9 @@ void Task_EC_808E430(void)
     union MultiSioData *recv;
 
     if (playerIndex == 0) {
-        temp_r0 = sub_8024E1C(gCharSelect_DisplayOrder[strcEC->unk13]);
+        temp_r0 = sub_8024E1C(SioDebug_CharAtOrder(strcEC->unk13));
     } else {
-        temp_r0 = sub_80250EC(gCharSelect_DisplayOrder[strcEC->unk13]);
+        temp_r0 = sub_80250EC(SioDebug_CharAtOrder(strcEC->unk13));
     }
     if (temp_r0 < 0) {
         sub_802613C();
@@ -1098,11 +1143,11 @@ void Task_EC_808E430(void)
 
                 c = gUnknown_03001060.unk4C[playerIndex + 2];
                 if ((s16)var_r0_3 != 2) {
-                    m4aSongNumStart(gCharacterSelectedVoices[gUnknown_080D6EE0[c]]);
+                    SioDebug_PlaySelectVoice(c);
                 }
             } else {
                 u8 c = gUnknown_03001060.unk4C[(s16)var_r0_3];
-                m4aSongNumStart(gCharacterSelectedVoices[gUnknown_080D6EE0[c]]);
+                SioDebug_PlaySelectVoice(c);
             }
             gCurTask->main = Task_EC_808EDA8;
         } else {
@@ -1113,7 +1158,7 @@ void Task_EC_808E430(void)
             }
             if (playerIndex == 3) {
                 u8 c = gUnknown_03001060.unk4C[(s16)var_r0_3];
-                m4aSongNumStart(gCharacterSelectedVoices[gUnknown_080D6EE0[c]]);
+                SioDebug_PlaySelectVoice(c);
             }
             strcEC->unkC = 0;
             gCurTask->main = Task_EC_808E7B0;
@@ -1129,9 +1174,9 @@ void Task_EC_808E430(void)
         }
 
         if (playerIndex == 0) {
-            strcEC->unk12 = gUnknown_080D6EE0[strcEC->unkE[2]];
+            strcEC->unk12 = SioDebug_SelectOrder(strcEC->unkE[2]);
         } else if (playerIndex == 1) {
-            strcEC->unk12 = gUnknown_080D6EE0[strcEC->unkE[3]];
+            strcEC->unk12 = SioDebug_SelectOrder(strcEC->unkE[3]);
         }
     }
 }
@@ -1149,9 +1194,9 @@ void sub_808E6B4(void)
     s16 var_r4 = gStageData.playerIndex;
     s16 temp_r6 = gUnknown_03001060.unk7;
     if (var_r4 == 0) {
-        var_r0 = sub_8024F1C(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_8024F1C(SioDebug_CharAtOrder(strcEC->unk13));
     } else {
-        var_r0 = sub_80251F8(gCharSelect_DisplayOrder[strcEC->unk13]);
+        var_r0 = sub_80251F8(SioDebug_CharAtOrder(strcEC->unk13));
     }
     if (var_r0 < 0) {
         sub_802613C();

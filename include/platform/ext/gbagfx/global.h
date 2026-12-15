@@ -14,6 +14,8 @@ do {                                        \
     exit(1);                                \
 } while (0)
 
+#ifndef UNUSED
 #define UNUSED __attribute__((__unused__))
+#endif
 
 #endif // GLOBAL_H

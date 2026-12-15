@@ -1,2108 +1,950 @@
 [
- {
-  "symbol": "PlayerCB_8081810",
-  "name": "super_sonic_transform",
-  "confidence": "high",
-  "evidence": "Sets anim0=0x125 (293 = PAS_SUPER_SONIC_TRANSFORMATION_0), zeroes air speed, installs empty PlayerCB_808183C; installed on gPlayers by boss_final cutscene event 100 (sent by the chaos-emerald cutscene when the player reaches screen centre)."
- },
- {
-  "symbol": "PlayerCB_808183C",
-  "name": "super_sonic_transform_hold",
-  "confidence": "medium",
-  "evidence": "Empty body. Follow-up of PlayerCB_8081810 (player frozen while the transformation anim plays); also installed directly on the partner (speed zeroed) by boss_final cutscene event 200 to freeze them."
- },
- {
-  "symbol": "PlayerCB_8081840",
-  "name": "final_boss_intro_stumble",
-  "confidence": "medium",
-  "evidence": "Zeroes all speeds, anim0=0x96 (150, SONIC SP_STAGE_TRIPPING_2), installs empty PlayerCB_8081894; set on both players by boss_final event 210, fired together with CreateScreenShake + SE_567 when the boss rises."
- },
- {
-  "symbol": "PlayerCB_808186C",
-  "name": "final_boss_intro_stand",
-  "confidence": "medium",
-  "evidence": "Zeroes all speeds, anim0=0 (PAS_IDLE), installs empty PlayerCB_8081894; set on both players by boss_final event 220 (boss has risen), released to Player_8005380 by event 250."
- },
- {
-  "symbol": "PlayerCB_8081894",
-  "name": "final_boss_intro_frozen",
-  "confidence": "medium",
-  "evidence": "Empty body. Shared follow-up of PlayerCB_8081840 / PlayerCB_808186C: players hold their pose with no physics during the Hyper Egg Robo intro until event 250 restores Player_8005380."
- },
- {
-  "symbol": "PlayerCB_80819BC",
-  "name": "final_boss_hand_grabbed",
-  "confidence": "high",
-  "evidence": "Empty body. Installed by sub_8081A10 (anim0=0x96, speeds zeroed) when the boss hand hitbox catches the player (boss_final.c:2162, player position then pinned to the hand); boss code tests callback==PlayerCB_80819BC and releases with Player_8005380 on event 150."
- },
- {
-  "symbol": "Player_800522C",
-  "name": "stage_start_wait",
-  "confidence": "high",
-  "evidence": "Installed at spawn/respawn (player.c:13035, 4294, 4400); sets MOVESTATE_IGNORE_INPUT, idle anim 0 (or in-air spin anim 0x13 when act==2), then Player_80052C8; act_ring/factory_ring check for it."
- },
- {
-  "symbol": "Player_80052C8",
-  "name": "stage_start_wait_update",
-  "confidence": "high",
-  "evidence": "Runs ground/air physics with input ignored while gStageData.unk4 is 1/8/2 (stage intro), then clears IGNORE_INPUT and goes to Player_8005380 (ground) or Player_800DB30 (air)."
- },
- {
-  "symbol": "Player_8005380",
-  "name": "ground",
-  "confidence": "high",
-  "evidence": "Pre-assigned name. Clears action flags, picks idle (anim 0 -> Player_8005434) or moving (Player_8005528) by qSpeedGround/slope."
- },
- {
-  "symbol": "Player_8005434",
-  "name": "stand_idle",
-  "confidence": "high",
-  "evidence": "Per-frame follow-up of Player_8005380 when standing still (anim0 = PAS_IDLE, idle counter 360); checks crouch/look-up/jump/attack helpers and switches to Player_8005528 once qSpeedGround != 0; Amy-with-Sonic gets anim 249 AWAIT_INPUT_AMY_HEARTS."
- },
- {
-  "symbol": "Player_8005528",
-  "name": "run",
-  "confidence": "high",
-  "evidence": "Sets anim0=8 (RUN), clears action flags, installs Player_80055B8; entered from Player_8005380 when qSpeedGround != 0 and by ramp/booster/boss_7 landings."
- },
- {
-  "symbol": "Player_80055B8",
-  "name": "run_update",
-  "confidence": "high",
-  "evidence": "Per-frame ground movement (sub_8005800 accel/brake, ground collision, jump/attack checks); after 10 frames at zero speed on flat ground returns to Player_8005380; Amy-with-Sonic uses anim 250 RUN_2."
- },
- {
-  "symbol": "Player_8005BD4",
-  "name": "goal_walk_to_center",
-  "confidence": "high",
-  "evidence": "Installed by goal_ring/goal_ring_impl; sets IGNORE_INPUT|MOVESTATE_200, unk5C=120 timer, gStageData.unk4=5, disengages boost, then Player_8005CB8."
- },
- {
-  "symbol": "Player_8005CB8",
-  "name": "goal_walk_to_center_update",
-  "confidence": "high",
-  "evidence": "Synthesises DPAD_LEFT/RIGHT input to steer the player to a fixed screen X (130-150 leader, 90-110 partner), idle anim when there; runs ground or air physics with input overridden."
- },
- {
-  "symbol": "Player_8005E80",
-  "name": "goal_pose",
-  "confidence": "high",
-  "evidence": "Sets anim0 0x9D/0x9E (STAGE_CLEAR_NEUTRAL / STAGE_CLEAR_GOLD by medal time), plays per-character clear voice and MUS_STAGE_CLEAR*/TIME_ATTACK_CLEAR/FINAL_CLEAR, then Player_800D944; installed by goal_ring and boss_final after the unk5C timer."
- },
- {
-  "symbol": "Player_800613C",
-  "name": "goal_run_off_right",
-  "confidence": "high",
-  "evidence": "Installed by goal_ring_impl and when the goal timer ends with act==7 (boss act); sets IGNORE_INPUT|MOVESTATE_200, faces right, gStageData.unk4=5, then Player_80061D8."
- },
- {
-  "symbol": "Player_80061D8",
-  "name": "goal_run_off_right_update",
-  "confidence": "high",
-  "evidence": "Forces keyInput=DPAD_RIGHT every frame and runs ground physics (or air physics with FALL anim 0x18 until landing), never leaving the state: player runs off to the right after a boss act."
- },
- {
-  "symbol": "Player_8006250",
-  "name": "jump",
-  "confidence": "high",
-  "evidence": "Installed by the jump-button check (player.c:13493/13508) and rocket.c on jump press when unkC&0x40; sets MOVESTATE_JUMPING, anim 0x13/0x14 (SPIN_JUMP_A/B), sub_80063B4 applies jump impulse 0x4E0 (0x2A0 underwater) + SE_JUMP, then sub_800EDC8."
- },
- {
-  "symbol": "Player_8006310",
-  "name": "jump_no_spin",
-  "confidence": "high",
-  "evidence": "Alternative jump from the same jump-button check and rocket.c when unkC&0x40 is clear: sets IN_AIR without JUMPING, anim0=0x6C (108, JUMP), same sub_80063B4 impulse + SE_JUMP, then Player_80064D4."
- },
- {
-  "symbol": "Player_8006424",
-  "name": "air_spin",
-  "confidence": "medium",
-  "evidence": "Mid-air action installed from the air-action handler (player.c:14590/14640/14668) when (unkC&0xC000)==0x4000 and the player is not already spinning: sets MOVESTATE_JUMPING, anim 19/20 (SPIN_JUMP_A/B), plays SE_113, continues in sub_800EDC8."
- },
- {
-  "symbol": "Player_80064D4",
-  "name": "jump_no_spin_rise",
-  "confidence": "high",
-  "evidence": "Per-frame follow-up of Player_8006310: caps upward speed to -3.0 (-1.5 underwater) when jump is released (variable jump height), advances anim phase state1 at the apex, switches to sub_800EE64 once falling."
- },
- {
-  "symbol": "Player_800657C",
-  "name": "knuckles_wall_climb_jump_off",
-  "confidence": "high",
-  "evidence": "Installed from the wall-climb state (player.c:19561-19569, anim 0xEF = KNUCKLES WALL_CLIMB) on jump press; flips facing (moveState ^= 1), sets speed X=+-3.0, Y=-2.625, spin anim 0x14 or JUMP anim 0x6C."
- },
- {
-  "symbol": "Player_80068EC",
-  "name": "eject_spin_jump",
-  "confidence": "medium",
-  "evidence": "Spin jump (MOVESTATE_JUMPING, anim 0x13/0x14, jump impulse along unk26, no jump sound) into sub_800DF10; installed when the minecart / panda cart ride ends (Player_800DC50 / Player_800DCB4) and by boss_7 with qSpeedAirY=-0x400."
- },
- {
-  "symbol": "Player_80069E4",
-  "name": "itembox_bounce_spin_jump",
-  "confidence": "high",
-  "evidence": "Installed by itembox.c when an attacking player (anim 0xAA/0xBB/0x100) breaks a box; same spin-jump setup as Player_80068EC but vertical speed scaled to ~5/16, then sub_800DF10."
- },
- {
-  "symbol": "Player_8006C70",
-  "name": "launched_air_update",
-  "confidence": "high",
-  "evidence": "Shared per-frame airborne state for JUMP anim 0x6C launches (follow-up of Player_8006F98, Player_8006F08, Player_80071A8, Player_8006B8C): state1 0->1 at apex, 1->2 when anim ends, air physics and landing checks."
- },
- {
-  "symbol": "Player_8006DB8",
-  "name": "bouncy_bar_launch",
-  "confidence": "high",
-  "evidence": "Installed by bouncy_bar.c:164; sets IN_AIR|MOVESTATE_20000000, keeps TAG_ACTION_CHARGED, 10-frame counter, anim 0x6C (JUMP) then Player_8006E70 (or sub_800E150 tag-action jump if charged)."
- },
- {
-  "symbol": "Player_8006E70",
-  "name": "bouncy_bar_launch_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_8006DB8: same air physics as Player_8006C70 but counts idleAndCamCounter down from 10 and then switches to Player_8006F98 (drops the 0x20000000 flag)."
- },
- {
-  "symbol": "Player_8006F08",
-  "name": "tag_action_partner_release_fall",
-  "confidence": "medium",
-  "evidence": "Installed only by sub_800D238 (partner curled in ball anim 0xB during a tag action, after its counter expires, with qSpeedAirY set upward); clears IGNORE_INPUT/spin flags, sets IN_AIR, anim 0x6C, then Player_8006C70."
- },
- {
-  "symbol": "Player_8006F98",
-  "name": "launched_air",
-  "confidence": "high",
-  "evidence": "Generic 'thrown into the air' entry: clears IGNORE_INPUT, sets IN_AIR, anim 0x6C (JUMP) -> Player_8006C70 (or sub_800E150 if tag action charged); installed by button_spring.c, seesaw.c, Player_8006E70 and Player_800A438."
- },
- {
-  "symbol": "Player_8007044",
-  "name": "button_spring_launch_fast",
-  "confidence": "medium",
-  "evidence": "Installed by button_spring.c:193 when qSpeedAirX > 640 (else Player_8006F98); sets IN_AIR, flips Y speed under switched gravity, unk2C_04=1, anim 109 (table entry named CORKSCREW_RUN) then sub_800DFA0."
- },
- {
-  "symbol": "Player_8007110",
-  "name": "dash_ring_launch_side",
-  "confidence": "high",
-  "evidence": "Installed by dash_ring.c for the horizontal and up-diagonal directions; sets IN_AIR|IGNORE_INPUT|MOVESTATE_40000, anim0=0x6E (110, AIR_DASH), then sub_800DFA0."
- },
- {
-  "symbol": "Player_80071A8",
-  "name": "dash_ring_launch_up",
-  "confidence": "high",
-  "evidence": "Installed by dash_ring.c case 0 (qSpeedAirY negative, X=0, unk26=0x40); sets IN_AIR|IGNORE_INPUT|MOVESTATE_40000, anim 0x6C (JUMP), then Player_8006C70."
- },
- {
-  "symbol": "Player_8007240",
-  "name": "dash_ring_launch_down",
-  "confidence": "high",
-  "evidence": "Installed by dash_ring.c for the down and down-diagonal directions (positive qSpeedAirY); sets IN_AIR|IGNORE_INPUT|MOVESTATE_40000, anim0=0x18 (FALL), then sub_800DFA0."
- },
- {
-  "symbol": "Player_80072D8",
-  "name": "bonus_capsule_switch_bounce",
-  "confidence": "high",
-  "evidence": "Installed by bonus_game_capsule.c:1151 after pressing the capsule top switch (SE_BONUS_CAPSULE_SWITCH, qSpeedAirY=-2.0); sets IN_AIR, anim0=0x7F (127, BOUNCE_CAPSULE_TOP), then sub_800DFA0."
- },
- {
-  "symbol": "Player_8007368",
-  "name": "sonic_amy_trick_up",
-  "confidence": "high",
-  "evidence": "Installed via sub_800F068 from the trick handler (player.c:6537/6540, DPAD_UP, SONIC and AMY, with trick voice); anim 0xAD (173 SONIC TRICK_UP) / 0x107 for Amy, X speed 0, Y = -0x4E0 (-0x2A0 underwater)."
- },
- {
-  "symbol": "Player_8007430",
-  "name": "sonic_amy_trick_up_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_8007368: state1 0->1 when the trick anim ends, 1->2 once falling; standard air physics and landing checks."
- },
- {
-  "symbol": "Player_80074B8",
-  "name": "cream_tails_trick_forward",
-  "confidence": "high",
-  "evidence": "Installed via sub_800F0B0 from the trick handler with no d-pad direction for CREAM and TAILS; zeroes air speed, anim 0xC6 (198 CREAM TRICK_SIDE) / 0xDC (220 TAILS TRICK_SIDE), then Player_8007560."
- },
- {
-  "symbol": "Player_8007560",
-  "name": "cream_tails_trick_forward_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_80074B8: hangs in place until the anim ends, then adds +-3.0 X speed in facing direction (capped at 5.0) and Y=-3.0, after which normal air physics run."
- },
- {
-  "symbol": "Player_8007620",
-  "name": "homing_attack",
-  "confidence": "high",
-  "evidence": "Only runs when a target exists (unkB8 != -1); installed on jump press in air (sub_80167A4, unkC&0x180==0x100) or attack button; spin anim 0x14, flags 0x8006, velocity along target angle unkC0, SE_112, boost engaged, 30-frame timer."
- },
- {
-  "symbol": "Player_8007714",
-  "name": "homing_attack_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_8007620: re-aims velocity at angle unkC0 each frame; ends to Player_800DB30 (clearing 0x8000, boost off) after 30 frames or when the target is lost."
- },
- {
-  "symbol": "Player_80077CC",
-  "name": "tag_action_hold_walk",
-  "confidence": "high",
-  "evidence": "Ground state while a tag action is charged: sets MOVESTATE_TAG_ACTION_CHARGED, anim 9 (TAG_ACTION_RUN) when moving, 3 (TAG_ACTION_HOLD) when still, 33 (PUSH) against a wall; installed by seesaw/ramp/081_and_082 landings when TAG_ACTION_CHARGED is set."
- },
- {
-  "symbol": "Player_8007898",
-  "name": "tag_action_hold_walk_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_80077CC: ground movement and collision each frame while sub_8014BC4 keeps the tag action held; checks crouch/look-up/jump helpers."
- },
- {
-  "symbol": "Player_8007B00",
-  "name": "tag_action_partner_hop_to_leader",
-  "confidence": "high",
-  "evidence": "Installed by Player_8007930 (partner, anim 0xB ball, MOVESTATE_1000000) when the partner is on screen during tag-action charging: 30-frame sine-arc hop onto the leader's position, then Player_8007DF4 if charged else Player_8005380."
- },
- {
-  "symbol": "Player_8007C28",
-  "name": "tag_action_partner_fly_in",
-  "confidence": "high",
-  "evidence": "Installed by Player_8007930 when the partner is off screen: over 30 frames slides in from 5px/frame away with a sine arc, clamped to level bounds (moves camera for someIndex==1), then Player_8007DF4 or Player_8005380."
- },
- {
-  "symbol": "Player_8007DF4",
-  "name": "tag_action_partner_held",
-  "confidence": "high",
-  "evidence": "Partner pinned 10px in front of the leader every frame while the leader has TAG_ACTION_CHARGED; on leader flag 0x2000000 calls sub_800BF78 (release) and stops SE_TAG_ACTION_CHARGING; back to Player_8005380 if the charge is dropped."
- },
- {
-  "symbol": "Player_8007F4C",
-  "name": "tag_action_hold_jump_rise",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_8007EAC (jump while tag action charged, anim 0x15 JUMP_TAG_ACTION): variable jump height cut to -3.0 on jump release, switches to sub_800EEC4 when falling."
- },
- {
-  "symbol": "Player_8007FE8",
-  "name": "crouch",
-  "confidence": "high",
-  "evidence": "Installed by sub_8014A60 on DPAD_DOWN while standing still on flat ground; anim0=2 (PAS_LOOK_DOWN) or 5 (TAG_ACTION_HOLD_LOOK_DOWN), speed 0, 40-frame delay counter, then Player_8008080."
- },
- {
-  "symbol": "Player_8008080",
-  "name": "crouch_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_8007FE8: after 40 frames scrolls qCamOffsetY down to +0x3C0, plays stand-up phase when d-pad released, returns to Player_8005380 / Player_80077CC; sub_8015568/sub_8016D88 checks allow spin dash etc."
- },
- {
-  "symbol": "Player_80082BC",
-  "name": "look_up",
-  "confidence": "high",
-  "evidence": "Installed by sub_8016EDC on DPAD_UP while standing still; anim0=1 (PAS_LOOK_UP) or 4 (TAG_ACTION_HOLD_LOOK_UP), speed 0, 40-frame delay counter, then Player_8008354."
- },
- {
-  "symbol": "Player_8008354",
-  "name": "look_up_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_80082BC: after 40 frames scrolls qCamOffsetY up to -4.3125px*256, eases back when released, returns to Player_8005380 / Player_80077CC when the anim ends or another direction is pressed."
- },
- {
-  "symbol": "Player_800856C",
-  "name": "edge_balance_forward_update",
-  "confidence": "high",
-  "evidence": "Installed by sub_800DFEC with anim0=0x22 (PAS_EDGE_FORWARD), speed 0; teeters at a ledge facing outward, d-pad sideways leaves to Player_8005380, trick button swaps anim to idle."
- },
- {
-  "symbol": "Player_8008654",
-  "name": "edge_balance_backward_update",
-  "confidence": "high",
-  "evidence": "Installed only by sub_800E01C (edge detection, anim0=0x23 EDGE_BACKWARD); keeps anim 0x23 while standing still, d-pad toward the edge flips to sub_800DFEC (edge forward), otherwise falls back to ground handling."
- },
- {
-  "symbol": "Player_800872C",
-  "name": "spin_dash_charge",
-  "confidence": "high",
-  "evidence": "Entered from sub_8016D88 (LOOK_DOWN anim + jump press); sets anim0=10 SPIN_DASH, MOVESTATE_10|2, Spindash_Velocity=Q(2), plays SE_SPIN_ATTACK, installs Player_80087CC."
- },
- {
-  "symbol": "Player_80087CC",
-  "name": "spin_dash_charge_update",
-  "confidence": "high",
-  "evidence": "While DPAD_DOWN held, jump presses add to Spindash_Velocity (SE_SPIN_ATTACK); releasing down sets qSpeedGround from the charge table, plays SE_SPIN_RELEASE and goes to Player_800891C."
- },
- {
-  "symbol": "Player_800891C",
-  "name": "spin_roll",
-  "confidence": "high",
-  "evidence": "Sets MOVESTATE_2 (spinning) and anim0=11 SPIN_NEUTRAL then installs Player_80089CC; reached from spin dash release, booster, windup_block, suction exit and interactable 081/082 when already spinning."
- },
- {
-  "symbol": "Player_80089CC",
-  "name": "spin_roll_update",
-  "confidence": "high",
-  "evidence": "Per-frame follow-up of Player_800891C: decelerates qSpeedGround by 8 per frame with ground physics, returns to Player_8005380 when speed reaches 0, jump check via sub_801480C."
- },
- {
-  "symbol": "Player_8008A8C",
-  "name": "mp_warp_item_wait",
-  "confidence": "medium",
-  "evidence": "Installed by sub_800ED50 (itembox item 15 and sio_stuff_x multiplayer sync); waits up to 32 frames for gUnknown_03001060 sync, stores another player's position in unkE8/unkEC then goes to Player_800ED80 which teleports there via Player_8008C1C."
- },
- {
-  "symbol": "Player_8008CD0",
-  "name": "hurt_knockback",
-  "confidence": "high",
-  "evidence": "Set by the damage routine (player.c:13370 after ring loss) and boss_final; anim0=0x66 HIT, qSpeedAirY=-Q(3), qSpeedAirX=+/-Q(1.5) away, framesInvulnerable=2s, MOVESTATE_IN_AIR, then Player_800E1E4 air fall."
- },
- {
-  "symbol": "Player_HitWithoutRingsUpdate",
-  "name": "death",
-  "confidence": "high",
-  "evidence": "Sets MOVESTATE_DEAD, anim0=0x67 DIED, upward qSpeedAirY -Q(4.875), plays SE_HIT_WITH_NO_RINGS plus the per-character death voice, kills the partner in multiplayer, installs Player_800913C; called by crush objects, bosses, game_over."
- },
- {
-  "symbol": "Player_800913C",
-  "name": "death_update",
-  "confidence": "high",
-  "evidence": "Follow-up of both death entries: applies gravity until framesInvulnerable expires, then decrements lives / restarts stage / returns to menu in time attack / respawns at gStageData.respawnX/Y (Player_800522C) in multiplayer."
- },
- {
-  "symbol": "Player_80095E8",
-  "name": "partner_death_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of Player_8009518 (called on the partner when the other player dies, anim0=0xA2, MOVESTATE_DEAD, no velocity); waits framesInvulnerable then does life loss / restart or multiplayer respawn."
- },
- {
-  "symbol": "Player_8009780",
-  "name": "hammer_attack_ground",
-  "confidence": "medium",
-  "evidence": "Set from the attack-button dispatcher sub_8015568 for every character when (unkC & 0x18)==0x18; per-character anim (168/184/204/230/254), MOVESTATE_8000, Amy spawns hammer task Player_8017D18, follow-up sub_800E2C8 plays SE_AMY__PIKO_PIKO_NEUTRAL after 10 frames."
- },
- {
-  "symbol": "Player_80098D8",
-  "name": "grind",
-  "confidence": "high",
-  "evidence": "Pre-assigned. Sets MOVESTATE_GRINDING, anim0=111 GRINDING_NEUTRAL (177 for Sonic with Amy partner), plays SE_GRINDING, installs sub_80099FC; entered from grind_rail."
- },
- {
-  "symbol": "sub_80099FC",
-  "name": "grind_update",
-  "confidence": "high",
-  "evidence": "Per-frame follow-up of Player_80098D8: rail physics, faces along qSpeedGround, stops SE_GRINDING and clears MOVESTATE_GRINDING on jump, leaving the rail, stopping or tag action."
- },
- {
-  "symbol": "Player_8009B4C",
-  "name": "spring_launch_up",
-  "confidence": "medium",
-  "evidence": "spring.c (non-boosted, upward directions, qSpeedAirX>640) and toy_balloon; sub_8009D74 sets air speed from gQSpringDirectionNormals by unkA4, anim0=109, then air state sub_800DFA0 (or tag-action jump sub_800E198 if charged)."
- },
- {
-  "symbol": "Player_8009BF0",
-  "name": "spring_launch_down",
-  "confidence": "medium",
-  "evidence": "spring.c branch for downward-facing directions (cases 1/5/7, shouldSwapVerticalAcceleration) and button_spring; same sub_8009D74 launch but anim0=0x18 FALL, then sub_800DFA0."
- },
- {
-  "symbol": "Player_8009C94",
-  "name": "spring_launch_up_strong",
-  "confidence": "medium",
-  "evidence": "spring.c branch with sb!=0 for upward directions: sub_8009D74 launch, then qSpeedAirX/Y increased by 1.5x, anim0=109, air state sub_800DFA0."
- },
- {
-  "symbol": "Player_8009D04",
-  "name": "spring_launch_down_strong",
-  "confidence": "medium",
-  "evidence": "spring.c branch with sb!=0 for downward directions: sub_8009D74 launch with speed x1.5 and anim0=0x18 FALL, then sub_800DFA0."
- },
- {
-  "symbol": "Player_800A094",
-  "name": "lift_handle_jump_off",
-  "confidence": "high",
-  "evidence": "lift.c sets it when jump is pressed while holding the handle (qSpeedAirY=-Q(5)); sets MOVESTATE_JUMPING, clears MOVESTATE_10000000, anim0=0x13 SPIN_JUMP_A, air state sub_800DF10."
- },
- {
-  "symbol": "Player_800A168",
-  "name": "lift_handle_hang",
-  "confidence": "high",
-  "evidence": "lift.c sets it when the player touches the lift handle sprite; anim0=0x7A HANDLE_HANGING, moveState |= 0x30000000, callback Player_800DF9C while the lift positions the player."
- },
- {
-  "symbol": "sub_800A2B8",
-  "name": "curved_dip_run_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of Player_800A218 (interactable 081/082 exit edge): while |qSpeedGround|>=Q(4) the Y position follows a cosine curve from qUnk70/74 with anim0=0x81 CORKSCREW_RUN_2 frame chosen by angle (or SPIN_NEUTRAL when spinning); below that speed returns to ground."
- },
- {
-  "symbol": "Player_800A3C0",
-  "name": "bungee_cord",
-  "confidence": "high",
-  "evidence": "Set by bungee_cord.c; anim0=0x8A FALL_GRIP, MOVESTATE_20000000, qSpeedAirY=+Q(5), installs Player_800A438."
- },
- {
-  "symbol": "Player_800A438",
-  "name": "bungee_cord_update",
-  "confidence": "high",
-  "evidence": "Decelerates the downward stretch (-24, then -80 per frame) until qSpeedAirY<=-Q(10), then plays SE_591 and releases to Player_8006F98; jump can let go while still moving down."
- },
- {
-  "symbol": "Player_800A4C8",
-  "name": "waggle_coil",
-  "confidence": "high",
-  "evidence": "Set by waggle_coil.c after snapping the player to the coil; anim0=0x89, speeds zeroed, MOVESTATE_20000000, installs sub_800A540."
- },
- {
-  "symbol": "sub_800A540",
-  "name": "waggle_coil_update",
-  "confidence": "high",
-  "evidence": "Waits for the anim-over flag (0x4000) then flings the player with qSpeedAirX=+/-Q(3.5), qSpeedAirY=-Q(6), sets MOVESTATE_IN_AIR and goes to Player_800DAF4."
- },
- {
-  "symbol": "Player_800A5B0",
-  "name": "pole_slide",
-  "confidence": "high",
-  "evidence": "Set by pole.c when crossing the pole centre; anim0=0x85 POLE_DANCE, qSpeedAirY=Q(1) slow slide down, plays SE_290, installs sub_800A62C."
- },
- {
-  "symbol": "sub_800A62C",
-  "name": "pole_slide_update",
-  "confidence": "high",
-  "evidence": "Moves down the pole each frame; on jump (sub_801480C) stops SE_290 and hops off sideways at Q(3) in the d-pad direction, to Player_800DB30."
- },
- {
-  "symbol": "Player_800A690",
-  "name": "barrel_hang_right",
-  "confidence": "medium",
-  "evidence": "Interactable 134 sets it with qSpeedAirX=+Q(1.5); anim0=0x8E BARREL_HANG, MOVESTATE_20000000, horizontal speed clamped to +/-Q(1), plays SE_607, installs Player_800A724."
- },
- {
-  "symbol": "Player_800A724",
-  "name": "barrel_hang_right_update",
-  "confidence": "medium",
-  "evidence": "Advances unk26 by 8 per frame to pick the rotation frame (state1=unk26/26) while drifting sideways; jump stops SE_607 and launches at qSpeedAirY +/-Q(7) depending on rotation half."
- },
- {
-  "symbol": "Player_800A7CC",
-  "name": "barrel_hang_left",
-  "confidence": "medium",
-  "evidence": "Interactable 134 sets it with qSpeedAirX=-Q(1.5); same setup as Player_800A690 (anim0=0x8E BARREL_HANG, SE_607) but installs Player_800A860."
- },
- {
-  "symbol": "Player_800A860",
-  "name": "barrel_hang_left_update",
-  "confidence": "medium",
-  "evidence": "Mirror of Player_800A724 with reversed frame order (state1 = 9 - unk26/26); jump stops SE_607 and launches vertically at +/-0x700."
- },
- {
-  "symbol": "Player_800A98C",
-  "name": "barrel_spin_vertical_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of Player_800A90C (interactable 135, anim0=0x8E, SE_610): Y orbits qUnk74 by COS*24 as unk26 advances, sprite priority flips per half turn, after counter>0x180 player is thrown up (-Q(8)) or down (+Q(3)) to Player_800DB30."
- },
- {
-  "symbol": "Player_800AAC0",
-  "name": "water_cannon",
-  "confidence": "high",
-  "evidence": "Set by water_cannon.c with qUnk70/74 = cannon position; anim0=0xB SPIN_NEUTRAL, moveState |= 0x20000006, counter 60, installs Player_800AB48."
- },
- {
-  "symbol": "Player_800AB48",
-  "name": "water_cannon_update",
-  "confidence": "high",
-  "evidence": "Pulls the player 1px/frame toward the cannon point for 60 frames, then fires straight up with qSpeedAirY=-Q(11), anim0=19, into Player_800E67C."
- },
- {
-  "symbol": "Player_UseSpecialSpringWithKey",
-  "name": "special_spring_launch",
-  "confidence": "high",
-  "evidence": "special_spring.c when the player holds the key; MOVESTATE_IGNORE_INPUT, qSpeedAirY=-Q(5), anim0=0x6C JUMP, camera locked to current screen, installs sub_800ACAC."
- },
- {
-  "symbol": "sub_800ACAC",
-  "name": "special_spring_launch_update",
-  "confidence": "high",
-  "evidence": "Flies until off-screen, then counts 90 frames and calls sub_80533F4(character) (special stage start, per code_1_3.h comment) and parks in Player_800EB4C."
- },
- {
-  "symbol": "Player_800AD24",
-  "name": "warp_ring_enter",
-  "confidence": "medium",
-  "evidence": "act_ring, final_zone_ring and the partner at special_spring; MOVESTATE_IGNORE_INPUT|4000000, anim0=10 spin, speeds zeroed, camera locked, 90-frame counter, follow-up Player_800EAAC calls sub_8056120(gStageData.nextMapIndex)."
- },
- {
-  "symbol": "Player_800AE14",
-  "name": "factory_ring_enter",
-  "confidence": "medium",
-  "evidence": "factory_ring.c for player and partner; same frozen spin setup as Player_800AD24 (anim0=10, 90 frames, camera locked) but follow-up sub_800EAEC calls sub_8056168()."
- },
- {
-  "symbol": "Player_800AEF4",
-  "name": "bonus_ufo_abducted",
-  "confidence": "medium",
-  "evidence": "bonus_ufo.c after the UFO animation ends with unkA4 = destination index; MOVESTATE_IGNORE_INPUT, anim0=11 spin, 90 frames, follow-up sub_800EB14 calls sub_8056120(unkA4) to change map."
- },
- {
-  "symbol": "Player_800B004",
-  "name": "suction_pipe_travel",
-  "confidence": "medium",
-  "evidence": "Installed by Player_800E3EC (suction.c entry states, plays SE_594 after being pulled in); moves at fixed qSpeedGround=Q(12) along terrain angle unk26 with wall snapping (sub_800B0B0), anim0=11 spin."
- },
- {
-  "symbol": "Player_800B128",
-  "name": "suction_pipe_exit_align",
-  "confidence": "medium",
-  "evidence": "Installed by Player_800E468/E490/E4B8/E4E0 (suction.c exit, one per direction at speed 0xA00); slides 5px/frame to qUnk70/74, then plays SE_594 and goes to Player_800E564 which shoots the player out."
- },
- {
-  "symbol": "Player_800B1B8",
-  "name": "orbit_wheel_ride_cw",
-  "confidence": "medium",
-  "evidence": "Interactable 116 (ia->unk18==0) after the player collides with it; anim0=0x8D, speeds zeroed, qUnk70/74 = object centre, installs Player_800B240."
- },
- {
-  "symbol": "Player_800B240",
-  "name": "orbit_wheel_ride_cw_update",
-  "confidence": "medium",
-  "evidence": "Player position is fixed on a radius-0x34 circle around qUnk70/74 at angle unk26, which advances +2 per frame (+4 with run anim 8 when holding right, held with left); jump detaches."
- },
- {
-  "symbol": "Player_800B374",
-  "name": "orbit_wheel_ride_ccw",
-  "confidence": "medium",
-  "evidence": "Interactable 116 when ia->unk18!=0; identical setup to Player_800B1B8 (anim0=0x8D) but installs Player_800B3FC."
- },
- {
-  "symbol": "Player_800B3FC",
-  "name": "orbit_wheel_ride_ccw_update",
-  "confidence": "medium",
-  "evidence": "Mirror of Player_800B240: angle unk26 decreases by 2 per frame (4 when holding left), radius 0x34 around qUnk70/74; jump detaches."
- },
- {
-  "symbol": "Player_800B5A4",
-  "name": "maze_launcher_aim_vertical_update",
-  "confidence": "medium",
-  "evidence": "Installed by Player_800DD0C (maze.c sub_804D7F0 kinds 0/1, after sub_800B530 spin setup with 5s timer); qSpeedAirY alternates -/+0x800 every 32 frames, jump press or timeout plays SE_608 and fires via Player_800DDD0."
- },
- {
-  "symbol": "Player_800B628",
-  "name": "maze_corner_turn",
-  "confidence": "medium",
-  "evidence": "Installed by Player_800DDB4 from maze.c ApplyMazeCornerDirection (new speed preset, 10 frames); slides 2px/frame to the corner point qUnk70/74, then plays SE_608 and continues in Player_800DDD0 tube travel."
- },
- {
-  "symbol": "Player_800B6C4",
-  "name": "maze_exit_align",
-  "confidence": "medium",
-  "evidence": "Installed by Player_800DE48 from maze.c end-direction code (30 frames); slides 2px/frame to qUnk70/74, then snaps there and installs Player_800B748."
- },
- {
-  "symbol": "Player_800B748",
-  "name": "maze_exit_launch",
-  "confidence": "medium",
-  "evidence": "After 30 more frames plays SE_608, offsets the player 28/32px in the exit direction, sets anim0 0x13/0x14 spin jump, MOVESTATE_IN_AIR and returns to air state sub_800DF10 (or tag-action jump)."
- },
- {
-  "symbol": "Player_800B81C",
-  "name": "ufo_platform_ride_update",
-  "confidence": "medium",
-  "evidence": "Installed by Player_800DE64 from ufo_platform.c (anim0=8 run, MOVESTATE_20000000); stays attached with ground handling, d-pad only turns facing, jump clears MOVESTATE_COLLIDING_ENT and stops SE_UFO_PLATFORM."
- },
- {
-  "symbol": "Player_IceLauncherLaunch",
-  "name": "ice_launcher",
-  "confidence": "high",
-  "evidence": "Set by ice_launcher.c; anim0=0xB spin, moveState |= 0x20000006, speeds zeroed, 30-frame counter, installs Player_800B920."
- },
- {
-  "symbol": "Player_800B920",
-  "name": "ice_launcher_update",
-  "confidence": "high",
-  "evidence": "Pulls the player 2px/frame to the launcher for 30 frames, then fires up (-Q(12)) or diagonally (+/-Q(8), -0xB00) by qUnk70 low bits, anim0=0x8F FROZEN, sub_8003DF0(SE_604), then Player_800DEC4."
- },
- {
-  "symbol": "Player_CollideGroundAfterIceLauncher",
-  "name": "ice_launcher_frozen_fall",
-  "confidence": "high",
-  "evidence": "Installed by Player_800DEC4 30 frames after the ice-launcher shot (anim 0x8F FROZEN); runs air physics until IN_AIR clears, then spawns three CreateIceShiver shards, bounces (-Q(3)) and goes to Player_800DB30. ice_launcher.c re-catches a player in this state."
- },
- {
-  "symbol": "sub_800BBA0",
-  "name": "breathe_air_bubble",
-  "confidence": "high",
-  "evidence": "Installed by sub_8016D04, called only from air_bubbles.c with SE_158; zeroes all speeds, sets anim0 36 (BREATHE) and runs sub_800EC20 until the animation ends, then Player_8005380."
- },
- {
-  "symbol": "Player_800BC38",
-  "name": "trampoline_bounce",
-  "confidence": "high",
-  "evidence": "Set by trampoline.c after boosting qSpeedAirY; sets IN_AIR, anim0 0x6C (JUMP) and continues in Player_8006C70, or anim 0x15 (JUMP_TAG_ACTION) + sub_800E198 when the tag action is charged."
- },
- {
-  "symbol": "Player_800BCE0",
-  "name": "slope_slide",
-  "confidence": "medium",
-  "evidence": "Set by interactable 085/086 (085.c) on a grounded player; clears IN_AIR, anim0 0x8B, disengages boost, spawns the slide effect task (sub_8017914, loops SE_282) and installs Player_800BD88. Object 085 is unnamed, so the exact surface is inferred."
- },
- {
-  "symbol": "Player_800BD88",
-  "name": "slope_slide_update",
-  "confidence": "medium",
-  "evidence": "Per-frame follow-up of Player_800BCE0: ground speed driven by SIN of the floor angle (unk26) with a forced minimum of Q(1) in facing direction, no input handling; leaves via sub_800EC68 when the 085 trigger is no longer touched or the player is airborne."
- },
- {
-  "symbol": "Player_800BEE8",
-  "name": "bouncy_bar_hang",
-  "confidence": "high",
-  "evidence": "Set by bouncy_bar.c after snapping the player to the bar; anim0 0x7A (HANDLE_HANGING), MOVESTATE_20000000, speeds reset, then the empty Player_nullsub_800EAA8 so the bar object drives the player."
- },
- {
-  "symbol": "sub_800C494",
-  "name": "tag_cream_cheese_lent_idle",
-  "confidence": "medium",
-  "evidence": "Installed by sub_800E218 (Cream-partner tag action on the ground, unk54=600 Cheese timer) when standing still: anim0 0 (IDLE), 30-frame countdown then Player_8005380; switches to sub_800E27C once qSpeedGround != 0."
- },
- {
-  "symbol": "sub_800C540",
-  "name": "tag_cream_cheese_lent_run_update",
-  "confidence": "medium",
-  "evidence": "Per-frame follow-up of sub_800E27C: normal ground movement helpers while idleAndCamCounter counts down, then clears MOVESTATE_2000000/20000000 and calls Player_8005528."
- },
- {
-  "symbol": "sub_800C684",
-  "name": "tag_cream_air_boost_spin",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_800C5D0 (Cream-partner tag action used in the air while spinning): spin anim 0x13/0x14, extra upward impulse, SE_JUMP; 30 frames of air physics, then sub_800DF10 or sub_800E150."
- },
- {
-  "symbol": "sub_800C7B8",
-  "name": "tag_cream_air_boost_jump",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_800C714 (Cream-partner tag action in the air, not spinning): anim0 0x6C (JUMP) with impulse along unk26-0x40, tracks jump-anim phases via state1; after 30 frames goes to sub_800DF10 / sub_800E150."
- },
- {
-  "symbol": "sub_800C87C",
-  "name": "cheese_attack_ground",
-  "confidence": "high",
-  "evidence": "Set from the ground attack-button handler when unk54 != 0 (Cheese lent by Cream's tag action) with sub_801EBC0(0xD); anim0 0x62/0x63 (COMMAND_CHEESE, standing vs moving), then sub_801AA78 until the anim ends."
- },
- {
-  "symbol": "sub_800C910",
-  "name": "cheese_attack_air",
-  "confidence": "high",
-  "evidence": "Set from the air attack-button handler sub_8015E0C when unk54 != 0 with sub_801EBC0(0xD); anim0 100 (COMMAND_CHEESE_AIR_2), stays IN_AIR and continues in sub_800DF10 / sub_800E150."
- },
- {
-  "symbol": "sub_800C9C4",
-  "name": "tag_tails_hang_carried",
-  "confidence": "high",
-  "evidence": "Installed by Player_800E7BC (Tails-partner tag action in the air, SE_TAILS__FLYING): anim0 0x5C (HANGING), player kept 32px below the flying partner; drops to FALL (0x18) + sub_800DF10 when the partner leaves its flying anims (206-208)."
- },
- {
-  "symbol": "sub_800CBE8",
-  "name": "tag_tails_piggyback_launch",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_800CB5C (Tails-partner tag action on the ground, via sub_800EF50): anim0 91 (PIGGY_BACK); when the anim ends the player is thrown up (qSpeedAirY -Q(11)), SE_JUMP, IN_AIR, then Player_800E808."
- },
- {
-  "symbol": "sub_800CE30",
-  "name": "tag_knuckles_throw_partner",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_800CD68 (Knuckles-partner tag action on the ground, via sub_800EFB0): per-character throw anim (0xAE/0xC7/0xDF/0x109), holds the partner at own position for 20 frames then gives it qSpeedAirX +-Q(7) with SE_542; returns to Player_8005380 at anim end."
- },
- {
-  "symbol": "sub_800CF60",
-  "name": "tag_knuckles_ride_glide",
-  "confidence": "high",
-  "evidence": "Installed by sub_800CF08 (Knuckles-partner tag action in the air): Sonic anim2 0x5F = GLIDING_ATOP_TURN / anim0 0xAF-0xB0 (GLIDING_ATOP), mirrors partner facing; drops to FALL + sub_800DF10 when the partner stops gliding (anim 231/232)."
- },
- {
-  "symbol": "sub_800D238",
-  "name": "tag_amy_hammer_launch_ground",
-  "confidence": "medium",
-  "evidence": "Installed by sub_800E8E0 (Amy-partner tag action on the ground, via sub_800F004): SPIN_NEUTRAL ball (0xB) waits 10 frames, plays SE_AMY__PIKO_PIKO_NEUTRAL, then is knocked up (-0x600, Player_8006F08) or into UPPER_SPIN anim 0x65 (sub_800D32C) depending on ceiling clearance."
- },
- {
-  "symbol": "sub_800D500",
-  "name": "tag_amy_hammer_launch_air",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_800D19C (Amy-partner tag action in the air): SPIN_NEUTRAL ball held 15 frames, SE_AMY__PIKO_PIKO_NEUTRAL, then qSpeedAirY -0x600 + Player_800DB30, or anim 0x65 (UPPER_SPIN) + sub_800D5F4."
- },
- {
-  "symbol": "sub_800D5F4",
-  "name": "tag_amy_hammer_launch_air_rise",
-  "confidence": "medium",
-  "evidence": "Second phase of sub_800D500: steps the UPPER_SPIN (0x65) anim through state1, small hops (-Q(4)), switches to spin anim 0x13, final impulse -0x700 and then Player_800DB30."
- },
- {
-  "symbol": "Player_800D8DC",
-  "name": "stage_goal_coast",
-  "confidence": "medium",
-  "evidence": "Installed by Player_8005DAC (sets IGNORE_INPUT|MOVESTATE_200, gStageData.unk4=5, called from sio code when the act ends): grounded deceleration helpers or falling physics with RUN anim (8) on landing, frozen while MOVESTATE_10000000 is set."
- },
- {
-  "symbol": "Player_800D944",
-  "name": "stage_clear_pose_wait",
-  "confidence": "high",
-  "evidence": "Installed by Player_8005E80 after it sets STAGE_CLEAR anims 0x9D/0x9E, the clear jingle and voice; counts idleAndCamCounter (30) down and then calls sub_8002508 (ModEvent_StageClear / results). Objects test this callback to release the player."
- },
- {
-  "symbol": "Player_800D978",
-  "name": "rail_end_dismount",
-  "confidence": "high",
-  "evidence": "Set by grind_rail.c when a player with MOVESTATE_GRINDING reaches the rail-end region: clears GRINDING, resets layer, stops SE_GRINDING and calls Player_8005380 (ground)."
- },
- {
-  "symbol": "Player_800D9F4",
-  "name": "skid_turn_around",
-  "confidence": "high",
-  "evidence": "Set from the braking code (SE_STOPPING, anims 0x10/0x12) once speed is low and opposite to facing: anim0 0xC (TURN) or 0xD when coming from BRAKE 16/17, flips FACING_LEFT, zero ground speed, installs sub_800DA60."
- },
- {
-  "symbol": "sub_800DA60",
-  "name": "skid_turn_around_update",
-  "confidence": "high",
-  "evidence": "Per-frame follow-up of Player_800D9F4: ground helpers until the turn anim finishes (frameFlags 0x4000) then Player_8005380; goes to Player_80077CC if the tag-action button check sub_8014BC4 fires."
- },
- {
-  "symbol": "Player_800DAF4",
-  "name": "airborne_keep_anim",
-  "confidence": "high",
-  "evidence": "Generic 'become airborne' entry used by item_box_mp, platform, boulder, spring_platform etc.: sets IN_AIR, clears MOVESTATE_40/2000000/20000000 without changing anim0, then sub_800DF10 (or sub_800E150 if the tag action is charged)."
- },
- {
-  "symbol": "Player_800DB30",
-  "name": "airborne_spin_ball",
-  "confidence": "high",
-  "evidence": "Generic release-into-air entry used by many objects (rotating_handle, ferris_wheel, zone_warp, deco_rock...): sets MOVESTATE_JUMPING (0x6), spin anim 0x13/0x14 (SPIN_JUMP_A/B by |qSpeedAirX|), then sub_800DF10."
- },
- {
-  "symbol": "Player_800DB7C",
-  "name": "panda_cart_ride",
-  "confidence": "high",
-  "evidence": "Set by panda_cart.c: speeds zeroed, MOVESTATE_20000000, anim0 0x90, boost off, plays SE_PANDA_CART, installs Player_800DCB4."
- },
- {
-  "symbol": "Player_800DBE8",
-  "name": "minecart_ride",
-  "confidence": "high",
-  "evidence": "Set by minecart.c: speeds zeroed, MOVESTATE_20000000, anim0 0x8D, plays SE_MINECART_ROLL, installs Player_800DC50."
- },
- {
-  "symbol": "Player_800DC50",
-  "name": "minecart_ride_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_800DBE8: keeps SE_MINECART_ROLL playing; when MOVESTATE_COLLIDING_ENT (0x20) drops the player is lifted 32px and sent to Player_80068EC, or leaves via the jump check sub_801480C."
- },
- {
-  "symbol": "Player_800DCB4",
-  "name": "panda_cart_ride_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_800DB7C: waits while attached (MOVESTATE 0x20); on detach lifts 32px, stops SE_PANDA_CART and goes to Player_80068EC, or exits via jump check sub_801480C."
- },
- {
-  "symbol": "Player_800DD0C",
-  "name": "maze_launcher_aim_vertical",
-  "confidence": "medium",
-  "evidence": "Set by maze.c sub_804D7F0 kinds 0/1: sub_800B530 turns the player into a SPIN_NEUTRAL ball (5 s timer) and Player_800B5A4 toggles qSpeedAirY +-0x800 every 32 frames until jump is pressed or the timer ends (SE_608, Player_800DDD0)."
- },
- {
-  "symbol": "Player_800DD28",
-  "name": "maze_launcher_aim_horizontal",
-  "confidence": "medium",
-  "evidence": "Set by maze.c sub_804D7F0 kinds 2/3: sub_800B530 ball setup then installs Player_800DD44 (horizontal variant of Player_800B5A4)."
- },
- {
-  "symbol": "Player_800DD44",
-  "name": "maze_launcher_aim_horizontal_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of Player_800DD28: pulls the ball to the node (sub_800F170), toggles qSpeedAirX +-0x800 every 32 frames; jump press or timeout plays SE_608 and starts Player_800DDD0."
- },
- {
-  "symbol": "Player_800DDB4",
-  "name": "maze_turn",
-  "confidence": "medium",
-  "evidence": "Set by maze.c after assigning a fixed +-Q(8) direction: 10-frame timer, Player_800B628 pulls the ball to the node centre then fires it (SE_608) into Player_800DDD0."
- },
- {
-  "symbol": "Player_800DDD0",
-  "name": "maze_travel",
-  "confidence": "high",
-  "evidence": "Moves the ball by qSpeedAirX/Y each frame with no collision until it is >127px off-screen (then Player_8005380); maze.c, grind_rail.c, toggle_gravity.c and toggle_player_layer.c all special-case this callback as the in-maze travel state."
- },
- {
-  "symbol": "Player_800DE48",
-  "name": "maze_exit",
-  "confidence": "medium",
-  "evidence": "Set by maze.c ApplyMazeEndDirection: 30-frame timer, Player_800B6C4 centres the ball, Player_800B748 then ejects it 28-32px with SE_608 into the normal air state (sub_800DF10)."
- },
- {
-  "symbol": "Player_800DE64",
-  "name": "ufo_platform_ride",
-  "confidence": "high",
-  "evidence": "Set by ufo_platform.c when standing/moving on the UFO: speeds zeroed, anim0 8, MOVESTATE_20000000, installs Player_800B81C which steers with the d-pad and stops SE_UFO_PLATFORM on jump."
- },
- {
-  "symbol": "Player_800DEC4",
-  "name": "ice_launcher_flight",
-  "confidence": "high",
-  "evidence": "Installed by Player_800B920 right after the ice-launcher shot (anim0 0x8F FROZEN, SE_604, speeds Q(8)-Q(12)): air physics without input for 30 frames, then switches to Player_CollideGroundAfterIceLauncher."
- },
- {
-  "symbol": "sub_800DF10",
-  "name": "airborne_update",
-  "confidence": "high",
-  "evidence": "Generic per-frame air state installed by dozens of entries (Player_800DB30, Player_800DAF4, jumps, tag releases): tag-charge check sub_8014BC4, air control/anim helpers, air physics and landing check sub_8017004."
- },
- {
-  "symbol": "sub_800DF5C",
-  "name": "airborne_update_no_tag_charge",
-  "confidence": "medium",
-  "evidence": "Same body as sub_800DF10 minus the sub_8014BC4 tag-action charge check; installed by Player_8006AE4 (JUMPING + spin anim 19/20) and sub_801B258."
- },
- {
-  "symbol": "Player_800DF9C",
-  "name": "inert_wait",
-  "confidence": "medium",
-  "evidence": "Empty body. Installed by Player_800A168 for lift.c (anim 0x7A HANDLE_HANGING, MOVESTATE_30000000: hanging on the lift handle) and after death with no lives left / game over (sub_8002414) and in sio_stuff_x.c; the player is simply left untouched."
- },
- {
-  "symbol": "sub_800DFA0",
-  "name": "launched_airborne_update",
-  "confidence": "medium",
-  "evidence": "Byte-identical to sub_800DF10; installed by launch-type entries (Player_8007110/8007240/80072D8, Player_8009B4C..8009D04 via sub_8009D74) with anims 109/0x6E/FALL 0x18, some with IGNORE_INPUT set."
- },
- {
-  "symbol": "sub_800DFEC",
-  "name": "edge_balance_forward",
-  "confidence": "high",
-  "evidence": "Set by the ledge probe near line 14060 when only one foot sensor has floor; anim0 0x22 (EDGE_FORWARD), zero speed, installs Player_800856C which keeps the pose until the d-pad is used."
- },
- {
-  "symbol": "sub_800E01C",
-  "name": "edge_balance_backward",
-  "confidence": "high",
-  "evidence": "Counterpart of sub_800DFEC from the same ledge probe; anim0 0x23 (EDGE_BACKWARD), zero speed, installs Player_8008654."
- },
- {
-  "symbol": "Player_800E084",
-  "name": "skid_turn_around_tag_hold",
-  "confidence": "high",
-  "evidence": "Chosen instead of Player_800D9F4 in the braking code when MOVESTATE_TAG_ACTION_CHARGED is set: anim0 0xE, flips facing, keeps the charged flag, installs sub_800E0CC."
- },
- {
-  "symbol": "sub_800E0CC",
-  "name": "skid_turn_around_tag_hold_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_800E084: only runs while sub_8014BC4 reports the tag action still held; at anim end goes to Player_80077CC (tag-hold ground state)."
- },
- {
-  "symbol": "sub_800E150",
-  "name": "jump_tag_action_hold",
-  "confidence": "high",
-  "evidence": "Installed by sub_8014BC4 when the tag action finishes charging in mid-air, and by many air entries when TAG_ACTION_CHARGED is set: anim0 0x15 (JUMP_TAG_ACTION), clears MOVESTATE_2, installs sub_800E198."
- },
- {
-  "symbol": "sub_800E198",
-  "name": "jump_tag_action_hold_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_800E150: runs air control/physics only while sub_8014BC4 returns TRUE (trick button held with tag action charged); landing handled by sub_8017004 into Player_80077CC."
- },
- {
-  "symbol": "Player_800E1E4",
-  "name": "hurt_knockback_update",
-  "confidence": "high",
-  "evidence": "Installed by Player_8008CD0 (damage entry: framesInvulnerable 2 s, anim0 0x66 HIT, qSpeedAirX +-Q(1.5), IN_AIR): air physics with no input helpers until sub_8017004 detects landing."
- },
- {
-  "symbol": "sub_800E27C",
-  "name": "tag_cream_cheese_lent_run",
-  "confidence": "medium",
-  "evidence": "Reached from sub_800E218 / sub_800C494 (Cream-partner tag action on the ground) when qSpeedGround != 0: sets MOVESTATE_2000000, anim0 8 (RUN), installs sub_800C540."
- },
- {
-  "symbol": "sub_800E2C8",
-  "name": "hammer_attack_ground_update",
-  "confidence": "low",
-  "evidence": "Follow-up of Player_8009780 (attack-button case 0x18): per-character anim {168,184,204,230,254}, MOVESTATE_8000, plays SE_AMY__PIKO_PIKO_NEUTRAL after 10 frames; ends at anim end (Player_8005380) or when airborne (Player_800DB30). Which move the anim ids are was not resolved."
- },
- {
-  "symbol": "Player_800E348",
-  "name": "suction_pull_in_up",
-  "confidence": "high",
-  "evidence": "suction.c sub_8043708 case 2 installs it after SE_SUCTION; calls Player_800AF98 (anim 11 SPIN_NEUTRAL, 60-frame timer), presets air speed (0,-0xC00) for the pipe ride, then runs Player_800E3EC."
- },
- {
-  "symbol": "Player_800E370",
-  "name": "suction_pull_in_down",
-  "confidence": "high",
-  "evidence": "suction.c sub_8043708 case 3; same setup as 800E348 but preset air speed (0,+0xC00), then Player_800E3EC."
- },
- {
-  "symbol": "Player_800E398",
-  "name": "suction_pull_in_left",
-  "confidence": "high",
-  "evidence": "suction.c sub_8043708 case 1; same setup, preset air speed (-0xC00,-0x80), then Player_800E3EC."
- },
- {
-  "symbol": "Player_800E3C4",
-  "name": "suction_pull_in_right",
-  "confidence": "high",
-  "evidence": "suction.c sub_8043708 case 0; same setup, preset air speed (+0xC00,+0x80), then Player_800E3EC."
- },
- {
-  "symbol": "Player_800E3EC",
-  "name": "suction_pull_in_update",
-  "confidence": "high",
-  "evidence": "Per-frame follow-up of the four pull-in entries: moves player 2px/frame toward target qUnk70/qUnk74, on timer end stops SE_SUCTION, plays SE_594 and switches to Player_800B004 (pipe travel)."
- },
- {
-  "symbol": "Player_800E468",
-  "name": "suction_eject_up",
-  "confidence": "medium",
-  "evidence": "suction.c sub_80437A0 case 3 (suction with unk69 set, i.e. the other pipe end); sub_800E508 sets spin anim 11 + 30-frame timer, air speed (0,-0xA00), then Player_800B128 centres the player before release."
- },
- {
-  "symbol": "Player_800E490",
-  "name": "suction_eject_down",
-  "confidence": "medium",
-  "evidence": "suction.c sub_80437A0 case 2; same as 800E468 with air speed (0,+0xA00)."
- },
- {
-  "symbol": "Player_800E4B8",
-  "name": "suction_eject_left",
-  "confidence": "medium",
-  "evidence": "suction.c sub_80437A0 case 0; same as 800E468 with air speed (-0xA00,0)."
- },
- {
-  "symbol": "Player_800E4E0",
-  "name": "suction_eject_right",
-  "confidence": "medium",
-  "evidence": "suction.c sub_80437A0 case 1; same as 800E468 with air speed (+0xA00,0)."
- },
- {
-  "symbol": "Player_800E564",
-  "name": "suction_eject_release",
-  "confidence": "high",
-  "evidence": "Installed by Player_800B128 after SE_594 with a 10-frame timer: adds the preset air speed to position each frame, then sets IN_AIR and hands over to the fall state sub_800DF10 (or sub_800E150 if tag action charged)."
- },
- {
-  "symbol": "Player_800E5CC",
-  "name": "ferris_wheel_hang",
-  "confidence": "high",
-  "evidence": "Empty body. Installed only by Player_800BA78 (anim 0x8C HANGING_2, zero speed, MOVESTATE_20000000), which ferris_wheel.c calls on grabbing a gondola; the wheel checks this callback and the jump button to release."
- },
- {
-  "symbol": "Player_800E5D0",
-  "name": "ice_slide_right",
-  "confidence": "high",
-  "evidence": "127_and_128.c installs it for grounded players in its zone; clears FACING_LEFT, ground speed +0x300, then sub_800F1C4 (anim PAS_ICE_SLIDE, SE_PANDA_CART) -> Player_800E604."
- },
- {
-  "symbol": "Player_800E5EC",
-  "name": "ice_slide_left",
-  "confidence": "high",
-  "evidence": "Mirror of 800E5D0: sets FACING_LEFT, ground speed -0x300, then sub_800F1C4 (PAS_ICE_SLIDE, SE_PANDA_CART)."
- },
- {
-  "symbol": "Player_800E604",
-  "name": "ice_slide_update",
-  "confidence": "high",
-  "evidence": "Follow-up set by sub_800F1C4: keeps |ground speed| >= Q(3) and runs ground physics; stops SE_PANDA_CART when the callback changes. 127_and_128.c ends it via Player_8006824."
- },
- {
-  "symbol": "Player_800E67C",
-  "name": "spin_launch_rise",
-  "confidence": "high",
-  "evidence": "Sets IN_AIR|2, anim 0x13 SPIN_JUMP_A, zero ground speed, then Player_800E6CC. Entered after the water-cannon shot (Player_800AB48, Y speed -Q(11)), from boss_4/5/7 and ice_spike."
- },
- {
-  "symbol": "Player_800E6CC",
-  "name": "spin_launch_rise_update",
-  "confidence": "high",
-  "evidence": "Airborne physics while rising in spin anim; when qSpeedAirY >= 0 switches to anim 0x18 FALL and Player_800DAF4. Also entered from Player_800BB34 (breakable_wall bounce) and pole.c release."
- },
- {
-  "symbol": "sub_800E764",
-  "name": "sonic_tag_partner_spin_release",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_800E724, called on the partner in sub_800C064 (tag action with SONIC partner, SE_SPEED_BOOSTER): partner shows anim 10 SPIN_DASH for 10 frames with MOVESTATE_20000000, then returns to ground (Player_8005380) or air state."
- },
- {
-  "symbol": "Player_800E808",
-  "name": "tag_action_tails_toss_airborne",
-  "confidence": "medium",
-  "evidence": "Installed by sub_800CBE8 (after PIGGY_BACK anim 91 ends: Y speed -Q(11), SE_JUMP) in the TAILS-partner ground tag action (sub_800EF50); air physics, and after the apex once the anim ends goes to fall state sub_800DF10."
- },
- {
-  "symbol": "sub_800E880",
-  "name": "tails_tag_partner_toss_ground",
-  "confidence": "medium",
-  "evidence": "Installed by sub_800CCB0 on the Tails partner (anim 0xDE, MOVESTATE_20000000) from sub_800EF50; ground physics until the animation finishes twice (state1), then Player_8005380."
- },
- {
-  "symbol": "sub_800E924",
-  "name": "amy_tag_partner_hammer_ground",
-  "confidence": "medium",
-  "evidence": "Installed by sub_800D424 on the AMY partner (anim 0x10C set in sub_800F004, ground branch, Player_8017D18 hammer setup): 20-frame timer on the ground, then clears MOVESTATE_20000000 and returns to Player_8005380."
- },
- {
-  "symbol": "sub_800E968",
-  "name": "amy_tag_partner_hammer_air",
-  "confidence": "medium",
-  "evidence": "Installed by sub_800D6EC on the AMY partner (anim 0x10D, IN_AIR set, sub_800F004 air branch): 30-frame timer in the air, then Player_800DAF4 (fall)."
- },
- {
-  "symbol": "Player_800E9A4",
-  "name": "spring_platform_launch",
-  "confidence": "high",
-  "evidence": "spring_platform.c installs it (normal case); sub_8009D74 then anim 0x6C JUMP -> Player_8006C70, or anim 0x15 JUMP_TAG_ACTION -> sub_800E198 when TAG_ACTION_CHARGED."
- },
- {
-  "symbol": "Player_800EA0C",
-  "name": "spring_launch",
-  "confidence": "high",
-  "evidence": "spring.c and toy_balloon.c install it; body identical to 800E9A4: sub_8009D74, anim 0x6C JUMP -> Player_8006C70 (or tag-action jump anim 0x15 -> sub_800E198)."
- },
- {
-  "symbol": "Player_800EA74",
-  "name": "spring_launch_boosted",
-  "confidence": "medium",
-  "evidence": "spring.c (sb != 0) and spring_platform.c (r5 set) install it; sub_8009D74, then multiplies both air speeds by 1.5, anim 0x6C JUMP -> Player_8006C70."
- },
- {
-  "symbol": "Player_nullsub_800EAA8",
-  "name": "bouncy_bar_hang_held",
-  "confidence": "high",
-  "evidence": "Empty body. Installed by Player_800BEE8 (anim 0x7A HANDLE_HANGING, MOVESTATE_20000000), which bouncy_bar.c sets on grab; bouncy_bar.c tests for this callback."
- },
- {
-  "symbol": "Player_800EAAC",
-  "name": "warp_ring_fade_wait",
-  "confidence": "high",
-  "evidence": "Installed by Player_800AD24 (special spring, act ring, final zone ring; anim 10, IGNORE_INPUT, 90-frame timer): counts down, then sub_8056120(gStageData.nextMapIndex) starts the fade to the next map and goes to Player_800EB4C."
- },
- {
-  "symbol": "sub_800EAEC",
-  "name": "factory_ring_fade_wait",
-  "confidence": "high",
-  "evidence": "Installed by Player_800AE14 (factory_ring.c; same frozen setup, 90-frame timer): counts down, then sub_8056168 (screen fade task) and Player_800EB4C."
- },
- {
-  "symbol": "sub_800EB14",
-  "name": "bonus_ufo_abduct_wait",
-  "confidence": "high",
-  "evidence": "Installed by Player_800AEF4 (bonus_ufo.c, anim 11 spin, IGNORE_INPUT, 90 frames): sets charFlags.unk2C_40, then sub_8056120(p->unkA4) loads the bonus level and goes to Player_800EB4C."
- },
- {
-  "symbol": "Player_800EB4C",
-  "name": "frozen_for_stage_exit",
-  "confidence": "medium",
-  "evidence": "Only sets charFlags.unk2C_40 = 1 each frame. Terminal state after the warp/fade waits above, special-spring-with-key exit (sub_800ACAC), bonus_ufo.c capture (anim 1 LOOK_UP) and a multiplayer packet in sio_stuff_x.c."
- },
- {
-  "symbol": "Player_800EB58",
-  "name": "held_by_rocket_or_gemerl",
-  "confidence": "medium",
-  "evidence": "Empty body. Installed by Player_800BE60 (rocket.c, anim 122 HANDLE_HANGING, MOVESTATE_10000000) and by Player_8009850 (gemerl_states.c grab, anim 0x66 HIT, zero speed); rocket.c checks this callback."
- },
- {
-  "symbol": "Player_800EB5C",
-  "name": "waterfall_resist_airborne",
-  "confidence": "high",
-  "evidence": "waterfall_resist.c installs it for airborne players inside the waterfall (anim 11 spin) and Player_8006CF0 (jump inside waterfall, SE_JUMP) falls into it; body is plain air physics after sub_8016F28."
- },
- {
-  "symbol": "sub_800EBD8",
-  "name": "auto_run_right",
-  "confidence": "low",
-  "evidence": "Only installed by sub_800EB9C (anim 8 RUN, Y forced to 177), which has no caller in src; forces ground speed Q(3) until X > 1643, then anim 1 LOOK_UP and sub_800F228."
- },
- {
-  "symbol": "sub_800EC20",
-  "name": "breathe_air_bubble_update",
-  "confidence": "high",
-  "evidence": "Installed by sub_800BBA0 (anim 36 BREATHE, zero speed), set by sub_8016D04 which air_bubbles.c calls with SE_158; ground physics until the anim ends, then Player_8005380."
- },
- {
-  "symbol": "sub_800ECE0",
-  "name": "slope_slide_fall_off",
-  "confidence": "medium",
-  "evidence": "Installed by sub_800EC68 (clears state flags, sets IN_AIR, boost off), called from Player_800BD88 (interactable 085 slide, anim 0x8B, SE_282) when the slide ends or the player leaves the ground; body is plain air physics."
- },
- {
-  "symbol": "Player_800ED4C",
-  "name": "omochao_pick_pose",
-  "confidence": "medium",
-  "evidence": "Empty body. Installed by Player_800ED14 (anim 163 PAS_SHARED_OMOCHAO_PICK_PICK_UP) and Player_800ED34 (anim PAS_SHARED_OMOCHAO_PICK_SIT_DOWN), both called from omochao.c."
- },
- {
-  "symbol": "Player_800ED80",
-  "name": "mp_teleport_wait",
-  "confidence": "medium",
-  "evidence": "Second phase of Player_8008A8C (entered via sub_800ED50 from itembox.c / sio_stuff_x.c): for 32 frames sends a link packet every 8 frames (sub_802785C), then Player_8008C1C moves the player to the stored unkE8 position/layer."
- },
- {
-  "symbol": "sub_800EDC8",
-  "name": "spin_jump_rise",
-  "confidence": "high",
-  "evidence": "Follow-up of jump entries Player_8006250 / Player_8006424 (anim 0x13/0x14 SPIN_JUMP, JUMPING flag): caps upward speed to -Q(3) when jump button is released, switches to sub_800EE38 once falling."
- },
- {
-  "symbol": "sub_800EE38",
-  "name": "spin_jump_fall",
-  "confidence": "high",
-  "evidence": "Set by sub_800EDC8 after jump release/apex (and by Player_800657C wall kick with spin anim 0x14): air physics via sub_800EF18 with sub_8017058/sub_8014BC4 air-action checks."
- },
- {
-  "symbol": "sub_800EE64",
-  "name": "plain_jump_fall",
-  "confidence": "high",
-  "evidence": "Set by Player_80064D4 (non-spin jump, anim 0x6C JUMP) after release/apex and by Player_800657C; tracks state1 0->1->2 as the JUMP anim finishes at the apex, then air physics."
- },
- {
-  "symbol": "sub_800EEC4",
-  "name": "tag_charged_jump_fall",
-  "confidence": "medium",
-  "evidence": "Set by Player_8007F4C (jump while TAG_ACTION_CHARGED, anim 0x15 JUMP_TAG_ACTION, entry Player_8007EAC) after release/apex; air physics while sub_8014BC4 holds."
- },
- {
-  "symbol": "sub_800F228",
-  "name": "auto_run_right_end_frozen",
-  "confidence": "low",
-  "evidence": "Empty body. Only installed at the end of sub_800EBD8 (anim 1 LOOK_UP, speed 0); the entry sub_800EB9C has no caller in src."
- },
- {
-  "symbol": "sub_800F2B0",
-  "name": "super_sonic_float",
-  "confidence": "high",
-  "evidence": "Neutral Super Sonic state: Player_800D880, anim PAS_SUPER_SONIC_MOVE_0, zero speed, then Player_801086C (free flight); every other Super Sonic state returns here. Co-op non-host branch uses sub_8010F38."
- },
- {
-  "symbol": "sub_800F378",
-  "name": "super_sonic_dash",
-  "confidence": "high",
-  "evidence": "Set by Player_800FED8 from the D-pad direction index: anim from gUnknown_080CE5FC, speed from sQSuperSonicDashAccels (Q(8) in 8 directions), SE_112, boost off, then sub_800F3E8."
- },
- {
-  "symbol": "sub_800F3E8",
-  "name": "super_sonic_dash_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_800F378: decelerates both axes by 0x64 per frame, swaps to the second dash anim at frame 8 and returns to sub_800F2B0 at frame 20."
- },
- {
-  "symbol": "sub_800F4A4",
-  "name": "super_sonic_charge_hold",
-  "confidence": "high",
-  "evidence": "Installed by sub_801098C (anim 0x122 PAS_SUPER_SONIC_TAG_ACTION_0) on trick/R press: counts frames while R is held (cap 480); on release picks power 60/120/240 and goes to Player_80109C0, or back to float if under 120."
- },
- {
-  "symbol": "sub_800F55C",
-  "name": "super_sonic_charge_release",
-  "confidence": "high",
-  "evidence": "Installed by Player_80109C0 (anim 0x123 PAS_SUPER_SONIC_TAG_ACTION_1, X speed -0x200, 20-frame timer): recoil drift, then back to sub_800F2B0."
- },
- {
-  "symbol": "sub_800F5C8",
-  "name": "super_sonic_hurt_knockback",
-  "confidence": "high",
-  "evidence": "Installed by sub_8010BBC from the hit handler sub_801038C (anim 0x111, X speed -0x400, SE_578, 120 invulnerable frames): spins unk26, ends when framesInvulnerable <= 60."
- },
- {
-  "symbol": "sub_800F634",
-  "name": "super_sonic_paralysed_update",
-  "confidence": "high",
-  "evidence": "Installed by sub_8010C04 from sub_801038C (anim 0x124 PAS_SUPER_SONIC_PARALYSED, timer 240, SE_578): timer drops 1 per frame or 5 when D-pad/jump/attack is pressed, then back to float."
- },
- {
-  "symbol": "sub_800F6C8",
-  "name": "super_sonic_dash_rebound",
-  "confidence": "high",
-  "evidence": "Set via sub_8010C88, called from boss_extra.c on a hitbox collision during a dash: reverses the dash velocity (negated sQSuperSonicDashAccels), clears dash flag, then sub_800F734."
- },
- {
-  "symbol": "sub_800F734",
-  "name": "super_sonic_dash_rebound_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_800F6C8: decelerates both axes by 0x64 per frame and returns to sub_800F2B0 when both reach zero."
- },
- {
-  "symbol": "sub_800F838",
-  "name": "eggman_coop_charge_hold",
-  "confidence": "medium",
-  "evidence": "Installed by sub_8010DC4 for the non-Sonic extra-boss partner (Eggman, anims PAS_NEO_EGGMOBILE_*) in MP story co-op: counts frames while jump/attack(/trick) is held, on release picks level 2-4 -> Player_8010AA0, or Player_80108FC if under 120."
- },
- {
-  "symbol": "sub_800F920",
-  "name": "eggman_coop_remote_charge",
-  "confidence": "medium",
-  "evidence": "Installed only by Player_8010F88 (co-op P1 view of partner-controlled Eggman) when unk26!=0; switch on synced unk26: 1 keeps counting the tag-action charge timer, 2-4 set release power 60/120/240, play SE_543 and go to sub_8010FE0, 0 returns to Player_8010F88."
- },
- {
-  "symbol": "sub_800F9C0",
-  "name": "eggman_paralysed",
-  "confidence": "high",
-  "evidence": "Installed by sub_801038C (extra-boss hit, arg!=1) for the non-Sonic player; sets anim 0x133 (PAS_NEO_EGGMOBILE_H), zero speed, 240-frame timer, SE_578 and status bit 8, mirroring Super Sonic's PAS_SUPER_SONIC_PARALYSED state."
- },
- {
-  "symbol": "Player_800FA1C",
-  "name": "eggman_paralysed_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_800F9C0: counts the 240 timer down, faster when the player alternates DPAD left/right, then clears bit 8 and returns to Player_80108FC (Eggman idle)."
- },
- {
-  "symbol": "sub_80105F0",
-  "name": "extra_boss_death",
-  "confidence": "high",
-  "evidence": "Set on both players by boss_extra.c and game_over.c (zone 8); sets MOVESTATE_DEAD, rings=0; Sonic gets anim 0x67, upward speed, SE_HIT_WITH_NO_RINGS + VOICE__SONIC__WHOA, then sub_80106E0; Eggman goes to sub_80107B4."
- },
- {
-  "symbol": "sub_80106E0",
-  "name": "super_sonic_death_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_80105F0 for SONIC: moves the dead body with the scrolling camera, and when framesInvulnerable runs out decrements lives / ModEvent_LifeLoss or goes to game over (Player_800DF9C)."
- },
- {
-  "symbol": "sub_80107B4",
-  "name": "eggman_death_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_80105F0 for the non-Sonic (Neo Eggmobile) player: only drifts X backwards relative to the auto-scrolling camera and draws via sub_8010430; no input."
- },
- {
-  "symbol": "Player_801080C",
-  "name": "super_sonic_intro_wait",
-  "confidence": "high",
-  "evidence": "Installed by Player_800F22C (Super Sonic init: anim PAS_SUPER_SONIC_MOVE_0, 50 rings, placed at camera edge); scrolls with camera until gStageData.unk4==3, then clears MOVESTATE_IGNORE_INPUT and goes to sub_800F2B0 (fly idle)."
- },
- {
-  "symbol": "Player_801086C",
-  "name": "super_sonic_fly",
-  "confidence": "high",
-  "evidence": "Installed by sub_800F2B0 (anim PAS_SUPER_SONIC_MOVE_0); per frame sub_800FC30 d-pad free flight (anims 0x10E-0x110), boost engage, then checks trick button for tag-action charge (Player_800FE44) and jump/attack for 8-way dash (Player_800FED8)."
- },
- {
-  "symbol": "Player_80108B8",
-  "name": "eggman_intro_wait",
-  "confidence": "high",
-  "evidence": "Installed by Player_800F7C0 (Eggman/Neo Eggmobile init: anim 300 PAS_NEO_EGGMOBILE_A); scrolls with camera until gStageData.unk4==3, then clears MOVESTATE_IGNORE_INPUT and goes to Player_80108FC."
- },
- {
-  "symbol": "Player_80108FC",
-  "name": "eggman_fly",
-  "confidence": "high",
-  "evidence": "Entry: anim 0x12C (PAS_NEO_EGGMOBILE_A), zero speed, clears unk26/unk48, then installs sub_8010960 (or Player_8010F88 in co-op on player 1's console); every Eggman action state returns here."
- },
- {
-  "symbol": "sub_8010960",
-  "name": "eggman_fly_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_80108FC: sub_800FC30 d-pad free flight (Eggmobile anims 0x12C-0x12E), screen clamp, and Player_800FE44 which joins Sonic's tag-action charge."
- },
- {
-  "symbol": "sub_801098C",
-  "name": "super_sonic_tag_charge",
-  "confidence": "high",
-  "evidence": "Installed by Player_800FE44 when Sonic presses the trick button; sets anim 0x122 (PAS_SUPER_SONIC_TAG_ACTION_0), zeroes the charge counters and installs sub_800F4A4 which counts while trick is held."
- },
- {
-  "symbol": "Player_80109C0",
-  "name": "super_sonic_tag_release",
-  "confidence": "high",
-  "evidence": "Installed by sub_800F4A4 when the charged trick button is released (>=120 frames); anim 0x123 (PAS_SUPER_SONIC_TAG_ACTION_1), recoil speed X=-0x200 for 20 frames (sub_800F55C) while Eggman is launched."
- },
- {
-  "symbol": "sub_80109FC",
-  "name": "eggman_tag_charge_held",
-  "confidence": "high",
-  "evidence": "Installed by Player_800FE44 on Eggman when Sonic's anim0 is 0x122 (tag charge); sets status bit 4 and spawns the ANIM_SUPER_TAG_ACTION_CHARGING effect (sub_800FF68)."
- },
- {
-  "symbol": "sub_8010A3C",
-  "name": "eggman_tag_charge_held_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_80109FC: pins Eggman at Sonic's position +48px while Sonic's anim is 0x122; on 0x123 goes to Player_8010AA0 (launch), otherwise clears bit 4 and returns to Player_80108FC."
- },
- {
-  "symbol": "Player_8010AA0",
-  "name": "eggman_tag_launch",
-  "confidence": "high",
-  "evidence": "Entered when Sonic releases the tag action (from sub_8010A3C / co-op sub_800F838); anim 304 (PAS_NEO_EGGMOBILE_E), speed X=+Q(8), SE_543, attack flag unk148.b.unk8=1."
- },
- {
-  "symbol": "sub_8010AE4",
-  "name": "eggman_tag_launch_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_8010AA0: decelerates X by Q(0.25) per frame until 0, then clears the attack flag and bit 4 and returns to Player_80108FC."
- },
- {
-  "symbol": "sub_8010B3C",
-  "name": "eggman_attack_rebound",
-  "confidence": "high",
-  "evidence": "Installed by sub_8010C58 (called from boss_extra.c collision code) for the non-Sonic player; clears the launch attack flag and bit 4 and sets speed X=-0x800 (bounce back off the boss)."
- },
- {
-  "symbol": "sub_8010B7C",
-  "name": "eggman_attack_rebound_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_8010B3C: X speed recovers by Q(0.5) per frame until 0, then returns to Player_80108FC."
- },
- {
-  "symbol": "sub_8010BBC",
-  "name": "super_sonic_hurt",
-  "confidence": "high",
-  "evidence": "Installed by sub_801038C(arg 1) for SONIC with framesInvulnerable=120; anim 0x111 (PAS_SUPER_SONIC_MOVE_3), knockback X=-0x400, SE_578, status bit 2; follow-up sub_800F5C8 ends when invulnerability <= 60."
- },
- {
-  "symbol": "sub_8010C04",
-  "name": "super_sonic_paralysed",
-  "confidence": "high",
-  "evidence": "Installed by sub_801038C(arg != 1) for SONIC; anim 0x124 (PAS_SUPER_SONIC_PARALYSED), zero speed, 240-frame timer, SE_578, status bit 8; follow-up sub_800F634 shortens the timer on button mashing."
- },
- {
-  "symbol": "sub_8010C98",
-  "name": "super_sonic_boss_hit_recoil",
-  "confidence": "high",
-  "evidence": "Installed by sub_8010C58 (boss_extra.c collision) for SONIC; clears the dash status bit 1 and sets speed X=-0x800 (bounce back after hitting the boss)."
- },
- {
-  "symbol": "sub_8010CD0",
-  "name": "super_sonic_boss_hit_recoil_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_8010C98: X speed recovers by Q(0.5) per frame until 0, then returns to sub_800F2B0 (Super Sonic fly); also re-engages boost mode."
- },
- {
-  "symbol": "sub_8010D28",
-  "name": "eggman_hurt",
-  "confidence": "high",
-  "evidence": "Installed by sub_801038C(arg 1) for the non-Sonic player with framesInvulnerable=120; anim 0x131 (PAS_NEO_EGGMOBILE_F), knockback X=-0x400, SE_578, status bit 2."
- },
- {
-  "symbol": "sub_8010D70",
-  "name": "eggman_hurt_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_8010D28: spins unk26 by -0x10 per frame, and when framesInvulnerable <= 60 clears bit 2 and returns to Player_80108FC."
- },
- {
-  "symbol": "sub_8010DC4",
-  "name": "eggman_coop_charge",
-  "confidence": "high",
-  "evidence": "Installed by Player_800FE44 in GAME_MODE_MP_STORY_COOP when the Eggman player presses jump/attack/trick; sets unk26=1, zeroes the shared charge counters, spawns the charging effect and installs sub_800F838 (charge until release)."
- },
- {
-  "symbol": "sub_8010F38",
-  "name": "super_sonic_coop_remote_fly",
-  "confidence": "medium",
-  "evidence": "Installed by sub_800F2B0 only in MP_STORY_COOP when playerIndex!=0 (Super Sonic is the other console's character); just scrolls/clamps, engages boost and sets anim PAS_SUPER_SONIC_MOVE_3 or PAS_RESET from state1, no input read."
- },
- {
-  "symbol": "Player_8010F88",
-  "name": "eggman_coop_remote_fly",
-  "confidence": "medium",
-  "evidence": "Installed by Player_80108FC only in MP_STORY_COOP on player 1's console (Eggman is the partner's character); scrolls/clamps without input and, when synced unk26 becomes nonzero, spawns the charge effect and goes to sub_800F920."
- },
- {
-  "symbol": "sub_8010FE0",
-  "name": "eggman_coop_remote_launch",
-  "confidence": "medium",
-  "evidence": "Installed by sub_800F920 after the remote Eggman releases the charge (SE_543, attack flag set); waits with no input until synced unk26 returns to 0, clears the attack flag and goes back to Player_8010F88."
- },
- {
-  "symbol": "sub_8019B4C",
-  "name": "sonic_air_dash",
-  "confidence": "high",
-  "evidence": "Installed by sub_80167A4 for SONIC on jump press in air (unkC&0x180==0x100) when there is no homing target (unkB8==-1, else Player_8007620); anim 171, adds +-Q(4) X speed (clamped 4..6), Y=-Q(1.5), SE_112."
- },
- {
-  "symbol": "sub_8019C24",
-  "name": "sonic_amy_trick_side",
-  "confidence": "high",
-  "evidence": "Installed via sub_800F0A4 from sub_800C3AC (air trick with neither up nor down held) for SONIC (anim 169) and AMY (anim 264 plus ANIM_HEART effect sub_8018034); adds +-Q(3) X speed (max 5), Y=-Q(1), MOVESTATE_8000|IN_AIR, then sub_801A224."
- },
- {
-  "symbol": "sub_8019CF0",
-  "name": "sonic_air_dash_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_8019B4C: 4-frame then 20-frame counters (state1 0->1->2) with air physics, then clears MOVESTATE_2 and falls via Player_800DAF4; returns to Player_8005380 if it lands."
- },
- {
-  "symbol": "sub_8019DA0",
-  "name": "sonic_skid_attack_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_8019FF8/sub_801A05C: ground speed decays by 14 per frame until the start anim ends or speed hits 0, then plays SE_GROUND_SLIDE (or SE_531 for the strong variant) and goes to sub_8019E94; leaves to Player_800DB30 if airborne."
- },
- {
-  "symbol": "sub_8019E94",
-  "name": "sonic_skid_attack_slide",
-  "confidence": "high",
-  "evidence": "Second phase from sub_8019DA0 (state1=1): keeps sliding/decelerating for 32 or 64 frames, spawning ANIM_SMALL_DUST_PARTICLE every 8 frames (sub_8017AF4), then stops and goes to sub_801A1D4."
- },
- {
-  "symbol": "sub_8019F80",
-  "name": "sonic_trick_up_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_Sonic_TrickUp (anim 0xAC, Y=-Q(5), SE_112): air physics until qSpeedAirY > 0, then state1=2, clears MOVESTATE_8000|2 and falls via Player_800DAF4."
- },
- {
-  "symbol": "sub_8019FF8",
-  "name": "sonic_skid_attack",
-  "confidence": "high",
-  "evidence": "Installed by the ground attack-button handler for SONIC when unkC&0x18==0; anim 0xA5 (PAS_SONIC_SOMERSAULT), ground speed +-Q(3), MOVESTATE_8000, unk5A=0 (dust variant, SE_GROUND_SLIDE)."
- },
- {
-  "symbol": "sub_801A05C",
-  "name": "sonic_skid_attack_strong",
-  "confidence": "medium",
-  "evidence": "Same handler as sub_8019FF8 but for partner ability unkC&0x18==8; anim 0xA6, faster ground speed +-Q(5), unk5A=-1 which selects SE_531 and a 64-frame slide with no dust. Exact official move name not determined."
- },
- {
-  "symbol": "sub_801A0C0",
-  "name": "sonic_air_attack",
-  "confidence": "medium",
-  "evidence": "Installed by air attack-button handler sub_8015E0C for SONIC when unkC&0xC000==0x8000; anim 167, MOVESTATE_JUMPING|8000, SE_113, spawns an effect sprite using SONIC ATK_AIR anim (sub_8017B80), 16-frame timer."
- },
- {
-  "symbol": "Player_Sonic_TrickUp",
-  "name": "sonic_trick_up",
-  "confidence": "high",
-  "evidence": "Already named in source; attack + DPAD_UP in air (unkC&0x10000): anim 0xAC, X=0, Y=-Q(5), SE_112, MOVESTATE_8000|JUMPING, then sub_8019F80."
- },
- {
-  "symbol": "Player_Sonic_BoundAttack",
-  "name": "sonic_bound_attack",
-  "confidence": "high",
-  "evidence": "Already named in source; attack/trick + DPAD_DOWN in air (sub_8015E0C, sub_800C3AC via sub_800F080): anim 170, zero speed, spawns CHAR_ANIM_ATK_DOWN_B trail effect, then sub_801A2DC."
- },
- {
-  "symbol": "sub_801A1D4",
-  "name": "sonic_skid_attack_recover",
-  "confidence": "high",
-  "evidence": "Final phase from sub_8019E94 (state1=2, ground speed 0): ground physics until the get-up animation finishes (frameFlags 0x4000), then Player_8005380 (ground)."
- },
- {
-  "symbol": "sub_801A224",
-  "name": "sonic_amy_trick_side_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_8019C24 (R-trick with no up/down for SONIC anim 169 / AMY anim 264 with hearts): air physics with air control, sets state1=1 when the anim ends; landing is handled by the shared physics calls."
- },
- {
-  "symbol": "sub_801A280",
-  "name": "sonic_air_attack_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_801A0C0: air physics with air control for the 16-frame idleAndCamCounter, then switches to the generic fall state sub_800DF10."
- },
- {
-  "symbol": "sub_801A2DC",
-  "name": "sonic_bound_attack_update",
-  "confidence": "high",
-  "evidence": "Follow-up of Player_Sonic_BoundAttack: hangs in the air (no gravity calls) until the wind-up anim ends, then sets Y speed +Q(3) downward and goes to sub_801A330."
- },
- {
-  "symbol": "sub_801A330",
-  "name": "sonic_bound_attack_fall",
-  "confidence": "high",
-  "evidence": "From sub_801A2DC: dives with air physics until MOVESTATE_IN_AIR clears (hits ground), then sets Y=-Q(4.5), plays SE_223 and goes to sub_801A38C."
- },
- {
-  "symbol": "sub_801A38C",
-  "name": "sonic_bound_attack_bounce",
-  "confidence": "high",
-  "evidence": "From sub_801A330: rises after the ground bounce until qSpeedAirY > 0, then state1=2 and falls via Player_800DAF4."
- },
- {
-  "symbol": "sub_801A3DC",
-  "name": "cream_tails_trick_up",
-  "confidence": "high",
-  "evidence": "Installed via sub_800F074 from sub_800C3AC (air trick with DPAD_UP) for CREAM (anim 197) and TAILS (anim 219); zero speed, boost disengaged, MOVESTATE_40000|IN_AIR, then sub_801A644."
- },
- {
-  "symbol": "sub_801A46C",
-  "name": "cream_tails_trick_down",
-  "confidence": "high",
-  "evidence": "Installed via sub_800F08C from sub_800C3AC (air trick with DPAD_DOWN) and sub_8015E0C (Cream attack+down); CREAM anim 187 + SE_AIR_TRICK_SA2, TAILS anim 221; zero speed, then sub_801AD10 which drops down slowly."
- },
- {
-  "symbol": "sub_801A504",
-  "name": "cream_water_float_enter",
-  "confidence": "medium",
-  "evidence": "Installed by the water-surface check at player.c:10863 when airborne and unkC&0x80000 (only set for CREAM with SONIC partner); snaps Y to the water surface from IsInWater, anim 193, quarters Y speed, then sub_801A87C (surface float/swim)."
- },
- {
-  "symbol": "sub_801A5A0",
-  "name": "cream_hover_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_801A9EC (CREAM air jump with unkC&0x180==0x80, anim 0xC0, Y=-0x1D4): while jump is held X speed decays by 15/16 and fall speed is capped near Q(0.5); releasing jump goes to sub_801AC04 (end anim then fall). Official move name not determined."
- },
- {
-  "symbol": "sub_801A644",
-  "name": "cream_tails_trick_up_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801A3DC: waits motionless for the wind-up anim, then launches up with Y = -1.25 x jump force (0x4E0, or 0x2A0 underwater), air physics until Y speed >= 0, then generic fall sub_800DF10."
- },
- {
-  "symbol": "sub_801A6E0",
-  "name": "cream_fly_update",
-  "confidence": "high",
-  "evidence": "Per-frame Cream flight installed by sub_801ABA0: plays SE_CREAM__FLYING, anims 0xBC/0xBD/0xBE (CREAM FLY / FLY_EXHAUSTED), jump taps add lift while the 240-frame timer runs, attack button cancels to anim 0xBF (FLY_CANCEL), landing returns to Player_8005380."
- },
- {
-  "symbol": "sub_801A87C",
-  "name": "cream_water_float_update",
-  "confidence": "high",
-  "evidence": "Installed by sub_801A504 when Cream lands on the water surface; picks anims 0xC1/0xC2/0xC4 (CREAM SWIM_FLOAT / _TURN / _MOVE) from sub_8015460's result, result 2 goes to the look-up state, result 4 drops into a fall (anim 0x18)."
- },
- {
-  "symbol": "sub_801A930",
-  "name": "cream_water_float_look_up",
-  "confidence": "high",
-  "evidence": "Installed by sub_801ADC0 with anim 0xC3 (CREAM SWIM_FLOAT_LOOK_UP); after a 40-frame delay pans qCamOffsetY upward, returns to sub_801A87C when the look-up input ends."
- },
- {
-  "symbol": "sub_801A9EC",
-  "name": "cream_umbrella_glide",
-  "confidence": "medium",
-  "evidence": "Cream jump-action variant (unkC&0x180==0x80): sets anim 0xC0 (CREAM UMBRELLA_GLIDE), qSpeedAirY=-0x1D4, IN_AIR|0x40000, installs sub_801A5A0 which runs while jump is held."
- },
- {
-  "symbol": "sub_801AA54",
-  "name": "cream_cheese_attack",
-  "confidence": "high",
-  "evidence": "Cream ground attack variant 0 (unkC&0x18==0): sends Cheese command 9 via sub_801EBC0 and sub_801AC58(p,0) sets anim 0xB4/0xB5 (CREAM ATK_NEUTRAL_A/B, standing/moving), then sub_801AA78."
- },
- {
-  "symbol": "sub_801AA78",
-  "name": "standing_attack_update",
-  "confidence": "medium",
-  "evidence": "Shared follow-up for on-floor attack animations (Cream's sub_801AC58 attacks and sub_800C87C with anim 0x62/0x63): runs floor physics until the animation ends (frameFlags 0x4000) then Player_8005380, or Player_800DB30 if it leaves the floor."
- },
- {
-  "symbol": "sub_801AAEC",
-  "name": "cream_cheese_attack_alt",
-  "confidence": "high",
-  "evidence": "Cream ground attack variant 1 (unkC&0x18==8): sends Cheese command 0xA and sub_801AC58(p,1) sets anim 0xB6/0xB7 (CREAM NULL_40/NULL_41), then sub_801AA78."
- },
- {
-  "symbol": "sub_801AB10",
-  "name": "cream_cheese_attack_variant_c",
-  "confidence": "medium",
-  "evidence": "Cream ground attack variant 2 (unkC&0x18==0x10): Cheese command 9 and sub_801AC58(p,2), which yields the same anims 0xB4/0xB5 as variant 0; no observable difference besides the selector."
- },
- {
-  "symbol": "sub_801AB34",
-  "name": "cream_cheese_attack_air",
-  "confidence": "high",
-  "evidence": "Cream mid-air attack variant (unkC&0xC000==0x4000): Cheese command 9, sub_801ACBC(p,0) sets IN_AIR and anim 0xB9 (CREAM ATK_AIR) then continues in Player_800DAF4."
- },
- {
-  "symbol": "sub_801AB58",
-  "name": "cream_cheese_attack_air_alt",
-  "confidence": "high",
-  "evidence": "Cream mid-air attack variant (unkC&0xC000==0x8000): Cheese command 0xA, sub_801ACBC(p,1) sets anim 0xBA (CREAM ATK_AIR_2) then Player_800DAF4."
- },
- {
-  "symbol": "sub_801AB7C",
-  "name": "cream_cheese_attack_air_variant_c",
-  "confidence": "medium",
-  "evidence": "Cream mid-air attack variant (unkC&0xC000==0xC000): Cheese command 9, sub_801ACBC(p,2) gives the same anim 0xB9 as variant 0; only the selector differs."
- },
- {
-  "symbol": "sub_801ABA0",
-  "name": "cream_fly",
-  "confidence": "high",
-  "evidence": "Cream jump-action entry (unkC&0x180 == 0x100/0x180, refused under water): sets 240-frame flight timer unk148, IN_AIR|0x40000, disengages boost and installs sub_801A6E0 (SE_CREAM__FLYING flight)."
- },
- {
-  "symbol": "sub_801AC04",
-  "name": "cream_umbrella_glide_release",
-  "confidence": "medium",
-  "evidence": "Installed by sub_801A5A0 when the jump button is released during the umbrella glide (state1=2 closing frames); when the animation ends sets anim 0xBF (CREAM FLY_CANCEL) and falls via Player_800DAF4."
- },
- {
-  "symbol": "sub_801AD10",
-  "name": "down_attack_windup",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_801A46C (Cream anim 187 GROUND_POUND with SE_AIR_TRICK_SA2, Tails anim 221 TRICK_DOWN; air speed zeroed): hangs until the animation ends, then sets qSpeedAirY=Q(1) and installs sub_801AD64."
- },
- {
-  "symbol": "sub_801AD64",
-  "name": "down_attack_fall",
-  "confidence": "medium",
-  "evidence": "Installed by sub_801AD10 after the ground-pound/down-trick windup: falls with air control and gravity until IN_AIR clears, then Player_8005380."
- },
- {
-  "symbol": "sub_801ADF4",
-  "name": "tails_hover",
-  "confidence": "medium",
-  "evidence": "Tails jump-action variant (unkC&0x180==0x80): 120-frame timer, qSpeedAirX +-Q(1), qSpeedAirY=-Q(0.5), installs sub_801B608 which only lasts while jump is held (anim 0xD4, SE_TAILS__FLYING)."
- },
- {
-  "symbol": "sub_801AE70",
-  "name": "tails_swim_dash",
-  "confidence": "medium",
-  "evidence": "Tails jump action under water (MOVESTATE_80 set, unkC&0x400000): anim 0xD9 (TAILS SWIM_DASH), horizontal speed Q(1) (halved), 240-frame timer, installs sub_801BA2C."
- },
- {
-  "symbol": "sub_801AF50",
-  "name": "tails_tail_swipe_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801BCCC (anim 0xCA TAILS ATK_NEUTRAL_A, SE_TAILS__TAIL_HIT): decelerates ground speed and returns to Player_8005380 when the animation ends, Player_800DB30 if airborne."
- },
- {
-  "symbol": "sub_801AFEC",
-  "name": "tails_tail_spin_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_801BD1C (anim 0xCB, SE_532): keeps spinning while the attack button is re-pressed (refreshes a 30-frame timer), d-pad nudges speed; timer expiry goes to sub_801B11C, over 180 frames goes to sub_801B1B0."
- },
- {
-  "symbol": "sub_801B11C",
-  "name": "tails_tail_spin_end",
-  "confidence": "medium",
-  "evidence": "Ending phase of the Tails spin attack (state1 2 or 3 set by sub_801AFEC/sub_801B1B0): brakes ground speed and returns to Player_8005380 when the animation finishes."
- },
- {
-  "symbol": "sub_801B1B0",
-  "name": "tails_tail_spin_dizzy",
-  "confidence": "low",
-  "evidence": "Entered from sub_801AFEC after spinning more than 180 frames (state1=1, SE_532 stopped): a forced 120-frame braking phase with no input before sub_801B11C; assumed to be a dizzy/tired penalty, the sprite variant was not verified."
- },
- {
-  "symbol": "sub_801B258",
-  "name": "tails_air_attack_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801BD84 (anim 0xCD TAILS ATK_AIR, SE_113): air physics until the animation ends, then switches to the spin-jump anim 0x14 and sub_800DF5C."
- },
- {
-  "symbol": "sub_801B2E4",
-  "name": "tails_fly_update",
-  "confidence": "high",
-  "evidence": "Per-frame Tails flight (anims 0xCE/0xCF/0xD0 FLY / FLY_TURN / FLY_EXHAUSTED, SE_TAILS__FLYING): jump taps add lift while the unk14C timer runs; also handles carrying the partner (moveState 0x02000000) and switching to swim states in water."
- },
- {
-  "symbol": "sub_801B4CC",
-  "name": "tails_high_fly_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_801BEA0: same flight loop as sub_801B2E4 but with doubled lift (0x30 per frame, cap -Q(1.5)), anims 0xD1/0xD2 (TAILS UNNAMED_29) and horizontal speed clamped to +-0x80 in sub_801C00C."
- },
- {
-  "symbol": "sub_801B608",
-  "name": "tails_hover_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_801ADF4: runs only while jump is held (anim 0xD4, SE_TAILS__FLYING, slow sink +8/frame); releasing jump sets anim 0xD3 and installs sub_801BFD4."
- },
- {
-  "symbol": "sub_801B71C",
-  "name": "tails_attack_fly_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_801BF08: flight loop with anim 0xD5 (TAILS NULL_32) where pressing the attack button starts an in-flight attack (state1=1, sub_801B824) that returns here when its animation ends."
- },
- {
-  "symbol": "sub_801B8DC",
-  "name": "tails_swim_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801BF6C: underwater version of the flight loop with anims 0xD6/0xD7/0xD8 (TAILS SWIM / FLY_CHANGE_DIR / FLY_EXHAUSTED_2) and SE_538; sub_801C14C switches back to a fly state on leaving water."
- },
- {
-  "symbol": "sub_801BA2C",
-  "name": "tails_swim_dash_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_801AE70: underwater swim with anim 0xD9 (SWIM_DASH) and 0xDA (SWIM_TURN), d-pad steering capped at Q(3); attack button gives a 60-frame Q(3) burst with SE_538 (sub_801BAFC)."
- },
- {
-  "symbol": "sub_801BCCC",
-  "name": "tails_tail_swipe",
-  "confidence": "high",
-  "evidence": "Tails ground attack variant 0 (unkC&0x18==0): anim 0xCA (TAILS ATK_NEUTRAL_A), plays SE_TAILS__TAIL_HIT, sets moveState 0x8000 and installs sub_801AF50."
- },
- {
-  "symbol": "sub_801BD1C",
-  "name": "tails_tail_spin",
-  "confidence": "medium",
-  "evidence": "Tails ground attack variant 1 (unkC&0x18==8): anim 0xCB (TAILS ATK_NEUTRAL_B), plays SE_532, 30-frame timer, installs sub_801AFEC (sustained by repeated attack presses)."
- },
- {
-  "symbol": "sub_801BD84",
-  "name": "tails_air_attack",
-  "confidence": "high",
-  "evidence": "Tails mid-air attack (unkC&0xC000==0x8000): anim 0xCD (TAILS ATK_AIR), SE_113, moveState |= 0x8006, installs sub_801B258."
- },
- {
-  "symbol": "sub_801BDD8",
-  "name": "tails_fly",
-  "confidence": "high",
-  "evidence": "Default Tails jump action out of water (unkC&0x180==0): anim 0xCE (TAILS FLY), 240-frame timer, IN_AIR|0x40000, installs sub_801B2E4."
- },
- {
-  "symbol": "sub_801BEA0",
-  "name": "tails_high_fly",
-  "confidence": "medium",
-  "evidence": "Tails jump-action variant (unkC&0x180==0x100, when no unkB8 target): qSpeedAirY=-0x200, qSpeedAirX=0, 120-frame timer, installs sub_801B4CC (stronger-lift flight)."
- },
- {
-  "symbol": "sub_801BF08",
-  "name": "tails_attack_fly",
-  "confidence": "medium",
-  "evidence": "Tails jump-action variant (unkC&0x180==0x180): anim 0xD5, 240-frame timer, installs sub_801B71C (flight in which the attack button triggers an in-flight attack)."
- },
- {
-  "symbol": "sub_801BF6C",
-  "name": "tails_swim",
-  "confidence": "high",
-  "evidence": "Tails jump action under water (MOVESTATE_80, unkC&0x200000): anim 0xD6 (TAILS SWIM), 240-frame timer, installs sub_801B8DC."
- },
- {
-  "symbol": "sub_801BFD4",
-  "name": "tails_hover_release_fall",
-  "confidence": "medium",
-  "evidence": "Installed by sub_801B608 when jump is released (anim 0xD3, SE_TAILS__FLYING stopped): falls with +0x2A gravity and limited air control until landing, then Player_8005380."
- },
- {
-  "symbol": "sub_801C234",
-  "name": "knuckles_water_float",
-  "confidence": "high",
-  "evidence": "Installed from the water-surface check at player.c:10865 (airborne, unkC&0x100000): snaps to the surface via IsInWater, anim 0xF0 (KNUCKLES SWIM_FLOAT), clears IN_AIR, installs sub_801CB68."
- },
- {
-  "symbol": "sub_801C2D8",
-  "name": "knuckles_rising_punch",
-  "confidence": "medium",
-  "evidence": "Knuckles jump-action variant (unkC&0x180==0x180): qSpeedAirY=-Q(3), anim 0xEB (KNUCKLES ATK_AIR_PUNCH variant 1), SE_JUMP, 15-frame counter, installs sub_801CFFC."
- },
- {
-  "symbol": "sub_801C348",
-  "name": "knuckles_knucklehead",
-  "confidence": "high",
-  "evidence": "Knuckles jump-action variant (unkC&0x180==0x100): anim 0xED (KNUCKLES KNUCKLEHEAD), forward speed forced to Q(4)..Q(6), qSpeedAirY=0, 16-frame counter, installs sub_801D5CC."
- },
- {
-  "symbol": "sub_801C414",
-  "name": "knuckles_uppercut_windup",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_801D804 (anim 0xE3 KNUCKLES ATK_NEUTRAL_B): when the ground animation ends, lifts off with qSpeedAirY=-Q(3), plays SE_533, sets IN_AIR and installs sub_801DAD8 (rise until falling)."
- },
- {
-  "symbol": "sub_801C934",
-  "name": "knuckles_wall_climb_over_ledge",
-  "confidence": "high",
-  "evidence": "Installed by sub_801DE1C with anim 0xF5 (KNUCKLES WALL_CLIMB variant 3) from the wall-climb code: when the animation ends moves 16px forward and up by spriteOffsetY onto the ledge and calls Player_8005380."
- },
- {
-  "symbol": "sub_801CA00",
-  "name": "knuckles_wall_spin_dash_charge",
-  "confidence": "high",
-  "evidence": "Installed by sub_801DE94 (anim 0xF4 KNUCKLES WALL_SPIN_DASH, SE_SPIN_ATTACK): jump presses raise Spindash_Velocity while holding toward the wall; releasing the d-pad launches via Player_800891C with SE_SPIN_RELEASE."
- },
- {
-  "symbol": "sub_801CB68",
-  "name": "knuckles_water_float_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801C234: surface floating with anims 0xF0/0xF1 (KNUCKLES SWIM_FLOAT / _TURN); result 2 goes to the look-up state sub_801DEE4, result 4 drops into a fall."
- },
- {
-  "symbol": "sub_801CC14",
-  "name": "knuckles_water_float_look_up",
-  "confidence": "high",
-  "evidence": "Installed by sub_801DEE4 with anim 0xF2 (KNUCKLES SWIM_FLOAT_LOOK_UP): after a 40-frame delay pans qCamOffsetY upward; returns to sub_801CB68 when look-up ends."
- },
- {
-  "symbol": "sub_801CD50",
-  "name": "knuckles_glide_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801D8A8 (anim 0xE7 KNUCKLES GLIDE): Player_801D1D0 steers the glide angle, sub_801D2FC handles landing slide / wall attach, releasing jump drops to sub_801DF80; also checks the carried partner (moveState 0x02000000)."
- },
- {
-  "symbol": "sub_801CFFC",
-  "name": "knuckles_rising_punch_rise",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_801C2D8: rises for 15 frames, then sets forward speed Q(3), anim 0xEC (KNUCKLES ATK_AIR_PUNCH) and hands over to sub_801DCDC (which leads into the glide-style loop sub_801DD00)."
- },
- {
-  "symbol": "sub_801D5CC",
-  "name": "knuckles_knucklehead_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801C348: 16 frames of level forward dive, then qSpeedAirY=-Q(1.5) with SE_112 and normal air physics; on touching the floor sets the rolling flag (moveState|2, state1=1) and installs sub_801D684."
- },
- {
-  "symbol": "sub_801D684",
-  "name": "knuckles_knucklehead_land",
-  "confidence": "medium",
-  "evidence": "Installed by sub_801D5CC on landing: slides with ground speed decaying by 8 per frame; animation end goes to Player_800891C, zero speed goes to Player_8005380."
- },
- {
-  "symbol": "Player_801D73C",
-  "name": "knuckles_tag_thrown_windup",
-  "confidence": "medium",
-  "evidence": "Installed by sub_801D978 (called on the partner from tag-action code sub_800EFB0; anim 0xF6 KNUCKLES OUTLIER_SPIN, moveState 0x20008004): waits 20 frames, then launches at +-Q(7) in the leader's facing direction with qSpeedAirY=-0x200 into Player_801DF18; breakable_wall.c tests for this callback."
- },
- {
-  "symbol": "sub_801D7B0",
-  "name": "knuckles_punch",
-  "confidence": "high",
-  "evidence": "Knuckles ground attack variant 0 (unkC&0x18==0): anim 0xE2 (KNUCKLES ATK_NEUTRAL_A), SE_126, ground speed zeroed, moveState 0x8000, installs sub_801DA04."
- },
- {
-  "symbol": "sub_801D804",
-  "name": "knuckles_uppercut",
-  "confidence": "medium",
-  "evidence": "Knuckles ground attack variant 1 (unkC&0x18==8): anim 0xE3 (KNUCKLES ATK_NEUTRAL_B), moveState 0x8000, installs sub_801C414 which ends in an upward launch with SE_533."
- },
- {
-  "symbol": "sub_801D84C",
-  "name": "knuckles_drill_claw",
-  "confidence": "high",
-  "evidence": "Knuckles air case: DPAD_DOWN + unkC&0x20000 installs it; sets anim0 0xE5 (KNUCKLES DRILL_CLAW), in-air flag, zero X speed, Y speed 0x100, plays SE_226, then sub_801DB20."
- },
- {
-  "symbol": "sub_801D8A8",
-  "name": "knuckles_glide",
-  "confidence": "high",
-  "evidence": "Knuckles air jump-action (unkC&0x180==0x80): calls glide setup sub_801CCB4 (X speed Q(3), moveState|0x40004), anim0 0xE7 (KNUCKLES GLIDE), clamps Y speed to +-Q(3), installs glide update sub_801CD50; also called on the partner at player.c:6515."
- },
- {
-  "symbol": "sub_801D8E8",
-  "name": "knuckles_wall_attach",
-  "confidence": "high",
-  "evidence": "Installed from glide collision check sub_801D2FC when a wall is hit; anim0 0xEE (KNUCKLES WALL_ATTACH), clears in-air bits, sets 0x40000, hitbox 6x10, then sub_801DDF4."
- },
- {
-  "symbol": "sub_801D950",
-  "name": "knuckles_swim",
-  "confidence": "high",
-  "evidence": "Knuckles air jump-action when MOVESTATE_80 (in water) is set; glide setup sub_801CCB4 then anim0 0xF3 (KNUCKLES SWIM_MOVE) and installs sub_801DC34."
- },
- {
-  "symbol": "sub_801D9D0",
-  "name": "knuckles_glide_drop_fall",
-  "confidence": "medium",
-  "evidence": "Installed after anim0 0xE9 (KNUCKLES GLIDE_LAND) with MOVESTATE_IN_AIR set from glide release (sub_801DF80), wall-climb fall-off and wall spin dash abort; body is only air physics/gravity/terrain collision until landing."
- },
- {
-  "symbol": "sub_801DA04",
-  "name": "knuckles_punch_first",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801D7B0 (Knuckles ground B, anim0 0xE2 ATK_NEUTRAL_A, SE_126); ground physics until the anim-finished flag 0x4000, then replays SE_126, state1++ and goes to sub_801DA74."
- },
- {
-  "symbol": "sub_801DA74",
-  "name": "knuckles_punch_second",
-  "confidence": "high",
-  "evidence": "Second phase of the ATK_NEUTRAL_A punch combo entered from sub_801DA04 after state1++ and second SE_126; ground physics until animation ends, then Player_8005380 (ground)."
- },
- {
-  "symbol": "sub_801DAD8",
-  "name": "knuckles_uppercut_rise",
-  "confidence": "medium",
-  "evidence": "Installed by sub_801C414 (update of sub_801D804, Knuckles ground B variant unkC&0x18==8, anim0 0xE3 ATK_NEUTRAL_B) after it sets Y speed -Q(3), SE_533 and in-air; air physics until qSpeedAirY > 0 then Player_800DAF4 (fall)."
- },
- {
-  "symbol": "sub_801DB20",
-  "name": "knuckles_drill_claw_windup",
-  "confidence": "high",
-  "evidence": "First update of sub_801D84C (anim DRILL_CLAW): only gravity/collision, no air control, waits for anim-finished flag 0x4000 then state1++ and sub_801DB70."
- },
- {
-  "symbol": "sub_801DB70",
-  "name": "knuckles_drill_claw_dive",
-  "confidence": "high",
-  "evidence": "Second phase of drill claw: air physics until collision switches callback to Player_8005380/Player_80077CC (landed), then state1++ and sub_801DBD0."
- },
- {
-  "symbol": "sub_801DBD0",
-  "name": "knuckles_drill_claw_land",
-  "confidence": "high",
-  "evidence": "Last phase of drill claw after landing: ground physics until the animation finishes (frameFlags 0x4000), then Player_8005380 (ground)."
- },
- {
-  "symbol": "sub_801DC34",
-  "name": "knuckles_swim_update",
-  "confidence": "high",
-  "evidence": "Per-frame state of sub_801D950: glide steering Player_801D1D0 + wall/floor check sub_801D2FC, then sub_801DC60 which releases to sub_801DF80 when jump is let go and otherwise keeps anim0 0xF3 (SWIM_MOVE) via sub_801CFA4."
- },
- {
-  "symbol": "sub_801DCDC",
-  "name": "knuckles_rising_punch_hang",
-  "confidence": "medium",
-  "evidence": "Installed by sub_801CFFC (update of sub_801C2D8: Knuckles air action unkC&0x180==0x180, anim0 0xEB ATK_AIR_PUNCH, Y speed -Q(3), SE_JUMP) after setting anim0 0xEC and glide speeds; body only counts idleAndCamCounter (0xE) down, then sub_801DD00."
- },
- {
-  "symbol": "sub_801DD00",
-  "name": "knuckles_rising_punch_glide",
-  "confidence": "medium",
-  "evidence": "Follows sub_801DCDC: same glide steering/collision as the glide (Player_801D1D0, sub_801D2FC) but uses sub_801D0E8/sub_801D16C which keep anim0 0xEC (ATK_AIR_PUNCH pattern 0) and drop to sub_801DF80 on jump release or in water."
- },
- {
-  "symbol": "sub_801DD2C",
-  "name": "knuckles_glide_ground_slide",
-  "confidence": "high",
-  "evidence": "Installed by sub_801D2FC when a glide touches the floor: anim0 0xEA (KNUCKLES GLIDE_GROUND_SLIDE), SE_GROUND_SLIDE; body decelerates X speed by 24/frame (sub_801D550) and returns to ground or falls off edges."
- },
- {
-  "symbol": "sub_801DDF4",
-  "name": "knuckles_wall_climb",
-  "confidence": "high",
-  "evidence": "Per-frame state of sub_801D8E8: runs sub_801C4A0 which handles DPAD up/down climbing with anim0 0xEF (WALL_CLIMB), SE_KNUCKLES__WALL_CLIMBING, jump-off and ledge pull-up."
- },
- {
-  "symbol": "sub_801DE94",
-  "name": "knuckles_wall_spin_dash",
-  "confidence": "high",
-  "evidence": "Installed from wall climb (sub_801C4A0) on jump while holding toward the wall with unkC&0x1800==0x1000; anim0 0xF4 (KNUCKLES WALL_SPIN_DASH), moveState|0x12, Spindash_Velocity 0x200, SE_SPIN_ATTACK, then sub_801CA00."
- },
- {
-  "symbol": "Player_801DF18",
-  "name": "knuckles_tag_thrown_flight",
-  "confidence": "high",
-  "evidence": "Installed by Player_801D73C (from sub_801D978 called on the partner in tag action sub_800EFB0, anim OUTLIER_SPIN) after launching at X speed +-Q(7); air physics until landing then clears 0x22000000 and goes to Player_800891C; breakable_wall.c checks this callback."
- },
- {
-  "symbol": "sub_801DF80",
-  "name": "knuckles_glide_drop",
-  "confidence": "medium",
-  "evidence": "Installed when jump is released during glide/swim/rising-punch glide (sub_801CE94, sub_801DC60, sub_801D0E8) or the wall is lost; sets anim0 233 (GLIDE_LAND), moves up 5px, sets in-air, clears 0x20000000, then sub_801D9D0."
- },
- {
-  "symbol": "sub_801DFC4",
-  "name": "amy_leap",
-  "confidence": "high",
-  "evidence": "Amy: look-down (anim0==2) + jump with unkC&6==4 (sub_8016D88) installs it; anim0 0xF8 (AMY LEAP), in-air, X speed +-Q(4), Y speed -0x200, SE_530, then sub_801E92C."
- },
- {
-  "symbol": "sub_801E038",
-  "name": "amy_air_dash",
-  "confidence": "high",
-  "evidence": "Amy air jump-action unkC&0x180==0x100; anim0 0xFD (AMY AIR_DASH), X speed +-Q(3), Y speed 0, 20-frame timer, SE_112, then sub_801EAF4."
- },
- {
-  "symbol": "sub_801E0AC",
-  "name": "amy_leap_slide",
-  "confidence": "medium",
-  "evidence": "Installed from amy leap update sub_801E92C when attack is pressed; forces X speed to at least +-Q(4), Y speed 0, moveState|0x8000, anim0 0x101 (anim 725 = Amy slot of TRIP_DASH), SE_GROUND_SLIDE, then sub_801E4C0."
- },
- {
-  "symbol": "sub_801E120",
-  "name": "amy_spin_dash_charge_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801E65C: while DPAD_DOWN held, Spindash_Velocity decays and jump presses add Q(2) with SE_529; on release sets qSpeedGround from gUnknown_080CE5B8, SE_SPIN_RELEASE and returns to Player_8005380."
- },
- {
-  "symbol": "sub_801E250",
-  "name": "amy_hammer_dive_fall",
-  "confidence": "medium",
-  "evidence": "Third phase of Amy air down+B (sub_801E7BC -> sub_801E9E0): air physics until the callback becomes ground/Player_80077CC or she is no longer plainly airborne, then Y speed -0x400, SE_223 and sub_801EA44."
- },
- {
-  "symbol": "sub_801E2E4",
-  "name": "amy_hammer_attack_air_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801E6F4: 16-frame timer, plays SE_AMY__PIKO_PIKO_NEUTRAL_AIR when unk5B expires, air physics, then clears 0x8000 and goes to Player_800DAF4 (fall)."
- },
- {
-  "symbol": "sub_801E358",
-  "name": "amy_hammer_spin_air_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_801E758: same 16-frame timer and SE_AMY__PIKO_PIKO_NEUTRAL_AIR as the other air attack, but on expiry sets Y speed -0x400 (upward kick) before Player_800DAF4."
- },
- {
-  "symbol": "sub_801E3D8",
-  "name": "amy_air_hang_jump_update",
-  "confidence": "low",
-  "evidence": "Follow-up of sub_801E828: counts unk148 timer (20 frames) with only collision, then sets Y speed -936 (-504 in water), clamps X speed to +-Q(3) and installs sub_801EA9C."
- },
- {
-  "symbol": "sub_801E44C",
-  "name": "amy_hammer_jump_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801E888: 4-frame timer, plays SE_AMY__PIKO_PIKO_NEUTRAL one frame before launch, then Y speed -0x5B0, X speed +-0x200 and Player_800DAF4."
- },
- {
-  "symbol": "sub_801E4C0",
-  "name": "amy_leap_slide_update",
-  "confidence": "medium",
-  "evidence": "Per-frame state of sub_801E0AC: X speed decays by 0x10/frame; when it hits 0 on the ground sets state1=2 and goes to sub_801EB94 (wait anim end -> ground); handles sliding off edges/landing while keeping anim0 0x101."
- },
- {
-  "symbol": "sub_801E5E0",
-  "name": "amy_float_fall_update",
-  "confidence": "medium",
-  "evidence": "Follow-up of sub_801E8E0: while jump is held, X speed is damped to 15/16 and Y speed capped near 0x7F (slow descent) with air control sub_8014940; releasing jump goes to Player_800DAF4."
- },
- {
-  "symbol": "sub_801E65C",
-  "name": "amy_spin_dash_charge",
-  "confidence": "high",
-  "evidence": "Amy look-down + jump with unkC&6==6 (sub_8016D88); anim0 0xF7 (AMY SPIN_DASH_CHARGE), SE_529, then sub_801E120."
- },
- {
-  "symbol": "sub_801E69C",
-  "name": "amy_big_hammer_attack",
-  "confidence": "high",
-  "evidence": "Amy ground B (unkC&0x18==0); zeroes all speeds, moveState|0x8000, anim0 0xFF (AMY BIG_HAMMER_ATTACK), unk5B=30 sound delay, then sub_801E980."
- },
- {
-  "symbol": "sub_801E6F4",
-  "name": "amy_hammer_attack_air",
-  "confidence": "high",
-  "evidence": "Amy air B with unkC&0xC000==0x4000; in-air + 0x8000, anim0 0x103 (anim 695 = Amy slot of ATK_AIR), 16-frame timer, spawns effect Player_8017E50, then sub_801E2E4."
- },
- {
-  "symbol": "sub_801E758",
-  "name": "amy_hammer_spin_air",
-  "confidence": "medium",
-  "evidence": "Amy air B with unkC&0xC000==0x8000; anim0 0x104 (anim 696 = Amy slot of ATK_PIKO_PIKO_AIR), 16-frame timer, effect sub_8017EF4, then sub_801E358."
- },
- {
-  "symbol": "sub_801E7BC",
-  "name": "amy_hammer_dive",
-  "confidence": "medium",
-  "evidence": "Amy air DPAD_DOWN + B (unkC&0x20000), also installed by sub_800F098; X speed 0, Y speed 0x100, moveState|0x8004, anim0 0x100 (table entry AMY TRICK_DOWN), effect sub_8018034, then sub_801E9E0."
- },
- {
-  "symbol": "sub_801E828",
-  "name": "amy_air_hang_jump",
-  "confidence": "low",
-  "evidence": "Amy air jump-action unkC&0x180==0x80; zeroes speeds, anim0 0x105 (anim 681 = Amy slot 29, unnamed; Cream's slot is UMBRELLA_GLIDE), disengages boost, 20-frame timer, then sub_801E3D8 which launches her upward."
- },
- {
-  "symbol": "sub_801E888",
-  "name": "amy_hammer_jump",
-  "confidence": "high",
-  "evidence": "Amy ground DPAD_DOWN + B (unkC&0x20); in-air, anim0 0x102 (anim 726), 4-frame timer, effect sub_8017F98, then sub_801E44C which launches up at -0x5B0 with SE_AMY__PIKO_PIKO_NEUTRAL."
- },
- {
-  "symbol": "sub_801E8E0",
-  "name": "amy_float_fall",
-  "confidence": "medium",
-  "evidence": "Amy air jump-action unkC&0x180==0x180; Y speed 0, anim0 0x106 (anim 683 = Amy slot 31, unnamed), boost disengaged, moveState|0x40004, then sub_801E5E0 (slow fall while jump held)."
- },
- {
-  "symbol": "sub_801E92C",
-  "name": "amy_leap_update",
-  "confidence": "high",
-  "evidence": "Per-frame state of sub_801DFC4 (AMY LEAP): pressing attack switches to sub_801E0AC, otherwise plain air physics/collision."
- },
- {
-  "symbol": "sub_801E980",
-  "name": "amy_big_hammer_attack_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801E69C: plays SE_534 when the unk5B delay expires, ground collision only, returns to Player_8005380 when the BIG_HAMMER_ATTACK animation finishes."
- },
- {
-  "symbol": "sub_801E9E0",
-  "name": "amy_hammer_dive_windup",
-  "confidence": "medium",
-  "evidence": "First update of sub_801E7BC: decrements timer, collision without gravity integration, and when the anim-finished flag 0x4000 is set sets state1=1 and goes to sub_801E250."
- },
- {
-  "symbol": "sub_801EA44",
-  "name": "amy_hammer_dive_bounce",
-  "confidence": "medium",
-  "evidence": "Entered from sub_801E250 after landing with Y speed -0x400 and SE_223; air physics until qSpeedAirY > 0, then state1=2, clears 0x8000 and Player_800DAF4."
- },
- {
-  "symbol": "sub_801EA9C",
-  "name": "amy_air_hang_jump_rise",
-  "confidence": "low",
-  "evidence": "Installed by sub_801E3D8 after the upward launch; checks sub_8014BC4 (other air actions), sets state1=1 once Y speed >= 0, with air control and normal air physics."
- },
- {
-  "symbol": "sub_801EAF4",
-  "name": "amy_air_dash_update",
-  "confidence": "high",
-  "evidence": "Follow-up of sub_801E038 (AMY AIR_DASH): no gravity call, moves/collides while the 20-frame unk148 timer runs, then sub_801EB44."
- },
- {
-  "symbol": "sub_801EB44",
-  "name": "amy_air_dash_fall",
-  "confidence": "high",
-  "evidence": "Follows sub_801EAF4 once the dash timer ends: air control sub_8014940 plus gravity/collision until MOVESTATE_IN_AIR clears, then Player_8005380."
- }
+  {
+    "symbol": "PlayerCB_8081810",
+    "name": "super_sonic_transform",
+    "confidence": "high",
+    "evidence": "Sets anim0=0x125 (293 = PAS_SUPER_SONIC_TRANSFORMATION_0), zeroes air speed, installs empty PlayerCB_808183C; installed on gPlayers by boss_final cutscene event 100 (sent by the chaos-emerald cutscene when the player reaches screen centre)."
+  },
+  {
+    "symbol": "PlayerCB_808183C",
+    "name": "super_sonic_transform_hold",
+    "confidence": "medium",
+    "evidence": "Empty body. Follow-up of PlayerCB_8081810 (player frozen while the transformation anim plays); also installed directly on the partner (speed zeroed) by boss_final cutscene event 200 to freeze them."
+  },
+  {
+    "symbol": "PlayerCB_8081840",
+    "name": "final_boss_intro_stumble",
+    "confidence": "medium",
+    "evidence": "Zeroes all speeds, anim0=0x96 (150, SONIC SP_STAGE_TRIPPING_2), installs empty PlayerCB_8081894; set on both players by boss_final event 210, fired together with CreateScreenShake + SE_567 when the boss rises."
+  },
+  {
+    "symbol": "PlayerCB_808186C",
+    "name": "final_boss_intro_stand",
+    "confidence": "medium",
+    "evidence": "Zeroes all speeds, anim0=0 (PAS_IDLE), installs empty PlayerCB_8081894; set on both players by boss_final event 220 (boss has risen), released to Player_8005380 by event 250."
+  },
+  {
+    "symbol": "PlayerCB_8081894",
+    "name": "final_boss_intro_frozen",
+    "confidence": "medium",
+    "evidence": "Empty body. Shared follow-up of PlayerCB_8081840 / PlayerCB_808186C: players hold their pose with no physics during the Hyper Egg Robo intro until event 250 restores Player_8005380."
+  },
+  {
+    "symbol": "PlayerCB_80819BC",
+    "name": "final_boss_hand_grabbed",
+    "confidence": "high",
+    "evidence": "Empty body. Installed by sub_8081A10 (anim0=0x96, speeds zeroed) when the boss hand hitbox catches the player (boss_final.c:2162, player position then pinned to the hand); boss code tests callback==PlayerCB_80819BC and releases with Player_8005380 on event 150."
+  },
+  {
+    "symbol": "Player_800522C",
+    "name": "stage_start_wait",
+    "confidence": "high",
+    "evidence": "Installed at spawn/respawn (player.c:13035, 4294, 4400); sets MOVESTATE_IGNORE_INPUT, idle anim 0 (or in-air spin anim 0x13 when act==2), then Player_80052C8; act_ring/factory_ring check for it."
+  },
+  {
+    "symbol": "Player_80052C8",
+    "name": "stage_start_wait_update",
+    "confidence": "high",
+    "evidence": "Runs ground/air physics with input ignored while gStageData.unk4 is 1/8/2 (stage intro), then clears IGNORE_INPUT and goes to Player_8005380 (ground) or Player_800DB30 (air)."
+  },
+  {
+    "symbol": "Player_8005BD4",
+    "name": "goal_walk_to_center",
+    "confidence": "high",
+    "evidence": "Installed by goal_ring/goal_ring_impl; sets IGNORE_INPUT|MOVESTATE_200, unk5C=120 timer, gStageData.unk4=5, disengages boost, then Player_8005CB8."
+  },
+  {
+    "symbol": "Player_8005CB8",
+    "name": "goal_walk_to_center_update",
+    "confidence": "high",
+    "evidence": "Synthesises DPAD_LEFT/RIGHT input to steer the player to a fixed screen X (130-150 leader, 90-110 partner), idle anim when there; runs ground or air physics with input overridden."
+  },
+  {
+    "symbol": "Player_8005E80",
+    "name": "goal_pose",
+    "confidence": "high",
+    "evidence": "Sets anim0 0x9D/0x9E (STAGE_CLEAR_NEUTRAL / STAGE_CLEAR_GOLD by medal time), plays per-character clear voice and MUS_STAGE_CLEAR*/TIME_ATTACK_CLEAR/FINAL_CLEAR, then Player_800D944; installed by goal_ring and boss_final after the unk5C timer."
+  },
+  {
+    "symbol": "Player_800613C",
+    "name": "goal_run_off_right",
+    "confidence": "high",
+    "evidence": "Installed by goal_ring_impl and when the goal timer ends with act==7 (boss act); sets IGNORE_INPUT|MOVESTATE_200, faces right, gStageData.unk4=5, then Player_80061D8."
+  },
+  {
+    "symbol": "Player_80061D8",
+    "name": "goal_run_off_right_update",
+    "confidence": "high",
+    "evidence": "Forces keyInput=DPAD_RIGHT every frame and runs ground physics (or air physics with FALL anim 0x18 until landing), never leaving the state: player runs off to the right after a boss act."
+  },
+  {
+    "symbol": "Player_80068EC",
+    "name": "eject_spin_jump",
+    "confidence": "medium",
+    "evidence": "Spin jump (MOVESTATE_JUMPING, anim 0x13/0x14, jump impulse along unk26, no jump sound) into sub_800DF10; installed when the minecart / panda cart ride ends (Player_800DC50 / Player_800DCB4) and by boss_7 with qSpeedAirY=-0x400."
+  },
+  {
+    "symbol": "Player_80069E4",
+    "name": "itembox_bounce_spin_jump",
+    "confidence": "high",
+    "evidence": "Installed by itembox.c when an attacking player (anim 0xAA/0xBB/0x100) breaks a box; same spin-jump setup as Player_80068EC but vertical speed scaled to ~5/16, then sub_800DF10."
+  },
+  {
+    "symbol": "Player_8006DB8",
+    "name": "bouncy_bar_launch",
+    "confidence": "high",
+    "evidence": "Installed by bouncy_bar.c:164; sets IN_AIR|MOVESTATE_20000000, keeps TAG_ACTION_CHARGED, 10-frame counter, anim 0x6C (JUMP) then Player_8006E70 (or sub_800E150 tag-action jump if charged)."
+  },
+  {
+    "symbol": "Player_8006E70",
+    "name": "bouncy_bar_launch_update",
+    "confidence": "high",
+    "evidence": "Follow-up of Player_8006DB8: same air physics as Player_8006C70 but counts idleAndCamCounter down from 10 and then switches to Player_8006F98 (drops the 0x20000000 flag)."
+  },
+  {
+    "symbol": "Player_8006F98",
+    "name": "launched_air",
+    "confidence": "high",
+    "evidence": "Generic 'thrown into the air' entry: clears IGNORE_INPUT, sets IN_AIR, anim 0x6C (JUMP) -> Player_8006C70 (or sub_800E150 if tag action charged); installed by button_spring.c, seesaw.c, Player_8006E70 and Player_800A438."
+  },
+  {
+    "symbol": "Player_8007044",
+    "name": "button_spring_launch_fast",
+    "confidence": "medium",
+    "evidence": "Installed by button_spring.c:193 when qSpeedAirX > 640 (else Player_8006F98); sets IN_AIR, flips Y speed under switched gravity, unk2C_04=1, anim 109 (table entry named CORKSCREW_RUN) then sub_800DFA0."
+  },
+  {
+    "symbol": "Player_8007110",
+    "name": "dash_ring_launch_side",
+    "confidence": "high",
+    "evidence": "Installed by dash_ring.c for the horizontal and up-diagonal directions; sets IN_AIR|IGNORE_INPUT|MOVESTATE_40000, anim0=0x6E (110, AIR_DASH), then sub_800DFA0."
+  },
+  {
+    "symbol": "Player_80071A8",
+    "name": "dash_ring_launch_up",
+    "confidence": "high",
+    "evidence": "Installed by dash_ring.c case 0 (qSpeedAirY negative, X=0, unk26=0x40); sets IN_AIR|IGNORE_INPUT|MOVESTATE_40000, anim 0x6C (JUMP), then Player_8006C70."
+  },
+  {
+    "symbol": "Player_8007240",
+    "name": "dash_ring_launch_down",
+    "confidence": "high",
+    "evidence": "Installed by dash_ring.c for the down and down-diagonal directions (positive qSpeedAirY); sets IN_AIR|IGNORE_INPUT|MOVESTATE_40000, anim0=0x18 (FALL), then sub_800DFA0."
+  },
+  {
+    "symbol": "Player_80072D8",
+    "name": "bonus_capsule_switch_bounce",
+    "confidence": "high",
+    "evidence": "Installed by bonus_game_capsule.c:1151 after pressing the capsule top switch (SE_BONUS_CAPSULE_SWITCH, qSpeedAirY=-2.0); sets IN_AIR, anim0=0x7F (127, BOUNCE_CAPSULE_TOP), then sub_800DFA0."
+  },
+  {
+    "symbol": "Player_8008A8C",
+    "name": "mp_warp_item_wait",
+    "confidence": "medium",
+    "evidence": "Installed by sub_800ED50 (itembox item 15 and sio_stuff_x multiplayer sync); waits up to 32 frames for gUnknown_03001060 sync, stores another player's position in unkE8/unkEC then goes to Player_800ED80 which teleports there via Player_8008C1C."
+  },
+  {
+    "symbol": "Player_80098D8",
+    "name": "grind",
+    "confidence": "high",
+    "evidence": "Pre-assigned. Sets MOVESTATE_GRINDING, anim0=111 GRINDING_NEUTRAL (177 for Sonic with Amy partner), plays SE_GRINDING, installs sub_80099FC; entered from grind_rail."
+  },
+  {
+    "symbol": "Player_8009B4C",
+    "name": "spring_launch_up",
+    "confidence": "medium",
+    "evidence": "spring.c (non-boosted, upward directions, qSpeedAirX>640) and toy_balloon; sub_8009D74 sets air speed from gQSpringDirectionNormals by unkA4, anim0=109, then air state sub_800DFA0 (or tag-action jump sub_800E198 if charged)."
+  },
+  {
+    "symbol": "Player_8009BF0",
+    "name": "spring_launch_down",
+    "confidence": "medium",
+    "evidence": "spring.c branch for downward-facing directions (cases 1/5/7, shouldSwapVerticalAcceleration) and button_spring; same sub_8009D74 launch but anim0=0x18 FALL, then sub_800DFA0."
+  },
+  {
+    "symbol": "Player_8009C94",
+    "name": "spring_launch_up_strong",
+    "confidence": "medium",
+    "evidence": "spring.c branch with sb!=0 for upward directions: sub_8009D74 launch, then qSpeedAirX/Y increased by 1.5x, anim0=109, air state sub_800DFA0."
+  },
+  {
+    "symbol": "Player_8009D04",
+    "name": "spring_launch_down_strong",
+    "confidence": "medium",
+    "evidence": "spring.c branch with sb!=0 for downward directions: sub_8009D74 launch with speed x1.5 and anim0=0x18 FALL, then sub_800DFA0."
+  },
+  {
+    "symbol": "Player_800A094",
+    "name": "lift_handle_jump_off",
+    "confidence": "high",
+    "evidence": "lift.c sets it when jump is pressed while holding the handle (qSpeedAirY=-Q(5)); sets MOVESTATE_JUMPING, clears MOVESTATE_10000000, anim0=0x13 SPIN_JUMP_A, air state sub_800DF10."
+  },
+  {
+    "symbol": "Player_800A168",
+    "name": "lift_handle_hang",
+    "confidence": "high",
+    "evidence": "lift.c sets it when the player touches the lift handle sprite; anim0=0x7A HANDLE_HANGING, moveState |= 0x30000000, callback Player_800DF9C while the lift positions the player."
+  },
+  {
+    "symbol": "Player_800A3C0",
+    "name": "bungee_cord",
+    "confidence": "high",
+    "evidence": "Set by bungee_cord.c; anim0=0x8A FALL_GRIP, MOVESTATE_20000000, qSpeedAirY=+Q(5), installs Player_800A438."
+  },
+  {
+    "symbol": "Player_800A438",
+    "name": "bungee_cord_update",
+    "confidence": "high",
+    "evidence": "Decelerates the downward stretch (-24, then -80 per frame) until qSpeedAirY<=-Q(10), then plays SE_591 and releases to Player_8006F98; jump can let go while still moving down."
+  },
+  {
+    "symbol": "Player_800A4C8",
+    "name": "waggle_coil",
+    "confidence": "high",
+    "evidence": "Set by waggle_coil.c after snapping the player to the coil; anim0=0x89, speeds zeroed, MOVESTATE_20000000, installs sub_800A540."
+  },
+  {
+    "symbol": "Player_800A5B0",
+    "name": "pole_slide",
+    "confidence": "high",
+    "evidence": "Set by pole.c when crossing the pole centre; anim0=0x85 POLE_DANCE, qSpeedAirY=Q(1) slow slide down, plays SE_290, installs sub_800A62C."
+  },
+  {
+    "symbol": "Player_800A690",
+    "name": "barrel_hang_right",
+    "confidence": "medium",
+    "evidence": "Interactable 134 sets it with qSpeedAirX=+Q(1.5); anim0=0x8E BARREL_HANG, MOVESTATE_20000000, horizontal speed clamped to +/-Q(1), plays SE_607, installs Player_800A724."
+  },
+  {
+    "symbol": "Player_800A724",
+    "name": "barrel_hang_right_update",
+    "confidence": "medium",
+    "evidence": "Advances unk26 by 8 per frame to pick the rotation frame (state1=unk26/26) while drifting sideways; jump stops SE_607 and launches at qSpeedAirY +/-Q(7) depending on rotation half."
+  },
+  {
+    "symbol": "Player_800A7CC",
+    "name": "barrel_hang_left",
+    "confidence": "medium",
+    "evidence": "Interactable 134 sets it with qSpeedAirX=-Q(1.5); same setup as Player_800A690 (anim0=0x8E BARREL_HANG, SE_607) but installs Player_800A860."
+  },
+  {
+    "symbol": "Player_800A860",
+    "name": "barrel_hang_left_update",
+    "confidence": "medium",
+    "evidence": "Mirror of Player_800A724 with reversed frame order (state1 = 9 - unk26/26); jump stops SE_607 and launches vertically at +/-0x700."
+  },
+  {
+    "symbol": "Player_800A98C",
+    "name": "barrel_spin_vertical_update",
+    "confidence": "medium",
+    "evidence": "Follow-up of Player_800A90C (interactable 135, anim0=0x8E, SE_610): Y orbits qUnk74 by COS*24 as unk26 advances, sprite priority flips per half turn, after counter>0x180 player is thrown up (-Q(8)) or down (+Q(3)) to Player_800DB30."
+  },
+  {
+    "symbol": "Player_800AAC0",
+    "name": "water_cannon",
+    "confidence": "high",
+    "evidence": "Set by water_cannon.c with qUnk70/74 = cannon position; anim0=0xB SPIN_NEUTRAL, moveState |= 0x20000006, counter 60, installs Player_800AB48."
+  },
+  {
+    "symbol": "Player_800AB48",
+    "name": "water_cannon_update",
+    "confidence": "high",
+    "evidence": "Pulls the player 1px/frame toward the cannon point for 60 frames, then fires straight up with qSpeedAirY=-Q(11), anim0=19, into Player_800E67C."
+  },
+  {
+    "symbol": "Player_800AD24",
+    "name": "warp_ring_enter",
+    "confidence": "medium",
+    "evidence": "act_ring, final_zone_ring and the partner at special_spring; MOVESTATE_IGNORE_INPUT|4000000, anim0=10 spin, speeds zeroed, camera locked, 90-frame counter, follow-up Player_800EAAC calls sub_8056120(gStageData.nextMapIndex)."
+  },
+  {
+    "symbol": "Player_800AE14",
+    "name": "factory_ring_enter",
+    "confidence": "medium",
+    "evidence": "factory_ring.c for player and partner; same frozen spin setup as Player_800AD24 (anim0=10, 90 frames, camera locked) but follow-up sub_800EAEC calls sub_8056168()."
+  },
+  {
+    "symbol": "Player_800AEF4",
+    "name": "bonus_ufo_abducted",
+    "confidence": "medium",
+    "evidence": "bonus_ufo.c after the UFO animation ends with unkA4 = destination index; MOVESTATE_IGNORE_INPUT, anim0=11 spin, 90 frames, follow-up sub_800EB14 calls sub_8056120(unkA4) to change map."
+  },
+  {
+    "symbol": "Player_800B004",
+    "name": "suction_pipe_travel",
+    "confidence": "medium",
+    "evidence": "Installed by Player_800E3EC (suction.c entry states, plays SE_594 after being pulled in); moves at fixed qSpeedGround=Q(12) along terrain angle unk26 with wall snapping (sub_800B0B0), anim0=11 spin."
+  },
+  {
+    "symbol": "Player_800B128",
+    "name": "suction_pipe_exit_align",
+    "confidence": "medium",
+    "evidence": "Installed by Player_800E468/E490/E4B8/E4E0 (suction.c exit, one per direction at speed 0xA00); slides 5px/frame to qUnk70/74, then plays SE_594 and goes to Player_800E564 which shoots the player out."
+  },
+  {
+    "symbol": "Player_800B1B8",
+    "name": "orbit_wheel_ride_cw",
+    "confidence": "medium",
+    "evidence": "Interactable 116 (ia->unk18==0) after the player collides with it; anim0=0x8D, speeds zeroed, qUnk70/74 = object centre, installs Player_800B240."
+  },
+  {
+    "symbol": "Player_800B240",
+    "name": "orbit_wheel_ride_cw_update",
+    "confidence": "medium",
+    "evidence": "Player position is fixed on a radius-0x34 circle around qUnk70/74 at angle unk26, which advances +2 per frame (+4 with run anim 8 when holding right, held with left); jump detaches."
+  },
+  {
+    "symbol": "Player_800B374",
+    "name": "orbit_wheel_ride_ccw",
+    "confidence": "medium",
+    "evidence": "Interactable 116 when ia->unk18!=0; identical setup to Player_800B1B8 (anim0=0x8D) but installs Player_800B3FC."
+  },
+  {
+    "symbol": "Player_800B3FC",
+    "name": "orbit_wheel_ride_ccw_update",
+    "confidence": "medium",
+    "evidence": "Mirror of Player_800B240: angle unk26 decreases by 2 per frame (4 when holding left), radius 0x34 around qUnk70/74; jump detaches."
+  },
+  {
+    "symbol": "Player_800B5A4",
+    "name": "maze_launcher_aim_vertical_update",
+    "confidence": "medium",
+    "evidence": "Installed by Player_800DD0C (maze.c sub_804D7F0 kinds 0/1, after sub_800B530 spin setup with 5s timer); qSpeedAirY alternates -/+0x800 every 32 frames, jump press or timeout plays SE_608 and fires via Player_800DDD0."
+  },
+  {
+    "symbol": "Player_800B628",
+    "name": "maze_corner_turn",
+    "confidence": "medium",
+    "evidence": "Installed by Player_800DDB4 from maze.c ApplyMazeCornerDirection (new speed preset, 10 frames); slides 2px/frame to the corner point qUnk70/74, then plays SE_608 and continues in Player_800DDD0 tube travel."
+  },
+  {
+    "symbol": "Player_800B6C4",
+    "name": "maze_exit_align",
+    "confidence": "medium",
+    "evidence": "Installed by Player_800DE48 from maze.c end-direction code (30 frames); slides 2px/frame to qUnk70/74, then snaps there and installs Player_800B748."
+  },
+  {
+    "symbol": "Player_800B748",
+    "name": "maze_exit_launch",
+    "confidence": "medium",
+    "evidence": "After 30 more frames plays SE_608, offsets the player 28/32px in the exit direction, sets anim0 0x13/0x14 spin jump, MOVESTATE_IN_AIR and returns to air state sub_800DF10 (or tag-action jump)."
+  },
+  {
+    "symbol": "Player_800B81C",
+    "name": "ufo_platform_ride_update",
+    "confidence": "medium",
+    "evidence": "Installed by Player_800DE64 from ufo_platform.c (anim0=8 run, MOVESTATE_20000000); stays attached with ground handling, d-pad only turns facing, jump clears MOVESTATE_COLLIDING_ENT and stops SE_UFO_PLATFORM."
+  },
+  {
+    "symbol": "Player_800B920",
+    "name": "ice_launcher_update",
+    "confidence": "high",
+    "evidence": "Pulls the player 2px/frame to the launcher for 30 frames, then fires up (-Q(12)) or diagonally (+/-Q(8), -0xB00) by qUnk70 low bits, anim0=0x8F FROZEN, sub_8003DF0(SE_604), then Player_800DEC4."
+  },
+  {
+    "symbol": "Player_800BC38",
+    "name": "trampoline_bounce",
+    "confidence": "high",
+    "evidence": "Set by trampoline.c after boosting qSpeedAirY; sets IN_AIR, anim0 0x6C (JUMP) and continues in Player_8006C70, or anim 0x15 (JUMP_TAG_ACTION) + sub_800E198 when the tag action is charged."
+  },
+  {
+    "symbol": "Player_800BCE0",
+    "name": "slope_slide",
+    "confidence": "medium",
+    "evidence": "Set by interactable 085/086 (085.c) on a grounded player; clears IN_AIR, anim0 0x8B, disengages boost, spawns the slide effect task (sub_8017914, loops SE_282) and installs Player_800BD88. Object 085 is unnamed, so the exact surface is inferred."
+  },
+  {
+    "symbol": "Player_800BD88",
+    "name": "slope_slide_update",
+    "confidence": "medium",
+    "evidence": "Per-frame follow-up of Player_800BCE0: ground speed driven by SIN of the floor angle (unk26) with a forced minimum of Q(1) in facing direction, no input handling; leaves via sub_800EC68 when the 085 trigger is no longer touched or the player is airborne."
+  },
+  {
+    "symbol": "Player_800BEE8",
+    "name": "bouncy_bar_hang",
+    "confidence": "high",
+    "evidence": "Set by bouncy_bar.c after snapping the player to the bar; anim0 0x7A (HANDLE_HANGING), MOVESTATE_20000000, speeds reset, then the empty Player_nullsub_800EAA8 so the bar object drives the player."
+  },
+  {
+    "symbol": "Player_800D8DC",
+    "name": "stage_goal_coast",
+    "confidence": "medium",
+    "evidence": "Installed by Player_8005DAC (sets IGNORE_INPUT|MOVESTATE_200, gStageData.unk4=5, called from sio code when the act ends): grounded deceleration helpers or falling physics with RUN anim (8) on landing, frozen while MOVESTATE_10000000 is set."
+  },
+  {
+    "symbol": "Player_800D944",
+    "name": "stage_clear_pose_wait",
+    "confidence": "high",
+    "evidence": "Installed by Player_8005E80 after it sets STAGE_CLEAR anims 0x9D/0x9E, the clear jingle and voice; counts idleAndCamCounter (30) down and then calls sub_8002508 (ModEvent_StageClear / results). Objects test this callback to release the player."
+  },
+  {
+    "symbol": "Player_800D978",
+    "name": "rail_end_dismount",
+    "confidence": "high",
+    "evidence": "Set by grind_rail.c when a player with MOVESTATE_GRINDING reaches the rail-end region: clears GRINDING, resets layer, stops SE_GRINDING and calls Player_8005380 (ground)."
+  },
+  {
+    "symbol": "Player_800DB30",
+    "name": "airborne_spin_ball",
+    "confidence": "high",
+    "evidence": "Generic release-into-air entry used by many objects (rotating_handle, ferris_wheel, zone_warp, deco_rock...): sets MOVESTATE_JUMPING (0x6), spin anim 0x13/0x14 (SPIN_JUMP_A/B by |qSpeedAirX|), then sub_800DF10."
+  },
+  {
+    "symbol": "Player_800DB7C",
+    "name": "panda_cart_ride",
+    "confidence": "high",
+    "evidence": "Set by panda_cart.c: speeds zeroed, MOVESTATE_20000000, anim0 0x90, boost off, plays SE_PANDA_CART, installs Player_800DCB4."
+  },
+  {
+    "symbol": "Player_800DBE8",
+    "name": "minecart_ride",
+    "confidence": "high",
+    "evidence": "Set by minecart.c: speeds zeroed, MOVESTATE_20000000, anim0 0x8D, plays SE_MINECART_ROLL, installs Player_800DC50."
+  },
+  {
+    "symbol": "Player_800DC50",
+    "name": "minecart_ride_update",
+    "confidence": "high",
+    "evidence": "Follow-up of Player_800DBE8: keeps SE_MINECART_ROLL playing; when MOVESTATE_COLLIDING_ENT (0x20) drops the player is lifted 32px and sent to Player_80068EC, or leaves via the jump check sub_801480C."
+  },
+  {
+    "symbol": "Player_800DCB4",
+    "name": "panda_cart_ride_update",
+    "confidence": "high",
+    "evidence": "Follow-up of Player_800DB7C: waits while attached (MOVESTATE 0x20); on detach lifts 32px, stops SE_PANDA_CART and goes to Player_80068EC, or exits via jump check sub_801480C."
+  },
+  {
+    "symbol": "Player_800DD0C",
+    "name": "maze_launcher_aim_vertical",
+    "confidence": "medium",
+    "evidence": "Set by maze.c sub_804D7F0 kinds 0/1: sub_800B530 turns the player into a SPIN_NEUTRAL ball (5 s timer) and Player_800B5A4 toggles qSpeedAirY +-0x800 every 32 frames until jump is pressed or the timer ends (SE_608, Player_800DDD0)."
+  },
+  {
+    "symbol": "Player_800DD28",
+    "name": "maze_launcher_aim_horizontal",
+    "confidence": "medium",
+    "evidence": "Set by maze.c sub_804D7F0 kinds 2/3: sub_800B530 ball setup then installs Player_800DD44 (horizontal variant of Player_800B5A4)."
+  },
+  {
+    "symbol": "Player_800DD44",
+    "name": "maze_launcher_aim_horizontal_update",
+    "confidence": "medium",
+    "evidence": "Follow-up of Player_800DD28: pulls the ball to the node (sub_800F170), toggles qSpeedAirX +-0x800 every 32 frames; jump press or timeout plays SE_608 and starts Player_800DDD0."
+  },
+  {
+    "symbol": "Player_800DDB4",
+    "name": "maze_turn",
+    "confidence": "medium",
+    "evidence": "Set by maze.c after assigning a fixed +-Q(8) direction: 10-frame timer, Player_800B628 pulls the ball to the node centre then fires it (SE_608) into Player_800DDD0."
+  },
+  {
+    "symbol": "Player_800DDD0",
+    "name": "maze_travel",
+    "confidence": "high",
+    "evidence": "Moves the ball by qSpeedAirX/Y each frame with no collision until it is >127px off-screen (then Player_8005380); maze.c, grind_rail.c, toggle_gravity.c and toggle_player_layer.c all special-case this callback as the in-maze travel state."
+  },
+  {
+    "symbol": "Player_800DE48",
+    "name": "maze_exit",
+    "confidence": "medium",
+    "evidence": "Set by maze.c ApplyMazeEndDirection: 30-frame timer, Player_800B6C4 centres the ball, Player_800B748 then ejects it 28-32px with SE_608 into the normal air state (sub_800DF10)."
+  },
+  {
+    "symbol": "Player_800DE64",
+    "name": "ufo_platform_ride",
+    "confidence": "high",
+    "evidence": "Set by ufo_platform.c when standing/moving on the UFO: speeds zeroed, anim0 8, MOVESTATE_20000000, installs Player_800B81C which steers with the d-pad and stops SE_UFO_PLATFORM on jump."
+  },
+  {
+    "symbol": "Player_800DEC4",
+    "name": "ice_launcher_flight",
+    "confidence": "high",
+    "evidence": "Installed by Player_800B920 right after the ice-launcher shot (anim0 0x8F FROZEN, SE_604, speeds Q(8)-Q(12)): air physics without input for 30 frames, then switches to Player_CollideGroundAfterIceLauncher."
+  },
+  {
+    "symbol": "Player_800DF9C",
+    "name": "inert_wait",
+    "confidence": "medium",
+    "evidence": "Empty body. Installed by Player_800A168 for lift.c (anim 0x7A HANDLE_HANGING, MOVESTATE_30000000: hanging on the lift handle) and after death with no lives left / game over (sub_8002414) and in sio_stuff_x.c; the player is simply left untouched."
+  },
+  {
+    "symbol": "Player_800E348",
+    "name": "suction_pull_in_up",
+    "confidence": "high",
+    "evidence": "suction.c sub_8043708 case 2 installs it after SE_SUCTION; calls Player_800AF98 (anim 11 SPIN_NEUTRAL, 60-frame timer), presets air speed (0,-0xC00) for the pipe ride, then runs Player_800E3EC."
+  },
+  {
+    "symbol": "Player_800E370",
+    "name": "suction_pull_in_down",
+    "confidence": "high",
+    "evidence": "suction.c sub_8043708 case 3; same setup as 800E348 but preset air speed (0,+0xC00), then Player_800E3EC."
+  },
+  {
+    "symbol": "Player_800E398",
+    "name": "suction_pull_in_left",
+    "confidence": "high",
+    "evidence": "suction.c sub_8043708 case 1; same setup, preset air speed (-0xC00,-0x80), then Player_800E3EC."
+  },
+  {
+    "symbol": "Player_800E3C4",
+    "name": "suction_pull_in_right",
+    "confidence": "high",
+    "evidence": "suction.c sub_8043708 case 0; same setup, preset air speed (+0xC00,+0x80), then Player_800E3EC."
+  },
+  {
+    "symbol": "Player_800E3EC",
+    "name": "suction_pull_in_update",
+    "confidence": "high",
+    "evidence": "Per-frame follow-up of the four pull-in entries: moves player 2px/frame toward target qUnk70/qUnk74, on timer end stops SE_SUCTION, plays SE_594 and switches to Player_800B004 (pipe travel)."
+  },
+  {
+    "symbol": "Player_800E468",
+    "name": "suction_eject_up",
+    "confidence": "medium",
+    "evidence": "suction.c sub_80437A0 case 3 (suction with unk69 set, i.e. the other pipe end); sub_800E508 sets spin anim 11 + 30-frame timer, air speed (0,-0xA00), then Player_800B128 centres the player before release."
+  },
+  {
+    "symbol": "Player_800E490",
+    "name": "suction_eject_down",
+    "confidence": "medium",
+    "evidence": "suction.c sub_80437A0 case 2; same as 800E468 with air speed (0,+0xA00)."
+  },
+  {
+    "symbol": "Player_800E4B8",
+    "name": "suction_eject_left",
+    "confidence": "medium",
+    "evidence": "suction.c sub_80437A0 case 0; same as 800E468 with air speed (-0xA00,0)."
+  },
+  {
+    "symbol": "Player_800E4E0",
+    "name": "suction_eject_right",
+    "confidence": "medium",
+    "evidence": "suction.c sub_80437A0 case 1; same as 800E468 with air speed (+0xA00,0)."
+  },
+  {
+    "symbol": "Player_800E564",
+    "name": "suction_eject_release",
+    "confidence": "high",
+    "evidence": "Installed by Player_800B128 after SE_594 with a 10-frame timer: adds the preset air speed to position each frame, then sets IN_AIR and hands over to the fall state sub_800DF10 (or sub_800E150 if tag action charged)."
+  },
+  {
+    "symbol": "Player_800E5CC",
+    "name": "ferris_wheel_hang",
+    "confidence": "high",
+    "evidence": "Empty body. Installed only by Player_800BA78 (anim 0x8C HANGING_2, zero speed, MOVESTATE_20000000), which ferris_wheel.c calls on grabbing a gondola; the wheel checks this callback and the jump button to release."
+  },
+  {
+    "symbol": "Player_800E5D0",
+    "name": "ice_slide_right",
+    "confidence": "high",
+    "evidence": "127_and_128.c installs it for grounded players in its zone; clears FACING_LEFT, ground speed +0x300, then sub_800F1C4 (anim PAS_ICE_SLIDE, SE_PANDA_CART) -> Player_800E604."
+  },
+  {
+    "symbol": "Player_800E5EC",
+    "name": "ice_slide_left",
+    "confidence": "high",
+    "evidence": "Mirror of 800E5D0: sets FACING_LEFT, ground speed -0x300, then sub_800F1C4 (PAS_ICE_SLIDE, SE_PANDA_CART)."
+  },
+  {
+    "symbol": "Player_800E604",
+    "name": "ice_slide_update",
+    "confidence": "high",
+    "evidence": "Follow-up set by sub_800F1C4: keeps |ground speed| >= Q(3) and runs ground physics; stops SE_PANDA_CART when the callback changes. 127_and_128.c ends it via Player_8006824."
+  },
+  {
+    "symbol": "Player_800E67C",
+    "name": "spin_launch_rise",
+    "confidence": "high",
+    "evidence": "Sets IN_AIR|2, anim 0x13 SPIN_JUMP_A, zero ground speed, then Player_800E6CC. Entered after the water-cannon shot (Player_800AB48, Y speed -Q(11)), from boss_4/5/7 and ice_spike."
+  },
+  {
+    "symbol": "Player_800E6CC",
+    "name": "spin_launch_rise_update",
+    "confidence": "high",
+    "evidence": "Airborne physics while rising in spin anim; when qSpeedAirY >= 0 switches to anim 0x18 FALL and Player_800DAF4. Also entered from Player_800BB34 (breakable_wall bounce) and pole.c release."
+  },
+  {
+    "symbol": "Player_800E9A4",
+    "name": "spring_platform_launch",
+    "confidence": "high",
+    "evidence": "spring_platform.c installs it (normal case); sub_8009D74 then anim 0x6C JUMP -> Player_8006C70, or anim 0x15 JUMP_TAG_ACTION -> sub_800E198 when TAG_ACTION_CHARGED."
+  },
+  {
+    "symbol": "Player_800EA0C",
+    "name": "spring_launch",
+    "confidence": "high",
+    "evidence": "spring.c and toy_balloon.c install it; body identical to 800E9A4: sub_8009D74, anim 0x6C JUMP -> Player_8006C70 (or tag-action jump anim 0x15 -> sub_800E198)."
+  },
+  {
+    "symbol": "Player_800EA74",
+    "name": "spring_launch_boosted",
+    "confidence": "medium",
+    "evidence": "spring.c (sb != 0) and spring_platform.c (r5 set) install it; sub_8009D74, then multiplies both air speeds by 1.5, anim 0x6C JUMP -> Player_8006C70."
+  },
+  {
+    "symbol": "Player_800EAAC",
+    "name": "warp_ring_fade_wait",
+    "confidence": "high",
+    "evidence": "Installed by Player_800AD24 (special spring, act ring, final zone ring; anim 10, IGNORE_INPUT, 90-frame timer): counts down, then sub_8056120(gStageData.nextMapIndex) starts the fade to the next map and goes to Player_800EB4C."
+  },
+  {
+    "symbol": "Player_800EB4C",
+    "name": "frozen_for_stage_exit",
+    "confidence": "medium",
+    "evidence": "Only sets charFlags.unk2C_40 = 1 each frame. Terminal state after the warp/fade waits above, special-spring-with-key exit (sub_800ACAC), bonus_ufo.c capture (anim 1 LOOK_UP) and a multiplayer packet in sio_stuff_x.c."
+  },
+  {
+    "symbol": "Player_800EB58",
+    "name": "held_by_rocket_or_gemerl",
+    "confidence": "medium",
+    "evidence": "Empty body. Installed by Player_800BE60 (rocket.c, anim 122 HANDLE_HANGING, MOVESTATE_10000000) and by Player_8009850 (gemerl_states.c grab, anim 0x66 HIT, zero speed); rocket.c checks this callback."
+  },
+  {
+    "symbol": "Player_800EB5C",
+    "name": "waterfall_resist_airborne",
+    "confidence": "high",
+    "evidence": "waterfall_resist.c installs it for airborne players inside the waterfall (anim 11 spin) and Player_8006CF0 (jump inside waterfall, SE_JUMP) falls into it; body is plain air physics after sub_8016F28."
+  },
+  {
+    "symbol": "Player_800ED4C",
+    "name": "omochao_pick_pose",
+    "confidence": "medium",
+    "evidence": "Empty body. Installed by Player_800ED14 (anim 163 PAS_SHARED_OMOCHAO_PICK_PICK_UP) and Player_800ED34 (anim PAS_SHARED_OMOCHAO_PICK_SIT_DOWN), both called from omochao.c."
+  },
+  {
+    "symbol": "Player_800ED80",
+    "name": "mp_teleport_wait",
+    "confidence": "medium",
+    "evidence": "Second phase of Player_8008A8C (entered via sub_800ED50 from itembox.c / sio_stuff_x.c): for 32 frames sends a link packet every 8 frames (sub_802785C), then Player_8008C1C moves the player to the stored unkE8 position/layer."
+  },
+  {
+    "symbol": "Player_800FA1C",
+    "name": "eggman_paralysed_update",
+    "confidence": "high",
+    "evidence": "Follow-up of sub_800F9C0: counts the 240 timer down, faster when the player alternates DPAD left/right, then clears bit 8 and returns to Player_80108FC (Eggman idle)."
+  },
+  {
+    "symbol": "Player_801080C",
+    "name": "super_sonic_intro_wait",
+    "confidence": "high",
+    "evidence": "Installed by Player_800F22C (Super Sonic init: anim PAS_SUPER_SONIC_MOVE_0, 50 rings, placed at camera edge); scrolls with camera until gStageData.unk4==3, then clears MOVESTATE_IGNORE_INPUT and goes to sub_800F2B0 (fly idle)."
+  },
+  {
+    "symbol": "Player_801086C",
+    "name": "super_sonic_fly",
+    "confidence": "high",
+    "evidence": "Installed by sub_800F2B0 (anim PAS_SUPER_SONIC_MOVE_0); per frame sub_800FC30 d-pad free flight (anims 0x10E-0x110), boost engage, then checks trick button for tag-action charge (Player_800FE44) and jump/attack for 8-way dash (Player_800FED8)."
+  },
+  {
+    "symbol": "Player_80108B8",
+    "name": "eggman_intro_wait",
+    "confidence": "high",
+    "evidence": "Installed by Player_800F7C0 (Eggman/Neo Eggmobile init: anim 300 PAS_NEO_EGGMOBILE_A); scrolls with camera until gStageData.unk4==3, then clears MOVESTATE_IGNORE_INPUT and goes to Player_80108FC."
+  },
+  {
+    "symbol": "Player_80108FC",
+    "name": "eggman_fly",
+    "confidence": "high",
+    "evidence": "Entry: anim 0x12C (PAS_NEO_EGGMOBILE_A), zero speed, clears unk26/unk48, then installs sub_8010960 (or Player_8010F88 in co-op on player 1's console); every Eggman action state returns here."
+  },
+  {
+    "symbol": "Player_80109C0",
+    "name": "super_sonic_tag_release",
+    "confidence": "high",
+    "evidence": "Installed by sub_800F4A4 when the charged trick button is released (>=120 frames); anim 0x123 (PAS_SUPER_SONIC_TAG_ACTION_1), recoil speed X=-0x200 for 20 frames (sub_800F55C) while Eggman is launched."
+  },
+  {
+    "symbol": "Player_8010AA0",
+    "name": "eggman_tag_launch",
+    "confidence": "high",
+    "evidence": "Entered when Sonic releases the tag action (from sub_8010A3C / co-op sub_800F838); anim 304 (PAS_NEO_EGGMOBILE_E), speed X=+Q(8), SE_543, attack flag unk148.b.unk8=1."
+  },
+  {
+    "symbol": "Player_8010F88",
+    "name": "eggman_coop_remote_fly",
+    "confidence": "medium",
+    "evidence": "Installed by Player_80108FC only in MP_STORY_COOP on player 1's console (Eggman is the partner's character); scrolls/clamps without input and, when synced unk26 becomes nonzero, spawns the charge effect and goes to sub_800F920."
+  },
+  {
+    "symbol": "Player_CollideGroundAfterIceLauncher",
+    "name": "ice_launcher_frozen_fall",
+    "confidence": "high",
+    "evidence": "Installed by Player_800DEC4 30 frames after the ice-launcher shot (anim 0x8F FROZEN); runs air physics until IN_AIR clears, then spawns three CreateIceShiver shards, bounces (-Q(3)) and goes to Player_800DB30. ice_launcher.c re-catches a player in this state."
+  },
+  {
+    "symbol": "Player_IceLauncherLaunch",
+    "name": "ice_launcher",
+    "confidence": "high",
+    "evidence": "Set by ice_launcher.c; anim0=0xB spin, moveState |= 0x20000006, speeds zeroed, 30-frame counter, installs Player_800B920."
+  },
+  {
+    "symbol": "Player_UseSpecialSpringWithKey",
+    "name": "special_spring_launch",
+    "confidence": "high",
+    "evidence": "special_spring.c when the player holds the key; MOVESTATE_IGNORE_INPUT, qSpeedAirY=-Q(5), anim0=0x6C JUMP, camera locked to current screen, installs sub_800ACAC."
+  },
+  {
+    "symbol": "Player_nullsub_800EAA8",
+    "name": "bouncy_bar_hang_held",
+    "confidence": "high",
+    "evidence": "Empty body. Installed by Player_800BEE8 (anim 0x7A HANDLE_HANGING, MOVESTATE_20000000), which bouncy_bar.c sets on grab; bouncy_bar.c tests for this callback."
+  },
+  {
+    "symbol": "sub_80099FC",
+    "name": "grind_update",
+    "confidence": "high",
+    "evidence": "Per-frame follow-up of Player_80098D8: rail physics, faces along qSpeedGround, stops SE_GRINDING and clears MOVESTATE_GRINDING on jump, leaving the rail, stopping or tag action."
+  },
+  {
+    "symbol": "sub_800A2B8",
+    "name": "curved_dip_run_update",
+    "confidence": "medium",
+    "evidence": "Follow-up of Player_800A218 (interactable 081/082 exit edge): while |qSpeedGround|>=Q(4) the Y position follows a cosine curve from qUnk70/74 with anim0=0x81 CORKSCREW_RUN_2 frame chosen by angle (or SPIN_NEUTRAL when spinning); below that speed returns to ground."
+  },
+  {
+    "symbol": "sub_800A540",
+    "name": "waggle_coil_update",
+    "confidence": "high",
+    "evidence": "Waits for the anim-over flag (0x4000) then flings the player with qSpeedAirX=+/-Q(3.5), qSpeedAirY=-Q(6), sets MOVESTATE_IN_AIR and goes to Player_800DAF4."
+  },
+  {
+    "symbol": "sub_800A62C",
+    "name": "pole_slide_update",
+    "confidence": "high",
+    "evidence": "Moves down the pole each frame; on jump (sub_801480C) stops SE_290 and hops off sideways at Q(3) in the d-pad direction, to Player_800DB30."
+  },
+  {
+    "symbol": "sub_800ACAC",
+    "name": "special_spring_launch_update",
+    "confidence": "high",
+    "evidence": "Flies until off-screen, then counts 90 frames and calls sub_80533F4(character) (special stage start, per code_1_3.h comment) and parks in Player_800EB4C."
+  },
+  {
+    "symbol": "sub_800BBA0",
+    "name": "breathe_air_bubble",
+    "confidence": "high",
+    "evidence": "Installed by sub_8016D04, called only from air_bubbles.c with SE_158; zeroes all speeds, sets anim0 36 (BREATHE) and runs sub_800EC20 until the animation ends, then Player_8005380."
+  },
+  {
+    "symbol": "sub_800EAEC",
+    "name": "factory_ring_fade_wait",
+    "confidence": "high",
+    "evidence": "Installed by Player_800AE14 (factory_ring.c; same frozen setup, 90-frame timer): counts down, then sub_8056168 (screen fade task) and Player_800EB4C."
+  },
+  {
+    "symbol": "sub_800EB14",
+    "name": "bonus_ufo_abduct_wait",
+    "confidence": "high",
+    "evidence": "Installed by Player_800AEF4 (bonus_ufo.c, anim 11 spin, IGNORE_INPUT, 90 frames): sets charFlags.unk2C_40, then sub_8056120(p->unkA4) loads the bonus level and goes to Player_800EB4C."
+  },
+  {
+    "symbol": "sub_800EBD8",
+    "name": "auto_run_right",
+    "confidence": "low",
+    "evidence": "Only installed by sub_800EB9C (anim 8 RUN, Y forced to 177), which has no caller in src; forces ground speed Q(3) until X > 1643, then anim 1 LOOK_UP and sub_800F228."
+  },
+  {
+    "symbol": "sub_800EC20",
+    "name": "breathe_air_bubble_update",
+    "confidence": "high",
+    "evidence": "Installed by sub_800BBA0 (anim 36 BREATHE, zero speed), set by sub_8016D04 which air_bubbles.c calls with SE_158; ground physics until the anim ends, then Player_8005380."
+  },
+  {
+    "symbol": "sub_800ECE0",
+    "name": "slope_slide_fall_off",
+    "confidence": "medium",
+    "evidence": "Installed by sub_800EC68 (clears state flags, sets IN_AIR, boost off), called from Player_800BD88 (interactable 085 slide, anim 0x8B, SE_282) when the slide ends or the player leaves the ground; body is plain air physics."
+  },
+  {
+    "symbol": "sub_800F228",
+    "name": "auto_run_right_end_frozen",
+    "confidence": "low",
+    "evidence": "Empty body. Only installed at the end of sub_800EBD8 (anim 1 LOOK_UP, speed 0); the entry sub_800EB9C has no caller in src."
+  },
+  {
+    "symbol": "sub_800F2B0",
+    "name": "super_sonic_float",
+    "confidence": "high",
+    "evidence": "Neutral Super Sonic state: Player_800D880, anim PAS_SUPER_SONIC_MOVE_0, zero speed, then Player_801086C (free flight); every other Super Sonic state returns here. Co-op non-host branch uses sub_8010F38."
+  },
+  {
+    "symbol": "sub_800F378",
+    "name": "super_sonic_dash",
+    "confidence": "high",
+    "evidence": "Set by Player_800FED8 from the D-pad direction index: anim from gUnknown_080CE5FC, speed from sQSuperSonicDashAccels (Q(8) in 8 directions), SE_112, boost off, then sub_800F3E8."
+  },
+  {
+    "symbol": "sub_800F3E8",
+    "name": "super_sonic_dash_update",
+    "confidence": "high",
+    "evidence": "Follow-up of sub_800F378: decelerates both axes by 0x64 per frame, swaps to the second dash anim at frame 8 and returns to sub_800F2B0 at frame 20."
+  },
+  {
+    "symbol": "sub_800F4A4",
+    "name": "super_sonic_charge_hold",
+    "confidence": "high",
+    "evidence": "Installed by sub_801098C (anim 0x122 PAS_SUPER_SONIC_TAG_ACTION_0) on trick/R press: counts frames while R is held (cap 480); on release picks power 60/120/240 and goes to Player_80109C0, or back to float if under 120."
+  },
+  {
+    "symbol": "sub_800F55C",
+    "name": "super_sonic_charge_release",
+    "confidence": "high",
+    "evidence": "Installed by Player_80109C0 (anim 0x123 PAS_SUPER_SONIC_TAG_ACTION_1, X speed -0x200, 20-frame timer): recoil drift, then back to sub_800F2B0."
+  },
+  {
+    "symbol": "sub_800F5C8",
+    "name": "super_sonic_hurt_knockback",
+    "confidence": "high",
+    "evidence": "Installed by sub_8010BBC from the hit handler sub_801038C (anim 0x111, X speed -0x400, SE_578, 120 invulnerable frames): spins unk26, ends when framesInvulnerable <= 60."
+  },
+  {
+    "symbol": "sub_800F634",
+    "name": "super_sonic_paralysed_update",
+    "confidence": "high",
+    "evidence": "Installed by sub_8010C04 from sub_801038C (anim 0x124 PAS_SUPER_SONIC_PARALYSED, timer 240, SE_578): timer drops 1 per frame or 5 when D-pad/jump/attack is pressed, then back to float."
+  },
+  {
+    "symbol": "sub_800F6C8",
+    "name": "super_sonic_dash_rebound",
+    "confidence": "high",
+    "evidence": "Set via sub_8010C88, called from boss_extra.c on a hitbox collision during a dash: reverses the dash velocity (negated sQSuperSonicDashAccels), clears dash flag, then sub_800F734."
+  },
+  {
+    "symbol": "sub_800F734",
+    "name": "super_sonic_dash_rebound_update",
+    "confidence": "high",
+    "evidence": "Follow-up of sub_800F6C8: decelerates both axes by 0x64 per frame and returns to sub_800F2B0 when both reach zero."
+  },
+  {
+    "symbol": "sub_800F838",
+    "name": "eggman_coop_charge_hold",
+    "confidence": "medium",
+    "evidence": "Installed by sub_8010DC4 for the non-Sonic extra-boss partner (Eggman, anims PAS_NEO_EGGMOBILE_*) in MP story co-op: counts frames while jump/attack(/trick) is held, on release picks level 2-4 -> Player_8010AA0, or Player_80108FC if under 120."
+  },
+  {
+    "symbol": "sub_800F920",
+    "name": "eggman_coop_remote_charge",
+    "confidence": "medium",
+    "evidence": "Installed only by Player_8010F88 (co-op P1 view of partner-controlled Eggman) when unk26!=0; switch on synced unk26: 1 keeps counting the tag-action charge timer, 2-4 set release power 60/120/240, play SE_543 and go to sub_8010FE0, 0 returns to Player_8010F88."
+  },
+  {
+    "symbol": "sub_800F9C0",
+    "name": "eggman_paralysed",
+    "confidence": "high",
+    "evidence": "Installed by sub_801038C (extra-boss hit, arg!=1) for the non-Sonic player; sets anim 0x133 (PAS_NEO_EGGMOBILE_H), zero speed, 240-frame timer, SE_578 and status bit 8, mirroring Super Sonic's PAS_SUPER_SONIC_PARALYSED state."
+  },
+  {
+    "symbol": "sub_80105F0",
+    "name": "extra_boss_death",
+    "confidence": "high",
+    "evidence": "Set on both players by boss_extra.c and game_over.c (zone 8); sets MOVESTATE_DEAD, rings=0; Sonic gets anim 0x67, upward speed, SE_HIT_WITH_NO_RINGS + VOICE__SONIC__WHOA, then sub_80106E0; Eggman goes to sub_80107B4."
+  },
+  {
+    "symbol": "sub_80106E0",
+    "name": "super_sonic_death_update",
+    "confidence": "high",
+    "evidence": "Follow-up of sub_80105F0 for SONIC: moves the dead body with the scrolling camera, and when framesInvulnerable runs out decrements lives / ModEvent_LifeLoss or goes to game over (Player_800DF9C)."
+  },
+  {
+    "symbol": "sub_80107B4",
+    "name": "eggman_death_update",
+    "confidence": "high",
+    "evidence": "Follow-up of sub_80105F0 for the non-Sonic (Neo Eggmobile) player: only drifts X backwards relative to the auto-scrolling camera and draws via sub_8010430; no input."
+  },
+  {
+    "symbol": "sub_8010960",
+    "name": "eggman_fly_update",
+    "confidence": "high",
+    "evidence": "Follow-up of Player_80108FC: sub_800FC30 d-pad free flight (Eggmobile anims 0x12C-0x12E), screen clamp, and Player_800FE44 which joins Sonic's tag-action charge."
+  },
+  {
+    "symbol": "sub_801098C",
+    "name": "super_sonic_tag_charge",
+    "confidence": "high",
+    "evidence": "Installed by Player_800FE44 when Sonic presses the trick button; sets anim 0x122 (PAS_SUPER_SONIC_TAG_ACTION_0), zeroes the charge counters and installs sub_800F4A4 which counts while trick is held."
+  },
+  {
+    "symbol": "sub_80109FC",
+    "name": "eggman_tag_charge_held",
+    "confidence": "high",
+    "evidence": "Installed by Player_800FE44 on Eggman when Sonic's anim0 is 0x122 (tag charge); sets status bit 4 and spawns the ANIM_SUPER_TAG_ACTION_CHARGING effect (sub_800FF68)."
+  },
+  {
+    "symbol": "sub_8010A3C",
+    "name": "eggman_tag_charge_held_update",
+    "confidence": "high",
+    "evidence": "Follow-up of sub_80109FC: pins Eggman at Sonic's position +48px while Sonic's anim is 0x122; on 0x123 goes to Player_8010AA0 (launch), otherwise clears bit 4 and returns to Player_80108FC."
+  },
+  {
+    "symbol": "sub_8010AE4",
+    "name": "eggman_tag_launch_update",
+    "confidence": "high",
+    "evidence": "Follow-up of Player_8010AA0: decelerates X by Q(0.25) per frame until 0, then clears the attack flag and bit 4 and returns to Player_80108FC."
+  },
+  {
+    "symbol": "sub_8010B3C",
+    "name": "eggman_attack_rebound",
+    "confidence": "high",
+    "evidence": "Installed by sub_8010C58 (called from boss_extra.c collision code) for the non-Sonic player; clears the launch attack flag and bit 4 and sets speed X=-0x800 (bounce back off the boss)."
+  },
+  {
+    "symbol": "sub_8010B7C",
+    "name": "eggman_attack_rebound_update",
+    "confidence": "high",
+    "evidence": "Follow-up of sub_8010B3C: X speed recovers by Q(0.5) per frame until 0, then returns to Player_80108FC."
+  },
+  {
+    "symbol": "sub_8010BBC",
+    "name": "super_sonic_hurt",
+    "confidence": "high",
+    "evidence": "Installed by sub_801038C(arg 1) for SONIC with framesInvulnerable=120; anim 0x111 (PAS_SUPER_SONIC_MOVE_3), knockback X=-0x400, SE_578, status bit 2; follow-up sub_800F5C8 ends when invulnerability <= 60."
+  },
+  {
+    "symbol": "sub_8010C04",
+    "name": "super_sonic_paralysed",
+    "confidence": "high",
+    "evidence": "Installed by sub_801038C(arg != 1) for SONIC; anim 0x124 (PAS_SUPER_SONIC_PARALYSED), zero speed, 240-frame timer, SE_578, status bit 8; follow-up sub_800F634 shortens the timer on button mashing."
+  },
+  {
+    "symbol": "sub_8010C98",
+    "name": "super_sonic_boss_hit_recoil",
+    "confidence": "high",
+    "evidence": "Installed by sub_8010C58 (boss_extra.c collision) for SONIC; clears the dash status bit 1 and sets speed X=-0x800 (bounce back after hitting the boss)."
+  },
+  {
+    "symbol": "sub_8010CD0",
+    "name": "super_sonic_boss_hit_recoil_update",
+    "confidence": "high",
+    "evidence": "Follow-up of sub_8010C98: X speed recovers by Q(0.5) per frame until 0, then returns to sub_800F2B0 (Super Sonic fly); also re-engages boost mode."
+  },
+  {
+    "symbol": "sub_8010D28",
+    "name": "eggman_hurt",
+    "confidence": "high",
+    "evidence": "Installed by sub_801038C(arg 1) for the non-Sonic player with framesInvulnerable=120; anim 0x131 (PAS_NEO_EGGMOBILE_F), knockback X=-0x400, SE_578, status bit 2."
+  },
+  {
+    "symbol": "sub_8010D70",
+    "name": "eggman_hurt_update",
+    "confidence": "high",
+    "evidence": "Follow-up of sub_8010D28: spins unk26 by -0x10 per frame, and when framesInvulnerable <= 60 clears bit 2 and returns to Player_80108FC."
+  },
+  {
+    "symbol": "sub_8010DC4",
+    "name": "eggman_coop_charge",
+    "confidence": "high",
+    "evidence": "Installed by Player_800FE44 in GAME_MODE_MP_STORY_COOP when the Eggman player presses jump/attack/trick; sets unk26=1, zeroes the shared charge counters, spawns the charging effect and installs sub_800F838 (charge until release)."
+  },
+  {
+    "symbol": "sub_8010F38",
+    "name": "super_sonic_coop_remote_fly",
+    "confidence": "medium",
+    "evidence": "Installed by sub_800F2B0 only in MP_STORY_COOP when playerIndex!=0 (Super Sonic is the other console's character); just scrolls/clamps, engages boost and sets anim PAS_SUPER_SONIC_MOVE_3 or PAS_RESET from state1, no input read."
+  },
+  {
+    "symbol": "sub_8010FE0",
+    "name": "eggman_coop_remote_launch",
+    "confidence": "medium",
+    "evidence": "Installed by sub_800F920 after the remote Eggman releases the charge (SE_543, attack flag set); waits with no input until synced unk26 returns to 0, clears the attack flag and goes back to Player_8010F88."
+  }
 ]

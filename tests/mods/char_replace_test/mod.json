@@ -3,7 +3,6 @@
   "name": "Char Replace Test",
   "version": "1.0.0",
   "author": "sa3mac tests",
-  "description": "Verifies sa3.characters.replace('sonic', ...) modifies Sonic through the unified Lua character registry.",
-  "api_version": 2,
-  "entry": "main.lua"
+  "description": "Verifies that sa3.characters.overwrite('sonic', ...) changes only the fields it names (check CHARS).",
+  "api_version": 2
 }

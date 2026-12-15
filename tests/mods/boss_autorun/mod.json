@@ -1,0 +1,8 @@
+{
+  "id": "tests.boss_autorun",
+  "name": "Autorunner Boss Test Fixture (Step 4B-3e)",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Self-contained 20-wrap Advance 2-style autorunner test boss proving looping track, forced run, ring feed, pinch phase, and defeat while running.",
+  "api_version": 2
+}

@@ -13,13 +13,18 @@
 #include "platform/shared/mod_characters.h"
 #include "platform/shared/mod_loader.h"
 #include "platform/shared/mod_sprites.h"
+#include "platform/shared/color_store.h"
+#include "platform/shared/picture_store.h"
+#include "platform/shared/sprite_store.h"
+#include "platform/shared/box_view.h"
 
 extern const AnimationCommandFunc animCmdTable[];
 
 #define ReadInstruction(script, cursor) ((void *)(script) + (cursor * sizeof(s32)))
 
-static AnimCmdResult animCmd_GetTiles(void *cursor, Sprite *s);
-static AnimCmdResult animCmd_GetPalette(void *cursor, Sprite *s);
+static AnimCmdResult animCmd_Unused(void *cursor, Sprite *s);
+static AnimCmdResult animCmd_Colors(void *cursor, Sprite *s);
+static AnimCmdResult animCmd_Look(void *cursor, Sprite *s);
 static AnimCmdResult animCmd_JumpBack(void *cursor, Sprite *s);
 static AnimCmdResult animCmd_End(void *cursor, Sprite *s);
 static AnimCmdResult animCmd_PlaySoundEffect(void *cursor, Sprite *s);
@@ -45,8 +50,9 @@ static const u8 unkFractions[8] = {
 // TODO: Make static
 const AnimationCommandFunc animCmdTable[] = {
     // SA3: 0x082B52BC
-    animCmd_GetTiles,        animCmd_GetPalette, animCmd_JumpBack,        animCmd_End, animCmd_PlaySoundEffect,   animCmd_AddHitbox,
-    animCmd_TranslateSprite, animCmd_8,          animCmd_SetIdAndVariant, animCmd_10,  animCmd_SetSpritePriority, animCmd_SetOamOrder,
+    animCmd_Unused,          animCmd_Colors, animCmd_JumpBack,        animCmd_End, animCmd_PlaySoundEffect,   animCmd_AddHitbox,
+    animCmd_TranslateSprite, animCmd_8,      animCmd_SetIdAndVariant, animCmd_10,  animCmd_SetSpritePriority, animCmd_SetOamOrder,
+    animCmd_Look,
 };
 
 const u8 gOamShapesSizes[12][2] = {
@@ -166,8 +172,28 @@ u32 Base10DigitsToHexNibbles(u16 num)
     return result;
 }
 
+/* A variant starting (or going round to its start) on a sprite drawn in one of a screen's colour
+ * rows: its colours go into the rows the game's palette steps wrote, unless the sprite keeps the
+ * row's colours (flag 18). */
+static void WriteVariantRows(Sprite *s)
+{
+    u8 rows[16];
+    u16 lists[16];
+    int n;
+    if (s->colors == COLORS_NONE || (s->frameFlags & SPRITE_FLAG_MASK_18)) {
+        return;
+    }
+    n = SpriteStore_RowWrites(GET_SPRITE_ANIM(s), s->variant, rows, lists, 16);
+    for (int i = 0; i < n; i++) {
+        Colors_WriteIntoRow(Colors_RowPast(s->colors, rows[i]), lists[i]);
+    }
+}
+
 AnimCmdResult UpdateSpriteAnimation(Sprite *s)
 {
+    /* flag 19: the sprite keeps the picture it shows (the game's "don't load new tiles"; the water
+     * surface shows its first picture all along). A sprite starting an animation still gets its first. */
+    bool32 keepPicture = (s->frameFlags & SPRITE_FLAG_MASK_19) && s->frameNum != (u32)-1 && !SpriteShouldUpdate(s);
     SPRITE_INIT_ANIM_IF_CHANGED(s);
 
     if (s->frameFlags & SPRITE_FLAG_MASK_ANIM_OVER)
@@ -185,10 +211,12 @@ AnimCmdResult UpdateSpriteAnimation(Sprite *s)
         // Handle all the "regular" Animation commands with an ID < 0
         variants = gRefSpriteTables->animations[GET_SPRITE_ANIM(s)];
         script = variants[s->variant];
+        bool32 fromStart = (s->animCursor == 0);
         cmd = ReadInstruction(script, s->animCursor);
         while (cmd->id < 0) {
             // TODO: make this const void*
             ret = animCmdTable[~cmd->id]((void *)cmd, s);
+            fromStart |= (s->animCursor == 0);
             if (ret != ACMD_RESULT__RUNNING) {
                 const ACmd *newScript;
                 if (ret != ACMD_RESULT__ANIM_CHANGED) {
@@ -211,9 +239,12 @@ AnimCmdResult UpdateSpriteAnimation(Sprite *s)
         // Display the image 'index' for 'delay' frames
         s->qAnimDelay += Q_8_8(((ACmd_ShowFrame *)cmd)->delay);
         s->qAnimDelay -= s->animSpeed * 0x10;
-        {
+        if (!keepPicture) {
             s->frameNum = cmd->show.index;
-            s->frameFlags |= SPRITE_FLAG_MASK_26;
+        }
+        s->frameFlags |= SPRITE_FLAG_MASK_26;
+        if (fromStart) {
+            WriteVariantRows(s);
         }
 
         s->animCursor += 2;
@@ -293,62 +324,33 @@ AnimCmdResult sub_80BF540(Sprite *s, u16 param1)
     return ACMD_RESULT__RUNNING;
 }
 
-// (-1)
-static AnimCmdResult animCmd_GetTiles(void *cursor, Sprite *s)
+// (-1): the game's "load tiles" step; animations no longer have it (a picture is drawn whole)
+static AnimCmdResult animCmd_Unused(void *cursor, Sprite *s)
 {
-    ACmd_GetTiles *cmd = (ACmd_GetTiles *)cursor;
-    void *src;
-    u16 copySize;
-    s->animCursor += AnimCommandSizeInWords(ACmd_GetTiles);
-
-    if ((s->frameFlags & SPRITE_FLAG_MASK_19) == 0) {
-        s32 tileIndex = cmd->tileIndex;
-
-        if (tileIndex < 0) {
-            // Compilers *should* optimize the multiplication with a '<< 6', clearing the
-            // high-bit. But if they don't, it could underflow.
-            tileIndex &= ~0x80000000;
-            src = (void *)ModSprite_Tiles8bpp(tileIndex);
-            copySize = cmd->numTilesToCopy * TILE_SIZE_8BPP;
-            src = (void *)ModAsset_ResolveSpriteTiles(tileIndex, TRUE, copySize, src);
-        } else {
-            src = (void *)ModSprite_Tiles4bpp(tileIndex);
-            copySize = cmd->numTilesToCopy * TILE_SIZE_4BPP;
-            src = (void *)ModAsset_ResolveSpriteTiles(tileIndex, FALSE, copySize, src);
-        }
-
-        ADD_TO_GRAPHICS_QUEUE(src, s->tiles, copySize);
-    }
-
-    return 1;
-}
-
-// Reordered in SA3
-// (-2)
-static AnimCmdResult animCmd_GetPalette(void *cursor, Sprite *s)
-{
-    ACmd_GetPalette *cmd = (ACmd_GetPalette *)cursor;
-    s->animCursor += AnimCommandSizeInWords(*cmd);
-
-    if (!(s->frameFlags & SPRITE_FLAG_MASK_18)) {
-        s32 paletteIndex = cmd->palId;
-        const u16 *palSrc = ModSprite_Palette(paletteIndex);
-        palSrc = ModAsset_ResolveSpritePalette(paletteIndex, palSrc);
-
-        if (gFlags & FLAGS_20000) {
-            CopyObjPaletteMasked(palSrc, s->palId * PALETTE_LEN_4BPP + cmd->insertOffset, cmd->numColors);
-        } else {
-            DmaCopy16(3, palSrc, &gObjPalette[s->palId * PALETTE_LEN_4BPP + cmd->insertOffset], cmd->numColors * 2);
-
-            gFlags |= FLAGS_UPDATE_SPRITE_PALETTES;
-        }
-    }
-
+    s->animCursor += 1;
     return ACMD_RESULT__RUNNING;
 }
 
-// (-6)
-// TODO: Remove volatile pointer
+// (-2): the colour list the following pictures are drawn with (COLORS_NONE: their own colours)
+static AnimCmdResult animCmd_Colors(void *cursor, Sprite *s)
+{
+    ACmd_Colors *cmd = (ACmd_Colors *)cursor;
+    s->animCursor += AnimCommandSizeInWords(*cmd);
+    s->animColors = (u16)cmd->list;
+    return ACMD_RESULT__RUNNING;
+}
+
+// (-13): a look for the following pictures
+static AnimCmdResult animCmd_Look(void *cursor, Sprite *s)
+{
+    ACmd_Look *cmd = (ACmd_Look *)cursor;
+    s->animCursor += AnimCommandSizeInWords(*cmd);
+    s->look = (u16)cmd->look;
+    return ACMD_RESULT__RUNNING;
+}
+
+// (-6): sets box `index` (0 the hurtbox, 1 the attack box, 2..15 the numbered ones; 16-bit edges);
+// a box with no width and no height is "none"
 static AnimCmdResult animCmd_AddHitbox(void *cursor, Sprite *s)
 {
     ACmd_Hitbox *cmd = (ACmd_Hitbox *)cursor;
@@ -356,16 +358,21 @@ static AnimCmdResult animCmd_AddHitbox(void *cursor, Sprite *s)
     s->animCursor += AnimCommandSizeInWords(ACmd_Hitbox);
 
     DmaCopy32(3, &cmd->hitbox, &s->hitboxes[hitboxId].index, sizeof(Hitbox));
-    if (((u8)cmd->hitbox.b.left == (u8)cmd->hitbox.b.right) && (*(volatile u8 *)&cmd->hitbox.b.top == (u8)cmd->hitbox.b.bottom))
-    {
+    SpriteStore_BoxWritten(s, hitboxId);
+    if ((cmd->hitbox.b.left == cmd->hitbox.b.right) && (cmd->hitbox.b.top == cmd->hitbox.b.bottom)) {
         s->hitboxes[hitboxId].index = -1;
     } else {
+        Rect16 *b = &s->hitboxes[hitboxId].b;
         if (s->frameFlags & SPRITE_FLAG_MASK_Y_FLIP) {
-            SWAP_AND_NEGATE(s->hitboxes[hitboxId].b.top, s->hitboxes[hitboxId].b.bottom);
+            s16 top = b->top;
+            b->top = (s16)-b->bottom;
+            b->bottom = (s16)-top;
         }
 
         if (s->frameFlags & SPRITE_FLAG_MASK_X_FLIP) {
-            SWAP_AND_NEGATE(s->hitboxes[hitboxId].b.left, s->hitboxes[hitboxId].b.right);
+            s16 left = b->left;
+            b->left = (s16)-b->right;
+            b->right = (s16)-left;
         }
     }
 
@@ -393,7 +400,7 @@ void OAMWriteAffineTransformationMatrix(u16 angle, s16 qScaleX, s16 qScaleY, u16
 void TransformSprite(Sprite *s, SpriteTransform *transform)
 {
     u16 *affine;
-    const SpriteOffset *dimensions;
+    const SpriteFrame *dimensions;
     s16 offsetX, offsetY;
     u32 width, height;
     s32 qOffsetX, qOffsetY;
@@ -422,10 +429,9 @@ void TransformSprite(Sprite *s, SpriteTransform *transform)
         return;
     }
 
-    if ((s->frameNum >> 28) == 0) {
-        dimensions = &gRefSpriteTables->dimensions[s->anim][s->frameNum];
-    } else {
-        dimensions = (const SpriteOffset *)(((u8 *)gRefSpriteTables->dimensions[s->anim]) + s->frameNum * 16);
+    dimensions = SpriteGetFrame(s);
+    if (dimensions == NULL) {
+        return;
     }
 
     affineIndex = s->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE;
@@ -463,20 +469,20 @@ void TransformSprite(Sprite *s, SpriteTransform *transform)
     posY = transform->y;
 
     if (transform->qScaleX > 0) {
-        offsetX = dimensions->offsetX;
+        offsetX = dimensions->originX;
         width = dimensions->width;
     } else {
         s32 w = dimensions->width;
-        offsetX = w - dimensions->offsetX;
+        offsetX = w - dimensions->originX;
         width = w;
     }
 
     if (transform->qScaleY > 0) {
-        offsetY = dimensions->offsetY;
+        offsetY = dimensions->originY;
         height = dimensions->height;
     } else {
         s32 h = dimensions->height;
-        offsetY = h - dimensions->offsetY;
+        offsetY = h - dimensions->originY;
         height = h;
     }
 
@@ -498,7 +504,7 @@ void TransformSprite(Sprite *s, SpriteTransform *transform)
 // screen, then scaled).
 void UnusedTransform(Sprite *s, SpriteTransform *transform)
 {
-    const SpriteOffset *dimensions;
+    const SpriteFrame *dimensions;
     u16 *affine;
     s32 qOffsetX, qOffsetY;
     u32 width, height;
@@ -524,10 +530,9 @@ void UnusedTransform(Sprite *s, SpriteTransform *transform)
         return;
     }
 
-    if ((s->frameNum >> 28) == 0) {
-        dimensions = &gRefSpriteTables->dimensions[s->anim][s->frameNum];
-    } else {
-        dimensions = (const SpriteOffset *)(((u8 *)gRefSpriteTables->dimensions[s->anim]) + s->frameNum * 16);
+    dimensions = SpriteGetFrame(s);
+    if (dimensions == NULL) {
+        return;
     }
 
     affineIndex = s->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE;
@@ -566,20 +571,20 @@ void UnusedTransform(Sprite *s, SpriteTransform *transform)
     posY = I(rotScaleRefPointMat10 * transform->x + rotScaleRefPointMat11 * transform->y + Q(gSpriteTransformY));
 
     if (transform->qScaleX > 0) {
-        offsetX = dimensions->offsetX;
+        offsetX = dimensions->originX;
         width = dimensions->width;
     } else {
         s32 w = dimensions->width;
-        offsetX = w - dimensions->offsetX;
+        offsetX = w - dimensions->originX;
         width = w;
     }
 
     if (transform->qScaleY > 0) {
-        offsetY = dimensions->offsetY;
+        offsetY = dimensions->originY;
         height = dimensions->height;
     } else {
         s32 h = dimensions->height;
-        offsetY = h - dimensions->offsetY;
+        offsetY = h - dimensions->originY;
         height = h;
     }
 
@@ -598,7 +603,7 @@ void UnusedTransform(Sprite *s, SpriteTransform *transform)
 // A variant of UnusedTransform that applies extra scaling when transforming the reference point
 void sa2__sub_8004E14(Sprite *s, SpriteTransform *transform)
 {
-    const SpriteOffset *dimensions;
+    const SpriteFrame *dimensions;
     u16 *affine;
     s32 qOffsetX, qOffsetY;
     u32 width, height;
@@ -624,10 +629,9 @@ void sa2__sub_8004E14(Sprite *s, SpriteTransform *transform)
         return;
     }
 
-    if ((s->frameNum >> 28) == 0) {
-        dimensions = &gRefSpriteTables->dimensions[s->anim][s->frameNum];
-    } else {
-        dimensions = (const SpriteOffset *)(((u8 *)gRefSpriteTables->dimensions[s->anim]) + s->frameNum * 16);
+    dimensions = SpriteGetFrame(s);
+    if (dimensions == NULL) {
+        return;
     }
 
     affineIndex = s->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE;
@@ -670,20 +674,20 @@ void sa2__sub_8004E14(Sprite *s, SpriteTransform *transform)
     posY = I(rotScaleRefPointMat10 * transform->x + rotScaleRefPointMat11 * transform->y + Q(gSpriteTransformY));
 
     if (transform->qScaleX > 0) {
-        offsetX = dimensions->offsetX;
+        offsetX = dimensions->originX;
         width = dimensions->width;
     } else {
         s32 w = dimensions->width;
-        offsetX = w - dimensions->offsetX;
+        offsetX = w - dimensions->originX;
         width = w;
     }
 
     if (transform->qScaleY > 0) {
-        offsetY = dimensions->offsetY;
+        offsetY = dimensions->originY;
         height = dimensions->height;
     } else {
         s32 h = dimensions->height;
-        offsetY = h - dimensions->offsetY;
+        offsetY = h - dimensions->originY;
         height = h;
     }
 
@@ -697,514 +701,166 @@ void sa2__sub_8004E14(Sprite *s, SpriteTransform *transform)
     s->y = posY;
 }
 
-void DisplaySprite(Sprite *s)
+const SpriteFrame *SpriteGetFrame(const Sprite *s)
 {
-    OamData *oam;
-    s32 x;
-    s32 y;
-    s32 sprWidth, sprHeight;
-    char new_var;
-    u8 i;
-    u32 sprX, sprY;
-    u16 *oamData;
-    u16 sp14;
-    s32 sp18;
-    u32 sp1C;
-    s32 yFlip;
-    s32 xFlip;
-    u32 sp28;
-    const SpriteOffset2 *dimensions;
-    u8 shapeAndSize;
-    const s32 *temp_r0_4;
-    u16 tileSize;
-    int new_var2;
-    u16 totalSize;
-    u8 var_r7_2;
-    void *temp_r4_3;
-    u8 *var_r2_2;
-    u8 *var_r2_3;
-    u8 *var_r6;
-    u32 oldAttr0;
-
-    sp14 = 0;
-    sp18 = 0;
-    sp1C = 0;
-    yFlip = 0;
-    xFlip = 0;
-    if (s->frameNum == -1) {
-        return;
+    u32 anim = s->anim;
+    if (s->frameNum == (u32)-1 || anim >= SpriteStore_Count() || gRefSpriteTables->frames[anim] == NULL
+        || s->frameNum >= gRefSpriteTables->frameCounts[anim]) {
+        return NULL;
     }
-
-    // NOTE: Also in rings_manager.c!!!
-    if ((s->frameNum >> 28) == 0) {
-        // Default behavior from SA1 / SA2
-        dimensions = (const SpriteOffset2 *)&((const SpriteOffset *)gRefSpriteTables->dimensions[s->anim])[s->frameNum];
-    } else {
-        // NOTE(Jace): Using the regular / SA1|SA2 code is the only way to make this not crash. Idk what is going on...
-        dimensions = (const SpriteOffset2 *)&((const SpriteOffset *)gRefSpriteTables->dimensions[s->anim])[s->frameNum];
-    }
-
-    s->numSubFrames = (u8)dimensions->base.numSubframes;
-    x = s->x;
-    y = s->y;
-    if (s->frameFlags & SPRITE_FLAG_MASK_17) {
-        x -= gSpriteOffset.x;
-        y -= gSpriteOffset.y;
-    }
-    sprWidth = dimensions->base.width;
-    sprHeight = dimensions->base.height;
-    if (s->frameFlags & SPRITE_FLAG_MASK_MOSAIC) {
-        sp14 |= 0x1000;
-    }
-    if (s->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE_ENABLE) {
-        sp14 |= 0x100;
-        sp18 |= (s->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE) << 9;
-        if (s->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE_DOUBLE_SIZE) {
-            u16 w16 = sprWidth;
-            u16 h16;
-            x -= w16 / 2;
-            h16 = sprHeight;
-            y -= h16 / 2;
-            sprWidth *= 2;
-            sprHeight *= 2;
-            sp14 |= 0x200;
-        }
-    } else {
-        if (s->frameFlags & SPRITE_FLAG_MASK_Y_FLIP) {
-            s32 offsetY = dimensions->base.offsetY;
-            y -= sprHeight - offsetY;
-        } else {
-            s32 offsetY = dimensions->base.offsetY;
-            y -= offsetY;
-        }
-        if (s->frameFlags & SPRITE_FLAG_MASK_X_FLIP) {
-            s32 offsetX = dimensions->base.offsetX;
-            x -= sprWidth - offsetX;
-        } else {
-            s32 offsetX = dimensions->base.offsetX;
-            x -= offsetX;
-        }
-
-        if (((s->frameFlags >> SPRITE_FLAG_SHIFT_Y_FLIP) & 1) != (dimensions->base.oamIndex >> 15)) {
-            yFlip = 1;
-        }
-        {
-            u32 checkA = (s->frameFlags >> SPRITE_FLAG_SHIFT_X_FLIP);
-            u32 check = (dimensions->base.oamIndex >> 14);
-            check = checkA ^ check;
-            if (check & 1) {
-                xFlip = 1;
-            }
-        }
-    }
-
-    if ((sprWidth == 0) || (((x + sprWidth) >= 0) && (x <= DISPLAY_WIDTH) && ((sprHeight + y) >= 0) && (y <= DISPLAY_HEIGHT))) {
-        u32 palId = (sp1C + (s->palId << 12)) << 0x10;
-        sp14 |= (SPRITE_FLAG_MASK_OBJ_MODE & s->frameFlags) << 3;
-        sp1C = (((SPRITE_FLAG_MASK_PRIORITY & s->frameFlags) << 0xE) | palId) >> 0x10;
-        oamData = (u16 *)gRefSpriteTables->oamData[s->anim];
-        s->oamBaseIndex = gOamFreeIndex;
-        for (i = 0; i < dimensions->base.numSubframes; i++) {
-            oam = OamMalloc(GET_SPRITE_OAM_ORDER(s));
-            if (iwram_end == oam) {
-                return;
-            }
-
-            DmaCopy16(3, (oamData + (((dimensions->base.oamIndex & 0x3FFF) + i) * 3)), oam, sizeof(OamDataShort));
-
-            sprX = oam->split.x;
-            sprY = oam->split.y;
-            {
-                s32 signedX = (sprX > 0xFF) ? ((s32)sprX - 0x200) : (s32)sprX;
-                s32 signedY = (sprY > 0x7F) ? ((s32)sprY - 0x100) : (s32)sprY;
-
-                oam->all.attr0 &= 0xFE00;
-                oam->all.attr1 &= 0xFE00;
-
-                if ((yFlip | xFlip) != 0) {
-                    shapeAndSize = (oam->split.shape << 2);
-                    shapeAndSize |= oam->split.size;
-
-                    if (yFlip != 0) {
-                        oam->split.matrixNum ^= 0x10; // v-flip
-                        signedY = (sprHeight - gOamShapesSizes[shapeAndSize][1]) - signedY;
-                    }
-                    if (xFlip != 0) {
-                        oam->split.matrixNum ^= 0x08; // h-flip
-                        signedX = (sprWidth - gOamShapesSizes[shapeAndSize][0]) - signedX;
-                    }
-                }
-                oam->split.x = (u32)(x + signedX);
-                oam->split.y = (u32)(y + signedY);
-                OamSetExtXY(oam, x + signedX, y + signedY);
-            }
-            oam->all.attr0 |= sp14;
-            oam->all.attr1 |= sp18;
-            oam->all.attr2 |= sp1C;
-            if (oam->split.bpp) {
-                // 8bpp
-                oam->all.attr2 += (oam->all.attr2 & 0x3FF);
-            }
-
-            OamAddTileOffset(oam, s->tiles);
-        }
-
-        if ((s->frameNum >> 28) == 1) {
-            if (SPRITE_FLAG_MASK_26 & s->frameFlags) {
-                u32 unkC;
-                s->frameFlags = s->frameFlags & ~SPRITE_FLAG_MASK_26;
-                unkC = dimensions->unkC & 0xFFFFFF;
-                sp28 = dimensions->unkC >> 24;
-                temp_r0_4 = (const s32 *)&gRefSpriteTables->unk18[unkC];
-                if (*temp_r0_4 >= 0) {
-                    tileSize = TILE_SIZE_4BPP;
-                    var_r2_2 = (u8 *)gRefSpriteTables->tiles_4bpp;
-                } else {
-                    tileSize = TILE_SIZE_8BPP;
-                    var_r2_2 = (u8 *)gRefSpriteTables->tiles_8bpp;
-                }
-                totalSize = tileSize;
-                var_r2_3 = &var_r2_2[(u32)(*temp_r0_4++ & 0x7FFFFFFF) * tileSize];
-                var_r6 = s->tiles;
-                for (var_r7_2 = 1; var_r7_2 < sp28; var_r7_2++) {
-                    temp_r4_3 = &var_r2_2[(u32)(*temp_r0_4++ & 0x7FFFFFFF) * tileSize];
-                    if (&var_r2_3[totalSize] == temp_r4_3) {
-                        totalSize += tileSize;
-                    } else {
-                        ADD_TO_GRAPHICS_QUEUE(var_r2_3, var_r6, totalSize);
-                        var_r6 += totalSize;
-                        totalSize = tileSize;
-                        var_r2_3 = temp_r4_3;
-                    }
-                }
-                ADD_TO_GRAPHICS_QUEUE(var_r2_3, var_r6, totalSize);
-            }
-        }
-    }
+    /* a player's borrowed pose (or a mod's pose with no origin) stands on its collision box (Step 3C2) */
+    return SpriteStore_SpriteFrame(s, &gRefSpriteTables->frames[anim][s->frameNum]);
 }
 
-void sub_80C07E0(Sprite *s)
+/* The colour list a sprite is drawn with: game code's or Lua's choice, else its animation's. */
+
+/*
+ * Where a sprite's picture goes on screen. Fills x, y (top left of the drawn box), the box's size
+ * and the OAM attribute bits. FALSE when the sprite shows nothing or lies off screen.
+ */
+typedef struct {
+    const SpriteFrame *frame;
+    s32 x, y, w, h;
+    u16 attr0, attr1, attr2;
+} SpritePlace;
+
+static bool32 PlaceSprite(Sprite *s, SpritePlace *pl, bool32 mosaic)
 {
-    OamDataShort oamLocal;
-    OamData *oamPtr;
-    s32 x;
-    s32 y;
-    s32 sprWidth, sprHeight;
-    u8 i;
-    u16 *oamData;
-    u16 sp14;
-    s32 sp18;
-    u32 sp1C;
-    s32 yFlip;
-    s32 xFlip;
-    u32 sp28;
-    const SpriteOffset2 *dimensions;
-    u8 shapeAndSize;
-    char new_var;
-    const s32 *temp_r0_4;
-    u16 tileSize;
-    u16 totalSize;
-    u8 var_r7_2;
-    void *temp_r4_3;
-    u8 *var_r2_2;
-    u8 *var_r2_3;
-    u8 *var_r6;
-
-    sp14 = 0;
-    sp18 = 0;
-    sp1C = 0;
-    yFlip = 0;
-    xFlip = 0;
+    const SpriteFrame *f;
     if (s->frameNum == -1) {
-        return;
+        return FALSE;
     }
-
-    if ((s->frameNum >> 28) == 0) {
-        dimensions = (const SpriteOffset2 *)&((const SpriteOffset *)gRefSpriteTables->dimensions[s->anim])[s->frameNum];
-    } else {
-        dimensions = &((const SpriteOffset2 *)gRefSpriteTables->dimensions[s->anim])[s->frameNum];
+    f = SpriteGetFrame(s);
+    if (f == NULL) {
+        return FALSE;
     }
-
-    s->numSubFrames = (u8)dimensions->base.numSubframes;
-    x = s->x;
-    y = s->y;
+    s->numSubFrames = 1;
+    pl->frame = f;
+    pl->x = s->x;
+    pl->y = s->y;
+    pl->attr0 = pl->attr1 = pl->attr2 = 0;
     if (s->frameFlags & SPRITE_FLAG_MASK_17) {
-        x -= gSpriteOffset.x;
-        y -= gSpriteOffset.y;
+        pl->x -= gSpriteOffset.x;
+        pl->y -= gSpriteOffset.y;
     }
-    sprWidth = dimensions->base.width;
-    sprHeight = dimensions->base.height;
+    pl->w = f->width;
+    pl->h = f->height;
+    if (mosaic && (s->frameFlags & SPRITE_FLAG_MASK_MOSAIC)) {
+        pl->attr0 |= 0x1000;
+    }
     if (s->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE_ENABLE) {
-        sp14 |= 0x100;
-        sp18 |= (s->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE) << 9;
+        pl->attr0 |= 0x100;
+        pl->attr1 |= (s->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE) << 9;
         if (s->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE_DOUBLE_SIZE) {
-            x -= (u32)sprWidth / 2;
-            y -= (u32)sprHeight / 2;
-            sprWidth *= 2;
-            sprHeight *= 2;
-            sp14 |= 0x200;
+            pl->x -= pl->w / 2;
+            pl->y -= pl->h / 2;
+            pl->w *= 2;
+            pl->h *= 2;
+            pl->attr0 |= 0x200;
         }
     } else {
         if (s->frameFlags & SPRITE_FLAG_MASK_Y_FLIP) {
-            s32 offsetY = dimensions->base.offsetY;
-            y -= sprHeight - offsetY;
+            pl->y -= pl->h - f->originY;
+            pl->attr1 |= 0x2000;
         } else {
-            s32 offsetY = dimensions->base.offsetY;
-            y -= offsetY;
+            pl->y -= f->originY;
         }
         if (s->frameFlags & SPRITE_FLAG_MASK_X_FLIP) {
-            s32 offsetX = dimensions->base.offsetX;
-            x -= sprWidth - offsetX;
+            pl->x -= pl->w - f->originX;
+            pl->attr1 |= 0x1000;
         } else {
-            s32 offsetX = dimensions->base.offsetX;
-            x -= offsetX;
-        }
-
-        if (((s->frameFlags >> SPRITE_FLAG_SHIFT_Y_FLIP) & 1) != (dimensions->base.oamIndex >> 15)) {
-            yFlip = 1;
-        }
-        {
-            u32 checkA = (s->frameFlags >> SPRITE_FLAG_SHIFT_X_FLIP);
-            u32 check = (dimensions->base.oamIndex >> 14);
-            check = checkA ^ check;
-            if (check & 1) {
-                xFlip = 1;
-            }
+            pl->x -= f->originX;
         }
     }
+    pl->attr0 |= (SPRITE_FLAG_MASK_OBJ_MODE & s->frameFlags) << 3;
+    pl->attr2 |= (SPRITE_FLAG_MASK_PRIORITY & s->frameFlags) >> 2;
+    return (pl->w == 0) || (((pl->x + pl->w) >= 0) && (pl->x <= DISPLAY_WIDTH) && ((pl->y + pl->h) >= 0) && (pl->y <= DISPLAY_HEIGHT));
+}
 
-    if ((sprWidth == 0) || (((x + sprWidth) >= 0) && (x <= DISPLAY_WIDTH) && ((y + sprHeight) >= 0) && (y <= DISPLAY_HEIGHT))) {
-        u32 palId = (sp1C + (s->palId << 12)) << 0x10;
-        sp14 |= (SPRITE_FLAG_MASK_OBJ_MODE & s->frameFlags) << 3;
-        sp1C = (((SPRITE_FLAG_MASK_PRIORITY & s->frameFlags) << 0xE) | palId) >> 0x10;
-        oamData = (u16 *)gRefSpriteTables->oamData[s->anim];
-        s->oamBaseIndex = gOamFreeIndex;
-        for (i = 0; i < dimensions->base.numSubframes; i++) {
-            s32 sprX, sprY;
-            u8 subWidth, subHeight;
-
-            DmaCopy16(3, oamData + (((dimensions->base.oamIndex & 0x3FFF) + i) * 3), &oamLocal, sizeof(OamDataShort));
-            oamPtr = (OamData *)&oamLocal;
-
-            sprX = oamPtr->all.attr1 & 0x1FF;
-            if (sprX > 0xFF) {
-                sprX -= 0x200;
-            }
-            sprY = oamPtr->all.attr0 & 0xFF;
-            if (sprY > 0x7F) {
-                sprY -= 0x100;
-            }
-            oamPtr->all.attr1 &= 0xFE00;
-            oamPtr->all.attr0 &= 0xFE00;
-
-            new_var = (oamPtr->all.attr0 & 0xC000) >> 12;
-            shapeAndSize = new_var;
-            shapeAndSize |= ((oamPtr->all.attr1 & 0xC000) >> 14);
-            subHeight = gOamShapesSizes[shapeAndSize][1];
-            subWidth = gOamShapesSizes[shapeAndSize][0];
-
-            if ((yFlip | xFlip) != 0) {
-                if (yFlip != 0) {
-                    oamPtr->all.attr1 = oamPtr->all.attr1 ^ 0x2000;
-                    sprY = (sprHeight - subHeight) - sprY;
-                }
-                if (xFlip != 0) {
-                    oamPtr->all.attr1 ^= 0x1000;
-                    sprX = (sprWidth - subWidth) - sprX;
-                }
-            }
-            if (((y + sprY + subHeight) >= 0) && ((y + sprY) <= DISPLAY_HEIGHT) && ((x + sprX + subWidth) >= 0) && ((x + sprX) <= DISPLAY_WIDTH)) {
-                oamPtr->all.attr0 += ((y + sprY) & 0xFF);
-                oamPtr->all.attr1 += ((x + sprX) & 0x1FF);
-                oamPtr->all.attr0 |= sp14;
-                oamPtr->all.attr1 |= sp18;
-                oamPtr->all.attr2 |= sp1C;
-                if (oamPtr->all.attr0 & 0x2000) {
-                    oamPtr->all.attr2 += (oamPtr->all.attr2 & 0x3FF);
-                }
-
-                {
-                    u32 fullTile = (u32)oamPtr->split.tileNum + (u32)GET_TILE_NUM(s->tiles);
-                    oamPtr->split.tileNum = fullTile & 0x3FFu;
-
-                    {
-                        OamData *oam = OamMalloc(GET_SPRITE_OAM_ORDER(s));
-                        if (iwram_end == oam) {
-                            return;
-                        }
-                        DmaCopy16(3, &oamLocal, oam, sizeof(OamDataShort));
-                        OamSetExtXY(oam, x + sprX, y + sprY);
-                        OamSetExtTileNum(oam, fullTile);
-                    }
-                }
-            }
-        }
-
-        if ((s->frameNum >> 28) == 1) {
-            if (SPRITE_FLAG_MASK_26 & s->frameFlags) {
-                u32 unkC;
-                s->frameFlags = s->frameFlags & ~SPRITE_FLAG_MASK_26;
-                unkC = dimensions->unkC & 0xFFFFFF;
-                sp28 = dimensions->unkC >> 24;
-                temp_r0_4 = (const s32 *)&gRefSpriteTables->unk18[unkC];
-                if (*temp_r0_4 >= 0) {
-                    tileSize = TILE_SIZE_4BPP;
-                    var_r2_2 = (u8 *)gRefSpriteTables->tiles_4bpp;
-                } else {
-                    tileSize = TILE_SIZE_8BPP;
-                    var_r2_2 = (u8 *)gRefSpriteTables->tiles_8bpp;
-                }
-                totalSize = tileSize;
-                var_r2_3 = &var_r2_2[(u32)(*temp_r0_4++ & 0x7FFFFFFF) * tileSize];
-                var_r6 = s->tiles;
-                for (var_r7_2 = 1; var_r7_2 < sp28; var_r7_2++) {
-                    temp_r4_3 = &var_r2_2[(u32)(*temp_r0_4++ & 0x7FFFFFFF) * tileSize];
-                    if (&var_r2_3[totalSize] == temp_r4_3) {
-                        totalSize += tileSize;
-                    } else {
-                        ADD_TO_GRAPHICS_QUEUE(var_r2_3, var_r6, totalSize);
-                        var_r6 += totalSize;
-                        totalSize = tileSize;
-                        var_r2_3 = temp_r4_3;
-                    }
-                }
-                ADD_TO_GRAPHICS_QUEUE(var_r2_3, var_r6, totalSize);
-            }
-        }
+static OamData *PutSprite(Sprite *s, const SpritePlace *pl, s32 x, s32 y)
+{
+    OamData *oam = OamMalloc(GET_SPRITE_OAM_ORDER(s));
+    if (iwram_end == oam) {
+        return NULL;
     }
+    oam->all.attr0 = pl->attr0 | (y & 0xFF);
+    oam->all.attr1 = pl->attr1 | (x & 0x1FF);
+    oam->all.attr2 = pl->attr2;
+    OamSetExtXY(oam, x, y);
+    OamSetPicture(oam, pl->frame->picture, SpriteColorsOf(s), s->look, s->underwaterColors, s->underwaterLook, (s->colors != COLORS_NONE) ? OAM_PICTURE_CHOSEN_COLORS : 0);
+    if (gBoxViewOn) {
+        BoxView_NoteSprite(s); /* the box view (box_view.h) draws its boxes */
+    }
+    return oam;
+}
+
+// Draws the sprite's current picture: one OAM entry, the whole picture.
+void DisplaySprite(Sprite *s)
+{
+    SpritePlace pl;
+    if (!PlaceSprite(s, &pl, TRUE)) {
+        return;
+    }
+    s->oamBaseIndex = gOamFreeIndex;
+    PutSprite(s, &pl, pl.x, pl.y);
+}
+
+// DisplaySprite without mosaic (the game's version culled each piece on its own).
+void sub_80C07E0(Sprite *s)
+{
+    SpritePlace pl;
+    if (!PlaceSprite(s, &pl, FALSE)) {
+        return;
+    }
+    s->oamBaseIndex = gOamFreeIndex;
+    PutSprite(s, &pl, pl.x, pl.y);
+}
+
+// Draws the sprite at its own position and at each of `positions` (offset as its own).
+u16 Sprite_SwappedColors(const Sprite *s, const char *name, int a, int b, int n)
+{
+    const SpriteFrame *frame = SpriteGetFrame(s);
+    const Picture *p = (frame != NULL) ? Picture_Get(frame->picture) : NULL;
+    const ColorList *l = Colors_Get(Colors_Resolve(SpriteColorsOf(s)));
+    u16 c[256];
+    int count;
+    if (l == NULL && p != NULL && p->list != COLORS_NONE) {
+        l = Colors_Get(p->list);
+    }
+    if (l != NULL) {
+        count = l->count;
+        memcpy(c, l->c555, sizeof(u16) * count);
+    } else if (p != NULL && p->palette555 != NULL) {
+        count = p->colorCount;
+        memcpy(c, p->palette555, sizeof(u16) * count);
+    } else {
+        return COLORS_NONE;
+    }
+    for (int i = 0; i < n && a + i < count && b + i < count; i++) {
+        u16 t = c[a + i];
+        c[a + i] = c[b + i];
+        c[b + i] = t;
+    }
+    return Colors_GameRow(name, c, 0, count);
 }
 
 void DisplaySprites(Sprite *sprite, Vec2_16 *positions, u8 numPositions)
 {
-    vs32 x, y;
-    s32 sprWidth, sprHeight;
-    u8 subframe, i;
-    u32 x1, y1, centerOffsetX, centerOffsetY;
-    s32 frameFlags;
-
-    if (sprite->frameNum != -1) {
-        const SpriteOffset *sprDims;
-        if ((sprite->frameNum >> 28) == 0) {
-            sprDims = &gRefSpriteTables->dimensions[sprite->anim][sprite->frameNum];
-        } else {
-            sprDims = (const SpriteOffset *)(((u8 *)gRefSpriteTables->dimensions[sprite->anim]) + sprite->frameNum * 16);
-        }
-
-        sprite->numSubFrames = sprDims->numSubframes;
-        x = sprite->x;
-        y = sprite->y;
-
-        if (sprite->frameFlags & SPRITE_FLAG_MASK_17) {
-            x -= gSpriteOffset.x;
-            y -= gSpriteOffset.y;
-        }
-
-        sprWidth = sprDims->width;
-        sprHeight = sprDims->height;
-        if (sprite->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE_ENABLE) {
-            if (sprite->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE_DOUBLE_SIZE) {
-                x -= sprDims->width / 2;
-                y -= sprDims->height / 2;
-                sprWidth *= 2;
-                sprHeight *= 2;
-            }
-        } else {
-            frameFlags = sprite->frameFlags;
-            if (frameFlags & SPRITE_FLAG_MASK_Y_FLIP) {
-                y -= sprHeight - sprDims->offsetY;
-            } else {
-                y -= sprDims->offsetY;
-            }
-
-            if (sprite->frameFlags & SPRITE_FLAG_MASK_X_FLIP) {
-                x -= sprWidth - sprDims->offsetX;
-            } else {
-                x -= sprDims->offsetX;
-            }
-        }
-
-        centerOffsetX = x - sprite->x;
-        centerOffsetY = y - sprite->y;
-        if (x + sprWidth >= 0 && x <= DISPLAY_WIDTH && y + sprHeight >= 0 && y <= DISPLAY_HEIGHT) {
-            for (subframe = 0; subframe < sprDims->numSubframes; ++subframe) {
-                const u16 *oamData = gRefSpriteTables->oamData[sprite->anim];
-                OamData *oam = OamMalloc(GET_SPRITE_OAM_ORDER(sprite));
-
-                if (iwram_end == oam) {
-                    return;
-                }
-
-                // copy excluding affine params
-                DmaCopy16(3, &oamData[3 * ((sprDims->oamIndex & 0x3FFF) + subframe)], oam, sizeof(OamDataShort));
-
-                x1 = oam->all.attr1 & 0x1FF;
-                y1 = oam->all.attr0 & 0xFF;
-                {
-                    s32 signedX1 = (x1 > 0xFF) ? ((s32)x1 - 0x200) : (s32)x1;
-                    s32 signedY1 = (y1 > 0x7F) ? ((s32)y1 - 0x100) : (s32)y1;
-                    oam->all.attr1 &= 0xFE00;
-                    oam->all.attr0 &= 0xFE00;
-                    oam->all.attr2 += sprite->palId << 12;
-                    frameFlags = sprite->frameFlags;
-                    if (frameFlags & SPRITE_FLAG_MASK_ROT_SCALE_ENABLE) {
-                        oam->all.attr0 |= 0x100;
-                        if (sprite->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE_DOUBLE_SIZE) {
-                            oam->all.attr0 |= 0x200;
-                        }
-                        oam->all.attr1 |= (sprite->frameFlags & SPRITE_FLAG_MASK_ROT_SCALE) << 9;
-                    } else {
-                        u32 shapeAndSize = ((oam->all.attr0 & 0xC000) >> 12);
-                        u32 a, b;
-
-                        shapeAndSize |= ((oam->all.attr1 & 0xC000) >> 14);
-
-                        // y-flip
-                        if (((sprite->frameFlags >> 11) & 1) != (sprDims->oamIndex >> 15)) {
-                            oam->all.attr1 ^= 0x2000;
-                            signedY1 = sprHeight - gOamShapesSizes[shapeAndSize][1] - signedY1;
-                        }
-
-                        a = (sprite->frameFlags >> 10);
-                        b = (sprDims->oamIndex >> 14);
-                        // x-flip
-                        if ((b ^ a) & 1) {
-                            oam->all.attr1 ^= 0x1000;
-                            signedX1 = sprWidth - gOamShapesSizes[shapeAndSize][0] - signedX1;
-                        }
-                    }
-
-                    oam->all.attr0 |= (sprite->frameFlags & SPRITE_FLAG_MASK_OBJ_MODE) * 8;
-                    oam->all.attr2 |= (sprite->frameFlags & SPRITE_FLAG_MASK_PRIORITY) >> 2;
-                    oam->all.attr0 += ((y + signedY1) & 0xFF);
-                    oam->all.attr1 += ((x + signedX1) & 0x1FF);
-                    OamSetExtXY(oam, x + signedX1, y + signedY1);
-                    x1 = (u32)signedX1;
-                    y1 = (u32)signedY1;
-                }
-
-                if (oam->all.attr0 & (ST_OAM_8BPP << 13)) {
-                    oam->all.attr2 += oam->all.attr2 & 0x3FF;
-                }
-                {
-                    u32 fullTile = (u32)oam->split.tileNum + (u32)GET_TILE_NUM(sprite->tiles);
-                    oam->split.tileNum = fullTile & 0x3FFu;
-                    OamSetExtTileNum(oam, fullTile);
-
-                    for (i = 0; i < numPositions; ++i) {
-                        OamData *r5 = OamMalloc(GET_SPRITE_OAM_ORDER(sprite));
-
-                        if (iwram_end == r5)
-                            return;
-                        DmaCopy16(3, oam, r5, sizeof(OamDataShort));
-                        r5->all.attr1 &= 0xFE00;
-                        r5->all.attr0 &= 0xFF00;
-                        r5->all.attr0 += (positions[i].y + (s32)centerOffsetY + (s32)y1) & 0xFF;
-                        r5->all.attr1 += (positions[i].x + (s32)centerOffsetX + (s32)x1) & 0x1FF;
-                        OamSetExtXY(r5, positions[i].x + (s32)centerOffsetX + (s32)x1, positions[i].y + (s32)centerOffsetY + (s32)y1);
-                        OamSetExtTileNum(r5, fullTile);
-                    }
-                }
-            }
+    SpritePlace pl;
+    s32 centerOffsetX, centerOffsetY;
+    u8 i;
+    if (!PlaceSprite(sprite, &pl, FALSE)) {
+        return;
+    }
+    pl.attr0 &= ~0x1000;
+    centerOffsetX = pl.x - sprite->x;
+    centerOffsetY = pl.y - sprite->y;
+    if (PutSprite(sprite, &pl, pl.x, pl.y) == NULL) {
+        return;
+    }
+    for (i = 0; i < numPositions; ++i) {
+        if (PutSprite(sprite, &pl, positions[i].x + centerOffsetX, positions[i].y + centerOffsetY) == NULL) {
+            return;
         }
     }
 }
@@ -1266,7 +922,7 @@ void ProcessOamBuffers(void)
             gOamBufferExtX[i] = gOamMallocExtX[index];
             gOamBufferExtY[i] = gOamMallocExtY[index];
             gOamBufferExtFlags[i] = gOamMallocExtFlags[index];
-            gOamBufferExtTileNum[i] = gOamMallocExtTileNum[index];
+            gOamBufferExtPic[i] = gOamMallocExtPic[index];
             dstOam++;
 
             byteArray += index;
@@ -1283,6 +939,7 @@ void ProcessOamBuffers(void)
         while (r3 < gOamFirstPausedIndex) {
             DmaFill16(3, 0x200, dstOam, sizeof(OamDataShort));
             gOamBufferExtFlags[r3] = 0;
+            memset(&gOamBufferExtPic[r3], 0, sizeof(gOamBufferExtPic[r3]));
             dstOam++;
             r3++;
         }
@@ -1299,7 +956,7 @@ void ProcessOamBuffers(void)
             gOamBufferExtX[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtX[r3];
             gOamBufferExtY[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtY[r3];
             gOamBufferExtFlags[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtFlags[r3];
-            gOamBufferExtTileNum[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtTileNum[r3];
+            gOamBufferExtPic[OAM_ENTRY_COUNT - 1 - l] = gOamBufferExtPic[r3];
             k++, r3--, l++;
         }
 
@@ -1310,6 +967,7 @@ void ProcessOamBuffers(void)
         for (r3 = 0; r3 < gOamFirstPausedIndex; r3++) {
             DmaFill16(3, 0x200, &gOamBuffer[r3], sizeof(OamDataShort));
             gOamBufferExtFlags[r3] = 0;
+            memset(&gOamBufferExtPic[r3], 0, sizeof(gOamBufferExtPic[r3]));
         }
 
     } else {

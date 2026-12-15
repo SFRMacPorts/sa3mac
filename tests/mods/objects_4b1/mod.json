@@ -1,0 +1,8 @@
+{
+  "id": "objects_4b1.main",
+  "name": "Lua Object Runtime 4B-1' Test Fixture",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Exercises sa3.objects Rule 13 verbs (add/overwrite/replace/disable/get/list/info), custom Lua objects with inter-object messaging, sa3.collision, sa3.rng, and sa3.mp (Check 4B-1').",
+  "api_version": 2
+}

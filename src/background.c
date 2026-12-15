@@ -1,3 +1,4 @@
+#include <string.h>
 #include "global.h"
 #include "core.h"
 #include "flags.h"
@@ -10,9 +11,33 @@
 #include "platform/shared/mod_loader.h"
 #include "platform/shared/video_config.h"
 #include "platform/shared/mod_sprites.h"
+#include "platform/shared/color_store.h"
+#include "platform/shared/picture_store.h"
+#include "platform/shared/tilemap_store.h"
+#include "platform/shared/mod_levels.h"
 
-static AnimCmdResult animCmd_GetTiles_BG(void *, Sprite *);
-static AnimCmdResult animCmd_GetPalette_BG(void *, Sprite *);
+BgPictureBinding gBgPictureLayers[4];
+
+typedef struct {
+    const void *pic;
+    u8 frameIdx;
+    u8 pending;
+} PendingBgPicFrame;
+
+static PendingBgPicFrame sPendingBgPicFrame[4];
+
+static void ClearPendingBgPicFrame(u32 bgId)
+{
+    if (bgId < 4) {
+        sPendingBgPicFrame[bgId].pic = NULL;
+        sPendingBgPicFrame[bgId].frameIdx = 0;
+        sPendingBgPicFrame[bgId].pending = 0;
+    }
+}
+
+static AnimCmdResult animCmd_Unused_BG(void *, Sprite *);
+static AnimCmdResult animCmd_Colors_BG(void *, Sprite *);
+static AnimCmdResult animCmd_Look_BG(void *, Sprite *);
 static AnimCmdResult animCmd_JumpBack_BG(void *, Sprite *);
 static AnimCmdResult animCmd_End_BG(void *, Sprite *);
 static AnimCmdResult animCmd_PlaySoundEffect_BG(void *, Sprite *);
@@ -26,10 +51,11 @@ static AnimCmdResult animCmd_SetOamOrder_BG(void *, Sprite *);
 
 extern void CopyBgPaletteMasked(const u16 *pal, u8 paletteOffset, u16 palSize);
 
-const AnimationCommandFunc animCmdTable_BG[12] = {
-    animCmd_GetTiles_BG,        animCmd_GetPalette_BG, animCmd_JumpBack_BG,          animCmd_End_BG,
+const AnimationCommandFunc animCmdTable_BG[13] = {
+    animCmd_Unused_BG,          animCmd_Colors_BG,     animCmd_JumpBack_BG,          animCmd_End_BG,
     animCmd_PlaySoundEffect_BG, animCmd_AddHitbox_BG,  animCmd_TranslateSprite_BG,   animCmd_8_BG,
     animCmd_SetIdAndVariant_BG, animCmd_10_BG,         animCmd_SetSpritePriority_BG, animCmd_SetOamOrder_BG,
+    animCmd_Look_BG,
 };
 
 #define ReadInstruction(script, cursor) ((void *)(script) + (cursor * sizeof(s32)))
@@ -39,9 +65,70 @@ const AnimationCommandFunc animCmdTable_BG[12] = {
 /* TRUE if column `col` of the requested target lies inside the source tilemap (see the copy loops below). */
 #define BG_SRC_COL_IN_MAP(bg, col) (((bg)->unk1E + (col)) < (bg)->xTiles)
 
+/*
+ * Return TRUE if hardware BG layer `layer`'s screenbase in gBgCntRegs matches `layoutVram`.
+ */
+static bool32 BgLayerMatchesLayoutVram(u32 layer, const void *layoutVram)
+{
+    u16 bgCnt;
+    u32 screenBaseMask;
+    const u8 *layerBase;
+
+    if (layer >= 4 || layoutVram == NULL) {
+        return FALSE;
+    }
+    bgCnt = gBgCntRegs[layer];
+    screenBaseMask = (layer >= 2 && (gDispCnt & (DISPCNT_MODE_1 | DISPCNT_MODE_2)) > DISPCNT_MODE_0)
+                         ? 0x1F00u
+                         : (u32)BGCNT_SCREENBASE_MASK;
+    layerBase = (const u8 *)VRAM + ((bgCnt & screenBaseMask) << 3);
+    return layoutVram == layerBase;
+}
+
+/*
+ * Resolve which hardware BG layer owns `layoutVram` so tilemap writers use the stride and mode of
+ * the layer that actually displays the map, not `bg->flags & BACKGROUND_FLAGS_MASK_BG_ID` (which
+ * callers like Time Record tag differently from the target screenbase).
+ */
+static u32 ResolveBgLayerForLayoutVram(const void *layoutVram, u32 flags)
+{
+    u32 fallbackBgId = flags & BACKGROUND_FLAGS_MASK_BG_ID;
+    u32 k;
+
+    if (layoutVram == NULL || Platform_IsExtendedStageMap(layoutVram)) {
+        return fallbackBgId;
+    }
+    if (BgLayerMatchesLayoutVram(fallbackBgId, layoutVram)) {
+        return fallbackBgId;
+    }
+    for (k = 0; k < 4; k++) {
+        if ((gDispCnt & (DISPCNT_BG0_ON << k)) && BgLayerMatchesLayoutVram(k, layoutVram)) {
+            return k;
+        }
+    }
+    for (k = 0; k < 4; k++) {
+        if (BgLayerMatchesLayoutVram(k, layoutVram)) {
+            return k;
+        }
+    }
+    return fallbackBgId;
+}
+
 void DrawBackground(Background *background)
 {
-    struct MapHeader *mapHeader = (struct MapHeader *)gTilemapsRef[background->tilemapId];
+    const struct MapHeader *customMap = NULL;
+    if (background->flags & BACKGROUND_FLAG_IS_LEVEL_MAP) {
+        int lvl = (int)(background->tilemapId / 4);
+        u32 sub = background->tilemapId & 3u;
+        if (sub == 0) {
+            customMap = ModLevel_ResolveFg0(lvl);
+        } else if (sub == 1) {
+            customMap = ModLevel_ResolveFg1(lvl);
+        }
+    }
+    struct MapHeader *mapHeader = (customMap != NULL) ? (struct MapHeader *)customMap : (struct MapHeader *)gTilemapsRef[background->tilemapId];
+    const BgPicture *pic = (customMap != NULL) ? NULL : TilemapStore_GetPicture(background->tilemapId);
+    u32 bgId = ResolveBgLayerForLayoutVram(background->layoutVram, background->flags);
     const u16 *pal;
     const u8 *tiles;
     u32 palSize;
@@ -50,17 +137,11 @@ void DrawBackground(Background *background)
     // Set tilemap (or tileset, for map chunks) dimensions and graphics
     background->xTiles = mapHeader->tileset.xTiles;
     background->yTiles = mapHeader->tileset.yTiles;
-    tiles = mapHeader->tileset.tiles;
-    tiles = ModAsset_ResolveBgTiles(background->tilemapId, tiles);
-    gfxSize = mapHeader->tileset.tilesSize;
-
-    if (!(background->flags & BACKGROUND_DISABLE_TILESET_UPDATE)) {
-        ADD_TO_GRAPHICS_QUEUE(tiles, background->graphics.dest, gfxSize);
-        background->flags ^= BACKGROUND_DISABLE_TILESET_UPDATE;
-    }
 
     pal = mapHeader->tileset.palette;
-    pal = ModAsset_ResolveBgPalette(background->tilemapId, pal);
+    if (customMap == NULL) {
+        pal = ModAsset_ResolveBgPalette(background->tilemapId, pal);
+    }
     palSize = mapHeader->tileset.palLength;
     background->paletteOffset = mapHeader->tileset.palOffset;
 
@@ -78,8 +159,35 @@ void DrawBackground(Background *background)
         background->flags ^= BACKGROUND_DISABLE_PALETTE_UPDATE;
     }
 
+    if (pic != NULL) {
+        if (!(background->flags & BACKGROUND_DISABLE_TILESET_UPDATE)) {
+            background->flags ^= BACKGROUND_DISABLE_TILESET_UPDATE;
+        }
+        gBgPictureLayers[bgId].pic = pic;
+        gBgPictureLayers[bgId].frameIdx = (background->animFrameCounter < pic->frameCount) ? background->animFrameCounter : 0;
+        ClearPendingBgPicFrame(bgId);
+        return;
+    }
+
+    gBgPictureLayers[bgId].pic = NULL;
+    gBgPictureLayers[bgId].frameIdx = 0;
+    ClearPendingBgPicFrame(bgId);
+
+    tiles = mapHeader->tileset.tiles;
+    if (customMap == NULL) {
+        tiles = ModAsset_ResolveBgTiles(background->tilemapId, tiles);
+    }
+    gfxSize = mapHeader->tileset.tilesSize;
+
+    if (!(background->flags & BACKGROUND_DISABLE_TILESET_UPDATE)) {
+        ADD_TO_GRAPHICS_QUEUE(tiles, background->graphics.dest, gfxSize);
+        background->flags ^= BACKGROUND_DISABLE_TILESET_UPDATE;
+    }
+
     background->layout = mapHeader->tileset.map;
-    background->layout = ModAsset_ResolveBgMap(background->tilemapId, background->layout);
+    if (customMap == NULL) {
+        background->layout = ModAsset_ResolveBgMap(background->tilemapId, background->layout);
+    }
 
     if (background->flags & BACKGROUND_FLAG_IS_LEVEL_MAP) {
         background->metatileMap = mapHeader->metatileMap;
@@ -95,18 +203,27 @@ void DrawBackground(Background *background)
 bool32 sa2__sub_8002B20(void)
 {
     u16 sp00;
-    s32 sp04 = 0;
     s32 bytesPerTileIndex;
     u16 sp0C; // line-size ?
     u16 sp10;
     u16 sp14;
     u32 affine; // -> r3
     u32 bgId; // -> r5 = (bg->flags & BACKGROUND_FLAGS_MASK_BG_ID)
+    u32 layoutBgId;
     s32 sb;
     u32 dmaSize;
     s32 i;
     s32 j;
     u16 k;
+
+    for (i = 0; i < 4; i++) {
+        if (sPendingBgPicFrame[i].pending) {
+            if (gBgPictureLayers[i].pic == sPendingBgPicFrame[i].pic) {
+                gBgPictureLayers[i].frameIdx = sPendingBgPicFrame[i].frameIdx;
+            }
+            ClearPendingBgPicFrame((u32)i);
+        }
+    }
 
     while (gBackgroundsCopyQueueCursor != gBackgroundsCopyQueueIndex) {
         Background *bg;
@@ -126,32 +243,18 @@ bool32 sa2__sub_8002B20(void)
         sp00 = bg->xTiles;
 
         bgId = (bg->flags & BACKGROUND_FLAGS_MASK_BG_ID);
-        if (bgId >= 2 && (gDispCnt & (DISPCNT_MODE_1 | DISPCNT_MODE_2)) > DISPCNT_MODE_0) {
-            affine = (gBgCntRegs[bgId] >> 14);
+        layoutBgId = ResolveBgLayerForLayoutVram(bg->layoutVram, bgId);
+        if (Platform_IsExtendedStageMap(bg->layoutVram)) {
+            sp0C = EXTENDED_BG_MAP_TILES_W;
+            bytesPerTileIndex = 2;
+        } else if (layoutBgId >= 2 && (gDispCnt & (DISPCNT_MODE_1 | DISPCNT_MODE_2)) > DISPCNT_MODE_0) {
+            affine = (gBgCntRegs[layoutBgId] >> 14);
             sp0C = (0x10 << affine);
             bytesPerTileIndex = 1;
         } else {
             // _08002BD8
-            if (bg->flags & BACKGROUND_FLAG_IS_LEVEL_MAP) {
-                if (Platform_IsExtendedStageMap(bg->layoutVram)) {
-                    sp0C = EXTENDED_BG_MAP_TILES_W;
-                } else
-                if (gBgCntRegs[bgId] & BGCNT_TXT512x256) {
-                    sp0C = 64;
-                } else {
-                    sp0C = 32;
-                }
-            } else {
-                sp0C = 32;
-            }
-            affine = (gBgCntRegs[bgId] >> 14);
-            if ((affine == 1) || (affine == 3)) {
-                // HACK: fixes the course select map
-                if (!Platform_IsExtendedStageMap(bg->layoutVram)) {
-                    sp0C = 64;
-                }
-                sp04 = 0x800;
-            }
+            affine = (gBgCntRegs[layoutBgId] >> 14);
+            sp0C = ((affine == 1) || (affine == 3)) ? 64 : 32;
             bytesPerTileIndex = 2;
         }
 
@@ -166,11 +269,6 @@ bool32 sa2__sub_8002B20(void)
                 u16 r5 = bg->targetTilesY;
                 u16 k;
 
-                // r2 <- bg->flags
-                // r3 <- affine
-                // r4 <- sp00
-                // r5 <- bg->targetTilesY
-                // sb = 0x20
                 if (bg->flags & BACKGROUND_FLAG_100) {
                     // _08002C46
                     if (bg->flags & BACKGROUND_FLAG_80) {
@@ -180,16 +278,12 @@ bool32 sa2__sub_8002B20(void)
 
                         // _08002C7C
                         while (r5-- != 0) {
-                            // r5 is now the row offset this line is read from
                             bool32 rowInMap = (bg->unk20 + r5) < bg->yTiles;
-
-                            // _08002C9A
                             for (k = 0; k < bg->targetTilesX; k++) {
                                 if (rowInMap && BG_SRC_COL_IN_MAP(bg, bg->targetTilesX - 1 - k)) {
                                     r7[k] = (*(r4Ptr - k) ^ TileMask_FlipXY);
                                 }
                             }
-
                             r7 = CastPointer(r7, sp0C);
                             r4Ptr = (void *)(((u8 *)r4Ptr) - (sp00 * bytesPerTileIndex));
                         }
@@ -203,24 +297,17 @@ bool32 sa2__sub_8002B20(void)
                         // _08002D08
                         while (r5-- != 0) {
                             bool32 rowInMap = (bg->unk20 + (bg->targetTilesY - 1 - r5)) < bg->yTiles;
-
                             for (k = 0; k < bg->targetTilesX; k++) {
                                 if (rowInMap && BG_SRC_COL_IN_MAP(bg, bg->targetTilesX - 1 - k)) {
                                     r7[k] = (*(r4Ptr - k) ^ TileMask_FlipX);
                                 }
                             }
-
                             r7 = CastPointer(r7, sp0C);
                             r4Ptr = CastPointer(r4Ptr, (sp00 * bytesPerTileIndex));
                         }
                     }
                 } else {
                     u16 *r4Ptr;
-                    // r2 <- bg->flags
-                    // r3 <- affine
-                    // r4 <- sp00
-                    // r5 <- r5 = bg->targetTilesY
-                    // sb = 0x20
                     // _08002D50
                     if (bg->flags & BACKGROUND_FLAG_80) {
                         u32 r0Index = (((bg->unk20 + r5) - 1) * sp00);
@@ -231,52 +318,31 @@ bool32 sa2__sub_8002B20(void)
                             u16 i;
                             bool32 rowInMap = (bg->unk20 + r5) < bg->yTiles;
                             sb = sp00 * bytesPerTileIndex;
-
                             for (i = 0; i < bg->targetTilesX; i++) {
                                 if (rowInMap && BG_SRC_COL_IN_MAP(bg, i)) {
                                     r7[i] = r4Ptr[i] ^ 0x800;
                                 }
                             }
-
                             r7 = CastPointer(r7, sp0C);
-
                             r4Ptr = (u16 *)(((u8 *)r4Ptr) - sb);
                         }
                     } else {
-// _08002DD4
-// HACK: with this block enabled, the map is unreadable off the screen
-                        {
-                            // __08002E74
-                            u32 r0Index = bg->unk20 * sp00 * bytesPerTileIndex;
-                            void *r1Ptr = CastPointer(bg->layout, r0Index);
-                            void *r4Ptr = CastPointer(r1Ptr, bg->unk1E * bytesPerTileIndex);
-
-                            // r0 = r0Index
-                            // r1 = r1Ptr
-                            // r2 = sp00
-                            // r4 = r4Ptr
-                            // r6 = bg
-                            // r7 =
-                            /*
-                             * Many screens ask for a 32x32 target from a map that is only screen sized
-                             * (30x20); on hardware the extra tiles were read from whatever followed the
-                             * map in ROM and landed off screen. Copy only what the map has.
-                             */
-                            s32 copyTilesX = bg->targetTilesX;
-                            s32 copyTilesY = r5;
-                            if (bg->unk1E + copyTilesX > bg->xTiles) {
-                                copyTilesX = bg->xTiles - bg->unk1E;
-                            }
-                            if (bg->unk20 + copyTilesY > bg->yTiles) {
-                                copyTilesY = bg->yTiles - bg->unk20;
-                            }
-                            r5 = (copyTilesX > 0 && copyTilesY > 0) ? copyTilesY : 0;
-                            while (r5-- != 0) {
-                                // _08002EA4
-                                DmaCopy16(3, r4Ptr, r7, (s32)(copyTilesX * bytesPerTileIndex));
-                                r7 = CastPointer(r7, sp0C);
-                                r4Ptr = CastPointer(r4Ptr, sp00 * bytesPerTileIndex);
-                            }
+                        u32 r0Index = bg->unk20 * sp00 * bytesPerTileIndex;
+                        void *r1Ptr = CastPointer(bg->layout, r0Index);
+                        void *r4Ptr = CastPointer(r1Ptr, bg->unk1E * bytesPerTileIndex);
+                        s32 copyTilesX = bg->targetTilesX;
+                        s32 copyTilesY = r5;
+                        if (bg->unk1E + copyTilesX > bg->xTiles) {
+                            copyTilesX = bg->xTiles - bg->unk1E;
+                        }
+                        if (bg->unk20 + copyTilesY > bg->yTiles) {
+                            copyTilesY = bg->yTiles - bg->unk20;
+                        }
+                        r5 = (copyTilesX > 0 && copyTilesY > 0) ? (u16)copyTilesY : 0;
+                        while (r5-- != 0) {
+                            DmaCopy16(3, r4Ptr, r7, (s32)(copyTilesX * bytesPerTileIndex));
+                            r7 = CastPointer(r7, sp0C);
+                            r4Ptr = CastPointer(r4Ptr, sp00 * bytesPerTileIndex);
                         }
                     }
                 }
@@ -374,11 +440,15 @@ bool32 sa2__sub_8002B20(void)
             // _08002FE8
             if (!(bg->flags & BACKGROUND_FLAG_IS_LEVEL_MAP)) {
                 // u32 vR2 = bg->xTiles;
-                while (bg->scrollX >= sp00 * 8)
-                    bg->scrollX -= sp00 * 8;
+                if (sp00 > 0) {
+                    while (bg->scrollX >= sp00 * 8)
+                        bg->scrollX -= sp00 * 8;
+                }
 
-                while (bg->scrollY >= bg->yTiles * 8) {
-                    bg->scrollY -= bg->yTiles * 8;
+                if (bg->yTiles > 0) {
+                    while (bg->scrollY >= bg->yTiles * 8) {
+                        bg->scrollY -= bg->yTiles * 8;
+                    }
                 }
             }
             //_08003034
@@ -689,8 +759,37 @@ bool32 sa2__sub_8002B20(void)
 // (99.89%) https://decomp.me/scratch/renVB
 void UpdateBgAnimationTiles(Background *bg)
 {
-    Tilemap *tilemap = (Tilemap *)gTilemapsRef[bg->tilemapId];
+    const struct MapHeader *customMap = NULL;
+    if (bg->flags & BACKGROUND_FLAG_IS_LEVEL_MAP) {
+        int lvl = (int)(bg->tilemapId / 4);
+        u32 sub = bg->tilemapId & 3u;
+        if (sub == 0) {
+            customMap = ModLevel_ResolveFg0(lvl);
+        } else if (sub == 1) {
+            customMap = ModLevel_ResolveFg1(lvl);
+        }
+    }
+    const BgPicture *pic = (customMap != NULL) ? NULL : TilemapStore_GetPicture(bg->tilemapId);
+    Tilemap *tilemap = (customMap != NULL) ? (Tilemap *)&customMap->tileset : (Tilemap *)gTilemapsRef[bg->tilemapId];
     const u8 *tiles;
+
+    if (pic != NULL) {
+        if (pic->frameCount > 1 && pic->animDelay > 0) {
+            if (pic->animDelay <= ++bg->animDelayCounter) {
+                u32 bgId = ResolveBgLayerForLayoutVram(bg->layoutVram, bg->flags);
+                bg->animDelayCounter = 0;
+                if (pic->frameCount <= ++bg->animFrameCounter) {
+                    bg->animFrameCounter = 0;
+                }
+                if (bgId < 4 && gBgPictureLayers[bgId].pic == pic) {
+                    sPendingBgPicFrame[bgId].pic = pic;
+                    sPendingBgPicFrame[bgId].frameIdx = bg->animFrameCounter;
+                    sPendingBgPicFrame[bgId].pending = 1;
+                }
+            }
+        }
+        return;
+    }
 
     if (tilemap->animFrameCount > 0) {
         if (tilemap->animDelay <= ++bg->animDelayCounter) {
@@ -860,58 +959,30 @@ s32 sub_80BE190(Sprite *s, u16 in_param1)
     return 1;
 }
 
-// (-1)
-// No differences to animCmd_GetTiles
-static AnimCmdResult animCmd_GetTiles_BG(void *cursor, Sprite *s)
+// (-1): animations no longer load tiles
+static AnimCmdResult animCmd_Unused_BG(void *cursor, Sprite *s)
 {
-    ACmd_GetTiles *cmd = (ACmd_GetTiles *)cursor;
-    s->animCursor += AnimCommandSizeInWords(*cmd);
-
-    if ((s->frameFlags & SPRITE_FLAG_MASK_19) == 0) {
-        s32 tileIndex = cmd->tileIndex;
-        const void *tiles;
-        u16 size;
-
-        if (tileIndex < 0) {
-            // Compilers *should* optimize the multiplication with a '<< 6', clearing the
-            // high-bit. But if they don't, it could underflow.
-            tileIndex &= ~0x80000000;
-            tiles = ModSprite_Tiles8bpp(tileIndex);
-            size = cmd->numTilesToCopy * TILE_SIZE_8BPP;
-        } else {
-            tiles = ModSprite_Tiles4bpp(tileIndex);
-            size = cmd->numTilesToCopy * TILE_SIZE_4BPP;
-        }
-
-        ADD_TO_GRAPHICS_QUEUE(tiles, s->tiles, size);
-    }
-
+    (void)cursor;
+    s->animCursor += 1;
     return 1;
 }
 
-// (-2)
-// This is different to animCmd_GetPalette in that:
-// - gBgPalette is used instead of gObjPalette
-// - gFlags ->  FLAGS_UPDATE_BACKGROUND_PALETTES
-//   instead of FLAGS_UPDATE_SPRITE_PALETTES
-static AnimCmdResult animCmd_GetPalette_BG(void *cursor, Sprite *s)
+// (-2): the colour list of the following pictures; the background's colours follow it when the
+// picture is next put on the background (sa2__sub_80039E4)
+static AnimCmdResult animCmd_Colors_BG(void *cursor, Sprite *s)
 {
-    ACmd_GetPalette *cmd = (ACmd_GetPalette *)cursor;
+    ACmd_Colors *cmd = (ACmd_Colors *)cursor;
     s->animCursor += AnimCommandSizeInWords(*cmd);
+    s->animColors = (u16)cmd->list;
+    return 1;
+}
 
-    if (!(s->frameFlags & SPRITE_FLAG_MASK_18)) {
-        s32 paletteIndex = cmd->palId;
-
-        if (gFlags & FLAGS_10000) {
-            CopyBgPaletteMasked(ModSprite_Palette(paletteIndex), (u8)((s->palId * 16) + (cmd->insertOffset & 0xFF)),
-                                cmd->numColors);
-        } else {
-            DmaCopy16(3, ModSprite_Palette(paletteIndex), &gBgPalette[s->palId * 16 + cmd->insertOffset],
-                      cmd->numColors * 2);
-            gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
-        }
-    }
-
+// (-13)
+static AnimCmdResult animCmd_Look_BG(void *cursor, Sprite *s)
+{
+    ACmd_Look *cmd = (ACmd_Look *)cursor;
+    s->animCursor += AnimCommandSizeInWords(*cmd);
+    s->look = (u16)cmd->look;
     return 1;
 }
 
@@ -926,252 +997,262 @@ static AnimCmdResult animCmd_AddHitbox_BG(void *cursor, Sprite *s)
     if ((cmd->hitbox.b.left == 0) && (cmd->hitbox.b.top == 0) && (cmd->hitbox.b.right == 0) && (cmd->hitbox.b.bottom == 0)) {
         s->hitboxes[index].index = -1;
     } else {
+        Rect16 *b = &s->hitboxes[index].b;
         if (s->frameFlags & SPRITE_FLAG_MASK_Y_FLIP) {
-            XOR_SWAP(s->hitboxes[index].b.top, s->hitboxes[index].b.bottom);
+            s16 top = b->top;
+            b->top = b->bottom;
+            b->bottom = top;
         }
 
         if (s->frameFlags & SPRITE_FLAG_MASK_X_FLIP) {
-            XOR_SWAP(s->hitboxes[index].b.left, s->hitboxes[index].b.right);
+            s16 left = b->left;
+            b->left = b->right;
+            b->right = left;
         }
     }
 
     return 1;
 }
 
+/*
+ * Sprites drawn on a background (the game's big bosses and a few screens): each one's current
+ * picture is cut into the background's 8x8 tiles at the place in background video memory the game
+ * gave it (Sprite_SetBgTarget), its colours go to its row of the background's colours, and its
+ * tiles are laid on the background's map where the sprite stands. Backgrounds stay tiles in this
+ * step (LUA_MOD_PLAN.md Phase 3T, Step T2R); only what used to come from sprite tiles changed.
+ */
+#define BG_TARGETS_MAX 16
+typedef struct {
+    const Sprite *s;
+    u8 *vram;      /* where its tiles go */
+    u8 row;        /* its row of the background's colours (16-colour backgrounds) */
+    u32 picture;   /* what the tiles and colours hold now */
+    u16 colors;
+    u16 tileCount;
+    u16 tileOf[1024]; /* each 8x8 block of the picture: 0 empty, else 1 + its tile */
+} BgTarget;
+static BgTarget sBgTargets[BG_TARGETS_MAX];
+
+void Sprite_SetBgTarget(const Sprite *s, void *bgVram, u8 paletteRow)
+{
+    int k, free = -1;
+    for (k = 0; k < BG_TARGETS_MAX; k++) {
+        if (sBgTargets[k].s == s) {
+            break;
+        }
+        if (free < 0 && sBgTargets[k].s == NULL) {
+            free = k;
+        }
+    }
+    if (k == BG_TARGETS_MAX) {
+        k = (free >= 0) ? free : 0;
+    }
+    memset(&sBgTargets[k], 0, sizeof(sBgTargets[k]));
+    sBgTargets[k].s = s;
+    sBgTargets[k].vram = (u8 *)bgVram;
+    sBgTargets[k].row = paletteRow;
+}
+
+void Sprite_BgTargetsChanged(void)
+{
+    for (int k = 0; k < BG_TARGETS_MAX; k++) {
+        sBgTargets[k].picture = PICTURE_NONE;
+    }
+}
+
+static BgTarget *BgTargetOf(const Sprite *s)
+{
+    for (int k = 0; k < BG_TARGETS_MAX; k++) {
+        if (sBgTargets[k].s == s && sBgTargets[k].vram != NULL) {
+            return &sBgTargets[k];
+        }
+    }
+    return NULL;
+}
+
 void sub_80BE46C(Sprite *s)
 {
-    const SpriteOffset *dims;
+    const SpriteFrame *frame;
     u32 bgId;
 
     gBgSprites[gBgSpritesCount] = s;
     gBgSpritesCount++;
 
-    if (s->frameNum != -1) {
-        if ((s->frameNum >> 28) == 0) {
-            dims = &gRefSpriteTables->dimensions[s->anim][s->frameNum];
-        } else {
-            dims = (const SpriteOffset *)&((const SpriteOffset2 *)gRefSpriteTables->dimensions[s->anim])[s->frameNum];
-        }
-
+    frame = SpriteGetFrame(s);
+    if (frame != NULL) {
         bgId = SPRITE_FLAG_GET(s, BG_ID);
         if ((bgId <= 1) || ((gDispCnt & 0x3) != DISPCNT_MODE_1)) {
-            gBgScrollRegs[bgId][0] = Mod(dims->offsetX - s->x, 16);
-            gBgScrollRegs[bgId][1] = Mod(dims->offsetY - s->y, 8);
+            gBgScrollRegs[bgId][0] = Mod(frame->originX - s->x, 16);
+            gBgScrollRegs[bgId][1] = Mod(frame->originY - s->y, 8);
         }
 
         gBgCntRegs[bgId] &= ~BGCNT_PRIORITY(3);
         gBgCntRegs[bgId] |= SPRITE_FLAG_GET(s, PRIORITY);
+    }
+}
 
-        if ((s->frameNum >> 28) == 1) {
-            if (s->frameFlags & SPRITE_FLAG_MASK_26) {
-                u32 unkC;
-                u32 idx;
-                u32 count;
-                const s32 *tilePtr;
-                u16 tileSize;
-                const u8 *tilesBase;
-                u16 copySize;
-                const u8 *src;
-                u8 *dst;
-                u8 i;
+/* Cuts the picture into tiles at the target and writes its colours (when either changed). */
+static void UploadBgPicture(BgTarget *t, const Picture *p, u32 pictureId, u16 list, bool32 is8bpp, bool32 skipPalette)
+{
+    int bw = (p->width + 7) / 8, bh = (p->height + 7) / 8;
+    const ColorList *l = Colors_Get(list);
+    const u16 *colors = (l != NULL) ? l->c555 : p->palette555;
+    int colorCount = (l != NULL) ? l->count : p->colorCount;
+    u32 used[8] = { 0 };
+    int tileSize = is8bpp ? TILE_SIZE_8BPP : TILE_SIZE_4BPP;
+    u16 next = 0;
 
-                SPRITE_FLAG_CLEAR(s, 26);
-
-                unkC = ((const SpriteOffset2 *)dims)->unkC;
-                idx = unkC & 0x00FFFFFF;
-                count = unkC >> 24;
-                tilePtr = (const s32 *)&gRefSpriteTables->unk18[idx];
-
-                if (*tilePtr >= 0) {
-                    tileSize = 32;
-                    tilesBase = gRefSpriteTables->tiles_4bpp;
-                } else {
-                    tileSize = 64;
-                    tilesBase = gRefSpriteTables->tiles_8bpp;
-                }
-
-                copySize = tileSize;
-                src = tilesBase + ((u32)(*tilePtr++ & 0x7FFFFFFF) * copySize);
-                dst = s->tiles;
-
-                for (i = 1; i < count; i++) {
-                    const u8 *nextSrc = tilesBase + ((u32)(*tilePtr++ & 0x7FFFFFFF) * tileSize);
-                    if (src + copySize == nextSrc) {
-                        copySize += tileSize;
-                    } else {
-                        ADD_TO_GRAPHICS_QUEUE(src, dst, copySize);
-                        dst += copySize;
-                        copySize = tileSize;
-                        src = nextSrc;
+    if (t->picture != pictureId) {
+        /* every 8x8 block of the picture in order, the clear ones too, as the game laid its tiles
+         * out there: other layers' maps may use a clear one */
+        for (int by = 0; by < bh; by++) {
+            for (int bx = 0; bx < bw; bx++) {
+                u8 tile[TILE_SIZE_8BPP];
+                bool32 any = FALSE;
+                int block = by * bw + bx;
+                memset(tile, 0, sizeof(tile));
+                for (int y = 0; y < 8; y++) {
+                    for (int x = 0; x < 8; x++) {
+                        int px = bx * 8 + x, py = by * 8 + y;
+                        u8 c = 0;
+                        if (px < p->width && py < p->height && p->pixels != NULL) {
+                            c = p->pixels[py * p->width + px];
+                        }
+                        if (c == 0) {
+                            continue;
+                        }
+                        any = TRUE;
+                        used[c >> 5] |= 1u << (c & 31);
+                        if (is8bpp) {
+                            tile[y * 8 + x] = c;
+                        } else {
+                            tile[y * 4 + x / 2] |= (u8)((c & 0xF) << ((x & 1) * 4));
+                        }
                     }
                 }
-
-                ADD_TO_GRAPHICS_QUEUE(src, dst, copySize);
+                if (block < (int)ARRAY_COUNT(t->tileOf)) {
+                    t->tileOf[block] = any ? (u16)(1 + next) : 0;
+                }
+                memcpy(t->vram + next * tileSize, tile, tileSize);
+                next++;
             }
         }
+        t->tileCount = next;
+    } else if (!skipPalette) {
+        for (int i = 0; p->pixels != NULL && i < p->width * p->height; i++) {
+            used[p->pixels[i] >> 5] |= 1u << (p->pixels[i] & 31);
+        }
     }
+    if (!skipPalette) {
+        /* its colours: a 256-colour background takes each colour the picture uses at its own index;
+         * a 16-colour one takes colours 1..15 at the sprite's row */
+        for (int i = 1; i < 256 && i < colorCount; i++) {
+            int at;
+            u16 c;
+            if (is8bpp ? !(used[i >> 5] & (1u << (i & 31))) : (i > 15)) {
+                continue;
+            }
+            at = is8bpp ? i : t->row * 16 + i;
+            c = colors[i];
+            if (gFlags & FLAGS_10000) {
+                CopyBgPaletteMasked(&c, (u8)at, 1);
+            } else {
+                gBgPalette[at] = c;
+            }
+        }
+        gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+        t->colors = list;
+    } else {
+        t->colors = COLORS_NONE;
+    }
+    t->picture = pictureId;
 }
 
 bool32 sa2__sub_80039E4(void)
 {
-    OamData oam;
     u8 i;
-    u8 subframe;
-    u16 shapeAndSize;
     Sprite *s;
-    const SpriteOffset *dims;
-    u32 bgStride;
-    void *bgVram;
-    u8 *bgBase;
-    const OamDataShort *oamSub;
-    u32 tilesX;
-    s32 xPos;
-    s32 yPos;
-    u16 oamX, oamY;
-    u16 halfwordBuf;
-    s32 tileShift = 5;
-    s32 xStep;
-    s32 yStep;
 
     if (gBgSpritesCount != 0) {
         for (i = 0; i < gBgSpritesCount; i++) {
+            const SpriteFrame *frame;
+            const Picture *p;
+            BgTarget *t;
             u32 bgId;
-            u16 bgCnt;
+            u16 bgCnt, list;
+            u8 *bgBase;
+            bool32 is8bpp, affine, flipX, flipY;
+            s32 left, top, bw, bh;
+            u16 tileBase;
 
             s = gBgSprites[i];
-            if (s->frameNum == -1) {
+            frame = SpriteGetFrame(s);
+            t = BgTargetOf(s);
+            p = (frame != NULL) ? Picture_Get(frame->picture) : NULL;
+            if (p == NULL || t == NULL) {
                 continue;
             }
 
-            if ((s->frameNum >> 28) == 0) {
-                dims = &gRefSpriteTables->dimensions[s->anim][s->frameNum];
-            } else {
-                dims = (const SpriteOffset *)&((const SpriteOffset2 *)gRefSpriteTables->dimensions[s->anim])[s->frameNum];
-            }
-
             bgId = SPRITE_FLAG_GET(s, BG_ID);
+            gBgPictureLayers[bgId].pic = NULL;
+            gBgPictureLayers[bgId].frameIdx = 0;
+            ClearPendingBgPicFrame(bgId);
             bgCnt = gBgCntRegs[bgId];
-            bgVram = (void *)VRAM + ((bgCnt & BGCNT_CHARBASE(3)) << 12);
             {
                 u32 screenBaseMask = ((bgId >= 2) && ((gDispCnt & 3) != DISPCNT_MODE_0)) ? 0x1F00 : BGCNT_SCREENBASE_MASK;
                 bgBase = (u8 *)VRAM + ((bgCnt & screenBaseMask) << 3);
             }
-
-            if (bgCnt & BGCNT_256COLOR) {
-                tileShift = 6;
+            affine = (bgId >= 2) && ((gDispCnt & 0x3) != DISPCNT_MODE_0);
+            is8bpp = affine || (bgCnt & BGCNT_256COLOR);
+            list = s->colors != COLORS_NONE ? s->colors : s->animColors;
+            list = Colors_Resolve(list != COLORS_NONE ? list : p->list);
+            {
+                bool32 skipPalette = (s->frameFlags & SPRITE_FLAG_MASK_18) != 0;
+                if (t->picture != frame->picture || (!skipPalette && t->colors != list)) {
+                    UploadBgPicture(t, p, frame->picture, list, is8bpp, skipPalette);
+                }
+            }
+            tileBase = (u16)(((uintptr_t)t->vram - ((uintptr_t)VRAM + ((bgCnt & BGCNT_CHARBASE(3)) << 12))) >> (is8bpp ? 6 : 5));
+            bw = (p->width + 7) / 8;
+            bh = (p->height + 7) / 8;
+            flipX = !affine && (s->frameFlags & SPRITE_FLAG_MASK_X_FLIP);
+            flipY = !affine && (s->frameFlags & SPRITE_FLAG_MASK_Y_FLIP);
+            left = s->x - (flipX ? p->width - frame->originX : frame->originX);
+            top = s->y - (flipY ? p->height - frame->originY : frame->originY);
+            left &= ~0xF;
+            if (!affine) {
+                top &= ~0x7;
             }
 
-            if ((bgId >= 2) && ((gDispCnt & 0x3) != DISPCNT_MODE_0)) {
-                u16 affine = (bgCnt & BGCNT_AFF1024x1024) >> 14;
-                s32 rowStride;
-                bgStride = ((u32)((1024 * 1024) << affine)) >> 16;
-                oamSub = (const OamDataShort *)gRefSpriteTables->oamData[s->anim];
-                oamSub = &oamSub[dims->oamIndex & 0x3FFF];
-
-                for (subframe = 0; subframe < dims->numSubframes; subframe++) {
-                    u8 *rowPtr;
-                    u32 tileId;
-                    u16 shrunkTileId;
-                    u8 yt;
-
-                    DmaCopy16(3, oamSub, &oam, sizeof(OamDataShort));
-                    rowStride = bgStride;
-                    oamSub++;
-
-                    shapeAndSize = ((oam.all.attr0 & 0xC000) >> 12) | ((oam.all.attr1 & 0xC000) >> 14);
-                    tilesX = gOamShapesSizes[shapeAndSize][0] >> 3;
-                    yt = gOamShapesSizes[shapeAndSize][1] >> 3;
-
-                    yPos = s->y - dims->offsetY;
-                    xPos = (s->x - dims->offsetX) & ~0xF;
-                    rowPtr = bgBase + (((yPos + (oam.all.attr0 & 0xFF)) >> 3) * bgStride);
-                    tileId = ((uintptr_t)s->tiles - (uintptr_t)bgVram) >> tileShift;
-                    shrunkTileId = (tileId + (oam.all.attr2 & 0x3FF)) & 0xFF;
-
-                    while (yt-- > 0) {
-                        u8 *dst = rowPtr + ((xPos + (oam.all.attr1 & 0x1FF)) >> 3);
-                        u8 rowTiles = tilesX;
-
-                        while (rowTiles-- > 0) {
-                            *dst++ = (u8)shrunkTileId;
-                            shrunkTileId++;
+            if (affine) {
+                u16 affineSize = (bgCnt & BGCNT_AFF1024x1024) >> 14;
+                u32 stride = ((u32)((1024 * 1024) << affineSize)) >> 16;
+                for (s32 by = 0; by < bh; by++) {
+                    for (s32 bx = 0; bx < bw; bx++) {
+                        s32 block = by * bw + bx;
+                        u16 tile = (block < (s32)ARRAY_COUNT(t->tileOf)) ? t->tileOf[block] : 0;
+                        s32 col = (left >> 3) + bx, row = (top >> 3) + by;
+                        if (tile == 0 || col < 0 || row < 0 || (u32)col >= stride) {
+                            continue;
                         }
-
-                        rowPtr += rowStride;
+                        bgBase[row * stride + col] = (u8)(tileBase + tile - 1);
                     }
                 }
             } else {
-                bgStride = 32;
-                if ((gBgCntRegs[bgId] >> 14) & 1) {
-                    bgStride = 64;
-                }
-
-                oamSub = (const OamDataShort *)gRefSpriteTables->oamData[s->anim];
-                oamSub = &oamSub[dims->oamIndex & 0x3FFF];
-
-                for (subframe = 0; subframe < dims->numSubframes; subframe++) {
-                    u8 *rowPtr;
-                    u16 tileEntry;
-                    u8 yt;
-
-                    DmaCopy16(3, oamSub, &oam, sizeof(OamDataShort));
-                    oamSub++;
-
-                    shapeAndSize = ((oam.all.attr0 & 0xC000) >> 12) | ((oam.all.attr1 & 0xC000) >> 14);
-                    tilesX = gOamShapesSizes[shapeAndSize][0] >> 3;
-                    yt = gOamShapesSizes[shapeAndSize][1] >> 3;
-                    oamX = oam.all.attr1 & 0x1FF;
-                    oamY = oam.all.attr0 & 0xFF;
-                    oam.all.attr2 += s->palId << 12;
-
-                    if (((s->frameFlags >> SPRITE_FLAG_SHIFT_Y_FLIP) & 1) != (dims->oamIndex >> 15)) {
-                        oam.all.attr1 ^= 0x2000;
-                        yPos = ((dims->oamIndex & 0x4000) ? (s->y + dims->offsetY) : (s->y + (dims->height - dims->offsetY)));
-                        yPos -= 8;
-                        oamY = (u16)(-((s32)oamY << 16) >> 16);
-                    } else {
-                        yPos = s->y - dims->offsetY;
-                    }
-
-                    if (((s->frameFlags >> SPRITE_FLAG_SHIFT_X_FLIP) ^ (dims->oamIndex >> 14)) & 1) {
-                        oam.all.attr1 ^= 0x1000;
-                        xPos = ((dims->oamIndex & 0x4000) ? (s->x + dims->offsetX) : (s->x + (dims->width - dims->offsetX)));
-                        xPos -= 8;
-                        oamX = (u16)(-((s32)oamX << 16) >> 16);
-                    } else {
-                        xPos = s->x - dims->offsetX;
-                    }
-
-                    xPos &= ~0xF;
-                    yPos &= ~0x7;
-
-                    if (oam.all.attr1 & 0x1000) {
-                        xStep = -2;
-                    } else {
-                        xStep = 2;
-                    }
-
-                    if (oam.all.attr1 & 0x2000) {
-                        yStep = -(bgStride * 2);
-                    } else {
-                        yStep = bgStride * 2;
-                    }
-
-                    rowPtr = bgBase + (((yPos + (s16)oamY) >> 2) * bgStride);
-                    tileEntry = (((uintptr_t)s->tiles - (uintptr_t)bgVram) >> tileShift)
-                              + (oam.all.attr2 & 0xF3FF)
-                              + ((oam.all.attr1 & 0x3000) >> 2);
-
-                    while (yt-- > 0) {
-                        u8 *dst = rowPtr + ((xPos + (s16)oamX) >> 2);
-                        u8 rowTiles = tilesX;
-
-                        while (rowTiles-- > 0) {
-                            *(u16 *)dst = tileEntry++;
-                            dst += xStep;
+                u32 stride = ((gBgCntRegs[bgId] >> 14) & 1) ? 64 : 32;
+                for (s32 by = 0; by < bh; by++) {
+                    for (s32 bx = 0; bx < bw; bx++) {
+                        s32 block = by * bw + bx;
+                        u16 tile = (block < (s32)ARRAY_COUNT(t->tileOf)) ? t->tileOf[block] : 0;
+                        s32 col = (left >> 3) + (flipX ? bw - 1 - bx : bx);
+                        s32 row = (top >> 3) + (flipY ? bh - 1 - by : by);
+                        u16 entry;
+                        if (tile == 0 || col < 0 || row < 0 || (u32)col >= stride) {
+                            continue;
                         }
-
-                        rowPtr += yStep;
+                        entry = (u16)((tileBase + tile - 1) & 0x3FF) | (flipX ? 0x400 : 0) | (flipY ? 0x800 : 0)
+                              | (is8bpp ? 0 : ((u16)t->row << 12));
+                        ((u16 *)bgBase)[row * stride + col] = entry;
                     }
                 }
             }
@@ -1211,17 +1292,13 @@ void sa2__sub_8003EE4(u16 p0, s16 p1, s16 p2, s16 p3, s16 p4, s16 p5, s16 p6, Bg
 // Not in SA2
 void sub_80BECF8(Sprite *s, SpriteTransform *transform, BgAffineReg *affine)
 {
-    const SpriteOffset *dimensions;
-    u32 frameNum = s->frameNum;
+    const SpriteFrame *dimensions = SpriteGetFrame(s);
 
-    if ((frameNum >> 28) == 0) {
-        dimensions = &gRefSpriteTables->dimensions[s->anim][frameNum];
-    } else {
-        dimensions = (const SpriteOffset *)(((u8 *)gRefSpriteTables->dimensions[s->anim]) + frameNum * 16);
+    if (dimensions == NULL) {
+        return;
     }
-
-    s->x = dimensions->offsetX;
-    s->y = dimensions->offsetY;
+    s->x = dimensions->originX;
+    s->y = dimensions->originY;
 
     affine->pa = (COS_24_8(transform->rotation) * (s16)Div(0x10000, transform->qScaleX)) >> 8;
     affine->pb = (SIN_24_8(transform->rotation) * (s16)Div(0x10000, transform->qScaleX)) >> 8;
@@ -1279,16 +1356,24 @@ u32 sa2__sub_8004010(void)
         } else {
             s32 tileSize;
             vramBase += sp08 * 2;
-            tileSize = 32;
-
-            if ((gBgCntRegs[bgIndex] >> 14) & 1)
-                tileSize = 64;
+            tileSize = ((bgCnt >> 14) & 1) ? 64 : 32;
 
             if (gBgSprites_Unknown2[bgIndex][2] == 0xFF) {
                 u16 v = gBgSprites_Unknown1[bgIndex];
                 s32 stride = tileSize * 2;
-                u8 *dest = vramBase + stride * r4;
-                DmaFill16(3, v, dest, ((gBgSprites_Unknown2[bgIndex][3] - r4) * tileSize) << 1);
+                u32 endRow = gBgSprites_Unknown2[bgIndex][3];
+                /*
+                 * 512x256 layers are stored row-major as 64x32 in sdl2.c, whereas GBA callers
+                 * pass rows=0x40 (64 half-rows of 32 tiles = 4 KB). Clamp to 32 rows so full
+                 * clears stay 4 KB and never overwrite adjacent charblocks or OBJ VRAM.
+                 */
+                if ((bgCnt >> 14) == 1 && endRow > 32) {
+                    endRow = 32;
+                }
+                if (endRow > r4) {
+                    u8 *dest = vramBase + stride * r4;
+                    DmaFill16(3, v, dest, ((s32)(endRow - r4) * tileSize) << 1);
+                }
             } else {
                 for (; r4 <= gBgSprites_Unknown2[bgIndex][3]; r4++) {
                     u16 v = gBgSprites_Unknown1[bgIndex];
@@ -1309,10 +1394,17 @@ s32 RenderText(void *dest, const void *font, u16 x, u16 y, u8 bg, const char *te
 {
     u8 i = 0;
 
+    if (bg < 4) {
+        gBgPictureLayers[bg].pic = NULL;
+        gBgPictureLayers[bg].frameIdx = 0;
+        ClearPendingBgPicFrame(bg);
+    }
+
     u16 *vramTiles = (void *)BG_CHAR_ADDR_FROM_BGCNT(bg);
 
     u32 layoutBase = (gBgCntRegs[bg] & BGCNT_SCREENBASE_MASK) << 3;
-    u16 *vramLayout = ({ (u16 *)(VRAM + (layoutBase)); }) + y * 32 + x;
+    u32 rowTiles = ((gBgCntRegs[bg] >> 14) & 1) ? 64u : 32u;
+    u16 *vramLayout = ({ (u16 *)(VRAM + (layoutBase)); }) + y * rowTiles + x;
 
     for (; text[i] != 0; i++) {
         u16 *copyDest = dest + (i * TILE_SIZE_4BPP);
@@ -1342,6 +1434,7 @@ AnimCmdResult animCmd_JumpBack_BG(void *cursor, Sprite *s)
 // (-4)
 static AnimCmdResult animCmd_End_BG(void *cursor, Sprite *s)
 {
+    (void)cursor;
     SPRITE_FLAG_SET(s, ANIM_OVER);
 
     return 0;

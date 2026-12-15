@@ -8,8 +8,6 @@
 #define SA3_UI_FONT_LAST           126
 #define SA3_UI_FONT_COUNT          (SA3_UI_FONT_LAST - SA3_UI_FONT_FIRST + 1)
 #define SA3_UI_FONT_HEIGHT         12
-#define SA3_OPTIONS_ROW_TILE_COUNT 50
-#define SA3_OPTIONS_ROW_TILE_BYTES (SA3_OPTIONS_ROW_TILE_COUNT * 32)
 
 typedef struct {
     u16 bodyRows[SA3_UI_FONT_HEIGHT];
@@ -42,16 +40,15 @@ typedef struct {
 
 extern Sa3UiGlyph gSa3UiFont[SA3_UI_FONT_COUNT];
 extern Sa3UiPalette gSa3UiPal;
-extern u8 gSa3OptionsDisplayTiles[SA3_OPTIONS_ROW_TILE_BYTES];
-extern u8 gSa3OptionsModsTiles[SA3_OPTIONS_ROW_TILE_BYTES];
+/* the options menu's "DISPLAY" and "MODS" rows: canvases (picture_store.h), 200 x 16 */
+extern u32 gSa3OptionsDisplayPicture;
+extern u32 gSa3OptionsModsPicture;
 
 #define kSa3UiFont              gSa3UiFont
 #define kSa3UiPal               gSa3UiPal
-#define kSa3OptionsDisplayTiles gSa3OptionsDisplayTiles
-#define kSa3OptionsModsTiles    gSa3OptionsModsTiles
 
 void Sa3UiAssets_InitFallback(void);
-bool32 Sa3UiAssets_InitFromGameData(const SpriteTables *tables, const u8 *optionsPalBytes, const u8 *optionsBgPalBytes);
+bool32 Sa3UiAssets_InitFromGameData(const u8 *optionsPalBytes, const u8 *optionsBgPalBytes);
 void Sa3UiAssets_EnsureInitialized(void);
 bool32 Sa3UiAssets_IsUsingFallbackFont(void);
 const Sa3UiGlyph *Sa3UiAssets_GetFallbackFont(void);

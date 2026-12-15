@@ -1,0 +1,8 @@
+{
+  "id": "gate6.campaign",
+  "name": "Gate 6 3-Chapter Progressive Campaign Fixture",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Exercises a 3-chapter progressive campaign with solo/duo chapters, arena/autorun bosses, linear/world_map/playable_stage hubs, cutscenes, branching endings, and per-campaign saves.",
+  "api_version": 2
+}

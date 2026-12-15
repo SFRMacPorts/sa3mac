@@ -42,7 +42,11 @@
 #define LEVEL_INDEX(zone, act) ((zone)*ACT_SLOTS_PER_ZONE) + (act)
 #define ACT_INDEX(lvl)         ((lvl) & (ACT_SLOTS_PER_ZONE - 1))
 
-#define NUM_LEVEL_IDS 73
+/* Legacy vanilla stage slot count kept for tables not yet migrated off static arrays.
+ * New code and resolvers MUST use ModLevels_Count() / ModLevel_Resolve* (mod_levels.h). */
+#define VANILLA_NUM_LEVEL_IDS 73
+#define NUM_LEVEL_IDS         VANILLA_NUM_LEVEL_IDS
+#define MAX_STAGE_IDS         65535
 
 #define LEVEL_TO_ZONE(level) ((level) >> 2)
 // ((((level) / (ACTS_PER_ZONE + 1)) * 2) | ((level) & 1))

@@ -2,7 +2,6 @@
 #include <limits.h> // UINT_MAX, USHRT_MAX
 #include "global.h"
 #include "flags.h"
-#include "malloc_vram.h"
 #include "core.h"
 #include "color.h"
 #include "code_z_1.h"
@@ -70,7 +69,6 @@ void FreeUnknownIwramDataArray(UnknownIwramData **arr, u8 arrCount)
 
         if (data->spr14 != NULL) {
             if (data->unk20[1] == 0) {
-                VramFree(data->spr14->tiles);
             }
             IwramFree(data->spr14);
         }

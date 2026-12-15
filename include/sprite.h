@@ -119,24 +119,29 @@ typedef struct SpriteOffset2 {
     u32 unkC;
 } SpriteOffset2;
 
+/* A frame of an animation: a picture and the point of it that sits on the sprite's position
+ * (LUA_MOD_PLAN.md Section 3.2). width and height are the picture's. */
+typedef struct SpriteFrame {
+    u32 picture;
+    s16 originX, originY;
+    u16 width, height;
+    /* TRUE when the animation gave no origin for a mod's own picture (originX/Y are then the
+     * picture's centre): on a player it stands on the bottom of the player's collision box in force
+     * (Step 3C2 item 7; SpriteStore_FollowCollision). */
+    bool8 defaultOrigin;
+} SpriteFrame;
+
 // TODO: Verify "(in)active" name
 #define HITBOX_STATE_INACTIVE -1
 #define HITBOX_IS_ACTIVE(hb)  ((hb).index != HITBOX_STATE_INACTIVE)
 
+/* A box of a sprite (the hurtbox is box 0, the attack box box 1; LUA_MOD_PLAN.md Section 3.2):
+ * edges in pixels around the sprite's position, 16-bit (Step 3C2). */
 typedef struct {
     // index: -1 on init; lower 4 bits = index (in anim-cmds)
     /* 0x00 */ s32 index;
-    /* 0x04 */ s8 left;
-    /* 0x05 */ s8 top;
-    /* 0x06 */ s8 right;
-    /* 0x07 */ s8 bottom;
-} HitboxOld;
-
-typedef struct {
-    // index: -1 on init; lower 4 bits = index (in anim-cmds)
-    /* 0x00 */ s32 index;
-    /* 0x04 */ Rect8 b;
-} Hitbox;
+    /* 0x04 */ Rect16 b;
+} Hitbox; /* size: 0x0C */
 
 #define SPRITE_ANIM_SPEED(speed) ((int)((float)(speed)*0x10))
 #define SPRITE_OAM_ORDER(index)  ((index) << 6)
@@ -147,7 +152,13 @@ typedef struct {
 //             and some layout changes,
 //             but overall they are mostly similar.
 typedef struct {
-    /* 0x00 */ u8 *tiles; // in VRAM
+    /* 0x00 */ u16 colors;     // the colour list game code or Lua gave the sprite (COLORS_NONE: the animation's)
+    /* 0x02 */ u16 animColors; // the list the animation's "colors" step chose (COLORS_NONE: the pictures' own colours)
+    /* 0x04 */ u16 look;       // LOOK_NONE or a look (color_store.h)
+    /* below the water line (each 16-bit, 0 for none): the colour list the sprite is drawn with instead,
+     * else the look put on top; with neither, its list's underwater list, else the zone's water look */
+    /* 0x06 */ u16 underwaterColors;
+    /* 0x08 */ u16 underwaterLook;
     /* 0x04 */ u32 frameNum;
 
     // Bitfield description from KATAM decomp
@@ -183,13 +194,31 @@ typedef struct {
 
     /* 0x1D */ oam_index_t oamBaseIndex;
     /* 0x1E */ u8 numSubFrames;
-    /* 0x1F */ u8 palId; // (0 - 15)
+    /* 0x1F */ u8 unused1F;
     /* 0x20 */ Hitbox hitboxes[1];
-} Sprite; /* size: 0x28 (more with multiple Hitboxes) */
+} Sprite; /* size: 0x2C (more with multiple Hitboxes) */
+
+/* The frame a sprite shows now (its animation's frame frameNum); NULL when it shows none. */
+/* The colour list a sprite draws with: the one code gave it, else its animation's (0: own colours). */
+static inline u16 SpriteColorsOf(const Sprite *s) { return (s->colors != 0) ? s->colors : s->animColors; }
+const SpriteFrame *SpriteGetFrame(const Sprite *s);
+/* A list made under `name`: the colours the sprite draws with now, `n` colours from `a` and from `b`
+ * changed places (the pause menus mark their choice so). */
+u16 Sprite_SwappedColors(const Sprite *s, const char *name, int a, int b, int n);
+
+/* A sprite drawn on a background (UpdateSpriteAnimation_BG, sub_80BE46C): where in background
+ * video memory its picture's tiles go and its row of the background's colours (background.c). */
+void Sprite_SetBgTarget(const Sprite *s, void *bgVram, u8 paletteRow);
+/* Every background sprite puts its tiles and colours again (after something wrote over them). */
+void Sprite_BgTargetsChanged(void);
 
 // TODO: Merge with Sprite
 typedef struct {
-    /* 0x00 */ u8 *tiles;
+    /* 0x00 */ u16 colors;
+    /* 0x02 */ u16 animColors;
+    /* 0x04 */ u16 look;
+    /* 0x06 */ u16 underwaterColors;
+    /* 0x08 */ u16 underwaterLook;
     /* 0x04 */ u32 frameNum;
     /* 0x08 */ u32 frameFlags;
     /* 0x0C */ u16 anim;
@@ -204,13 +233,17 @@ typedef struct {
     /* 0x1C */ u8 animSpeed;
     /* 0x1D */ oam_index_t oamBaseIndex;
     /* 0x1E */ u8 numSubFrames;
-    /* 0x1F */ u8 palId;
+    /* 0x1F */ u8 unused1F;
     /* 0x20 */ Hitbox hitboxes[2];
-} Sprite2; /* size: 0x30 */
+} Sprite2; /* size: 0x38 */
 
 // TODO: Merge with Sprite
 typedef struct {
-    /* 0x00 */ u8 *tiles;
+    /* 0x00 */ u16 colors;
+    /* 0x02 */ u16 animColors;
+    /* 0x04 */ u16 look;
+    /* 0x06 */ u16 underwaterColors;
+    /* 0x08 */ u16 underwaterLook;
     /* 0x04 */ u32 frameNum;
     /* 0x08 */ u32 frameFlags;
     /* 0x0C */ u16 anim;
@@ -225,13 +258,17 @@ typedef struct {
     /* 0x1C */ u8 animSpeed;
     /* 0x1D */ oam_index_t oamBaseIndex;
     /* 0x1E */ u8 numSubFrames;
-    /* 0x1F */ u8 palId;
+    /* 0x1F */ u8 unused1F;
     /* 0x20 */ Hitbox hitboxes[3];
-} Sprite3; /* size: 0x38 */
+} Sprite3; /* size: 0x44 */
 
 // TODO: Merge with Sprite
 typedef struct {
-    /* 0x00 */ u8 *tiles;
+    /* 0x00 */ u16 colors;
+    /* 0x02 */ u16 animColors;
+    /* 0x04 */ u16 look;
+    /* 0x06 */ u16 underwaterColors;
+    /* 0x08 */ u16 underwaterLook;
     /* 0x04 */ u32 frameNum;
     /* 0x08 */ u32 frameFlags;
     /* 0x0C */ u16 anim;
@@ -246,9 +283,9 @@ typedef struct {
     /* 0x1C */ u8 animSpeed;
     /* 0x1D */ oam_index_t oamBaseIndex;
     /* 0x1E */ u8 numSubFrames;
-    /* 0x1F */ u8 palId;
+    /* 0x1F */ u8 unused1F;
     /* 0x20 */ Hitbox hitboxes[5];
-} Sprite5; /* size: 0x48 */
+} Sprite5; /* size: 0x5C */
 
 typedef struct {
     /* 0x00 */ u16 rotation;
@@ -360,6 +397,7 @@ extern u8 gNextFreeAffineIndex; // related to Sprite.frameFlags
         (_sprite)->prevAnim = (_sprite)->anim;                                                                                             \
         (_sprite)->animCursor = 0;                                                                                                         \
         (_sprite)->qAnimDelay = 0;                                                                                                         \
+        (_sprite)->animColors = 0;                                                                                                         \
         SPRITE_FLAG_CLEAR(_sprite, ANIM_OVER);                                                                                             \
     }
 
@@ -373,6 +411,7 @@ extern u8 gNextFreeAffineIndex; // related to Sprite.frameFlags
         (_sprite)->prevAnim = (_sprite)->graphics.anim;                                                                                    \
         (_sprite)->animCursor = 0;                                                                                                         \
         (_sprite)->qAnimDelay = 0;                                                                                                         \
+        (_sprite)->animColors = 0;                                                                                                         \
         SPRITE_FLAG_CLEAR(_sprite, ANIM_OVER);                                                                                             \
     }
 
@@ -386,15 +425,18 @@ extern u8 gNextFreeAffineIndex; // related to Sprite.frameFlags
     _sprite->qAnimDelay = 0;                                                                                                               \
     _sprite->prevVariant = -1;                                                                                                             \
     _sprite->animSpeed = SPRITE_ANIM_SPEED(_speed);                                                                                        \
-    _sprite->palId = 0;                                                                                                                    \
+    _sprite->colors = 0;                                                                                                                   \
+    _sprite->animColors = 0;                                                                                                               \
+    _sprite->look = 0;                                                                                                                     \
+    _sprite->underwaterColors = 0;                                                                                                         \
+    _sprite->underwaterLook = 0;                                                                                                           \
     _sprite->hitboxes[0].index = -1;
 
 #define SPRITE_INIT_ANIM_AND_SCRIPT(_sprite, _anim, _variant, _order)                                                                      \
     SPRITE_INIT_ANIM(_sprite, _anim, _variant, _order);                                                                                    \
     SPRITE_INIT_SCRIPT(_sprite, 1.0);
 
-#define SPRITE_INIT_WITH_POS(_sprite, _numTiles, _anim, _variant, _order, _priority)                                                       \
-    _sprite->graphics.dest = VramMalloc(_numTiles);                                                                                        \
+#define SPRITE_INIT_WITH_POS(_sprite, _anim, _variant, _order, _priority)                                                                  \
     SPRITE_INIT_ANIM(_sprite, _anim, _variant, _order);                                                                                    \
     _sprite->x = 0;                                                                                                                        \
     _sprite->y = 0;                                                                                                                        \
@@ -410,8 +452,7 @@ extern u8 gNextFreeAffineIndex; // related to Sprite.frameFlags
     SPRITE_INIT_SCRIPT(_sprite, 1.0);                                                                                                      \
     _sprite->frameFlags = (SPRITE_FLAG(PRIORITY, _priority) | (_flags));
 
-#define SPRITE_INIT(_sprite, _numTiles, _anim, _variant, _order, _priority)                                                                \
-    _sprite->tiles = VramMalloc(_numTiles);                                                                                                \
+#define SPRITE_INIT(_sprite, _anim, _variant, _order, _priority)                                                                           \
     SPRITE_INIT_WITHOUT_VRAM(_sprite, _anim, _variant, _order, _priority, 0);
 
 #define SF_SHIFT(name) (SPRITE_FLAG_SHIFT_##name)

@@ -43,6 +43,12 @@ for line in open(SRC, encoding="utf-8"):
         # the first constant with a number gives the cue its name; later ones are other names for it
         entries.append((number, name, group, const, number in by_number))
         by_number.setdefault(number, name)
+# Active ROM cues without a constant in include/constants/songs.h
+for number, name, group in ((612, "unnamed.cue_612", "se"),):
+    if number not in by_number and name not in by_name:
+        entries.append((number, name, group, f"SONG_{number}", False))
+        by_number[number] = name
+        by_name[name] = f"SONG_{number}"
 if problems:
     sys.exit("\n".join(problems))
 

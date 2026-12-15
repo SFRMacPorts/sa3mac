@@ -1,0 +1,161 @@
+# CHARMOVES coverage (CHARACTER_LUA_PLAN.md Step 3C4 item 7 a): each move state of Step 3C3 item 1's table and
+# the recorded runs that perform it. Written by HEADLESS_CHARMOVES_RECORD=1; compared by check CHARMOVES.
+sonic_air_dash: sonic_alone
+sonic_air_dash_update: sonic_alone
+sonic_skid_attack_update: sonic_alone
+sonic_skid_attack_slide: sonic_alone
+sonic_trick_up_update: sonic_alone
+sonic_skid_attack: sonic_alone
+sonic_skid_attack_strong: sonic_alone
+sonic_air_attack: sonic_alone
+sonic_trick_up: sonic_alone
+sonic_bound_attack: sonic_alone
+sonic_skid_attack_recover: sonic_alone
+sonic_air_attack_update: sonic_alone
+sonic_bound_attack_update: sonic_alone
+sonic_bound_attack_fall: sonic_alone
+sonic_bound_attack_bounce: sonic_alone
+sonic_amy_trick_up: sonic_alone amy_alone
+sonic_amy_trick_up_update: sonic_alone amy_alone
+sonic_amy_trick_side: sonic_alone amy_alone
+sonic_amy_trick_side_update: sonic_alone amy_alone
+cream_water_float_enter: cream_alone
+cream_hover_update: cream_alone
+cream_fly_update: cream_alone
+cream_water_float_update: cream_alone
+cream_water_float_look_up: cream_alone
+cream_umbrella_glide: cream_alone
+cream_cheese_attack: cream_alone
+cream_cheese_attack_alt: cream_alone
+cream_cheese_attack_variant_c: cream_alone
+cream_cheese_attack_air: cream_alone
+cream_cheese_attack_air_alt: cream_alone
+cream_cheese_attack_air_variant_c: cream_alone
+cream_fly: cream_alone
+cream_umbrella_glide_release: cream_alone
+cream_tails_trick_forward: tails_alone cream_alone
+cream_tails_trick_forward_update: tails_alone cream_alone
+cream_tails_trick_up: tails_alone cream_alone
+cream_tails_trick_down: tails_alone cream_alone
+cream_tails_trick_up_update: tails_alone cream_alone
+down_attack_windup: tails_alone cream_alone
+down_attack_fall: tails_alone cream_alone
+tails_hover: tails_alone
+tails_swim_dash: tails_alone
+tails_tail_swipe_update: tails_alone
+tails_tail_spin_update: tails_alone
+tails_tail_spin_end: tails_alone
+tails_tail_spin_dizzy: tails_alone
+tails_air_attack_update: tails_alone
+tails_fly_update: tails_alone
+tails_high_fly_update: tails_alone
+tails_hover_update: tails_alone
+tails_attack_fly_update: tails_alone
+tails_swim_update: tails_alone
+tails_swim_dash_update: tails_alone
+tails_tail_swipe: tails_alone
+tails_tail_spin: tails_alone
+tails_air_attack: tails_alone
+tails_fly: tails_alone
+tails_high_fly: tails_alone
+tails_attack_fly: tails_alone
+tails_swim: tails_alone
+tails_hover_release_fall: tails_alone
+knuckles_wall_climb_jump_off: knuckles_alone
+knuckles_water_float: knuckles_alone
+knuckles_rising_punch: knuckles_alone
+knuckles_knucklehead: knuckles_alone
+knuckles_uppercut_windup: knuckles_alone
+knuckles_wall_climb_over_ledge: knuckles_alone
+knuckles_wall_spin_dash_charge: knuckles_alone
+knuckles_water_float_update: knuckles_alone
+knuckles_water_float_look_up: knuckles_alone
+knuckles_glide_update: knuckles_alone
+knuckles_rising_punch_rise: knuckles_alone
+knuckles_knucklehead_update: knuckles_alone
+knuckles_knucklehead_land: knuckles_alone
+knuckles_punch: knuckles_alone
+knuckles_uppercut: knuckles_alone
+knuckles_drill_claw: knuckles_alone
+knuckles_glide: knuckles_alone
+knuckles_wall_attach: knuckles_alone
+knuckles_swim: knuckles_alone
+knuckles_glide_drop_fall: knuckles_alone
+knuckles_punch_first: knuckles_alone
+knuckles_punch_second: knuckles_alone
+knuckles_uppercut_rise: knuckles_alone
+knuckles_drill_claw_windup: knuckles_alone
+knuckles_drill_claw_dive: knuckles_alone
+knuckles_drill_claw_land: knuckles_alone
+knuckles_swim_update: knuckles_alone
+knuckles_rising_punch_hang: knuckles_alone
+knuckles_rising_punch_glide: knuckles_alone
+knuckles_glide_ground_slide: knuckles_alone
+knuckles_wall_climb: knuckles_alone
+knuckles_wall_spin_dash: knuckles_alone
+knuckles_glide_drop: knuckles_alone
+amy_leap: amy_alone
+amy_air_dash: amy_alone
+amy_leap_slide: amy_alone
+amy_spin_dash_charge_update: amy_alone
+amy_hammer_dive_fall: amy_alone
+amy_hammer_attack_air_update: amy_alone
+amy_hammer_spin_air_update: amy_alone
+amy_air_hang_jump_update: amy_alone (entered by the recorder: the follow-up of amy_air_hang_jump only)
+amy_hammer_jump_update: amy_alone
+amy_leap_slide_update: amy_alone
+amy_float_fall_update: amy_alone
+amy_spin_dash_charge: amy_alone
+amy_big_hammer_attack: amy_alone
+amy_hammer_attack_air: amy_alone
+amy_hammer_spin_air: amy_alone
+amy_hammer_dive: amy_alone
+amy_air_hang_jump: amy_alone (entered by the recorder: amy.air_hang_jump is Amy's jump_air variant 2 (unkC & 0x180 == 0x80), which no pair with Amy as leader has (her pairs give variants 1, 3 and 4); nothing else enters it)
+amy_hammer_jump: amy_alone
+amy_float_fall: amy_alone
+amy_leap_update: amy_alone
+amy_big_hammer_attack_update: amy_alone
+amy_hammer_dive_windup: amy_alone
+amy_hammer_dive_bounce: amy_alone
+amy_air_hang_jump_rise: amy_alone (entered by the recorder: the follow-up of amy_air_hang_jump_update only)
+amy_air_dash_update: amy_alone
+amy_air_dash_fall: amy_alone
+homing_attack: sonic_alone
+homing_attack_update: sonic_alone
+hammer_attack_ground: sonic_alone cream_alone amy_alone
+hammer_attack_ground_update: sonic_alone cream_alone amy_alone
+standing_attack_update: cream_alone
+ground: sonic_alone sonic_partner tails_alone tails_partner knuckles_alone knuckles_partner cream_alone cream_partner amy_alone amy_partner
+stand_idle: sonic_alone sonic_partner tails_alone tails_partner knuckles_alone knuckles_partner cream_alone cream_partner amy_alone amy_partner
+run: sonic_alone sonic_partner tails_partner knuckles_partner cream_partner amy_partner
+run_update: sonic_alone sonic_partner tails_alone tails_partner knuckles_alone knuckles_partner cream_alone cream_partner amy_alone amy_partner
+jump: sonic_alone sonic_partner tails_alone tails_partner knuckles_alone cream_alone cream_partner amy_alone
+jump_no_spin: sonic_alone tails_alone knuckles_alone knuckles_partner cream_alone amy_alone amy_partner
+air_spin: sonic_alone tails_alone
+jump_no_spin_rise: sonic_alone tails_alone knuckles_alone knuckles_partner cream_alone amy_alone amy_partner
+launched_air_update: sonic_alone tails_alone cream_alone amy_alone
+crouch: sonic_alone amy_alone
+crouch_update: sonic_alone amy_alone
+look_up: sonic_alone knuckles_alone
+look_up_update: sonic_alone knuckles_alone
+edge_balance_forward_update: sonic_alone
+edge_balance_backward_update: sonic_alone
+spin_dash_charge: sonic_alone
+spin_dash_charge_update: sonic_alone
+spin_roll: sonic_alone knuckles_alone
+spin_roll_update: sonic_alone knuckles_alone
+hurt_knockback: sonic_alone
+death: sonic_alone sonic_partner tails_partner knuckles_partner cream_partner amy_partner
+death_update: sonic_alone sonic_partner tails_partner knuckles_partner cream_partner amy_partner
+partner_death_update: sonic_partner tails_partner knuckles_partner cream_partner amy_partner (entered by the recorder: the game puts the partner in it when the leader dies only in the multiplayer modes (Player_HitWithoutRings and its hurt counterpart, GAME_MODE_IS_MULTI_PLAYER); entered on the partner the frame after the leader dies)
+skid_turn_around: sonic_alone sonic_partner tails_partner knuckles_partner cream_partner amy_partner
+skid_turn_around_update: sonic_alone sonic_partner tails_partner knuckles_partner cream_partner amy_partner
+airborne_update: sonic_alone sonic_partner tails_alone tails_partner knuckles_alone knuckles_partner cream_alone cream_partner amy_alone amy_partner
+airborne_update_no_tag_charge: tails_alone
+launched_airborne_update: sonic_alone
+edge_balance_forward: sonic_alone
+edge_balance_backward: sonic_alone
+hurt_knockback_update: sonic_alone
+spin_jump_rise: sonic_alone sonic_partner tails_alone tails_partner knuckles_alone cream_alone cream_partner amy_alone
+spin_jump_fall: sonic_alone sonic_partner tails_alone tails_partner knuckles_alone cream_alone cream_partner amy_alone
+plain_jump_fall: sonic_alone tails_alone knuckles_alone knuckles_partner cream_alone amy_alone amy_partner

@@ -23,8 +23,6 @@ typedef void (*VoidFn)(void);
 // This macro is only needed while SA2 still has variables called gUnknown_XXXXXXX left
 #define SA2_LABEL(_label) sa2__##_label
 
-#define INCBIN_MAP INCBIN_U16
-
 // Use STR(<macro>) to turn the macro's *content* into a string
 #define STR_(x) #x
 #define STR(x)  STR_(x)

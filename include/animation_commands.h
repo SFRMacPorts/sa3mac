@@ -8,23 +8,23 @@
 
 typedef AnimCmdResult (*AnimationCommandFunc)(void *cursor, Sprite *sprite);
 
-typedef struct {
-    /* 0x00 */ s32 cmdId; // -1
-
-    // Note(Jace): This needs to be signed, since a
-    //             negative value infers that it's using 8bit-colors
-    /* 0x04 */ s32 tileIndex;
-
-    /* 0x08 */ u32 numTilesToCopy;
-} ACmd_GetTiles;
+/*
+ * The animation commands, as the sprite store builds them from the animation files
+ * (sprite_store.h). A "show" is [time, frame]; every other command starts with its negative id.
+ * The GBA's "copy tiles" (-1) command is gone: a frame is a picture (LUA_MOD_PLAN.md Step T2R).
+ */
+#define ACMD_COLORS   -2  /* the sprite's colour list (COLORS_NONE: its pictures' own colours) */
+#define ACMD_LOOK     -13 /* the sprite's look (LOOK_NONE: none) */
 
 typedef struct {
     /* 0x00 */ s32 cmdId; // -2
+    /* 0x04 */ s32 list;
+} ACmd_Colors;
 
-    /* 0x04 */ s32 palId;
-    /* 0x06 */ u16 numColors;
-    /* 0x08 */ u16 insertOffset; // SA3: just a byte?
-} ACmd_GetPalette;
+typedef struct {
+    /* 0x00 */ s32 cmdId; // -13
+    /* 0x04 */ s32 look;
+} ACmd_Look;
 
 typedef struct {
     /* 0x00 */ s32 cmdId; // -3
@@ -42,7 +42,8 @@ typedef struct {
     /* 0x04 */ u16 songId;
 } ACmd_PlaySoundEffect;
 
-// TODO: param types unknown
+/* (-6): box `hitbox.index` (0 the hurtbox, 1 the attack box, 2..15 the numbered ones) becomes
+ * hitbox.b, 16-bit edges: [-6, index, left | top << 16, right | bottom << 16] (4 words). */
 typedef struct {
     /* 0x00 */ s32 cmdId; // -6
 
@@ -101,8 +102,8 @@ typedef struct {
 typedef union {
     s32 id;
 
-    ACmd_GetTiles tiles;
-    ACmd_GetPalette pal;
+    ACmd_Colors colors;
+    ACmd_Look look;
     ACmd_JumpBack jump;
     ACmd_4 end;
     ACmd_PlaySoundEffect sfx;

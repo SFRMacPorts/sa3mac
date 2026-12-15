@@ -1,0 +1,7 @@
+{
+  "id": "charmoves.deferred_b",
+  "name": "CHARMOVES Deferred B",
+  "version": "1.0.0",
+  "api_version": 2,
+  "description": "Step 3C4 CHARMOVES case (g): supplies charmoves.later_move after deferred_a."
+}

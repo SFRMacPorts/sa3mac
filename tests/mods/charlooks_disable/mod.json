@@ -1,0 +1,8 @@
+{
+  "id": "charlooks.disable",
+  "name": "Character looks test: Sonic disabled",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Check CHARLOOKS case e: Sonic disabled; his moves and animations on a character of the folder's.",
+  "api_version": 2
+}

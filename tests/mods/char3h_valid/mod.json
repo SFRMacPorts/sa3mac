@@ -1,0 +1,7 @@
+{
+  "id": "char3h.valid",
+  "name": "Step 3H Valid Fixture",
+  "version": "1.0.0",
+  "api_version": 2,
+  "description": "Step 3H CHAR3H fixture: valid custom character with all 5 new hooks, save persistence, and >200-char console output."
+}

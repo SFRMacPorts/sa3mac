@@ -111,7 +111,6 @@ void CreateNewMPChao(Player *p, s16 worldX, s16 worldY)
 
 void sub_80295C0(Sprite *s)
 {
-    s->tiles = (OBJ_VRAM0 + 0x2580);
     s->anim = ANIM_CHEESE_IDLE;
     s->variant = 0;
     s->oamFlags = 0x280;
@@ -119,7 +118,6 @@ void sub_80295C0(Sprite *s)
     s->qAnimDelay = 0;
     s->prevVariant = -1;
     s->animSpeed = 0x10;
-    s->palId = 0;
     s->frameFlags = 0x1000;
     s->hitboxes[0].index = -1;
     UpdateSpriteAnimation(s);

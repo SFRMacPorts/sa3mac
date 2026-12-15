@@ -6,14 +6,16 @@
 
 /* sa3.audio (mod_lua_audio.c). Called with the plain `sa3` table on top of the stack. */
 void ModLuaAudio_Install(lua_State *L);
+/* Records the game's songs as the vanilla folder's sound cues (sa3.audio). */
+void ModLuaAudio_RecordGame(void);
 
-/* The cue named by the value at idx: a cue name or a cue number. Raises a Lua error that starts
- * with `what` when it is neither or names no cue. */
+/* The cue whose id is the string at idx. Raises a Lua error that starts with `what` when it is
+ * not a string or names no cue. */
 int ModLuaAudio_CheckCue(lua_State *L, int idx, const char *what);
 
-/* A sound entry (R8): the value at idx. nil is MOD_SOUND_ABSENT, false or 0 is explicit silence
- * (0), otherwise a cue name or number; a name that is no cue yet is reserved for the current mod,
- * which may register it later. `what` names the entry in errors ("voices.hurt"). */
+/* A sound entry (R8): the value at idx. nil is MOD_SOUND_ABSENT, false is explicit silence (0),
+ * otherwise a cue's id; an id that is no cue yet is reserved: a later content folder may add it.
+ * `what` names the entry in errors ("voices.hurt"). */
 s32 ModLuaAudio_SoundValue(lua_State *L, int idx, const char *what);
 
 /* A sound field of a definition table: when the field is set, *slot becomes its entry (see

@@ -25,8 +25,8 @@ typedef struct {
     /* 0x1E */ u8 unk1E;
     /* 0x1F */ u8 unk1F;
     /* 0x24 */ u16 *text;
-    /* 0x24 */ void *vram24;
-    /* 0x28 */ void *vram28;
+    /* 0x24 */ void *vram24; /* unused: was sprite video memory */
+    /* 0x28 */ void *vram28; /* unused: was sprite video memory */
     /* 0x2C */ Sprite sprites2C[80];
 } NotificationText; /* 0xCAC */
 

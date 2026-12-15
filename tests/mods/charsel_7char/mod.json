@@ -1,0 +1,8 @@
+{
+  "id": "charsel.seven",
+  "name": "Step 3E 7-Character Wheel, Custom Art & Voices Fixture",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Tests replacing Sonic select art, 7-character wheel scrolling/paging, custom team_name/team_description, locked character rejection, and custom select/announcer voices.",
+  "api_version": 2
+}

@@ -1,0 +1,8 @@
+{
+  "id": "charsel.overwrite",
+  "name": "Step 3E Screen Overwrite Fixture",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Overwrites wheel_spacing on the character_select screen via sa3.screens.overwrite.",
+  "api_version": 2
+}

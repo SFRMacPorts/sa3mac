@@ -2,7 +2,6 @@
 #include "core.h"
 #include "color.h"
 #include "malloc_ewram.h"
-#include "malloc_vram.h"
 #include "multi_sio.h"
 #include "sprite.h"
 #include "task.h"
@@ -15,8 +14,12 @@
 #include "platform/shared/overlay_menu.h"
 #include "platform/shared/video_config.h"
 #include "platform/shared/mod_events.h"
+#include "platform/shared/color_store.h"
+#include "platform/shared/tilemap_store.h"
 #include "platform/shared/mod_sprites.h"
 #include "platform/shared/mod_loader.h"
+#include "platform/shared/mod_bosses.h"
+#include "platform/shared/mod_objects.h"
 extern u16 ModInput_Process(u16 keys);
 
 extern void GameInit(void);
@@ -40,7 +43,6 @@ u16 gPhysicalInput = 0;
 
 void *gBgOffsetsHBlankPrimary = NULL;
 
-u16 gVramHeapMaxTileSlots = 0;
 u8 gNumHBlankCallbacks ALIGNED(4) = 0;
 union MultiSioData gMultiSioRecv[4] = {};
 u8 *gUnknown_03002BF0 = 0;
@@ -52,7 +54,6 @@ struct Task gEmptyTask ALIGNED(16) = {};
 // NOTE: gNextFreeAffineIndex introduced in SA3, unused before.
 u8 gNextFreeAffineIndex = 0;
 BgAffineReg gBgAffineRegs[NUM_AFFINE_BACKGROUNDS] ALIGNED(16) = {};
-void *gVramHeapStartAddr = NULL;
 u16 gSpriteTransformRotation ALIGNED(4) = 0;
 u8 gNumVBlankIntrs ALIGNED(4) = 0;
 s16 gSpriteTransformX ALIGNED(4) = 0;
@@ -63,7 +64,6 @@ bool8 gMultiSioEnabled = FALSE;
 
 struct Task *gTaskPtrs[] ALIGNED(16) = {};
 int_vcount gBgOffsetsBuffer[2][MAX_DISPLAY_HEIGHT][4] = {}; /* TODO: Find out how this is different from gBgOffsetsHBlankPrimary */
-u16 gObjPalette[] = {};
 Tilemap **gTilemapsRef = NULL;
 u32 gFrameCount = 0;
 winreg_t gWinRegs[6] ALIGNED(16) = {};
@@ -137,7 +137,6 @@ u8 gUnknown_0300620C ALIGNED(4) = 0;
 oam_index_t gOamMallocOrders_EndIndex[] ALIGNED(16) = {};
 u8 gBgSprites_Unknown1[] = {};
 OamData gOamBuffer[] ALIGNED(16) = {};
-u16 gVramHeapState[OBJ_VRAM_EXT_TILES / VRAM_TILE_SLOTS_PER_SEGMENT] = {};
 u8 gBgSpritesCount ALIGNED(4) = 0;
 u16 gSpriteTransformScaleY ALIGNED(4) = Q(0);
 s16 gSpriteTransformScaleUnknown ALIGNED(4) = Q(0);
@@ -150,17 +149,17 @@ oam_index_t gOamMallocNext[OAM_ENTRY_COUNT] = {};
 s16 gOamMallocExtX[OAM_ENTRY_COUNT] = {};
 s16 gOamMallocExtY[OAM_ENTRY_COUNT] = {};
 u8 gOamMallocExtFlags[OAM_ENTRY_COUNT] = {};
-u16 gOamMallocExtTileNum[OAM_ENTRY_COUNT] = {};
+OamPicture gOamMallocExtPic[OAM_ENTRY_COUNT] = {};
 
 s16 gOamBufferExtX[OAM_ENTRY_COUNT] = {};
 s16 gOamBufferExtY[OAM_ENTRY_COUNT] = {};
 u8 gOamBufferExtFlags[OAM_ENTRY_COUNT] = {};
-u16 gOamBufferExtTileNum[OAM_ENTRY_COUNT] = {};
+OamPicture gOamBufferExtPic[OAM_ENTRY_COUNT] = {};
 
 s16 gOamHwExtX[OAM_ENTRY_COUNT] = {};
 s16 gOamHwExtY[OAM_ENTRY_COUNT] = {};
 u8 gOamHwExtFlags[OAM_ENTRY_COUNT] = {};
-u16 gOamHwExtTileNum[OAM_ENTRY_COUNT] = {};
+OamPicture gOamHwExtPic[OAM_ENTRY_COUNT] = {};
 
 void OamSetExtXY(OamData *oam, s32 x, s32 y)
 {
@@ -172,30 +171,29 @@ void OamSetExtXY(OamData *oam, s32 x, s32 y)
     }
 }
 
-void OamSetExtTileNum(OamData *oam, u32 tileNum)
+void OamSetPicture(OamData *oam, u32 picture, u16 colors, u16 look, u16 underwaterColors, u16 underwaterLook, u16 flags)
 {
     ptrdiff_t idx = oam - gOamMallocBuffer;
     if (idx >= 0 && idx < OAM_ENTRY_COUNT) {
-        gOamMallocExtTileNum[idx] = (u16)tileNum;
-        gOamMallocExtFlags[idx] |= OAM_EXT_FLAG_HAS_TILE;
+        gOamMallocExtPic[idx].picture = picture;
+        gOamMallocExtPic[idx].colors = colors;
+        gOamMallocExtPic[idx].look = look;
+        gOamMallocExtPic[idx].underwaterColors = underwaterColors;
+        gOamMallocExtPic[idx].underwaterLook = underwaterLook;
+        gOamMallocExtPic[idx].flags = flags;
+        gOamMallocExtPic[idx].pad = 0;
+        gOamMallocExtFlags[idx] |= OAM_EXT_FLAG_PICTURE;
     }
 }
 
-void OamAddTileOffset(OamData *oam, const void *tiles)
-{
-    u32 fullTile = (u32)oam->split.tileNum + (u32)GET_TILE_NUM(tiles);
-    oam->split.tileNum = fullTile & 0x3FFu;
-    OamSetExtTileNum(oam, fullTile);
-}
-
-void OamCopyExtTile(OamData *dst, const OamData *src)
+void OamCopyExtPicture(OamData *dst, const OamData *src)
 {
     ptrdiff_t dIdx = dst - gOamMallocBuffer;
     ptrdiff_t sIdx = src - gOamMallocBuffer;
     if (dIdx >= 0 && dIdx < OAM_ENTRY_COUNT && sIdx >= 0 && sIdx < OAM_ENTRY_COUNT) {
-        if (gOamMallocExtFlags[sIdx] & OAM_EXT_FLAG_HAS_TILE) {
-            gOamMallocExtTileNum[dIdx] = gOamMallocExtTileNum[sIdx];
-            gOamMallocExtFlags[dIdx] |= OAM_EXT_FLAG_HAS_TILE;
+        if (gOamMallocExtFlags[sIdx] & OAM_EXT_FLAG_PICTURE) {
+            gOamMallocExtPic[dIdx] = gOamMallocExtPic[sIdx];
+            gOamMallocExtFlags[dIdx] |= OAM_EXT_FLAG_PICTURE;
         }
     }
 }
@@ -287,7 +285,6 @@ void EngineInit(void)
     }
 
     DmaFill32(3, 0, (void *)VRAM, VRAM_SIZE);
-    DmaFill32(3, 0, (void *)OBJ_VRAM, OBJ_VRAM_EXT_SIZE);
     DmaWait(3);
     DmaFill32(3, 0, (void *)OAM, OAM_SIZE);
     DmaWait(3);
@@ -332,15 +329,16 @@ void EngineInit(void)
     memset(gOamMallocExtFlags, 0, sizeof(gOamMallocExtFlags));
     memset(gOamBufferExtFlags, 0, sizeof(gOamBufferExtFlags));
     memset(gOamHwExtFlags, 0, sizeof(gOamHwExtFlags));
-    memset(gOamMallocExtTileNum, 0, sizeof(gOamMallocExtTileNum));
-    memset(gOamBufferExtTileNum, 0, sizeof(gOamBufferExtTileNum));
-    memset(gOamHwExtTileNum, 0, sizeof(gOamHwExtTileNum));
+    memset(gOamMallocExtPic, 0, sizeof(gOamMallocExtPic));
+    memset(gOamBufferExtPic, 0, sizeof(gOamBufferExtPic));
+    memset(gOamHwExtPic, 0, sizeof(gOamHwExtPic));
     VideoConfig_SetForceNativeViewport(FALSE);
     VideoConfig_SetInSpecialStage(FALSE);
-    DmaFill32(3, 0, gObjPalette, sizeof(gObjPalette));
     DmaWait(3);
     DmaFill32(3, 0, gBgPalette, sizeof(gBgPalette));
     DmaWait(3);
+    gSpriteUnderwaterNow = FALSE;
+    memset(gBgPictureLayers, 0, sizeof(gBgPictureLayers));
     sub_80C4B48();
 
     // BG2
@@ -428,12 +426,6 @@ void EngineInit(void)
     TasksInit();
     EwramInitHeap();
 
-    // VRAM_TILE_SEGMENTS / 256 max useable segments
-    gVramHeapMaxTileSlots = OBJ_VRAM_EXT_TILES - (512 - VRAM_HEAP_TILE_COUNT);
-    gVramHeapStartAddr = OBJ_VRAM1 - (VRAM_HEAP_TILE_COUNT * TILE_SIZE_4BPP);
-
-    VramResetHeapState();
-
     errorIdentifying = IdentifyFlash();
     if (errorIdentifying) {
         gFlags |= FLAGS_NO_FLASH_MEMORY;
@@ -470,6 +462,8 @@ void EngineMainLoop(void)
     {
         if (Platform_ConsumeSoftResetRequest()) {
             TasksDestroyAll();
+            ModBosses_OnStageUnload();
+            ModObjects_OnStageUnload();
             PAUSE_BACKGROUNDS_QUEUE();
             gBgSpritesCount = 0;
             PAUSE_GRAPHICS_QUEUE();
@@ -488,6 +482,8 @@ void EngineMainLoop(void)
         if (Platform_ConsumeReturnToTitleRequest()) {
             m4aMPlayAllStop();
             TasksDestroyAll();
+            ModBosses_OnStageUnload();
+            ModObjects_OnStageUnload();
             PAUSE_BACKGROUNDS_QUEUE();
             gBgSpritesCount = 0;
             PAUSE_GRAPHICS_QUEUE();
@@ -502,7 +498,12 @@ void EngineMainLoop(void)
             gNumVBlankCallbacks = 0;
             gNumVBlankIntrs = 0;
             gVCountCompare = 0;
-            gFlags &= ~(FLAGS_EXECUTE_HBLANK_COPY | FLAGS_EXECUTE_HBLANK_CALLBACKS | FLAGS_EXECUTE_VBLANK_CALLBACKS | FLAGS_PAUSE_GAME);
+            gFlags &= ~(FLAGS_EXECUTE_HBLANK_COPY | FLAGS_EXECUTE_HBLANK_CALLBACKS | FLAGS_EXECUTE_VBLANK_CALLBACKS | FLAGS_PAUSE_GAME
+                        | FLAGS_10000 | FLAGS_20000);
+            gStageData.colorSetting = CS_GBA;
+            sub_80C4B48();
+            gSpriteUnderwaterNow = FALSE;
+            memset(gBgPictureLayers, 0, sizeof(gBgPictureLayers));
             memset(gWinRegs, 0, sizeof(gWinRegs));
             memset(&gBldRegs, 0, sizeof(gBldRegs));
             gStageData.taskBoss = NULL;
@@ -538,6 +539,7 @@ void EngineMainLoop(void)
 
             TasksExec();
             ModSprite_UpdateInstances();
+            ModSprite_AnswerLookMaps();
         }
 
         gFlagsPreVBlank = gFlags;
@@ -587,7 +589,8 @@ void UpdateScreenDma(void)
     }
 
     if (gFlags & FLAGS_UPDATE_SPRITE_PALETTES) {
-        DmaCopy32(3, gObjPalette, (void *)OBJ_PLTT, OBJ_PLTT_SIZE);
+        /* the sprites' own colours again above any water line (color_store.h) */
+        gSpriteUnderwaterNow = FALSE;
         gFlags ^= FLAGS_UPDATE_SPRITE_PALETTES;
     }
 
@@ -626,7 +629,7 @@ void UpdateScreenDma(void)
         memcpy(gOamHwExtX, gOamBufferExtX, sizeof(gOamHwExtX));
         memcpy(gOamHwExtY, gOamBufferExtY, sizeof(gOamHwExtY));
         memcpy(gOamHwExtFlags, gOamBufferExtFlags, sizeof(gOamHwExtFlags));
-        memcpy(gOamHwExtTileNum, gOamBufferExtTileNum, sizeof(gOamHwExtTileNum));
+        memcpy(gOamHwExtPic, gOamBufferExtPic, sizeof(gOamHwExtPic));
     }
 
     for (i = 0; i < gNumVBlankIntrs; i++) {
@@ -700,7 +703,7 @@ void UpdateScreenCpuSet(void)
     }
 
     if (gFlags & FLAGS_UPDATE_SPRITE_PALETTES) {
-        CpuFastCopy(gObjPalette, (void *)OBJ_PLTT, OBJ_PLTT_SIZE);
+        gSpriteUnderwaterNow = FALSE;
         gFlags ^= FLAGS_UPDATE_SPRITE_PALETTES;
     }
 
@@ -731,7 +734,7 @@ void UpdateScreenCpuSet(void)
         memcpy(gOamHwExtX, gOamBufferExtX, sizeof(gOamHwExtX));
         memcpy(gOamHwExtY, gOamBufferExtY, sizeof(gOamHwExtY));
         memcpy(gOamHwExtFlags, gOamBufferExtFlags, sizeof(gOamHwExtFlags));
-        memcpy(gOamHwExtTileNum, gOamBufferExtTileNum, sizeof(gOamHwExtTileNum));
+        memcpy(gOamHwExtPic, gOamBufferExtPic, sizeof(gOamHwExtPic));
     }
 
     for (i = 0; i < gNumVBlankIntrs; i++) {

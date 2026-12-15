@@ -21,7 +21,6 @@
 #include "gba/types.h"
 
 #define SA3_LUA_API_VERSION      2
-#define MOD_LUA_MAX_MODS         64
 #define MOD_LUA_INSTRUCTION_CAP  2000000
 #define MOD_LUA_MEMORY_CAP_BYTES ((size_t)512 * 1024 * 1024)
 
@@ -31,8 +30,18 @@ void ModLua_Shutdown(void);
 lua_State *ModLua_State(void);
 
 /* ---- Mods ---- */
-/* Runs <rootDir>/<entryRel> inside a fresh sandbox. Returns the Lua mod index, or -1. */
-int ModLua_LoadMod(const char *modId, const char *rootDir, const char *entryRel);
+/*
+ * The loader (Section 0.0 rule 13, Step L1). A content folder's definition files - colors/, looks/,
+ * sprites/, cues/, moves/, characters/, in that order - are each added under the id their path
+ * gives, or replace what an earlier folder has under that id; then the folder's main.lua runs.
+ * ModLua_LoadVanilla loads the game's own folder (data/lua/; the game's files are read by their
+ * stores), first, before every mod. ModLua_LoadFolder loads a mod's folder in a fresh environment
+ * and returns its Lua mod index, or -1 when a file failed (each failure is in the console).
+ */
+bool32 ModLua_LoadVanilla(void);
+int ModLua_LoadFolder(const char *modId, const char *rootDir);
+/* The path of a file of the game's own folder (data/lua/<rel>); FALSE when the folder is not found. */
+bool32 ModLua_VanillaPath(const char *rel, char *out, size_t outSize);
 int ModLua_CurrentMod(void);
 /* TRUE while a mod's entry script runs: the mods are being applied at start (Reset Game). */
 bool32 ModLua_IsApplying(void);
@@ -83,7 +92,9 @@ bool32 ModLua_HasHooks(const char *event);
 bool32 ModLua_AnyHooks(void);
 /* Number of hook invocations of an event that completed without error since the VM started. */
 u32 ModLua_EventCallCount(const char *event);
-/* Adds the function at the stack top as a hook of the current mod (pops it). */
+/* Adds the function at the stack top as a hook of the current mod (pops it). Works only while mods
+ * load: the event and hook lists grow with what loads (up to 65,535 each) and are frozen when the
+ * game starts (sa3.on after that is an error). */
 bool32 ModLua_AddHook(const char *event);
 
 /* ---- Audio handlers ----
@@ -94,10 +105,9 @@ bool32 ModLua_AddHook(const char *event);
  * every sa3 function that writes game state raises a Lua error: player, camera, stage and save
  * writes, sprites and characters, player states, input capture and injection, video and asset
  * overrides, and the timers and coroutines that would run such a write later. Each of those
- * functions starts with ModLua_DenyInAudioScope. A `when` function may in addition not start,
- * stop, register or replace sounds. The error is an ordinary handler error: that hook (or that
- * replacement) is disabled, nothing else. Reading is always allowed. */
-enum { MOD_LUA_SCOPE_NONE, MOD_LUA_SCOPE_AUDIO_EVENT, MOD_LUA_SCOPE_AUDIO_CONDITION };
+ * functions starts with ModLua_DenyInAudioScope. The error is an ordinary handler error: that
+ * hook is disabled, nothing else. Reading is always allowed. */
+enum { MOD_LUA_SCOPE_NONE, MOD_LUA_SCOPE_AUDIO_EVENT };
 int ModLua_EnterAudioScope(int scope); /* returns what to hand to ModLua_LeaveAudioScope */
 void ModLua_LeaveAudioScope(int before);
 int ModLua_AudioScope(void);
@@ -113,13 +123,12 @@ void ModLuaApi_Reset(void);
 /* Pushes a Player proxy (or nil for NULL). */
 void ModLuaApi_PushPlayer(lua_State *L, void *player);
 void ModLuaApi_PushHud(lua_State *L, u16 *fb, int w, int h);
-void ModLuaApi_PushSave(lua_State *L, void *save);
-/* Invalidate hook-scoped hud / save proxies once dispatch is over. */
+/* Invalidate hook-scoped hud proxies once dispatch is over. */
 void ModLuaApi_EndHudScope(void);
-void ModLuaApi_EndSaveScope(void);
 /* Writes a mod's sa3.storage data to disk if it changed. */
 /* Converts a Lua value to JSON (caller frees); functions / userdata become null. */
 struct JsonValue *ModLuaApi_ToJson(lua_State *L, int idx);
+void ModLuaApi_PushJson(lua_State *L, const struct JsonValue *v);
 
 /* Content registries (mod_lua_content.c): sa3.sprites, sa3.characters. */
 /* Events, timers, mod-to-mod and diagnostics (mod_lua_events.c). */
@@ -136,6 +145,10 @@ bool32 ModInput_IsCaptured(void);
 
 void ModLuaContent_Install(lua_State *L);
 void ModLuaContent_Reset(void);
-int ModLuaContent_LoadSprite(lua_State *L, int idx);
+/* Records the game's animations and colour lists, read by their stores, as the vanilla folder's. */
+void ModLuaContent_RecordGame(void);
+/* Once every content folder has loaded: each character's animations, effects, ui pictures, colour
+ * lists and looks, found by the ids its definition names (Step 3C3). */
+void ModLuaContent_ResolveCharacters(void);
 
 #endif // GUARD_PLATFORM_SHARED_MOD_LUA_H

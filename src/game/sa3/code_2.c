@@ -1,4 +1,5 @@
 #include "global.h"
+#include "platform/shared/color_store.h"
 #include "core.h"
 #include "flags.h"
 #include "color.h"
@@ -14,12 +15,13 @@
 #include "game/sa3/stage/stage.h"
 #include "constants/songs.h"
 #include "constants/tilemaps.h"
+#include "platform/shared/mod_characters.h"
 
 typedef struct {
     /* 0x00 */ u8 *unk0;
     /* 0x00 */ u8 unk4;
     /* 0x00 */ u16 unk6;
-    /* 0x00 */ u8 *vram8;
+    /* 0x00 */ u8 *vram8; /* unused: was sprite video memory */
     /* 0x00 */ s32 qUnkC;
     /* 0x00 */ s32 qUnk10;
     /* 0x14 */ Sprite spr14;
@@ -41,7 +43,7 @@ typedef struct {
     /* 0x04 */ u8 unk4;
     /* 0x05 */ u8 unk5;
     /* 0x05 */ u16 unk6;
-    /* 0x00 */ u8 *vram8;
+    /* 0x00 */ u8 *vram8; /* unused: was sprite video memory */
     /* 0x00 */ s32 qUnkC;
     /* 0x00 */ s32 qUnk10;
     /* 0x14 */ Sprite spr14;
@@ -53,7 +55,7 @@ typedef struct {
     /* 0x00 */ u8 unk4;
     /* 0x00 */ u8 unk5;
     /* 0x00 */ u16 unk6;
-    /* 0x00 */ u8 *vram8;
+    /* 0x00 */ u8 *vram8; /* unused: was sprite video memory */
     /* 0x00 */ Vec2_32 unkC[4];
     /* 0xCC */ Sprite spr2C[4];
     /* 0xCC */ Sprite sprCC;
@@ -64,12 +66,24 @@ typedef struct {
     /* 0x004 */ u8 *unk4;
     /* 0x008 */ u8 unk8;
     /* 0x009 */ u8 unk9;
-    /* 0x00C */ u8 *vramC;
+    /* 0x00C */ u8 *vramC; /* unused: was sprite video memory */
     /* 0x010 */ s32 *unk10;
     /* 0x014 */ s32 *unk14;
     /* 0x018 */ Sprite spr18[10];
     /* 0x1A8 */ Sprite spr1A8[5];
 } Code_2_0__270; /* 0x270 */
+
+/* A locked character's sprites draw grey (the colours Colors_FillRows put in "code_2" row 5). */
+static void Code2_GreyCharacter(Code_2_0__270 *strc, u8 character, s32 count, s32 extraCount)
+{
+    u16 grey = Colors_Row("code_2", 5);
+    for (s32 i = 0; i < count && i < (s32)ARRAY_COUNT(strc->spr18); i++) {
+        strc->spr18[i].colors = grey;
+    }
+    for (s32 i = 0; character == 1 && i < extraCount && i < (s32)ARRAY_COUNT(strc->spr1A8); i++) {
+        strc->spr1A8[i].colors = grey;
+    }
+}
 
 typedef struct {
     /* 0x00 */ u8 unk0[4];
@@ -78,7 +92,7 @@ typedef struct {
     /* 0x04 */ u16 unk6;
     /* 0x04 */ u16 unk8;
     /* 0x04 */ s16 unkA;
-    /* 0x0C */ u8 *vramC;
+    /* 0x0C */ u8 *vramC; /* unused: was sprite video memory */
     /* 0x10 */ Vec2_32 unk10[4];
     /* 0x04 */ Sprite sprites30[4][8];
     /* 0x530 */ Background bg530;
@@ -91,7 +105,7 @@ typedef struct {
     /* 0x06 */ u16 unk6;
     /* 0x08 */ u16 unk8;
     /* 0x0A */ u16 unkA;
-    /* 0x0C */ u8 *vramC;
+    /* 0x0C */ u8 *vramC; /* unused: was sprite video memory */
     /* 0x0A */ s32 unk10;
     /* 0x0A */ s32 unk14;
     /* 0x0A */ s32 unk18;
@@ -143,18 +157,18 @@ typedef struct {
     /* 0x1A0 */ Background bg1A0;
 } Code_2_2; /* 0x1E0 */
 
-void *CreateSomeTask_809BF3C(void *param0, void *param1, void *param2, void *param3, void *tiles);
+void CreateSomeTask_809BF3C(void *param0, void *param1, void *param2, void *param3);
 void Task_270_809B8C8(void);
 void sub_809B970(Code_2_0__270 *strc);
 void Task_270_809BF9C(void);
 void TaskDestructor_809BFE4(Task *t);
-void sub_809C970(u8 *vram, u8 *someData);
+void sub_809C970(u8 *someData);
 void Task_60_809CB30(void);
 bool32 sub_809CDC8(Code_2_0__F4 *strc);
 void sub_809CE58(Code_2_0__F4 *strc);
-void sub_809CF04(u8 *vram, u8 *someData);
-void sub_809D27C(u8 *vram, void *someStruct);
-void sub_809D5B8(u8 *someData, u8 *vram); // prev. void sub_809D5B8(Code_2_0__64 *someStruct, u8 *vram);
+void sub_809CF04(u8 *someData);
+void sub_809D27C(void *someStruct);
+void sub_809D5B8(u8 *someData); // prev. void sub_809D5B8(Code_2_0__64 *someStruct);
 void sub_809D6A0(Code_2_1 *strc);
 void Task_809E458(void);
 void Task_D4_809D810(void);
@@ -177,8 +191,8 @@ void Task_60_809CA64(void);
 bool32 sub_809E354(Code_2_0__60 *strc);
 void sub_809E5E4(Code_2_0__3C *strc);
 bool32 sub_809E5AC(Code_2_0__3C *strc);
-void sub_809CC80(u8 *vram, u8 *param1, u8 param2);
-void sub_809CFA8(u8 *vram, u8 *someData);
+void sub_809CC80(u8 *param1, u8 param2);
+void sub_809CFA8(u8 *someData);
 void Task_3C_809D148(void);
 void Task_64_809D498(void);
 void Task_3C_809D04C(void);
@@ -296,7 +310,6 @@ extern const TileInfo2 *gUnknown_080D9404[];
 void LoadCharacterSelectSprites(Code_2_0__270 *strc)
 {
     const TileInfo2 *var_r0;
-    s8 *var_r6;
     ECharacters character;
     u8 var_r4;
     u8 var_r7;
@@ -312,11 +325,8 @@ void LoadCharacterSelectSprites(Code_2_0__270 *strc)
         var_r7 = gUnknown_080D9432[character];
         temp_r8 = gUnknown_080D93D4[character];
     }
-    var_r6 = (s8 *)strc->vramC;
     for (var_r4 = 0; var_r4 < var_r7; var_r4++) {
         Sprite *s = &strc->spr18[var_r4];
-        s->tiles = (u8 *)var_r6;
-        var_r6 += temp_r8[var_r4].numTiles * TILE_SIZE_4BPP;
         s->anim = temp_r8[var_r4].anim;
         s->variant = temp_r8[var_r4].variant;
         s->prevVariant = -1;
@@ -326,7 +336,6 @@ void LoadCharacterSelectSprites(Code_2_0__270 *strc)
         s->animCursor = 0;
         s->qAnimDelay = 0;
         s->animSpeed = 0x10;
-        s->palId = 0;
         s->frameFlags = 0;
         UpdateSpriteAnimation(s);
     }
@@ -340,9 +349,7 @@ void LoadCharacterSelectSprites(Code_2_0__270 *strc)
 
     for (var_r4 = 0; var_r4 < var_r7; var_r4++) {
         Sprite *s = &strc->spr1A8[var_r4];
-        s->tiles = (u8 *)var_r6;
         temp_r2_3 = &var_r0[var_r4];
-        var_r6 += temp_r2_3->numTiles * TILE_SIZE_4BPP;
         s->anim = temp_r2_3->anim;
         s->variant = temp_r2_3->variant;
         s->prevVariant = -1;
@@ -352,11 +359,9 @@ void LoadCharacterSelectSprites(Code_2_0__270 *strc)
         s->animCursor = 0;
         s->qAnimDelay = (s16)0;
         s->animSpeed = 0x10;
-        s->palId = 0;
         s->frameFlags = (u32)0;
         UpdateSpriteAnimation(s);
     }
-    strc->vramC += 0xD40;
 }
 
 void Task_270_809B8C8(void)
@@ -407,7 +412,7 @@ void sub_809B970(Code_2_0__270 *strc)
 {
     u32 var_r5;
     u8 *var_r0_2;
-    u8 var_r0;
+    u32 var_r0;
     u8 var_r0_3;
 
     var_r5 = 0;
@@ -454,7 +459,6 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
     s16 var_r0_2;
     s16 var_r0_3;
     s32 var_r0;
-    u8 *var_r7;
     u8 temp_r0_2;
     u8 temp_r1;
     u8 temp_r1_4;
@@ -578,15 +582,13 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
         }
     }
 
-    var_r7 = strc->spr18[0].tiles;
     for (var_r5 = 0; var_r5 < sp0; var_r5++) {
         {
             s = &strc->spr18[var_r5];
-            s->tiles = var_r7;
-            var_r7 += var_sl[var_r5].numTiles * TILE_SIZE_4BPP;
             s->anim = var_sl[var_r5].anim;
             s->variant = var_sl[var_r5].variant;
             s->prevVariant = -1;
+            s->colors = COLORS_NONE;
             s->x = (s16)((s32)*strc->unk10 >> 8);
             s->y = (s16)((s32)*strc->unk14 >> 8);
             if (var_r8 != gPlayers[PLAYER_1].charFlags.character) {
@@ -597,7 +599,6 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
             s->animCursor = 0;
             s->qAnimDelay = 0;
             s->animSpeed = 0x10;
-            s->palId = 0;
             s->frameFlags = 0;
             if (sp8 != 0) {
                 s->frameFlags = 0x400;
@@ -610,13 +611,12 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
     }
     if (var_r8 == 1) {
         for (var_r5 = 0; var_r5 < sp4; var_r5++) {
-            u8 chara;
+            u16 chara;
             s = &strc->spr1A8[var_r5];
-            s->tiles = var_r7;
-            var_r7 += spC[var_r5].numTiles * TILE_SIZE_4BPP;
             s->anim = spC[var_r5].anim;
             s->variant = spC[var_r5].variant;
             s->prevVariant = -1;
+            s->colors = COLORS_NONE;
             s->x = I(*strc->unk10);
             s->y = I(*strc->unk14);
             chara = gPlayers[PLAYER_1].charFlags.character;
@@ -628,7 +628,6 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
             s->animCursor = 0;
             s->qAnimDelay = 0;
             s->animSpeed = 0x10;
-            s->palId = 0;
             s->frameFlags = 0;
             if (sp8 != 0) {
                 s->frameFlags = 0x400;
@@ -640,12 +639,9 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
         }
         if (GAME_MODE_IS_SINGLE_PLAYER_OR_COOP(CURRENT_GAME_MODE)) {
             if (!(LOADED_SAVE->unlockedCharacters & gPlayerUnlockedMasks[var_r8]) && ((u32)(u8)(*strc->unk4 - 0x19) > 2U)) {
-                if (FLAGS_20000 & gFlags) {
-                    CopyObjPaletteMasked(gUnknown_080D9448, 0x50U, 0x10U);
-                } else {
-                    DmaCopy16(3, gUnknown_080D9448, &gObjPalette[0x50], 0x10 * sizeof(ColorRaw));
-                    gFlags |= FLAGS_UPDATE_SPRITE_PALETTES;
-                }
+                /* a locked character is drawn grey */
+                Colors_FillRows("code_2", (const u16 *)(gUnknown_080D9448), 0x50U, 0x10U);
+                Code2_GreyCharacter(strc, var_r8, sp0, sp4);
             }
         } else {
             goto ret_1;
@@ -660,12 +656,8 @@ bool32 sub_809BA58(Code_2_0__270 *strc)
                     sub_802613C();
                     return 0U;
                 }
-                if (FLAGS_20000 & gFlags) {
-                    CopyObjPaletteMasked(gUnknown_080D9448, gUnknown_080D9468[var_r8] * 0x10, 0x10U);
-                } else {
-                    DmaCopy16(3, gUnknown_080D9448, &gObjPalette[gUnknown_080D9468[var_r8] * 0x10], 0x20);
-                    gFlags |= FLAGS_UPDATE_SPRITE_PALETTES;
-                }
+                Colors_FillRows("code_2", (const u16 *)(gUnknown_080D9448), 0x50U, 0x10U);
+                Code2_GreyCharacter(strc, var_r8, sp0, sp4);
             }
         }
     }
@@ -674,8 +666,7 @@ ret_1:
     return 1U;
 }
 
-// returns VRAM tile pointer
-void *CreateSomeTask_809BF3C(void *param0, void *param1, void *param2, void *param3, void *tiles)
+void CreateSomeTask_809BF3C(void *param0, void *param1, void *param2, void *param3)
 {
     Code_2_0__270 *temp_r4;
 
@@ -686,9 +677,7 @@ void *CreateSomeTask_809BF3C(void *param0, void *param1, void *param2, void *par
     temp_r4->unk8 = 0;
     temp_r4->unk10 = param2;
     temp_r4->unk14 = param3;
-    temp_r4->vramC = tiles;
     LoadCharacterSelectSprites(temp_r4);
-    return temp_r4->vramC;
 }
 
 void Task_270_809BF9C(void)
@@ -738,29 +727,20 @@ void sub_809BFE8(u8 arg0)
     sub_809C354(strc);
     sub_809C274(strc);
 
-    if (0x10000 & gFlags) {
-        CopyBgPaletteMasked(gUnknown_08E2EF10[gPlayers->charFlags.character], 0U, 0x10U);
-    } else {
-        DmaCopy16(3, gUnknown_08E2EF10[gPlayers[PLAYER_1].charFlags.character], &gBgPalette[0x00], 0x20);
-        gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
-    }
-    if (0x10000 & gFlags) {
-        CopyBgPaletteMasked(gUnknown_08E2EF10[gPlayers[PLAYER_2].charFlags.character], 0x10U, 0x10U);
-    } else {
-        DmaCopy16(3, gUnknown_08E2EF10[gPlayers[PLAYER_2].charFlags.character], &gBgPalette[0x10], 0x20);
-        gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
-    }
-    if (0x10000 & gFlags) {
-        CopyBgPaletteMasked(gUnknown_08E2EF10[gPlayers[PLAYER_3].charFlags.character], 0x20U, 0x10U);
-    } else {
-        DmaCopy16(3, gUnknown_08E2EF10[gPlayers[PLAYER_3].charFlags.character], &gBgPalette[0x20], 0x20);
-        gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
-    }
-    if (0x10000 & gFlags) {
-        CopyBgPaletteMasked(gUnknown_08E2EF10[gPlayers[PLAYER_4].charFlags.character], 0x30U, 0x10U);
-    } else {
-        DmaCopy16(3, gUnknown_08E2EF10[gPlayers[PLAYER_4].charFlags.character], &gBgPalette[0x30], 0x20);
-        gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+    {
+        int pi;
+        for (pi = 0; pi < MULTI_SIO_PLAYERS_MAX; pi++) {
+            u16 mpBgId = ModChar_MpBgColors(gPlayers[pi].charFlags.character);
+            const ColorList *cl = (mpBgId != COLORS_NONE) ? Colors_Get(mpBgId) : NULL;
+            const ColorRaw *src = (cl != NULL && cl->count >= 16) ? (const ColorRaw *)cl->c555 : gUnknown_08E2EF10[SONIC];
+            u16 offset = (u16)(pi * 0x10U);
+            if (0x10000 & gFlags) {
+                CopyBgPaletteMasked(src, offset, 0x10U);
+            } else {
+                DmaCopy16(3, src, &gBgPalette[offset], 0x20);
+                gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+            }
+        }
     }
     m4aMPlayAllStop();
 
@@ -825,18 +805,14 @@ void sub_809C354(Code_2_0__570 *strc)
     Sprite *s;
     u8 *temp_r1;
     u8 *var_r3;
-    u8 *vram;
     u8 var_r4;
     u8 var_r5;
     const TileInfo2 *temp_r1_2;
 
-    vram = (u8 *)OBJ_VRAM0;
     for (var_r5 = 0; var_r5 < 4; var_r5++) {
         for (var_r4 = 0; var_r4 < gUnknown_080D9618[strc->unk0[var_r5]]; var_r4++) {
             s = &strc->sprites30[var_r5][var_r4];
             temp_r1_2 = gUnknown_080D9564[strc->unk0[var_r5]];
-            s->tiles = vram;
-            vram += temp_r1_2[var_r4].numTiles * TILE_SIZE_4BPP;
             s->anim = temp_r1_2[var_r4].anim;
             s->variant = temp_r1_2[var_r4].variant;
             s->prevVariant = -1;
@@ -846,7 +822,6 @@ void sub_809C354(Code_2_0__570 *strc)
             s->animCursor = 0;
             s->qAnimDelay = 0;
             s->animSpeed = 0x10;
-            s->palId = 0;
             s->frameFlags = 0x1000;
             if (1 & var_r5) {
                 s->frameFlags = 0x400;
@@ -857,7 +832,6 @@ void sub_809C354(Code_2_0__570 *strc)
         }
     }
 
-    strc->vramC = vram;
 }
 
 void Task_570_809C44C(void)
@@ -1086,7 +1060,7 @@ void sub_809C8C4(Code_2_0__570 *strc)
     }
 }
 
-void sub_809C970(u8 *vram, u8 *someData)
+void sub_809C970(u8 *someData)
 {
     Code_2_0__60 *strc = TASK_DATA(TaskCreate(Task_60_809E284, sizeof(Code_2_0__60), 0x2100U, 0U, TaskDestructor_809E3B4));
     strc->unk6 = 0;
@@ -1097,8 +1071,6 @@ void sub_809C970(u8 *vram, u8 *someData)
 
     {
         Sprite *s = &strc->spr38;
-        s->tiles = vram;
-        vram += (gUnknown_080D9624[0].numTiles * TILE_SIZE_4BPP);
         s->anim = gUnknown_080D9624[0].anim;
         s->variant = gUnknown_080D9624[0].variant;
         s->prevVariant = -1;
@@ -1108,7 +1080,6 @@ void sub_809C970(u8 *vram, u8 *someData)
         s->animCursor = 0;
         s->qAnimDelay = 0;
         s->animSpeed = 0x10;
-        s->palId = 0;
         s->frameFlags = 0;
         s->hitboxes[0].index = -1;
         UpdateSpriteAnimation(s);
@@ -1116,7 +1087,6 @@ void sub_809C970(u8 *vram, u8 *someData)
 
     {
         Sprite *s = &strc->spr10;
-        s->tiles = vram;
         s->anim = gUnknown_080D9624[1].anim;
         s->variant = gUnknown_080D9624[1].variant;
         s->prevVariant = -1;
@@ -1126,7 +1096,6 @@ void sub_809C970(u8 *vram, u8 *someData)
         s->animCursor = 0;
         s->qAnimDelay = 0;
         s->animSpeed = 0x10;
-        s->palId = 0;
         s->frameFlags = 0;
         s->hitboxes[0].index = -1;
         UpdateSpriteAnimation(s);
@@ -1230,7 +1199,7 @@ void Task_60_809CBE8(void)
     gCurTask->main = Task_60_809E31C;
 }
 
-void sub_809CC80(u8 *vram, u8 *param1, u8 param2)
+void sub_809CC80(u8 *param1, u8 param2)
 {
     u8 i;
 
@@ -1250,8 +1219,6 @@ void sub_809CC80(u8 *vram, u8 *param1, u8 param2)
 
     for (i = 0; i < 4; i++) {
         Sprite *s = &strc->spr2C[i];
-        s->tiles = vram;
-        vram += gUnknown_080D9640[i].numTiles * TILE_SIZE_4BPP;
         s->anim = gUnknown_080D9640[i].anim;
         s->variant = gUnknown_080D9640[i].variant;
         s->prevVariant = -1;
@@ -1261,7 +1228,6 @@ void sub_809CC80(u8 *vram, u8 *param1, u8 param2)
         s->animCursor = 0;
         s->qAnimDelay = 0;
         s->animSpeed = 0x10;
-        s->palId = 0;
         s->frameFlags = 0x1000;
         s->hitboxes[0].index = -1;
         UpdateSpriteAnimation(s);
@@ -1269,8 +1235,6 @@ void sub_809CC80(u8 *vram, u8 *param1, u8 param2)
 
     {
         Sprite *s = &strc->sprCC;
-        s->tiles = vram;
-        vram += (gUnknown_080D9640[4].numTiles * TILE_SIZE_4BPP);
         s->anim = gUnknown_080D9640[4].anim;
         s->variant = gUnknown_080D9640[4].variant;
         s->prevVariant = -1;
@@ -1280,12 +1244,10 @@ void sub_809CC80(u8 *vram, u8 *param1, u8 param2)
         s->animCursor = 0;
         s->qAnimDelay = 0;
         s->animSpeed = 0x10;
-        s->palId = 0;
         s->frameFlags = 0x1000;
         s->hitboxes[0].index = -1;
         UpdateSpriteAnimation(s);
     }
-    strc->vram8 = vram;
 }
 
 bool32 sub_809CDC8(Code_2_0__F4 *strc)
@@ -1367,7 +1329,7 @@ void sub_809CE58(Code_2_0__F4 *strc)
     }
 }
 
-void sub_809CF04(u8 *vram, u8 *someData)
+void sub_809CF04(u8 *someData)
 {
     Code_2_0__3C *strc = TASK_DATA(TaskCreate(Task_3C_809E4E0, sizeof(Code_2_0__3C), 0x2100U, 0U, TaskDestructor_809E630));
     Sprite *s;
@@ -1378,8 +1340,6 @@ void sub_809CF04(u8 *vram, u8 *someData)
     strc->qUnk10 = 0x5000;
 
     s = &strc->spr14;
-    s->tiles = vram;
-    vram += (gUnknown_080D9668[0].numTiles * TILE_SIZE_4BPP);
 
     s->anim = gUnknown_080D9668[0].anim;
     s->variant = gUnknown_080D9668[0].variant;
@@ -1390,13 +1350,11 @@ void sub_809CF04(u8 *vram, u8 *someData)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = 0x10;
-    s->palId = 0;
     s->frameFlags = 0x1000;
     UpdateSpriteAnimation(s);
-    strc->vram8 = vram;
 }
 
-void sub_809CFA8(u8 *vram, u8 *someData)
+void sub_809CFA8(u8 *someData)
 {
     Code_2_0__3C *strc = TASK_DATA(TaskCreate(Task_3C_809D04C, sizeof(Code_2_0__3C), 0x2100U, 0U, TaskDestructor_809E688));
     Sprite *s;
@@ -1407,8 +1365,6 @@ void sub_809CFA8(u8 *vram, u8 *someData)
     strc->qUnk10 = 0x5000;
 
     s = &strc->spr14;
-    s->tiles = vram;
-    vram += (gUnknown_080D9678[3].numTiles * TILE_SIZE_4BPP);
 
     s->anim = gUnknown_080D9678[3].anim;
     s->variant = gUnknown_080D9678[3].variant;
@@ -1419,10 +1375,8 @@ void sub_809CFA8(u8 *vram, u8 *someData)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = 0x10;
-    s->palId = 0;
     s->frameFlags = 0x1000;
     UpdateSpriteAnimation(s);
-    strc->vram8 = vram;
 }
 
 void Task_3C_809D04C(void)
@@ -1519,7 +1473,7 @@ void Task_3C_809D148(void)
     }
 }
 
-void sub_809D27C(u8 *vram, void *someData)
+void sub_809D27C(void *someData)
 {
     s32 sp4 = 0;
     s32 sp8;
@@ -1553,8 +1507,6 @@ void sub_809D27C(u8 *vram, void *someData)
 
     {
         Sprite *s = &strc->spr14;
-        s->tiles = vram;
-        vram += (gUnknown_080D9678[var_r2 + (language * 4)].numTiles * TILE_SIZE_4BPP);
         s->anim = gUnknown_080D9678[var_r2 + language * 4].anim;
         s->variant = gUnknown_080D9678[var_r2 + language * 4].variant;
         s->prevVariant = -1;
@@ -1564,16 +1516,13 @@ void sub_809D27C(u8 *vram, void *someData)
         s->animCursor = 0;
         s->qAnimDelay = 0;
         s->animSpeed = 0x10;
-        s->palId = 0;
         s->frameFlags = 0x1000;
         sp8 = 0;
         UpdateSpriteAnimation(s);
     }
     {
         Sprite *s = &strc->spr3C;
-        s->tiles = vram;
         index = sp4 + language * 4;
-        vram += (gUnknown_080D9678[index].numTiles * TILE_SIZE_4BPP);
         s->anim = gUnknown_080D9678[index].anim;
         s->variant = gUnknown_080D9678[index].variant;
         s->prevVariant = -1;
@@ -1583,11 +1532,9 @@ void sub_809D27C(u8 *vram, void *someData)
         s->animCursor = 0;
         s->qAnimDelay = 0;
         s->animSpeed = 0x10;
-        s->palId = 0;
         s->frameFlags = 0x1000;
         UpdateSpriteAnimation(s);
     }
-    strc->vram8 = vram;
 }
 
 void Task_64_809D3C4(void)
@@ -1619,7 +1566,7 @@ void Task_64_809D3C4(void)
             send->pat0.unk0 = 0x6610;
             if (recv->pat0.unk0 == 0x6611) {
                 send->pat0.unk0 = 0x6611;
-                sub_809D5B8(strc->unk0, strc->vram8);
+                sub_809D5B8(strc->unk0);
                 gCurTask->main = Task_64_809E68C;
             }
         }
@@ -1665,15 +1612,14 @@ void Task_64_809D498(void)
     }
 
     if (var_r6 == var_r7) {
-        sub_809D5B8(strc->unk0, strc->vram8);
+        sub_809D5B8(strc->unk0);
         gCurTask->main = Task_64_809E68C;
     }
 }
 
-void sub_809D5B8(u8 *someData, u8 *vram)
+void sub_809D5B8(u8 *someData)
 {
     Code_2_1 *strc = TASK_DATA(TaskCreate(Task_D4_809D810, sizeof(Code_2_1), 0x2100U, 0U, TaskDestructor_809E858));
-    strc->vramC = vram;
     strc->unk0 = someData;
     strc->unk5 = 0;
     strc->unk6 = 0;
@@ -1694,9 +1640,9 @@ void sub_809D5B8(u8 *someData, u8 *vram)
     gBgPalette[0] = 0;
     gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
 
-    CpuFastSet(&gUnknown_080D97F8, &OBJ_PLTT[0 * PALETTE_LEN_4BPP], (20 * sizeof(ColorRaw)));
-    CpuFastSet(&gUnknown_080D9898, &gObjPalette[7 * PALETTE_LEN_4BPP], (4 * sizeof(ColorRaw)));
-    CpuFastSet(&gUnknown_080D97F8, &gObjPalette[0 * PALETTE_LEN_4BPP], (20 * sizeof(ColorRaw)));
+    /* CpuFastSet counts words: 80 colours from row 0, 16 from row 7 */
+    Colors_FillRows("code_2_cast", gUnknown_080D9898, 7 * PALETTE_LEN_4BPP, 16);
+    Colors_FillRows("code_2_cast", gUnknown_080D97F8, 0 * PALETTE_LEN_4BPP, 80);
 
     gFlags |= FLAGS_UPDATE_SPRITE_PALETTES;
 }
@@ -1708,8 +1654,7 @@ void sub_809D6A0(Code_2_1 *strc)
 
     {
         Sprite *s = &strc->spr34;
-        s->tiles = strc->vramC;
-        strc->vramC += gUnknown_080D9738[lang4 = lang * 4].numTiles * TILE_SIZE_4BPP;
+        lang4 = lang * 4;
         s->anim = gUnknown_080D9738[lang * 4].anim;
         s->variant = gUnknown_080D9738[lang * 4].variant;
         s->prevVariant = -1;
@@ -1719,15 +1664,13 @@ void sub_809D6A0(Code_2_1 *strc)
         s->animCursor = 0;
         s->qAnimDelay = 0;
         s->animSpeed = 0x10;
-        s->palId = 0;
+        s->colors = Colors_Row("code_2_cast", 0);
         s->frameFlags = 0x80;
         UpdateSpriteAnimation(s);
     }
 
     {
         Sprite *s = &strc->spr5C;
-        s->tiles = strc->vramC;
-        strc->vramC += gUnknown_080D9738[lang4 + 1].numTiles * TILE_SIZE_4BPP;
         s->anim = gUnknown_080D9738[lang4 + 1].anim;
         s->variant = gUnknown_080D9738[lang4 + 1].variant;
         s->prevVariant = -1;
@@ -1737,15 +1680,13 @@ void sub_809D6A0(Code_2_1 *strc)
         s->animCursor = 0;
         s->qAnimDelay = 0;
         s->animSpeed = 0x10;
-        s->palId = 0;
+        s->colors = Colors_Row("code_2_cast", 0);
         s->frameFlags = 0;
         UpdateSpriteAnimation(s);
     }
 
     {
         Sprite *s = &strc->spr84;
-        s->tiles = strc->vramC;
-        strc->vramC += gUnknown_080D9738[lang4 + 2].numTiles * TILE_SIZE_4BPP;
         s->anim = gUnknown_080D9738[lang4 + 2].anim;
         s->variant = gUnknown_080D9738[lang4 + 2].variant;
         s->prevVariant = -1;
@@ -1755,15 +1696,13 @@ void sub_809D6A0(Code_2_1 *strc)
         s->animCursor = 0;
         s->qAnimDelay = 0;
         s->animSpeed = 0x10;
-        s->palId = 0;
+        s->colors = Colors_Row("code_2_cast", 0);
         s->frameFlags = 0;
         UpdateSpriteAnimation(s);
     }
 
     {
         Sprite *s = &strc->sprAC;
-        s->tiles = strc->vramC;
-        strc->vramC += gUnknown_080D9738[3].numTiles * TILE_SIZE_4BPP;
         s->anim = gUnknown_080D9738[3].anim;
         s->variant = gUnknown_080D9738[3].variant;
         s->prevVariant = -1;
@@ -1773,7 +1712,7 @@ void sub_809D6A0(Code_2_1 *strc)
         s->animCursor = 0;
         s->qAnimDelay = 0;
         s->animSpeed = 0x10;
-        s->palId = 0;
+        s->colors = Colors_Row("code_2_cast", 0);
         s->frameFlags = 0;
         UpdateSpriteAnimation(s);
     }
@@ -2165,9 +2104,9 @@ void sub_809DFAC(Code_2_1 *strc)
     s->y = 80;
     SPRITE_FLAG_CLEAR(s, X_FLIP);
     if (strc->unk5 == 0) {
-        s->palId = 4;
+        s->colors = Colors_Row("code_2_cast", 4);
     } else {
-        s->palId = 0;
+        s->colors = Colors_Row("code_2_cast", 0);
     }
     UpdateSpriteAnimation(s);
     DisplaySprite(s);
@@ -2176,9 +2115,9 @@ void sub_809DFAC(Code_2_1 *strc)
     s->y = 80;
     SPRITE_FLAG_SET(s, X_FLIP);
     if (strc->unk5 == 0) {
-        s->palId = 0;
+        s->colors = Colors_Row("code_2_cast", 0);
     } else {
-        s->palId = 4;
+        s->colors = Colors_Row("code_2_cast", 4);
     }
     UpdateSpriteAnimation(s);
     DisplaySprite(s);
@@ -2192,9 +2131,9 @@ void sub_809E018(Code_2_1 *strc)
         s->x = I(strc->unk24);
         s->y = I(strc->unk28);
         if (strc->unk5 == 0) {
-            s->palId = 0;
+            s->colors = Colors_Row("code_2_cast", 0);
         } else {
-            s->palId = 2;
+            s->colors = Colors_Row("code_2_cast", 2);
         }
         s->frameFlags = 0;
         DisplaySprite(s);
@@ -2205,9 +2144,9 @@ void sub_809E018(Code_2_1 *strc)
         s->x = DISPLAY_WIDTH - I(strc->unk24);
         s->y = I(strc->unk28);
         if (strc->unk5 == 0) {
-            s->palId = 2;
+            s->colors = Colors_Row("code_2_cast", 2);
         } else {
-            s->palId = 0;
+            s->colors = Colors_Row("code_2_cast", 0);
         }
         s->frameFlags = 0;
         DisplaySprite(s);
@@ -2256,7 +2195,7 @@ void Task_570_809E0D4(void)
 
     if (sub_809C810(strc) == 1) {
         strc->unk4 = 1;
-        sub_809CC80(strc->vramC, &strc->unk4, strc->unk5);
+        sub_809CC80(&strc->unk4, strc->unk5);
         gCurTask->main = Task_570_809C620;
     }
 }
@@ -2394,9 +2333,9 @@ void Task_F4_809E3B8(void)
 
     if (sub_809CDC8(strc) == 1) {
         if (strc->unk4 == 0) {
-            sub_809C970(strc->vram8, strc->unk0);
+            sub_809C970(strc->unk0);
         } else if (strc->unk4 == 1) {
-            sub_809CF04(strc->vram8, strc->unk0);
+            sub_809CF04(strc->unk0);
         }
         gCurTask->main = Task_809E458;
     }
@@ -2442,10 +2381,10 @@ void Task_3C_809E4E0(void)
     sub_809E5E4(strc);
     if (sub_809E5AC(strc) == 1) {
         if (strc->unk4 == 1) {
-            sub_809CFA8(strc->vram8, strc->unk0);
+            sub_809CFA8(strc->unk0);
             gCurTask->main = Task_809E574;
         } else {
-            sub_809D27C(strc->vram8, strc->unk0);
+            sub_809D27C(strc->unk0);
             gCurTask->main = Task_809E574;
         }
     }
@@ -2694,7 +2633,6 @@ void sub_809E978(Code_2_2 *strc)
     s32 temp_r2;
     s32 temp_r5_2;
     u32 temp_r5;
-    u8 *vram;
     u8 *temp_r6_3;
     u8 *temp_r6_4;
     u8 temp_r0;
@@ -2702,12 +2640,9 @@ void sub_809E978(Code_2_2 *strc)
     void *temp_r8;
     const TileInfo2 *tileInfo;
 
-    vram = (u8 *)OBJ_VRAM0;
     temp_r0 = strc->language;
     temp_r5 = (u32)((0 - temp_r0) | temp_r0) >> 0x1F;
     s = &strc->spr110;
-    s->tiles = vram;
-    vram += gUnknown_080D98D8[temp_r5].numTiles * TILE_SIZE_4BPP;
     s->anim = gUnknown_080D98D8[temp_r5].anim;
     s->variant = gUnknown_080D98D8[temp_r5].variant;
     s->prevVariant = -1;
@@ -2717,13 +2652,10 @@ void sub_809E978(Code_2_2 *strc)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = 0x10;
-    s->palId = 0;
     s->frameFlags = 0;
     UpdateSpriteAnimation(s);
 
     s = &strc->sprE8;
-    s->tiles = vram;
-    vram += (gUnknown_080D98D8[2].numTiles << 5);
     s->anim = gUnknown_080D98D8[2].anim;
     s->variant = gUnknown_080D98D8[2].variant;
     s->prevVariant = -1;
@@ -2733,13 +2665,10 @@ void sub_809E978(Code_2_2 *strc)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = 0x10;
-    s->palId = 0;
     s->frameFlags = 0;
     UpdateSpriteAnimation(s);
 
     s = &strc->spr48;
-    strc->spr48.tiles = vram;
-    vram += gUnknown_080D8AAC[temp_r5][0].numTiles * TILE_SIZE_4BPP;
     s->anim = gUnknown_080D8AAC[temp_r5][0].anim;
     s->variant = gUnknown_080D8AAC[temp_r5][0].variant;
     s->prevVariant = -1;
@@ -2749,13 +2678,10 @@ void sub_809E978(Code_2_2 *strc)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = 0x10;
-    s->palId = 0;
     s->frameFlags = 0;
     UpdateSpriteAnimation(s);
 
     s = &strc->spr70;
-    strc->spr70.tiles = vram;
-    vram += (gUnknown_080D8ACC[temp_r5].numTiles << 5);
     s->anim = gUnknown_080D8ACC[temp_r5].anim;
     s->variant = gUnknown_080D8ACC[temp_r5].variant;
     s->prevVariant = -1;
@@ -2765,13 +2691,10 @@ void sub_809E978(Code_2_2 *strc)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = 0x10;
-    s->palId = 0;
     s->frameFlags = 0;
     UpdateSpriteAnimation(s);
 
     s = &strc->spr98;
-    s->tiles = vram;
-    vram += 0x80;
     tileInfo = &sAnimsTimeAttackDigits;
     s->anim = tileInfo->anim;
     s->variant = tileInfo->variant;
@@ -2782,13 +2705,10 @@ void sub_809E978(Code_2_2 *strc)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = 0x10;
-    s->palId = 0;
     s->frameFlags = 0;
     UpdateSpriteAnimation(s);
 
     s = &strc->sprC0;
-    s->tiles = vram;
-    vram += 0x80;
     s->anim = tileInfo->anim;
     s->variant = tileInfo->variant;
     s->prevVariant = -1;
@@ -2798,12 +2718,10 @@ void sub_809E978(Code_2_2 *strc)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = 0x10;
-    s->palId = 0;
     s->frameFlags = 0;
     UpdateSpriteAnimation(s);
 
     s = &strc->spr138;
-    s->tiles = vram;
     s->anim = gUnknown_080D8AEC.anim;
     s->variant = gUnknown_080D8AEC.variant;
     s->prevVariant = -1;
@@ -2813,7 +2731,6 @@ void sub_809E978(Code_2_2 *strc)
     s->animCursor = 0;
     s->qAnimDelay = 0;
     s->animSpeed = 0x10;
-    s->palId = 0;
     s->frameFlags = 0;
     UpdateSpriteAnimation(s);
 }

@@ -16,7 +16,7 @@ void RunDMAs(u32 type)
 
         if ((dma->control & DMA_ENABLE) && (((dma->control & DMA_START_MASK) >> 12) == type)) {
             // printf("DMA%d src=%p, dest=%p, control=%d\n", dmaNum, dma->src, dma->dst, dma->control);
-            for (int i = 0; i < dma->size; i++) {
+            for (u32 i = 0; i < dma->size; i++) {
                 if ((dma->control) & DMA_32BIT)
                     *dma->dst32 = *dma->src32;
                 else
@@ -104,7 +104,8 @@ void DmaStop(int dmaNum)
 
 void DmaWait(int dmaNum)
 {
-    vu32 *ctrlRegs = &REG_DMA0CNT;
+    (void)dmaNum;
+//    vu32 *ctrlRegs = &REG_DMA0CNT;
 //    while (ctrlRegs[dmaNum] & (DMA_ENABLE << 16))
 //        ;
 }

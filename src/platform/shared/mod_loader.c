@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <zlib.h>
 
@@ -20,72 +21,48 @@
 #include "game/sa3/stage/stage.h"
 #include "game/shared/stage/camera.h"
 #include "game/shared/stage/player.h"
-#include "lib/m4a/m4a.h"
-#include "lib/m4a/m4a_internal.h"
 #include "platform/shared/json_lite.h"
 #include "platform/shared/mod_characters.h"
 #include "platform/shared/mod_internal.h"
+#include "platform/shared/sprite_store.h"
+#include "platform/shared/palette_store.h"
+#include "platform/shared/tilemap_store.h"
+#include "platform/shared/stage_content_store.h"
+#include "platform/shared/misc_store.h"
+#include "platform/shared/tables_store.h"
+#include "platform/shared/color_store.h"
+#include "platform/shared/picture_store.h"
 #include "platform/shared/mod_loader.h"
+#include "platform/shared/mod_hash.h"
 #include "platform/shared/mod_lua.h"
+#include "platform/shared/mod_player_states.h"
+#include "platform/shared/mod_lua_audio.h"
+#include "platform/shared/mod_content.h"
 #include "platform/shared/platform_paths.h"
-#include "platform/shared/rom_loader.h"
-#include "platform/shared/audio/sound_store.h"
 #include "platform/shared/settings.h"
 #include "platform/shared/video_config.h"
 #include "platform/shared/mod_characters.h"
 #include "platform/shared/mod_events.h"
 #include "platform/shared/mod_sprites.h"
 #include "platform/shared/mod_audio.h"
+#include "platform/shared/mod_save.h"
 
-extern void CompleteSave(SaveGame *save);
-
-#define MAX_ASSET_OVERRIDES 1024
 #define MAX_CAMERA_PATCHES  128
 #define MAX_PALETTE_SWAPS   64
-#define MAX_SAVE_PATCHES    64
-
-typedef enum {
-    SAVE_PATCH_TRIGGER_BOOT = 0,
-    SAVE_PATCH_TRIGGER_NEW_GAME = 1,
-} ModSavePatchTrigger;
-
-typedef struct {
-    ModSavePatchTrigger trigger;
-    bool8 completeSave;
-    bool8 unlockAllChao;
-    bool8 hasUnlockedCharacters;
-    u8 unlockedCharacters;
-    bool8 hasUnlockedZones;
-    u8 unlockedZones;
-    bool8 hasChaoMask;
-    u16 chaoMask;
-    bool8 hasSpecialKeys;
-    u8 specialKeys;
-    bool8 hasUnlockedStagesMask;
-    u8 unlockedStagesMask;
-    bool8 hasCollectedEmeralds;
-    u8 collectedEmeralds;
-    bool8 hasUnlockFlags;
-    u8 unlockFlags;
-    bool8 hasCollectedMedalsMask;
-    u8 collectedMedalsMask;
-    bool8 hasLives;
-    u8 lives;
-} ModSavePatch;
 
 typedef enum {
     ASSET_KIND_RAW = 0,
     ASSET_KIND_TILES_4BPP,
     ASSET_KIND_TILES_8BPP,
     ASSET_KIND_PALETTE,
-    ASSET_KIND_WAVEDATA,
 } ModAssetKind;
 
 typedef struct {
     char key[256];
     char filePath[1024];
+    char modId[128]; /* the mod that supplied the file */
     ModAssetKind kind;
-    void *data;
+    void *data; /* NULL for one of the game's files: the store that owns it reads filePath itself */
     size_t size;
     u16 *extraPalette;
     size_t extraPaletteSize;
@@ -125,21 +102,95 @@ typedef struct {
 
 enum { LOAD_STATE_NONE = 0, LOAD_STATE_LOADING, LOAD_STATE_OK, LOAD_STATE_FAILED };
 
-static LoadedModSlot sMods[MOD_MAX_MODS];
-static int sModCount = 0;
+/* The mods folder's mods, in load order (the Mods menu's list): grows with what is installed, up to
+ * 65,535. It is not frozen at start: the Mods menu rebuilds it during play (RefreshDiscovery), and
+ * nothing the game runs holds an entry of it. */
+static GrowList sMods; /* LoadedModSlot */
+static NameIndex sModIndex; /* id -> index in sMods */
+static bool8 sModsReady;
+#define SLOT(i)   (*GROW_LIST_AT(&sMods, LoadedModSlot, (i)))
+#define sModCount ((int)sMods.count)
 
-static ModAssetEntry sAssets[MAX_ASSET_OVERRIDES];
+static void ModsListInit(void)
+{
+    if (!sModsReady) {
+        GrowList_Init(&sMods, sizeof(LoadedModSlot), GROW_LIST_CEILING, "mods");
+        NameIndex_Init(&sModIndex);
+        sModsReady = TRUE;
+    }
+}
+
+static const char *ModIdOf(void *ud, u32 i)
+{
+    const GrowList *list = (const GrowList *)ud;
+    const LoadedModSlot *slot = (const LoadedModSlot *)GrowList_At(list, i);
+    return (slot != NULL) ? slot->info.id : "";
+}
+
+static void RebuildModIndex(void)
+{
+    NameIndex_Clear(&sModIndex);
+    for (u32 i = 0; i < sMods.count; i++) {
+        NameIndex_Put(&sModIndex, SLOT(i).info.id, i, ModIdOf, &sMods);
+    }
+}
+
+static void FreeSlotDeps(LoadedModSlot *slot)
+{
+    GrowList_Free(&slot->info.dependencies);
+    GrowList_Free(&slot->info.optionalDependencies);
+}
+
+/* Every listed mod goes (their dependency lists with them); the list keeps its memory. */
+static void ClearMods(void)
+{
+    ModsListInit();
+    for (u32 i = 0; i < sMods.count; i++) {
+        FreeSlotDeps(&SLOT(i));
+    }
+    GrowList_Clear(&sMods);
+    NameIndex_Clear(&sModIndex);
+}
+
+/* Moves a slot (and the dependency lists it owns) to the end of `to`; FALSE when it cannot grow. */
+static bool32 MoveSlotInto(GrowList *to, const LoadedModSlot *slot)
+{
+    char err[160];
+    LoadedModSlot *dst = (LoadedModSlot *)GrowList_Add(to, err, sizeof(err));
+    if (dst == NULL) {
+        fprintf(stderr, "[MOD] '%s' is left out of the mods list: %s\n", slot->info.id, err);
+        return FALSE;
+    }
+    *dst = *slot;
+    return TRUE;
+}
+
+const char *ModInfo_Dependency(const GrowList *deps, int i)
+{
+    const ModDependency *d = (deps != NULL && i >= 0) ? (const ModDependency *)GrowList_At(deps, (u32)i) : NULL;
+    return (d != NULL) ? d->id : "";
+}
+
+static ModAssetEntry *sAssets = NULL; /* grows as mods register files: no limit on their number */
 static int sAssetCount = 0;
+static int sAssetCap = 0;
+static NameIndex sAssetIndex; /* key -> index in sAssets: the mixer and the stage loader ask by key during play */
+static bool8 sAssetIndexReady;
+
+static const char *AssetKeyAt(void *ud, u32 i)
+{
+    (void)ud;
+    return ((int)i < sAssetCount) ? sAssets[i].key : "";
+}
+static bool8 sLoadingMods = FALSE; /* LoadEnabledMods is running */
 
 static ModPhysicsPatch sPhysicsPatch = { FALSE, 1.0f, 1.0f, 1.0f, 0 };
 static ModCameraBoundPatch sCameraPatches[MAX_CAMERA_PATCHES];
 static int sCameraPatchCount = 0;
 static ModPaletteSwap sPaletteSwaps[MAX_PALETTE_SWAPS];
 static int sPaletteSwapCount = 0;
-static ModSavePatch sSavePatches[MAX_SAVE_PATCHES];
-static int sSavePatchCount = 0;
 
-static bool32 RegisterAssetOverrideInternal(const char *assetKey, const char *filePath, ModAssetKind kindHint);
+static bool32 RegisterAssetOverrideInternal(const char *assetKey, const char *filePath, ModAssetKind kindHint, const char *modId);
 
 static bool32 EndsWithCaseInsensitive(const char *str, const char *suffix)
 {
@@ -798,180 +849,6 @@ static bool32 LoadPngFileAsGba(const char *path, ModAssetKind kindHint, void **o
 
 static u16 ReadLE16(const u8 *p) { return (u16)(p[0] | (p[1] << 8)); }
 static u32 ReadLE32(const u8 *p) { return (u32)(p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24)); }
-static u16 ReadBE16(const u8 *p) { return (u16)((p[0] << 8) | p[1]); }
-static u32 ReadBE32(const u8 *p) { return (u32)((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]); }
-
-static struct WaveData *CreateWaveDataFromSamples(u32 sampleRate, const s8 *samples, u32 numSamples)
-{
-    struct WaveData *wd = (struct WaveData *)malloc(sizeof(struct WaveData) + numSamples);
-    if (wd == NULL) {
-        return NULL;
-    }
-    wd->type = 0;
-    wd->status = 0;
-    wd->freq = sampleRate * 1024u;
-    wd->loopStart = 0;
-    wd->size = numSamples;
-    memcpy(wd->data, samples, numSamples);
-    wd->data[numSamples] = 0;
-    return wd;
-}
-
-static bool32 LoadWavAsWaveData(const char *path, void **outData, size_t *outSize)
-{
-    size_t rawSize = 0;
-    u8 *raw = ModUtil_ReadFile(path, &rawSize);
-    if (raw == NULL || rawSize < 44) {
-        free(raw);
-        return FALSE;
-    }
-    if (memcmp(raw, "RIFF", 4) != 0 || memcmp(raw + 8, "WAVE", 4) != 0) {
-        free(raw);
-        return FALSE;
-    }
-
-    u16 channels = 1;
-    u32 sampleRate = 13379;
-    u16 bitsPerSample = 8;
-    const u8 *pcmPtr = NULL;
-    u32 pcmBytes = 0;
-
-    size_t off = 12;
-    while (off + 8 <= rawSize) {
-        const u8 *chunk = raw + off;
-        u32 chunkSize = ReadLE32(chunk + 4);
-        if (off + 8 + chunkSize > rawSize) {
-            break;
-        }
-        if (memcmp(chunk, "fmt ", 4) == 0 && chunkSize >= 16) {
-            channels = ReadLE16(chunk + 10);
-            sampleRate = ReadLE32(chunk + 12);
-            bitsPerSample = ReadLE16(chunk + 22);
-        } else if (memcmp(chunk, "data", 4) == 0) {
-            pcmPtr = chunk + 8;
-            pcmBytes = chunkSize;
-        }
-        off += 8 + ((chunkSize + 1) & ~1u);
-    }
-
-    if (pcmPtr == NULL || channels == 0 || (bitsPerSample != 8 && bitsPerSample != 16)) {
-        free(raw);
-        return FALSE;
-    }
-
-    u32 bytesPerFrame = (u32)channels * (bitsPerSample / 8);
-    u32 numSamples = pcmBytes / bytesPerFrame;
-    s8 *samples = (s8 *)malloc(numSamples + 1);
-    if (samples == NULL) {
-        free(raw);
-        return FALSE;
-    }
-
-    for (u32 i = 0; i < numSamples; i++) {
-        const u8 *frame = pcmPtr + i * bytesPerFrame;
-        if (bitsPerSample == 8) {
-            samples[i] = (s8)((int)frame[0] - 128);
-        } else {
-            s16 s = (s16)ReadLE16(frame);
-            samples[i] = (s8)(s >> 8);
-        }
-    }
-
-    struct WaveData *wd = CreateWaveDataFromSamples(sampleRate, samples, numSamples);
-    free(samples);
-    free(raw);
-    if (wd == NULL) {
-        return FALSE;
-    }
-    *outData = wd;
-    *outSize = sizeof(struct WaveData) + numSamples;
-    return TRUE;
-}
-
-static bool32 LoadAifAsWaveData(const char *path, void **outData, size_t *outSize)
-{
-    size_t rawSize = 0;
-    u8 *raw = ModUtil_ReadFile(path, &rawSize);
-    if (raw == NULL || rawSize < 54) {
-        free(raw);
-        return FALSE;
-    }
-    if (memcmp(raw, "FORM", 4) != 0 || memcmp(raw + 8, "AIFF", 4) != 0) {
-        free(raw);
-        return FALSE;
-    }
-
-    u16 channels = 1;
-    u32 numFrames = 0;
-    u16 bitsPerSample = 8;
-    u32 sampleRate = 13379;
-    const u8 *ssndPtr = NULL;
-    u32 ssndBytes = 0;
-
-    size_t off = 12;
-    while (off + 8 <= rawSize) {
-        const u8 *chunk = raw + off;
-        u32 chunkSize = ReadBE32(chunk + 4);
-        if (off + 8 + chunkSize > rawSize) {
-            break;
-        }
-        if (memcmp(chunk, "COMM", 4) == 0 && chunkSize >= 18) {
-            channels = ReadBE16(chunk + 8);
-            numFrames = ReadBE32(chunk + 10);
-            bitsPerSample = ReadBE16(chunk + 14);
-            /* Parse 80-bit IEEE 754 extended float sample rate */
-            u16 exp = (u16)(ReadBE16(chunk + 16) & 0x7FFF);
-            u64 mant = ((u64)ReadBE32(chunk + 18) << 32) | ReadBE32(chunk + 22);
-            if (exp >= 16383 && exp < 16415) {
-                sampleRate = (u32)(mant >> (63 - (exp - 16383)));
-            }
-        } else if (memcmp(chunk, "SSND", 4) == 0 && chunkSize >= 8) {
-            u32 dataOffset = ReadBE32(chunk + 8);
-            if (8 + dataOffset <= chunkSize) {
-                ssndPtr = chunk + 16 + dataOffset;
-                ssndBytes = chunkSize - 8 - dataOffset;
-            }
-        }
-        off += 8 + ((chunkSize + 1) & ~1u);
-    }
-
-    if (ssndPtr == NULL || channels == 0 || (bitsPerSample != 8 && bitsPerSample != 16)) {
-        free(raw);
-        return FALSE;
-    }
-
-    u32 bytesPerFrame = (u32)channels * (bitsPerSample / 8);
-    u32 maxFrames = ssndBytes / bytesPerFrame;
-    if (numFrames == 0 || numFrames > maxFrames) {
-        numFrames = maxFrames;
-    }
-
-    s8 *samples = (s8 *)malloc(numFrames + 1);
-    if (samples == NULL) {
-        free(raw);
-        return FALSE;
-    }
-
-    for (u32 i = 0; i < numFrames; i++) {
-        const u8 *frame = ssndPtr + i * bytesPerFrame;
-        if (bitsPerSample == 8) {
-            samples[i] = (s8)frame[0];
-        } else {
-            s16 s = (s16)ReadBE16(frame);
-            samples[i] = (s8)(s >> 8);
-        }
-    }
-
-    struct WaveData *wd = CreateWaveDataFromSamples(sampleRate, samples, numFrames);
-    free(samples);
-    free(raw);
-    if (wd == NULL) {
-        return FALSE;
-    }
-    *outData = wd;
-    *outSize = sizeof(struct WaveData) + numFrames;
-    return TRUE;
-}
 
 static bool32 LoadAssetBuffer(const char *filePath, ModAssetKind kindHint, ModAssetEntry *entry)
 {
@@ -1000,16 +877,6 @@ static bool32 LoadAssetBuffer(const char *filePath, ModAssetKind kindHint, ModAs
             return FALSE;
         }
         resolvedKind = ASSET_KIND_PALETTE;
-    } else if (EndsWithCaseInsensitive(filePath, ".wav")) {
-        if (!LoadWavAsWaveData(filePath, &data, &size)) {
-            return FALSE;
-        }
-        resolvedKind = ASSET_KIND_WAVEDATA;
-    } else if (EndsWithCaseInsensitive(filePath, ".aif") || EndsWithCaseInsensitive(filePath, ".aiff")) {
-        if (!LoadAifAsWaveData(filePath, &data, &size)) {
-            return FALSE;
-        }
-        resolvedKind = ASSET_KIND_WAVEDATA;
     } else {
         data = ModUtil_ReadFile(filePath, &size);
         if (data == NULL) {
@@ -1031,7 +898,19 @@ static bool32 LoadAssetBuffer(const char *filePath, ModAssetKind kindHint, ModAs
     return TRUE;
 }
 
-static bool32 RegisterAssetOverrideInternal(const char *assetKey, const char *filePath, ModAssetKind kindHint)
+/* An asset key is a path under the assets without its extension ("obj_palettes/pal_012"); a key
+ * given with one ("obj_palettes/pal_012.pal", as sa3.assets.replace may name a file) loses it. */
+static void AssetKeyOf(const char *path, char *out, size_t outSize)
+{
+    const char *slash = strrchr(path, '/');
+    const char *dot = strrchr(path, '.');
+    snprintf(out, outSize, "%s", path);
+    if (dot != NULL && (slash == NULL || dot > slash) && dot != path && dot[-1] != '/' && (size_t)(dot - path) < outSize) {
+        out[dot - path] = '\0';
+    }
+}
+
+static bool32 RegisterAssetOverrideInternal(const char *assetKey, const char *filePath, ModAssetKind kindHint, const char *modId)
 {
     if (assetKey == NULL || filePath == NULL) {
         return FALSE;
@@ -1039,17 +918,33 @@ static bool32 RegisterAssetOverrideInternal(const char *assetKey, const char *fi
 
     ModAssetEntry temp;
     memset(&temp, 0, sizeof(temp));
-    if (!LoadAssetBuffer(filePath, kindHint, &temp)) {
+    if (PaletteStore_Find(assetKey) >= 0 || SpriteStore_FindFile(assetKey) >= 0 || TilemapStore_Find(assetKey) >= 0
+        || StageContentStore_Find(assetKey) >= 0 || MiscStore_Find(assetKey) >= 0 || TablesStore_Find(assetKey) >= 0
+        || Colors_IsGameFile(assetKey)) {
+        /* one of the game's palette, picture or colour list files: its store reads it, with its
+         * own rules, once every folder has loaded (PaletteStore_ApplyMods, SpriteStore_ApplyMods;
+         * a colour list file is a definition the content loader reads) */
+    } else if (strncmp(assetKey, "sprites/", 8) == 0 && EndsWithCaseInsensitive(filePath, ".png")) {
+        /* a pose picture of a folder's own animation (sprites/<id>/<n>.png): a picture of any size,
+         * read by the picture store when its animation is built (LUA_MOD_PLAN Section 0.0 rule 11),
+         * never as 8x8 tiles. Only its path is kept here. */
+    } else if (!LoadAssetBuffer(filePath, kindHint, &temp)) {
         fprintf(stderr, "[MOD] Failed to load asset override '%s' from '%s'\n", assetKey, filePath);
         return FALSE;
     }
 
     /* Update existing key if higher-priority mod overrides earlier mod */
-    for (int i = 0; i < sAssetCount; i++) {
-        if (strcmp(sAssets[i].key, assetKey) == 0) {
+    if (!sAssetIndexReady) {
+        NameIndex_Init(&sAssetIndex);
+        sAssetIndexReady = TRUE;
+    }
+    {
+        int i = NameIndex_Get(&sAssetIndex, assetKey, AssetKeyAt, NULL);
+        if (i >= 0) {
             free(sAssets[i].data);
             free(sAssets[i].extraPalette);
             snprintf(sAssets[i].filePath, sizeof(sAssets[i].filePath), "%s", filePath);
+            snprintf(sAssets[i].modId, sizeof(sAssets[i].modId), "%s", (modId != NULL) ? modId : "");
             sAssets[i].data = temp.data;
             sAssets[i].size = temp.size;
             sAssets[i].extraPalette = temp.extraPalette;
@@ -1059,31 +954,37 @@ static bool32 RegisterAssetOverrideInternal(const char *assetKey, const char *fi
         }
     }
 
-    if (sAssetCount >= MAX_ASSET_OVERRIDES) {
-        free(temp.data);
-        free(temp.extraPalette);
-        return FALSE;
+    if (sAssetCount >= sAssetCap) {
+        int cap = (sAssetCap == 0) ? 256 : sAssetCap * 2;
+        ModAssetEntry *grown = (ModAssetEntry *)realloc(sAssets, (size_t)cap * sizeof(ModAssetEntry));
+        if (grown == NULL) {
+            fprintf(stderr, "[MOD] Out of memory registering asset override '%s'\n", assetKey);
+            free(temp.data);
+            free(temp.extraPalette);
+            return FALSE;
+        }
+        memset(grown + sAssetCap, 0, (size_t)(cap - sAssetCap) * sizeof(ModAssetEntry));
+        sAssets = grown;
+        sAssetCap = cap;
     }
 
     snprintf(sAssets[sAssetCount].key, sizeof(sAssets[sAssetCount].key), "%s", assetKey);
     snprintf(sAssets[sAssetCount].filePath, sizeof(sAssets[sAssetCount].filePath), "%s", filePath);
+    snprintf(sAssets[sAssetCount].modId, sizeof(sAssets[sAssetCount].modId), "%s", (modId != NULL) ? modId : "");
     sAssets[sAssetCount].data = temp.data;
     sAssets[sAssetCount].size = temp.size;
     sAssets[sAssetCount].extraPalette = temp.extraPalette;
     sAssets[sAssetCount].extraPaletteSize = temp.extraPaletteSize;
     sAssets[sAssetCount].kind = temp.kind;
     sAssetCount++;
+    NameIndex_Put(&sAssetIndex, sAssets[sAssetCount - 1].key, (u32)(sAssetCount - 1), AssetKeyAt, NULL);
     return TRUE;
 }
 
 static const ModAssetEntry *FindAssetEntry(const char *key)
 {
-    for (int i = 0; i < sAssetCount; i++) {
-        if (strcmp(sAssets[i].key, key) == 0) {
-            return &sAssets[i];
-        }
-    }
-    return NULL;
+    int i = (sAssetIndexReady && key != NULL) ? NameIndex_Get(&sAssetIndex, key, AssetKeyAt, NULL) : -1;
+    return (i >= 0) ? &sAssets[i] : NULL;
 }
 
 static void StripExtension(const char *in, char *out, size_t outSize)
@@ -1095,13 +996,38 @@ static void StripExtension(const char *in, char *out, size_t outSize)
     }
 }
 
-static void ScanModAssetsRecursive(const char *rootAssetsDir, const char *relSubDir)
+/* Files the folder's definitions are, not files the game reads at a path: its Lua, its colour
+ * lists (.pal, .gpl and .hex files under colors/) and its sound cues (cues/). */
+static bool32 IsDefinitionOrText(const char *rel)
+{
+    const char *dot = strrchr(rel, '.');
+    if (strchr(rel, '/') == NULL) {
+        return TRUE; /* mod.json, patches.json, main.lua, a readme: nothing at the root is a game file */
+    }
+    if (strncmp(rel, "cues/", 5) == 0) {
+        return TRUE;
+    }
+    if (dot == NULL) {
+        return FALSE;
+    }
+    if (strcasecmp(dot, ".lua") == 0 || strcasecmp(dot, ".md") == 0 || strcasecmp(dot, ".txt") == 0) {
+        if (strcmp(rel, "stages/contents.lua") == 0 || MiscStore_Find(rel) >= 0 || TablesStore_Find(rel) >= 0) {
+            return FALSE;
+        }
+        return TRUE;
+    }
+    return strncmp(rel, "colors/", 7) == 0 && (strcasecmp(dot, ".pal") == 0 || strcasecmp(dot, ".gpl") == 0 || strcasecmp(dot, ".hex") == 0);
+}
+
+/* The folder's files at the game's paths (sprites/sonic/idle/1.png): each stands for the file at
+ * that path, for whatever reads it. */
+static void ScanModAssetsRecursive(const char *root, const char *relSubDir, const char *modId)
 {
     char fullDir[1024];
     if (relSubDir[0] != '\0') {
-        snprintf(fullDir, sizeof(fullDir), "%s/%s", rootAssetsDir, relSubDir);
+        snprintf(fullDir, sizeof(fullDir), "%s/%s", root, relSubDir);
     } else {
-        snprintf(fullDir, sizeof(fullDir), "%s", rootAssetsDir);
+        snprintf(fullDir, sizeof(fullDir), "%s", root);
     }
 
     DIR *dir = opendir(fullDir);
@@ -1121,53 +1047,25 @@ static void ScanModAssetsRecursive(const char *rootAssetsDir, const char *relSub
         } else {
             snprintf(childRel, sizeof(childRel), "%s", ent->d_name);
         }
-        snprintf(childFull, sizeof(childFull), "%s/%s", rootAssetsDir, childRel);
+        snprintf(childFull, sizeof(childFull), "%s/%s", root, childRel);
 
         struct stat st;
         if (stat(childFull, &st) != 0) {
             continue;
         }
         if (S_ISDIR(st.st_mode)) {
-            ScanModAssetsRecursive(rootAssetsDir, childRel);
-        } else if (S_ISREG(st.st_mode)) {
+            ScanModAssetsRecursive(root, childRel, modId);
+        } else if (S_ISREG(st.st_mode) && !IsDefinitionOrText(childRel)) {
             char key[256];
             StripExtension(childRel, key, sizeof(key));
             ModAssetKind hint = ASSET_KIND_RAW;
-            if (strncmp(key, "sprites/palettes/", 17) == 0 || strstr(key, "_pal") != NULL) {
+            if (strstr(key, "_pal") != NULL) {
                 hint = ASSET_KIND_PALETTE;
-            } else if (strncmp(key, "sprites/tiles_8bpp/", 19) == 0) {
-                hint = ASSET_KIND_TILES_8BPP;
-            } else if (strncmp(key, "sprites/tiles_4bpp/", 19) == 0) {
-                hint = ASSET_KIND_TILES_4BPP;
             }
-            RegisterAssetOverrideInternal(key, childFull, hint);
+            RegisterAssetOverrideInternal(key, childFull, hint, modId);
         }
     }
     closedir(dir);
-}
-
-/* One side of a "song_remaps" entry: a cue name, or a number (as a JSON number, or as digits in a key). */
-static int SongRemapCue(const char *key, const JsonValue *value)
-{
-    double number = -1;
-    if (value != NULL && value->type == JSON_NUMBER) {
-        number = value->numVal;
-    } else {
-        const char *text = (key != NULL) ? key : (value != NULL && value->type == JSON_STRING) ? value->strVal : NULL;
-        char *end = NULL;
-        if (text == NULL || text[0] == '\0') {
-            return MOD_AUDIO_NO_CUE;
-        }
-        number = strtod(text, &end);
-        if (end == text || *end != '\0') {
-            /* the cue that plays instead may be one a mod registers later: its name is reserved */
-            return (key != NULL) ? ModAudio_FindCue(text) : ModAudio_ReserveCue(text, -1, "\"song_remaps\"");
-        }
-    }
-    if (number < 0 || number >= ModAudio_CueCount() || number != (double)(int)number || !ModAudio_GetCueInfo((int)number, NULL)) {
-        return MOD_AUDIO_NO_CUE;
-    }
-    return (int)number;
 }
 
 static void ApplyPatchesJson(const char *patchesPath, const char *modId)
@@ -1217,37 +1115,15 @@ static void ApplyPatchesJson(const char *patchesPath, const char *modId)
         }
     }
 
-    /* "song_remaps": { "<cue>": <cue>, ... } - each side is a cue name or a number. The way to
-     * replace a sound without a script: the entries belong to this mod, the first mod to remap
-     * a cue keeps it, and a scripted sa3.audio.replace comes before any of them (mod_audio.h,
-     * "replacement"). */
-    JsonValue *songRemaps = Json_Get(root, "song_remaps");
-    if (songRemaps != NULL && songRemaps->type == JSON_OBJECT) {
-        for (size_t i = 0; i < songRemaps->count; i++) {
-            const JsonValue *to = songRemaps->items[i];
-            int fromCue = SongRemapCue(songRemaps->keys[i], NULL);
-            int toCue = SongRemapCue(NULL, to);
-            if (fromCue == MOD_AUDIO_NO_CUE || toCue == MOD_AUDIO_NO_CUE) {
-                fprintf(stderr, "[MOD] %s: song_remaps \"%s\": the %s is not a sound cue (a cue name or a number); entry ignored\n", patchesPath,
-                        songRemaps->keys[i], (fromCue == MOD_AUDIO_NO_CUE) ? "key" : "value");
-                continue;
-            }
-            if (fromCue == toCue || !ModAudio_AddRemap(modId, fromCue, toCue)) {
-                fprintf(stderr, "[MOD] %s: song_remaps \"%s\": a cue cannot be remapped to itself; entry ignored\n", patchesPath,
-                        songRemaps->keys[i]);
-            }
-        }
-    }
-
     JsonValue *palSwaps = Json_Get(root, "palette_swaps");
     if (palSwaps != NULL && palSwaps->type == JSON_OBJECT) {
         for (size_t i = 0; i < palSwaps->count && sPaletteSwapCount < MAX_PALETTE_SWAPS; i++) {
             const char *k = palSwaps->keys[i];
             JsonValue *arr = palSwaps->items[i];
             if (arr != NULL && arr->type == JSON_ARRAY) {
-                bool8 isObj = (strncmp(k, "obj_pal_", 8) == 0);
+                bool8 isObj = FALSE; /* sprite colours are colour lists now (sa3.colors, colors/<name>.pal) */
                 bool8 isBg = (strncmp(k, "bg_pal_", 7) == 0);
-                if (isObj || isBg) {
+                if (isBg) {
                     ModPaletteSwap *sw = &sPaletteSwaps[sPaletteSwapCount++];
                     sw->isObj = isObj;
                     sw->palId = (u16)atoi(k + (isObj ? 8 : 7));
@@ -1260,62 +1136,6 @@ static void ApplyPatchesJson(const char *patchesPath, const char *modId)
                         }
                     }
                 }
-            }
-        }
-    }
-
-    JsonValue *savePatches = Json_Get(root, "save_patches");
-    if (savePatches != NULL && savePatches->type == JSON_ARRAY) {
-        for (size_t i = 0; i < savePatches->count && sSavePatchCount < MAX_SAVE_PATCHES; i++) {
-            JsonValue *item = savePatches->items[i];
-            if (item == NULL || item->type != JSON_OBJECT) {
-                continue;
-            }
-            ModSavePatch *sp = &sSavePatches[sSavePatchCount++];
-            memset(sp, 0, sizeof(*sp));
-            const char *trig = Json_GetString(item, "trigger", "on_boot_or_load");
-            if (strcmp(trig, "on_new_game") == 0 || strcmp(trig, "new_game") == 0) {
-                sp->trigger = SAVE_PATCH_TRIGGER_NEW_GAME;
-            } else {
-                sp->trigger = SAVE_PATCH_TRIGGER_BOOT;
-            }
-            sp->completeSave = Json_GetBool(item, "complete_save", FALSE) ? TRUE : FALSE;
-            sp->unlockAllChao = Json_GetBool(item, "unlock_all_chao", FALSE) ? TRUE : FALSE;
-            if (Json_Get(item, "unlocked_characters") != NULL) {
-                sp->hasUnlockedCharacters = TRUE;
-                sp->unlockedCharacters = (u8)Json_GetInt(item, "unlocked_characters", 0);
-            }
-            if (Json_Get(item, "unlocked_zones") != NULL) {
-                sp->hasUnlockedZones = TRUE;
-                sp->unlockedZones = (u8)Json_GetInt(item, "unlocked_zones", 1);
-            }
-            if (Json_Get(item, "chao_mask") != NULL) {
-                sp->hasChaoMask = TRUE;
-                sp->chaoMask = (u16)Json_GetInt(item, "chao_mask", 0);
-            }
-            if (Json_Get(item, "special_keys") != NULL) {
-                sp->hasSpecialKeys = TRUE;
-                sp->specialKeys = (u8)Json_GetInt(item, "special_keys", 0);
-            }
-            if (Json_Get(item, "unlocked_stages_mask") != NULL) {
-                sp->hasUnlockedStagesMask = TRUE;
-                sp->unlockedStagesMask = (u8)Json_GetInt(item, "unlocked_stages_mask", 0);
-            }
-            if (Json_Get(item, "collected_emeralds") != NULL) {
-                sp->hasCollectedEmeralds = TRUE;
-                sp->collectedEmeralds = (u8)Json_GetInt(item, "collected_emeralds", 0);
-            }
-            if (Json_Get(item, "unlock_flags") != NULL) {
-                sp->hasUnlockFlags = TRUE;
-                sp->unlockFlags = (u8)Json_GetInt(item, "unlock_flags", 0);
-            }
-            if (Json_Get(item, "collected_medals_mask") != NULL) {
-                sp->hasCollectedMedalsMask = TRUE;
-                sp->collectedMedalsMask = (u8)Json_GetInt(item, "collected_medals_mask", 0);
-            }
-            if (Json_Get(item, "lives") != NULL) {
-                sp->hasLives = TRUE;
-                sp->lives = (u8)Json_GetInt(item, "lives", 2);
             }
         }
     }
@@ -1652,14 +1472,130 @@ static bool32 CopyBinaryFile(const char *srcPath, const char *dstPath)
     return ok;
 }
 
+static bool32 IsSafeModId(const char *id);
+static void SanitizeModId(const char *raw, char *out, size_t outSize);
+
+typedef struct {
+    bool32 valid;
+    int apiVersion;
+    char version[64];
+    char id[128];
+    bool32 hasMainLua;
+} SeedZipMeta;
+
+static int CompareDottedVersions(const char *a, const char *b)
+{
+    const char *pa = (a != NULL) ? a : "";
+    const char *pb = (b != NULL) ? b : "";
+    while (*pa != '\0' || *pb != '\0') {
+        while (*pa == '.') {
+            pa++;
+        }
+        while (*pb == '.') {
+            pb++;
+        }
+        if (*pa == '\0' && *pb == '\0') {
+            return 0;
+        }
+        if (isdigit((unsigned char)*pa) || isdigit((unsigned char)*pb)) {
+            char *ea = NULL;
+            char *eb = NULL;
+            long va = isdigit((unsigned char)*pa) ? strtol(pa, &ea, 10) : 0;
+            long vb = isdigit((unsigned char)*pb) ? strtol(pb, &eb, 10) : 0;
+            if (va != vb) {
+                return (va < vb) ? -1 : 1;
+            }
+            pa = (ea != NULL && ea != pa) ? ea : ((*pa != '\0') ? pa + 1 : pa);
+            pb = (eb != NULL && eb != pb) ? eb : ((*pb != '\0') ? pb + 1 : pb);
+        } else {
+            if (*pa != *pb) {
+                return ((unsigned char)*pa < (unsigned char)*pb) ? -1 : 1;
+            }
+            if (*pa != '\0') {
+                pa++;
+            }
+            if (*pb != '\0') {
+                pb++;
+            }
+        }
+    }
+    return 0;
+}
+
+static SeedZipMeta InspectSeedZip(const char *zipPath)
+{
+    SeedZipMeta meta;
+    memset(&meta, 0, sizeof(meta));
+    size_t jsonSize = 0;
+    u8 *raw = ZipReadEntry(zipPath, "mod.json", &jsonSize);
+    if (raw != NULL) {
+        JsonValue *manifest = Json_Parse((const char *)raw);
+        free(raw);
+        if (manifest != NULL && manifest->type == JSON_OBJECT) {
+            meta.valid = TRUE;
+            meta.apiVersion = Json_GetInt(manifest, "api_version", 1);
+            snprintf(meta.version, sizeof(meta.version), "%s", Json_GetString(manifest, "version", ""));
+            snprintf(meta.id, sizeof(meta.id), "%s", Json_GetString(manifest, "id", ""));
+        }
+        Json_Free(manifest);
+    }
+    size_t luaSize = 0;
+    u8 *luaRaw = ZipReadEntry(zipPath, "main.lua", &luaSize);
+    if (luaRaw != NULL) {
+        meta.hasMainLua = TRUE;
+        free(luaRaw);
+    }
+    return meta;
+}
+
+static bool32 DefaultZipNeedsUpgrade(const SeedZipMeta *dst, const SeedZipMeta *src)
+{
+    if (!src->valid) {
+        return FALSE;
+    }
+    if (!dst->valid) {
+        return TRUE;
+    }
+    if (dst->apiVersion < SA3_LUA_API_VERSION && src->apiVersion >= SA3_LUA_API_VERSION) {
+        return TRUE;
+    }
+    if (dst->apiVersion < src->apiVersion) {
+        return TRUE;
+    }
+    if (!dst->hasMainLua && src->hasMainLua) {
+        return TRUE;
+    }
+    if (dst->apiVersion == src->apiVersion && src->version[0] != '\0' && CompareDottedVersions(dst->version, src->version) < 0) {
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void InvalidateSeedModCache(const char *cacheRoot, const char *zipFileName, const char *oldId, const char *newId)
+{
+    char stem[128];
+    char safeId[128];
+    char cacheDir[1280];
+    StripExtension(zipFileName, stem, sizeof(stem));
+    SanitizeModId(stem, safeId, sizeof(safeId));
+    snprintf(cacheDir, sizeof(cacheDir), "%s/%s", cacheRoot, safeId);
+    RemoveDirRecursive(cacheDir);
+    if (oldId != NULL && oldId[0] != '\0' && IsSafeModId(oldId) && strcmp(oldId, safeId) != 0) {
+        snprintf(cacheDir, sizeof(cacheDir), "%s/%s", cacheRoot, oldId);
+        RemoveDirRecursive(cacheDir);
+    }
+    if (newId != NULL && newId[0] != '\0' && IsSafeModId(newId) && strcmp(newId, safeId) != 0) {
+        snprintf(cacheDir, sizeof(cacheDir), "%s/%s", cacheRoot, newId);
+        RemoveDirRecursive(cacheDir);
+    }
+}
+
 static void SeedDefaultModsIfNeeded(const char *prefModsDir)
 {
     char markerPath[1280];
     snprintf(markerPath, sizeof(markerPath), "%s/.sa3mac_seeded", prefModsDir);
     struct stat st;
-    if (stat(markerPath, &st) == 0) {
-        return;
-    }
+    bool32 alreadySeeded = (stat(markerPath, &st) == 0);
 
     static const char *const kSampleZips[] = { "100_percent_save.zip", "all_chao.zip" };
     const char *srcDirs[4] = { NULL, NULL, "./mods", NULL };
@@ -1674,28 +1610,53 @@ static void SeedDefaultModsIfNeeded(const char *prefModsDir)
         SDL_free(basePath);
     }
 
+    char cacheRoot[1024];
+    Platform_BuildPrefFilePath(cacheRoot, sizeof(cacheRoot), "mod_cache");
+
     for (size_t z = 0; z < sizeof(kSampleZips) / sizeof(kSampleZips[0]); z++) {
         char dstZip[1280];
+        struct stat dstSt;
         snprintf(dstZip, sizeof(dstZip), "%s/%s", prefModsDir, kSampleZips[z]);
-        if (stat(dstZip, &st) == 0) {
+        bool32 dstExists = (stat(dstZip, &dstSt) == 0);
+        if (alreadySeeded && !dstExists) {
             continue;
         }
         for (int d = 0; srcDirs[d] != NULL; d++) {
             char srcZip[1280];
+            struct stat srcSt;
             snprintf(srcZip, sizeof(srcZip), "%s/%s", srcDirs[d], kSampleZips[z]);
-            if (stat(srcZip, &st) == 0 && S_ISREG(st.st_mode)) {
+            if (stat(srcZip, &srcSt) != 0 || !S_ISREG(srcSt.st_mode)) {
+                continue;
+            }
+            if (dstExists && (strcmp(srcZip, dstZip) == 0 || (srcSt.st_dev == dstSt.st_dev && srcSt.st_ino == dstSt.st_ino))) {
+                break;
+            }
+            if (!dstExists) {
                 if (CopyBinaryFile(srcZip, dstZip)) {
                     fprintf(stderr, "[MOD] Seeded default mod '%s'\n", dstZip);
                 }
-                break;
+            } else {
+                SeedZipMeta dstMeta = InspectSeedZip(dstZip);
+                SeedZipMeta srcMeta = InspectSeedZip(srcZip);
+                if (DefaultZipNeedsUpgrade(&dstMeta, &srcMeta)) {
+                    if (CopyBinaryFile(srcZip, dstZip)) {
+                        InvalidateSeedModCache(cacheRoot, kSampleZips[z], dstMeta.id, srcMeta.id);
+                        fprintf(stderr, "[MOD] Upgraded default mod '%s' (API v%d -> v%d, %s -> %s)\n", dstZip, dstMeta.apiVersion,
+                                srcMeta.apiVersion, dstMeta.version[0] ? dstMeta.version : "?",
+                                srcMeta.version[0] ? srcMeta.version : "?");
+                    }
+                }
             }
+            break;
         }
     }
 
-    FILE *fp = fopen(markerPath, "w");
-    if (fp != NULL) {
-        fputs("seeded\n", fp);
-        fclose(fp);
+    if (!alreadySeeded) {
+        FILE *fp = fopen(markerPath, "w");
+        if (fp != NULL) {
+            fputs("seeded\n", fp);
+            fclose(fp);
+        }
     }
 }
 
@@ -1757,54 +1718,78 @@ static void RegisterDiscoveredMod(const char *fallbackId, const JsonValue *manif
         snprintf(safeId, sizeof(safeId), "%s", rawId);
     }
     const char *id = safeId;
-    int existingIdx = -1;
-    for (int i = 0; i < sModCount; i++) {
-        if (strcmp(sMods[i].info.id, id) == 0) {
-            existingIdx = i;
-            break;
+    const char *where = (isZip && archivePath != NULL) ? archivePath : dirPath; /* names the mod in errors */
+    char err[200];
+    ModsListInit();
+    int existingIdx = NameIndex_Get(&sModIndex, id, ModIdOf, &sMods);
+    LoadedModSlot *slot;
+    if (existingIdx >= 0) {
+        slot = &SLOT(existingIdx);
+        FreeSlotDeps(slot);
+    } else {
+        slot = (LoadedModSlot *)GrowList_Add(&sMods, err, sizeof(err));
+        if (slot == NULL) {
+            char msg[1400];
+            snprintf(msg, sizeof(msg), "%s: the mod '%s' is left out: %s", where, id, err);
+            fprintf(stderr, "[MOD] %s\n", msg);
+            ModConsole_Add(MOD_LOG_ERROR, id, msg);
+            return;
         }
+        NameIndex_Put(&sModIndex, id, sMods.count - 1, ModIdOf, &sMods);
     }
-    if (existingIdx < 0 && sModCount >= MOD_MAX_MODS) {
-        return;
-    }
-
-    LoadedModSlot *slot = (existingIdx >= 0) ? &sMods[existingIdx] : &sMods[sModCount++];
     memset(slot, 0, sizeof(*slot));
+    GrowList_Init(&slot->info.dependencies, sizeof(ModDependency), GROW_LIST_CEILING, "dependencies");
+    GrowList_Init(&slot->info.optionalDependencies, sizeof(ModDependency), GROW_LIST_CEILING, "optional dependencies");
     snprintf(slot->info.id, sizeof(slot->info.id), "%s", id);
     snprintf(slot->info.name, sizeof(slot->info.name), "%s", Json_GetString(manifest, "name", id));
     snprintf(slot->info.version, sizeof(slot->info.version), "%s", Json_GetString(manifest, "version", "1.0.0"));
     snprintf(slot->info.author, sizeof(slot->info.author), "%s", Json_GetString(manifest, "author", "Unknown"));
     snprintf(slot->info.description, sizeof(slot->info.description), "%s", Json_GetString(manifest, "description", ""));
     snprintf(slot->info.dirPath, sizeof(slot->info.dirPath), "%s", dirPath);
-    snprintf(slot->info.assetsDir, sizeof(slot->info.assetsDir), "%s", Json_GetString(manifest, "assets_dir", "assets"));
     snprintf(slot->info.nativeLib, sizeof(slot->info.nativeLib), "%s", Json_GetString(manifest, "native_lib", ""));
-    snprintf(slot->info.patchesFile, sizeof(slot->info.patchesFile), "%s", Json_GetString(manifest, "patches_file", "patches.json"));
-    slot->info.apiVersion = Json_GetInt(manifest, "api_version", 1);
-    snprintf(slot->info.entry, sizeof(slot->info.entry), "%s", Json_GetString(manifest, "entry", ""));
-    snprintf(slot->info.modType, sizeof(slot->info.modType), "%s", Json_GetString(manifest, "mod_type", "mod"));
+    slot->info.patchesFile[0] = '\0';
+    slot->info.apiVersion = Json_GetInt(manifest, "api_version", SA3_LUA_API_VERSION);
     {
-        const char *ns = Json_GetString(manifest, "save_namespace", "");
-        if (ns[0] != '\0' && IsSafeModId(ns)) {
-            snprintf(slot->info.saveNamespace, sizeof(slot->info.saveNamespace), "%s", ns);
-        }
-        JsonValue *deps = Json_Get(manifest, "dependencies");
-        if (deps != NULL && deps->type == JSON_ARRAY) {
-            for (size_t d = 0; d < deps->count && slot->info.dependencyCount < MOD_MAX_DEPENDENCIES; d++) {
-                if (deps->items[d] != NULL && deps->items[d]->type == JSON_STRING) {
-                    snprintf(slot->info.dependencies[slot->info.dependencyCount], sizeof(slot->info.dependencies[0]), "%s",
-                             deps->items[d]->strVal);
-                    slot->info.dependencyCount++;
-                }
+        /* mod.json says who the mod is; what it changes is in its files (LUA_MOD_PLAN.md 0.0 rule 13) */
+        static const char *const kKnown[] = { "id",           "name",         "version",      "author",
+                                              "description",  "api_version",  "dependencies", "optional_dependencies",
+                                              "native_lib" };
+        for (size_t k = 0; manifest != NULL && manifest->type == JSON_OBJECT && k < manifest->count; k++) {
+            bool32 known = FALSE;
+            for (size_t i = 0; i < ARRAY_COUNT(kKnown); i++) {
+                known |= strcmp(manifest->keys[k], kKnown[i]) == 0;
+            }
+            if (!known) {
+                char msg[300];
+                snprintf(msg, sizeof(msg), "mod.json: \"%s\" is not read (mod.json holds the mod's id, name, version, author, "
+                         "description, api_version and dependencies; its content is its files)", manifest->keys[k]);
+                fprintf(stderr, "[MOD] %s: %s\n", id, msg);
+                ModConsole_Add(MOD_LOG_WARN, id, msg);
             }
         }
-        JsonValue *optDeps = Json_Get(manifest, "optional_dependencies");
-        if (optDeps != NULL && optDeps->type == JSON_ARRAY) {
-            for (size_t d = 0; d < optDeps->count && slot->info.optionalDependencyCount < MOD_MAX_DEPENDENCIES; d++) {
-                if (optDeps->items[d] != NULL && optDeps->items[d]->type == JSON_STRING) {
-                    snprintf(slot->info.optionalDependencies[slot->info.optionalDependencyCount], sizeof(slot->info.optionalDependencies[0]),
-                             "%s", optDeps->items[d]->strVal);
-                    slot->info.optionalDependencyCount++;
+        /* each list is sized by what mod.json lists (LIMITS_PLAN.md Kind B) */
+        static const char *const kDepKeys[2] = { "dependencies", "optional_dependencies" };
+        GrowList *const depLists[2] = { &slot->info.dependencies, &slot->info.optionalDependencies };
+        for (int k = 0; k < 2; k++) {
+            JsonValue *deps = Json_Get(manifest, kDepKeys[k]);
+            if (deps == NULL || deps->type != JSON_ARRAY) {
+                continue;
+            }
+            for (size_t d = 0; d < deps->count; d++) {
+                ModDependency *dep;
+                if (deps->items[d] == NULL || deps->items[d]->type != JSON_STRING) {
+                    continue;
                 }
+                dep = (ModDependency *)GrowList_Add(depLists[k], err, sizeof(err));
+                if (dep == NULL) {
+                    char msg[1400];
+                    snprintf(msg, sizeof(msg), "%s: mod.json: \"%s\" from '%s' on are left out: %s", where, kDepKeys[k],
+                             deps->items[d]->strVal, err);
+                    fprintf(stderr, "[MOD] %s: %s\n", id, msg);
+                    ModConsole_Add(MOD_LOG_ERROR, id, msg);
+                    break;
+                }
+                snprintf(dep->id, sizeof(dep->id), "%s", deps->items[d]->strVal);
             }
         }
     }
@@ -1823,12 +1808,22 @@ static void DiscoverModsInDirectory(const char *baseDir)
         return;
     }
 
-    char *names[256];
-    int nameCount = 0;
+    /* every entry of the folder (a scratch list, sized by the folder) */
+    char **names = NULL;
+    int nameCount = 0, nameCap = 0;
     struct dirent *ent;
-    while ((ent = readdir(dir)) != NULL && nameCount < 256) {
+    while ((ent = readdir(dir)) != NULL) {
         if (ent->d_name[0] == '.') {
             continue;
+        }
+        if (nameCount == nameCap) {
+            char **grown;
+            nameCap = nameCap ? nameCap * 2 : 64;
+            grown = (char **)realloc(names, sizeof(char *) * (size_t)nameCap);
+            if (grown == NULL) {
+                break;
+            }
+            names = grown;
         }
         names[nameCount++] = strdup(ent->d_name);
     }
@@ -1841,7 +1836,7 @@ static void DiscoverModsInDirectory(const char *baseDir)
     char cacheRoot[1024];
     Platform_BuildPrefFilePath(cacheRoot, sizeof(cacheRoot), "mod_cache");
 
-    for (int i = 0; i < nameCount && sModCount < MOD_MAX_MODS; i++) {
+    for (int i = 0; i < nameCount; i++) {
         char fullEntry[1280];
         snprintf(fullEntry, sizeof(fullEntry), "%s/%s", baseDir, names[i]);
         struct stat st;
@@ -1879,6 +1874,7 @@ static void DiscoverModsInDirectory(const char *baseDir)
         }
         free(names[i]);
     }
+    free(names);
 }
 
 static void ApplySavedModOrder(void)
@@ -1889,20 +1885,25 @@ static void ApplySavedModOrder(void)
     if (root == NULL || root->type != JSON_ARRAY) {
         Json_Free(root);
         /* Fallback to settings.json enabled_mods list if mods_order.json doesn't exist yet */
-        for (int i = 0; i < gUserSettings.enabledModsCount; i++) {
-            for (int j = 0; j < sModCount; j++) {
-                if (strcmp(sMods[j].info.id, gUserSettings.enabledMods[i]) == 0) {
-                    sMods[j].info.enabled = TRUE;
-                }
+        for (int i = 0; i < Settings_EnabledModCount(); i++) {
+            int j = NameIndex_Get(&sModIndex, Settings_EnabledMod(i), ModIdOf, &sMods);
+            if (j >= 0) {
+                SLOT(j).info.enabled = TRUE;
             }
         }
         return;
     }
 
-    LoadedModSlot reordered[MOD_MAX_MODS];
-    bool8 used[MOD_MAX_MODS];
-    int outCount = 0;
-    memset(used, 0, sizeof(used));
+    /* the order file's mods first, in its order; then the rest as found. Each slot moves once. */
+    GrowList reordered;
+    bool8 *used = (bool8 *)calloc((size_t)sModCount + 1, sizeof(bool8));
+    GrowList_Init(&reordered, sizeof(LoadedModSlot), GROW_LIST_CEILING, "mods");
+    if (used == NULL || !GrowList_Reserve(&reordered, sMods.count, NULL, 0)) {
+        free(used);
+        GrowList_Free(&reordered);
+        Json_Free(root);
+        return;
+    }
 
     for (size_t i = 0; i < root->count; i++) {
         JsonValue *item = root->items[i];
@@ -1911,25 +1912,24 @@ static void ApplySavedModOrder(void)
         }
         const char *id = Json_GetString(item, "id", "");
         bool32 enabled = Json_GetBool(item, "enabled", FALSE);
-        for (int j = 0; j < sModCount; j++) {
-            if (!used[j] && strcmp(sMods[j].info.id, id) == 0) {
-                reordered[outCount] = sMods[j];
-                reordered[outCount].info.enabled = enabled ? TRUE : FALSE;
-                outCount++;
-                used[j] = TRUE;
-                break;
-            }
+        int j = NameIndex_Get(&sModIndex, id, ModIdOf, &sMods);
+        if (j >= 0 && !used[j]) {
+            SLOT(j).info.enabled = enabled ? TRUE : FALSE;
+            MoveSlotInto(&reordered, &SLOT(j));
+            used[j] = TRUE;
         }
     }
 
     for (int j = 0; j < sModCount; j++) {
         if (!used[j]) {
-            reordered[outCount++] = sMods[j];
+            MoveSlotInto(&reordered, &SLOT(j));
         }
     }
 
-    memcpy(sMods, reordered, (size_t)outCount * sizeof(LoadedModSlot));
-    sModCount = outCount;
+    free(used);
+    GrowList_Free(&sMods); /* the slots (and their dependency lists) are in `reordered` now */
+    sMods = reordered;
+    RebuildModIndex();
     Json_Free(root);
 }
 
@@ -1938,24 +1938,33 @@ static void TearDownModsForReload(void)
     /* Fires every mod's "shutdown" hook and closes the Lua VM. */
     ModLua_Shutdown();
     for (int i = sModCount - 1; i >= 0; i--) {
-        sMods[i].info.loadedOk = FALSE;
-        sMods[i].loadState = LOAD_STATE_NONE;
+        SLOT(i).info.loadedOk = FALSE;
+        SLOT(i).loadState = LOAD_STATE_NONE;
     }
 
     for (int i = 0; i < sAssetCount; i++) {
-        if (sAssets[i].kind == ASSET_KIND_WAVEDATA && sAssets[i].data != NULL) {
-            m4aSoundReleaseWave(sAssets[i].data, sAssets[i].size); /* a note may still be reading it */
-        }
         free(sAssets[i].data);
         free(sAssets[i].extraPalette);
     }
-    memset(sAssets, 0, sizeof(sAssets));
+    if (sAssets != NULL) {
+        memset(sAssets, 0, (size_t)sAssetCap * sizeof(ModAssetEntry));
+    }
     sAssetCount = 0;
+    if (sAssetIndexReady) {
+        NameIndex_Clear(&sAssetIndex);
+    }
+    PaletteStore_Reset(); /* the game's own colours until the next mods are applied */
+    SpriteStore_Reset();  /* the game's own animations and pictures */
+    TilemapStore_Reset(); /* the game's own stage/BG/menu tilemaps and pictures */
+    StageContentStore_Reset(); /* the game's own stage entity/ring placements */
+    MiscStore_Reset();         /* the game's own demos, special stage courses, and misc tables */
+    TablesStore_Reset();       /* the game's own tables and notification text */
+    Pictures_ResetMods(); /* the mods' pictures go */
+    ColorStore_ResetMods(); /* the game's own colour lists, no mod's list or look */
 
     sCameraPatchCount = 0;
     ModAudio_Reset(); /* mod cues, their sounds and every replacement */
     sPaletteSwapCount = 0;
-    sSavePatchCount = 0;
     sPhysicsPatch.active = FALSE;
     sPhysicsPatch.speedScale = 1.0f;
     sPhysicsPatch.jumpScale = 1.0f;
@@ -1963,43 +1972,42 @@ static void TearDownModsForReload(void)
     sPhysicsPatch.maxSpeedOverride = 0;
 }
 
-static bool32 FileExists(const char *path)
-{
-    struct stat st;
-    return (stat(path, &st) == 0 && S_ISREG(st.st_mode));
-}
-
-static int FindModIndexById(const char *id)
-{
-    for (int i = 0; i < sModCount; i++) {
-        if (strcmp(sMods[i].info.id, id) == 0) {
-            return i;
-        }
-    }
-    return -1;
-}
+static int FindModIndexById(const char *id) { return (id != NULL && sModsReady) ? NameIndex_Get(&sModIndex, id, ModIdOf, &sMods) : -1; }
 
 /* See mod_loader.h. */
 u8 *ModLoader_ReadModFile(const char *modId, const char *relPath, size_t *outSize)
 {
-    int index = (modId != NULL) ? FindModIndexById(modId) : -1;
+    int index;
     char path[2100];
     if (outSize != NULL) {
         *outSize = 0;
     }
-    if (index < 0 || !ModLua_IsSafeRelPath(relPath)) {
+    if (!ModLua_IsSafeRelPath(relPath)) {
         return NULL;
     }
-    if (sMods[index].info.isZip) {
-        return ZipReadEntry(sMods[index].info.archivePath, relPath, outSize);
+    if (modId != NULL && strcmp(modId, "vanilla") == 0) {
+        char vanillaDir[1024];
+        Platform_GetVanillaDir(vanillaDir, sizeof(vanillaDir));
+        if (vanillaDir[0] == '\0') {
+            return NULL;
+        }
+        snprintf(path, sizeof(path), "%s/%s", vanillaDir, relPath);
+        return ModUtil_ReadFile(path, outSize);
     }
-    snprintf(path, sizeof(path), "%s/%s", sMods[index].info.dirPath, relPath);
+    index = (modId != NULL) ? FindModIndexById(modId) : -1;
+    if (index < 0) {
+        return NULL;
+    }
+    if (SLOT(index).info.isZip) {
+        return ZipReadEntry(SLOT(index).info.archivePath, relPath, outSize);
+    }
+    snprintf(path, sizeof(path), "%s/%s", SLOT(index).info.dirPath, relPath);
     return ModUtil_ReadFile(path, outSize);
 }
 
 static bool32 LoadModSlot(int index)
 {
-    LoadedModSlot *slot = &sMods[index];
+    LoadedModSlot *slot = &SLOT(index);
     if (slot->loadState == LOAD_STATE_OK) {
         return TRUE;
     }
@@ -2008,30 +2016,31 @@ static bool32 LoadModSlot(int index)
     }
     slot->loadState = LOAD_STATE_LOADING;
 
-    if (slot->info.apiVersion != 1 && slot->info.apiVersion != SA3_LUA_API_VERSION) {
+    if (slot->info.apiVersion != SA3_LUA_API_VERSION) {
         snprintf(slot->info.statusMsg, sizeof(slot->info.statusMsg), "API v%d unsupported", slot->info.apiVersion);
-        fprintf(stderr, "[MOD] Skipping '%s': unsupported api_version %d (supported: 1, %d).\n", slot->info.id, slot->info.apiVersion,
+        fprintf(stderr, "[MOD] Skipping '%s': unsupported api_version %d (supported: %d).\n", slot->info.id, slot->info.apiVersion,
                 SA3_LUA_API_VERSION);
         slot->loadState = LOAD_STATE_FAILED;
         return FALSE;
     }
 
     /* Dependencies must be present, enabled and load cleanly before this mod runs. */
-    for (int d = 0; d < slot->info.dependencyCount; d++) {
-        int depIdx = FindModIndexById(slot->info.dependencies[d]);
-        if (depIdx < 0 || !sMods[depIdx].info.enabled || !LoadModSlot(depIdx)) {
+    for (int d = 0; d < (int)slot->info.dependencies.count; d++) {
+        const char *depId = ModInfo_Dependency(&slot->info.dependencies, d);
+        int depIdx = FindModIndexById(depId);
+        if (depIdx < 0 || !SLOT(depIdx).info.enabled || !LoadModSlot(depIdx)) {
             snprintf(slot->info.statusMsg, sizeof(slot->info.statusMsg), "Missing dep");
-            fprintf(stderr, "[MOD] Skipping '%s': dependency '%s' is %s.\n", slot->info.id, slot->info.dependencies[d],
-                    (depIdx < 0) ? "not installed" : (!sMods[depIdx].info.enabled ? "disabled" : "not loadable"));
+            fprintf(stderr, "[MOD] Skipping '%s': dependency '%s' is %s.\n", slot->info.id, depId,
+                    (depIdx < 0) ? "not installed" : (!SLOT(depIdx).info.enabled ? "disabled" : "not loadable"));
             slot->loadState = LOAD_STATE_FAILED;
             return FALSE;
         }
     }
 
     /* Optional dependencies load first when they are there; this mod runs either way. */
-    for (int d = 0; d < slot->info.optionalDependencyCount; d++) {
-        int depIdx = FindModIndexById(slot->info.optionalDependencies[d]);
-        if (depIdx >= 0 && depIdx != index && sMods[depIdx].info.enabled) {
+    for (int d = 0; d < (int)slot->info.optionalDependencies.count; d++) {
+        int depIdx = FindModIndexById(ModInfo_Dependency(&slot->info.optionalDependencies, d));
+        if (depIdx >= 0 && depIdx != index && SLOT(depIdx).info.enabled) {
             (void)LoadModSlot(depIdx);
         }
     }
@@ -2045,11 +2054,7 @@ static bool32 LoadModSlot(int index)
         }
     }
 
-    if (slot->info.assetsDir[0] != '\0' && ModLua_IsSafeRelPath(slot->info.assetsDir)) {
-        char assetsPath[1536];
-        snprintf(assetsPath, sizeof(assetsPath), "%s/%s", slot->info.dirPath, slot->info.assetsDir);
-        ScanModAssetsRecursive(assetsPath, "");
-    }
+    ScanModAssetsRecursive(slot->info.dirPath, "", slot->info.id);
 
     if (slot->info.patchesFile[0] != '\0' && ModLua_IsSafeRelPath(slot->info.patchesFile)) {
         char patchesPath[1536];
@@ -2057,45 +2062,14 @@ static bool32 LoadModSlot(int index)
         ApplyPatchesJson(patchesPath, slot->info.id);
     }
 
-    /* Explicit overrides map in mod.json if present */
-    {
-        char manifestPath[1536];
-        snprintf(manifestPath, sizeof(manifestPath), "%s/mod.json", slot->info.dirPath);
-        JsonValue *manifest = Json_ParseFile(manifestPath);
-        JsonValue *overrides = Json_Get(manifest, "overrides");
-        if (overrides != NULL && overrides->type == JSON_OBJECT) {
-            for (size_t k = 0; k < overrides->count; k++) {
-                if (overrides->items[k] != NULL && overrides->items[k]->type == JSON_STRING
-                    && ModLua_IsSafeRelPath(overrides->items[k]->strVal)) {
-                    char targetPath[1536];
-                    snprintf(targetPath, sizeof(targetPath), "%s/%s", slot->info.dirPath, overrides->items[k]->strVal);
-                    RegisterAssetOverrideInternal(overrides->keys[k], targetPath, ASSET_KIND_RAW);
-                }
-            }
-        }
-        Json_Free(manifest);
-    }
-
     const char *status = "Active";
 
-    /* Lua entry script: explicit "entry", or main.lua by convention for api_version 2 mods. */
-    char entry[256];
-    snprintf(entry, sizeof(entry), "%s", slot->info.entry);
-    if (entry[0] == '\0' && slot->info.apiVersion >= SA3_LUA_API_VERSION) {
-        char probe[1536];
-        snprintf(probe, sizeof(probe), "%s/main.lua", slot->info.dirPath);
-        if (FileExists(probe)) {
-            snprintf(entry, sizeof(entry), "main.lua");
-        }
-    }
-    if (entry[0] != '\0') {
-        int luaIdx = ModLua_LoadMod(slot->info.id, slot->info.dirPath, entry);
-        if (luaIdx < 0) {
-            snprintf(slot->info.statusMsg, sizeof(slot->info.statusMsg), "Lua error");
-            fprintf(stderr, "[MOD] '%s': entry script '%s' failed; its Lua hooks are disabled.\n", slot->info.id, entry);
-            slot->loadState = LOAD_STATE_FAILED;
-            return FALSE;
-        }
+    /* the folder's definition files, then its main.lua (ModLua_LoadFolder) */
+    if (ModLua_LoadFolder(slot->info.id, slot->info.dirPath) < 0) {
+        snprintf(slot->info.statusMsg, sizeof(slot->info.statusMsg), "Lua error");
+        fprintf(stderr, "[MOD] '%s': its main.lua failed; its Lua hooks are disabled.\n", slot->info.id);
+        slot->loadState = LOAD_STATE_FAILED;
+        return FALSE;
     }
 
     if (slot->info.nativeLib[0] != '\0') {
@@ -2104,9 +2078,6 @@ static bool32 LoadModSlot(int index)
         fprintf(stderr, "[MOD] '%s': native_lib '%s' ignored (native dylib mods are no longer supported; port it to Lua).\n",
                 slot->info.id, slot->info.nativeLib);
     }
-
-    /* "song_remaps" and animation sounds that name a cue nothing has registered */
-    ModAudio_ReportReserved(-1, slot->info.id);
 
     slot->info.loadedOk = TRUE;
     slot->loadState = LOAD_STATE_OK;
@@ -2117,22 +2088,64 @@ static bool32 LoadModSlot(int index)
 
 static void LoadEnabledMods(void)
 {
+    sLoadingMods = TRUE;
+    Content_Reset();
     if (!ModLua_Init()) {
         fprintf(stderr, "[MOD] Failed to create the Lua VM; Lua mods are unavailable.\n");
+    } else {
+        /* the game's content: what the stores read from the game's files, then data/lua/ */
+        ModLuaContent_RecordGame();
+        ModLuaAudio_RecordGame();
+        ModLuaStates_RecordGame();
+        ModLua_LoadVanilla();
     }
     for (int i = 0; i < sModCount; i++) {
-        sMods[i].loadState = LOAD_STATE_NONE;
+        SLOT(i).loadState = LOAD_STATE_NONE;
     }
     for (int i = 0; i < sModCount; i++) {
-        if (!sMods[i].info.enabled) {
-            snprintf(sMods[i].info.statusMsg, sizeof(sMods[i].info.statusMsg), "Disabled");
+        if (!SLOT(i).info.enabled) {
+            snprintf(SLOT(i).info.statusMsg, sizeof(SLOT(i).info.statusMsg), "Disabled");
             continue;
         }
         LoadModSlot(i);
     }
-    /* every mod has registered its characters: pairs may now name any of them */
+    /* every mod has registered its files: the game's files they replace go into the game's tables */
+    PaletteStore_ApplyMods();
+    SpriteStore_ApplyMods();
+    TilemapStore_ApplyMods();
+    StageContentStore_ApplyMods();
+    MiscStore_ApplyMods();
+    TablesStore_ApplyMods();
+    /* every folder has loaded: the animations, colours and looks the characters name by id, and
+     * the characters their interactions name */
+    ModLuaContent_ResolveCharacters();
+    if (ModChar_CheckPlayable() != 0) {
+        ModLua_LogLevel(-1, MOD_LOG_ERROR,
+                        "the content folders disable every character: none would be playable, so none is disabled (keep at least "
+                        "one character that sa3.characters.disable does not take off the roster)");
+    }
     ModChar_ResolveInteractions();
     ModChar_SanitizeActivePlayers();
+    for (int m = -1; m < ModLua_ModCount(); m++) {
+        ModAudio_ReportReserved(m, m < 0 ? "vanilla" : ModLua_ModId(m)); /* sound fields naming a cue no folder added */
+    }
+    Content_CheckReferences();
+    sLoadingMods = FALSE;
+    /* Every folder has loaded and the resolve pass has run: the game starts. The lists of loaded
+     * content (characters, moves, animations, colours, mods, events, hooks, ...) are frozen, so
+     * nothing that holds an entry sees it move during play (LIMITS_PLAN.md Section 2 item 1). */
+    ModLimits_FreezeAll();
+}
+
+bool32 ModLoader_IsLoadingMods(void) { return sLoadingMods; }
+
+const char *ModAsset_FilePath(const char *key, const char **modId)
+{
+    const ModAssetEntry *e = (key != NULL) ? FindAssetEntry(key) : NULL;
+    if (modId != NULL) {
+        *modId = (e != NULL) ? e->modId : NULL;
+    }
+    return (e != NULL) ? e->filePath : NULL;
 }
 
 void ModLoader_GetModsDir(char *outBuf, size_t outSize)
@@ -2147,9 +2160,10 @@ void ModLoader_GetModsDir(char *outBuf, size_t outSize)
 void ModLoader_Init(void)
 {
     char prefModsDir[1024];
+    /* the start path: the lists of loaded content may grow again until the next FreezeAll */
+    ModLimits_UnfreezeAll();
     TearDownModsForReload();
-    memset(sMods, 0, sizeof(sMods));
-    sModCount = 0;
+    ClearMods();
 
     ModLoader_GetModsDir(prefModsDir, sizeof(prefModsDir));
     SeedDefaultModsIfNeeded(prefModsDir);
@@ -2163,12 +2177,14 @@ void ModLoader_Shutdown(void)
 {
     TearDownModsForReload();
     ModSprite_Shutdown();
-    sModCount = 0;
+    ClearMods();
 }
 
 bool32 ModLoader_Reload(void)
 {
+    ModHash_Reset();
     ModLoader_Init();
+    ModSave_BootInit();
     return TRUE;
 }
 
@@ -2176,56 +2192,60 @@ void ModLoader_RefreshDiscovery(void)
 {
     /* Only the list the Mods menu shows is rebuilt. Nothing is loaded or unloaded here: the set of
      * mods in force changes at the next reset (LUA_MOD_PLAN.md 0.0 rule 10). */
-    LoadedModSlot prev[MOD_MAX_MODS];
-    int prevCount = sModCount;
-    if (prevCount > 0) {
-        memcpy(prev, sMods, (size_t)prevCount * sizeof(LoadedModSlot));
-    }
+    ModsListInit();
+    GrowList prev = sMods; /* the old list, with the slots (and dependency lists) it owns */
 
     char prefModsDir[1024];
     ModLoader_GetModsDir(prefModsDir, sizeof(prefModsDir));
     SeedDefaultModsIfNeeded(prefModsDir);
 
-    memset(sMods, 0, sizeof(sMods));
-    sModCount = 0;
+    memset(&sMods, 0, sizeof(sMods));
+    GrowList_Init(&sMods, sizeof(LoadedModSlot), GROW_LIST_CEILING, "mods");
+    NameIndex_Clear(&sModIndex);
     DiscoverModsInDirectory(prefModsDir);
 
-    /* Keep the user's in-memory order and toggles and what was loaded at start */
-    LoadedModSlot reordered[MOD_MAX_MODS];
-    bool8 used[MOD_MAX_MODS];
-    int outCount = 0;
-    memset(used, 0, sizeof(used));
+    /* Keep the user's in-memory order and toggles and what was loaded at start. Each slot of the
+     * new list moves into `reordered` once; an old slot moves only when its mod is gone. */
+    GrowList reordered;
+    bool8 *used = (bool8 *)calloc((size_t)sModCount + 1, sizeof(bool8));
+    bool8 *prevMoved = (bool8 *)calloc((size_t)prev.count + 1, sizeof(bool8));
+    GrowList_Init(&reordered, sizeof(LoadedModSlot), GROW_LIST_CEILING, "mods");
 
-    for (int p = 0; p < prevCount; p++) {
-        bool32 kept = FALSE;
-        for (int j = 0; j < sModCount; j++) {
-            if (!used[j] && strcmp(sMods[j].info.id, prev[p].info.id) == 0) {
-                reordered[outCount] = sMods[j];
-                reordered[outCount].info.enabled = prev[p].info.enabled;
-                reordered[outCount].info.loadedOk = prev[p].info.loadedOk;
-                reordered[outCount].loadState = prev[p].loadState;
-                snprintf(reordered[outCount].info.statusMsg, sizeof(reordered[outCount].info.statusMsg), "%s", prev[p].info.statusMsg);
-                outCount++;
-                used[j] = TRUE;
-                kept = TRUE;
-                break;
-            }
-        }
-        if (!kept && prev[p].info.loadedOk && outCount < MOD_MAX_MODS) {
+    for (u32 p = 0; used != NULL && prevMoved != NULL && p < prev.count; p++) {
+        LoadedModSlot *old = GROW_LIST_AT(&prev, LoadedModSlot, p);
+        int j = NameIndex_Get(&sModIndex, old->info.id, ModIdOf, &sMods);
+        if (j >= 0 && !used[j]) {
+            LoadedModSlot *now = &SLOT(j);
+            now->info.enabled = old->info.enabled;
+            now->info.loadedOk = old->info.loadedOk;
+            now->loadState = old->loadState;
+            snprintf(now->info.statusMsg, sizeof(now->info.statusMsg), "%s", old->info.statusMsg);
+            used[j] = MoveSlotInto(&reordered, now);
+        } else if (j < 0 && old->info.loadedOk) {
             /* Loaded at start and its file is gone: it stays loaded until the reset, listed as missing. */
-            reordered[outCount] = prev[p];
-            reordered[outCount].info.missing = TRUE;
-            snprintf(reordered[outCount].info.statusMsg, sizeof(reordered[outCount].info.statusMsg), "Missing (gone at reset)");
-            outCount++;
+            old->info.missing = TRUE;
+            snprintf(old->info.statusMsg, sizeof(old->info.statusMsg), "Missing (gone at reset)");
+            prevMoved[p] = MoveSlotInto(&reordered, old);
         }
     }
     for (int j = 0; j < sModCount; j++) {
-        if (!used[j] && outCount < MOD_MAX_MODS) {
-            reordered[outCount++] = sMods[j];
+        if (used == NULL || !used[j]) {
+            if (!MoveSlotInto(&reordered, &SLOT(j))) {
+                FreeSlotDeps(&SLOT(j));
+            }
         }
     }
-    memcpy(sMods, reordered, (size_t)outCount * sizeof(LoadedModSlot));
-    sModCount = outCount;
+    for (u32 p = 0; p < prev.count; p++) {
+        if (prevMoved == NULL || !prevMoved[p]) {
+            FreeSlotDeps(GROW_LIST_AT(&prev, LoadedModSlot, p));
+        }
+    }
+    free(used);
+    free(prevMoved);
+    GrowList_Free(&prev);
+    GrowList_Free(&sMods);
+    sMods = reordered;
+    RebuildModIndex();
 }
 
 bool32 ModLoader_PromptOpenModsFolder(void *sdlWindow)
@@ -2235,7 +2255,7 @@ bool32 ModLoader_PromptOpenModsFolder(void *sdlWindow)
     SeedDefaultModsIfNeeded(modsDir);
 
     const char *headlessEnv = getenv("HEADLESS");
-    if (headlessEnv != NULL && strcmp(headlessEnv, "true") == 0) {
+    if (headlessEnv != NULL && (strcmp(headlessEnv, "true") == 0 || strcmp(headlessEnv, "1") == 0)) {
         fprintf(stderr, "[MOD] Headless prompt skipped. Mods folder: %s\n", modsDir);
         ModLoader_RefreshDiscovery();
         return TRUE;
@@ -2269,145 +2289,93 @@ bool32 ModLoader_PromptOpenModsFolder(void *sdlWindow)
     return FALSE;
 }
 
-/* Marks everything as completed but keeps the player's name, id, language and button config. */
+/* Marks everything as completed via the Lua save runtime, keeping player identity. */
 void ModLoader_CompleteSaveKeepingIdentity(void *savePtr)
 {
-    SaveGame *save = (SaveGame *)savePtr;
-    if (save == NULL) {
-        return;
-    }
-    bool32 hadName = (save->playerName[0] != 0xFFFF);
-    u32 savedPlayerId = save->playerId;
-    u16 savedName[6];
-    u8 savedLanguage = save->language;
-    ButtonConfig savedButtons = save->buttonConfig;
-    if (hadName) {
-        memcpy(savedName, save->playerName, sizeof(savedName));
-    }
-
-    CompleteSave(save);
-
-    if (hadName) {
-        save->playerId = savedPlayerId;
-        memcpy(save->playerName, savedName, sizeof(savedName));
-        save->language = savedLanguage;
-        save->buttonConfig = savedButtons;
-    }
+    ModSave_Complete((SaveGame *)savePtr, TRUE);
 }
 
 bool32 ModLoader_RegisterAssetOverride(const char *assetKey, const char *filePath)
 {
-    return RegisterAssetOverrideInternal(assetKey, filePath, ASSET_KIND_RAW);
-}
-
-static void ApplySavePatchStruct(SaveGame *save, const ModSavePatch *p)
-{
-    if (save == NULL || p == NULL) {
-        return;
+    char key[256];
+    if (assetKey == NULL) {
+        return FALSE;
     }
-
-    if (p->completeSave) {
-        ModLoader_CompleteSaveKeepingIdentity(save);
-    }
-
-    if (p->unlockAllChao) {
-        for (size_t i = 0; i < ARRAY_COUNT(save->chaoCount); i++) {
-            save->chaoCount[i] = 0x3FF;
-        }
-    }
-
-    if (p->hasUnlockedCharacters) {
-        save->unlockedCharacters = p->unlockedCharacters;
-    }
-    if (p->hasUnlockedZones) {
-        save->unlockedZones = p->unlockedZones;
-    }
-    if (p->hasChaoMask) {
-        for (size_t i = 0; i < ARRAY_COUNT(save->chaoCount); i++) {
-            save->chaoCount[i] = p->chaoMask;
-        }
-    }
-    if (p->hasSpecialKeys) {
-        for (size_t i = 0; i < ARRAY_COUNT(save->specialKeys); i++) {
-            save->specialKeys[i] = p->specialKeys;
-        }
-    }
-    if (p->hasUnlockedStagesMask) {
-        for (size_t i = 0; i < ARRAY_COUNT(save->unlockedStages); i++) {
-            save->unlockedStages[i] = p->unlockedStagesMask;
-        }
-    }
-    if (p->hasCollectedEmeralds) {
-        save->collectedEmeralds = p->collectedEmeralds;
-    }
-    if (p->hasUnlockFlags) {
-        save->unlockFlags = p->unlockFlags;
-    }
-    if (p->hasCollectedMedalsMask) {
-        for (size_t i = 0; i < ARRAY_COUNT(save->collectedMedals); i++) {
-            for (size_t j = 0; j < ARRAY_COUNT(save->collectedMedals[0]); j++) {
-                save->collectedMedals[i][j] = p->collectedMedalsMask;
-            }
-        }
-    }
-    if (p->hasLives) {
-        save->unk36 = p->lives;
-    }
+    AssetKeyOf(assetKey, key, sizeof(key));
+    return RegisterAssetOverrideInternal(key, filePath, ASSET_KIND_RAW, ModLua_ModId(ModLua_CurrentMod()));
 }
 
 bool32 ModLoader_ApplySavePatchesOnBoot(void *savePtr)
 {
-    SaveGame *save = (SaveGame *)savePtr;
-    if (save == NULL) {
-        return FALSE;
-    }
-    bool32 applied = FALSE;
-    for (int i = 0; i < sSavePatchCount; i++) {
-        if (sSavePatches[i].trigger == SAVE_PATCH_TRIGGER_BOOT) {
-            ApplySavePatchStruct(save, &sSavePatches[i]);
-            applied = TRUE;
-        }
-    }
-    /* Lua: sa3.on("boot_save", function(save) ... return true end) - return true if the save was changed. */
-    if (ModLua_HasHooks("boot_save")) {
-        bool32 changed = FALSE;
-        if (ModLua_Fire("boot_save", "S>b", savePtr, &changed) && changed) {
-            applied = TRUE;
-        }
-        ModLuaApi_EndSaveScope();
-    }
-    return applied;
+    return ModSave_RunBootHooks((SaveGame *)savePtr);
 }
 
 bool32 ModLoader_ApplySavePatchesOnNewGame(void *savePtr)
 {
-    SaveGame *save = (SaveGame *)savePtr;
-    if (save == NULL) {
-        return FALSE;
-    }
-    bool32 applied = FALSE;
-    for (int i = 0; i < sSavePatchCount; i++) {
-        if (sSavePatches[i].trigger == SAVE_PATCH_TRIGGER_NEW_GAME) {
-            ApplySavePatchStruct(save, &sSavePatches[i]);
-            applied = TRUE;
-        }
-    }
-    if (ModLua_HasHooks("new_game")) {
-        ModLua_Fire("new_game", "S", savePtr);
-        ModLuaApi_EndSaveScope();
-        applied = TRUE;
-    }
-    return applied;
+    return ModSave_RunNewGameHooks((SaveGame *)savePtr);
 }
 
 int ModLoader_GetModCount(void) { return sModCount; }
+
+/* ---- test support: the enabled state of every mod, to put back (mod_loader.h) ---- */
+
+void ModLoader_FreeSnapshot(ModEnabledSnapshot *s)
+{
+    if (s != NULL) {
+        GrowList_Free(&s->mods);
+    }
+}
+
+void ModLoader_SnapshotEnabled(ModEnabledSnapshot *s)
+{
+    if (s == NULL) {
+        return;
+    }
+    if (s->mods.itemSize == 0) {
+        GrowList_Init(&s->mods, sizeof(ModEnabledSaved), GROW_LIST_CEILING, "saved mods");
+    }
+    GrowList_Clear(&s->mods);
+    for (int i = 0; i < sModCount; i++) {
+        ModEnabledSaved *saved = (ModEnabledSaved *)GrowList_Add(&s->mods, NULL, 0);
+        if (saved == NULL) {
+            break;
+        }
+        snprintf(saved->id, sizeof(saved->id), "%s", SLOT(i).info.id);
+        saved->enabled = SLOT(i).info.enabled;
+    }
+}
+
+bool32 ModLoader_SnapshotHas(const ModEnabledSnapshot *s, const char *id, bool8 *outEnabled)
+{
+    for (u32 k = 0; s != NULL && id != NULL && k < s->mods.count; k++) {
+        const ModEnabledSaved *saved = GROW_LIST_AT(&s->mods, ModEnabledSaved, k);
+        if (strcmp(saved->id, id) == 0) {
+            if (outEnabled != NULL) {
+                *outEnabled = saved->enabled;
+            }
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+void ModLoader_RestoreEnabled(const ModEnabledSnapshot *s)
+{
+    for (u32 k = 0; s != NULL && k < s->mods.count; k++) {
+        const ModEnabledSaved *saved = GROW_LIST_AT(&s->mods, ModEnabledSaved, k);
+        int i = FindModIndexById(saved->id);
+        if (i >= 0) {
+            SLOT(i).info.enabled = saved->enabled;
+        }
+    }
+}
 
 const ModInfo *ModLoader_GetMod(int index)
 {
     if (index < 0 || index >= sModCount) {
         return NULL;
     }
-    return &sMods[index].info;
+    return &SLOT(index).info;
 }
 
 bool32 ModLoader_SetModEnabled(int index, bool32 enabled)
@@ -2415,7 +2383,7 @@ bool32 ModLoader_SetModEnabled(int index, bool32 enabled)
     if (index < 0 || index >= sModCount) {
         return FALSE;
     }
-    sMods[index].info.enabled = enabled ? TRUE : FALSE;
+    SLOT(index).info.enabled = enabled ? TRUE : FALSE;
     return TRUE;
 }
 
@@ -2425,9 +2393,11 @@ bool32 ModLoader_MoveMod(int index, int delta)
     if (index < 0 || index >= sModCount || target < 0 || target >= sModCount || index == target) {
         return FALSE;
     }
-    LoadedModSlot tmp = sMods[index];
-    sMods[index] = sMods[target];
-    sMods[target] = tmp;
+    LoadedModSlot tmp = SLOT(index);
+    SLOT(index) = SLOT(target);
+    SLOT(target) = tmp;
+    NameIndex_Put(&sModIndex, SLOT(index).info.id, (u32)index, ModIdOf, &sMods);
+    NameIndex_Put(&sModIndex, SLOT(target).info.id, (u32)target, ModIdOf, &sMods);
     return TRUE;
 }
 
@@ -2439,18 +2409,16 @@ bool32 ModLoader_SaveOrder(void)
         return FALSE;
     }
 
-    gUserSettings.enabledModsCount = 0;
+    Settings_ClearEnabledMods();
     for (int i = 0; i < sModCount; i++) {
         JsonValue *item = Json_NewObject();
         if (item != NULL) {
-            Json_ObjectSet(item, "id", Json_NewString(sMods[i].info.id));
-            Json_ObjectSet(item, "enabled", Json_NewBool(sMods[i].info.enabled));
+            Json_ObjectSet(item, "id", Json_NewString(SLOT(i).info.id));
+            Json_ObjectSet(item, "enabled", Json_NewBool(SLOT(i).info.enabled));
             Json_ArrayAppend(arr, item);
         }
-        if (sMods[i].info.enabled && gUserSettings.enabledModsCount < SETTINGS_MAX_ENABLED_MODS) {
-            snprintf(gUserSettings.enabledMods[gUserSettings.enabledModsCount], sizeof(gUserSettings.enabledMods[0]), "%s",
-                     sMods[i].info.id);
-            gUserSettings.enabledModsCount++;
+        if (SLOT(i).info.enabled) {
+            Settings_AddEnabledMod(SLOT(i).info.id);
         }
     }
 
@@ -2561,38 +2529,6 @@ void ModLoader_FireOnHUDRender(u16 *hudFb, u16 w, u16 h)
 
 bool32 ModLoader_HasHUDHooks(void) { return ModLua_HasHooks("hud_render"); }
 
-const void *ModAsset_ResolveSpriteTiles(s32 tileIndex, bool32 is8bpp, u16 copySize, const void *vanillaPtr)
-{
-    if (sAssetCount == 0) {
-        return vanillaPtr;
-    }
-    char key[128];
-    snprintf(key, sizeof(key), "%s/%d", is8bpp ? "sprites/tiles_8bpp" : "sprites/tiles_4bpp", (int)tileIndex);
-    const ModAssetEntry *e = FindAssetEntry(key);
-    if (e != NULL && e->data != NULL && e->size >= copySize) {
-        return e->data;
-    }
-    return vanillaPtr;
-}
-
-const u16 *ModAsset_ResolveSpritePalette(s32 paletteIndex, const u16 *vanillaPtr)
-{
-    if (sAssetCount > 0) {
-        char key[128];
-        snprintf(key, sizeof(key), "sprites/palettes/%d", (int)paletteIndex);
-        const ModAssetEntry *e = FindAssetEntry(key);
-        if (e != NULL && e->data != NULL) {
-            return (const u16 *)e->data;
-        }
-    }
-    for (int i = 0; i < sPaletteSwapCount; i++) {
-        if (sPaletteSwaps[i].isObj && sPaletteSwaps[i].palId == (u16)paletteIndex) {
-            return sPaletteSwaps[i].colors;
-        }
-    }
-    return vanillaPtr;
-}
-
 const u8 *ModAsset_ResolveBgTiles(u16 tilemapId, const u8 *vanillaPtr)
 {
     if (sAssetCount == 0) {
@@ -2636,58 +2572,6 @@ const u16 *ModAsset_ResolveBgMap(u16 tilemapId, const u16 *vanillaPtr)
     const ModAssetEntry *e = FindAssetEntry(key);
     if (e != NULL && e->data != NULL) {
         return (const u16 *)e->data;
-    }
-    return vanillaPtr;
-}
-
-/*
- * Replacing one sample of the game (the instrument or voice clip a song plays), by file alone:
- * a mod puts  <assets_dir>/audio/sample_NNN.wav  (or .aif / .aiff) in its folder, under the
- * name the sample has among the game's own sound files (extracted/assets/sound/samples/, listed
- * in samples.json; see audio/sound_store.h). The sound mixer asks here for every sampled note,
- * so every song that uses the sample plays the file instead. This is below the cue registry: it changes what a song is
- * made of, not which cue plays (for that: sa3.audio.replace, or "song_remaps").
- *
- * What the file may be and what becomes of it (LoadWavAsWaveData / LoadAifAsWaveData):
- *  - uncompressed PCM, 8 or 16 bits. It is stored as the game stores samples, 8-bit signed mono:
- *    of a file with several channels the first is kept, and 16 bits are cut to the upper 8.
- *  - The note's pitch is worked out from the ORIGINAL sample's rate, so a file plays at the
- *    right pitch when it has the rate of the sample it replaces; its own rate is not used.
- *  - It does not loop, also where the original did: a held note ends with the file.
- *  - The first mod (in load order) with a file for a sample supplies it.
- * A note that is sounding when the mods are torn down at a reset is cut off (m4aSoundReleaseWave).
- * Checked by AUDIOSFX with a generated tone.
- */
-struct WaveData *ModAsset_ResolveWaveData(struct WaveData *vanillaWave)
-{
-    const ModAssetEntry *e;
-    const char *name;
-    char key[128];
-    if (vanillaWave == NULL || sAssetCount == 0) {
-        return vanillaWave;
-    }
-    name = SoundStore_SampleName(SoundStore_SampleIndex(vanillaWave));
-    if (name == NULL) {
-        return vanillaWave; /* not one of the game's samples (a wave of a square / wave voice, or already an override) */
-    }
-    snprintf(key, sizeof(key), "audio/%s", name);
-    e = FindAssetEntry(key);
-    if (e != NULL && e->kind == ASSET_KIND_WAVEDATA && e->data != NULL) {
-        return (struct WaveData *)e->data;
-    }
-    return vanillaWave;
-}
-
-const void *ModAsset_ResolveRomOffset(u32 offset, const void *vanillaPtr)
-{
-    if (sAssetCount == 0) {
-        return vanillaPtr;
-    }
-    char key[128];
-    snprintf(key, sizeof(key), "rom/%06X", (unsigned)offset);
-    const ModAssetEntry *e = FindAssetEntry(key);
-    if (e != NULL && e->data != NULL) {
-        return e->data;
     }
     return vanillaPtr;
 }
@@ -2818,7 +2702,7 @@ static bool32 SelfTestFail(const char *what)
 static const ModInfo *FindModInfoById(const char *id)
 {
     int idx = FindModIndexById(id);
-    return (idx >= 0) ? &sMods[idx].info : NULL;
+    return (idx >= 0) ? &SLOT(idx).info : NULL;
 }
 
 static bool32 RunLuaSelfTestChecks(void)
@@ -2881,15 +2765,9 @@ static bool32 RunLuaSelfTestChecks(void)
     return TRUE;
 }
 
-/* Test support: copies the files of srcDir (not its sub-folders) into <mods>/<dirName>. */
-bool32 ModLoader_InstallFixtureMod(const char *srcDir, const char *dirName)
+/* Copies the files and folders of srcDir into dstDir (which exists). */
+static bool32 CopyFolderInto(const char *srcDir, const char *dstDir)
 {
-    char modsDir[1024];
-    char path[1536];
-    ModLoader_GetModsDir(modsDir, sizeof(modsDir));
-    snprintf(path, sizeof(path), "%s/%s", modsDir, dirName);
-    RemoveDirRecursive(path);
-    Platform_EnsureDir(path);
     DIR *d = opendir(srcDir);
     if (d == NULL) {
         return FALSE;
@@ -2897,18 +2775,26 @@ bool32 ModLoader_InstallFixtureMod(const char *srcDir, const char *dirName)
     bool32 ok = TRUE;
     struct dirent *ent;
     while ((ent = readdir(d)) != NULL) {
+        char src[1536];
+        char dst[1536];
+        struct stat st;
         if (ent->d_name[0] == '.') {
             continue;
         }
-        char src[1536];
         snprintf(src, sizeof(src), "%s/%s", srcDir, ent->d_name);
+        snprintf(dst, sizeof(dst), "%s/%s", dstDir, ent->d_name);
+        if (stat(src, &st) != 0) {
+            ok = FALSE;
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            Platform_EnsureDir(dst);
+            ok = CopyFolderInto(src, dst) && ok;
+            continue;
+        }
         size_t size = 0;
         u8 *data = ModUtil_ReadFile(src, &size);
-        if (data == NULL) {
-            continue; /* a folder */
-        }
-        snprintf(path, sizeof(path), "%s/%s/%s", modsDir, dirName, ent->d_name);
-        FILE *fp = fopen(path, "wb");
+        FILE *fp = (data != NULL) ? fopen(dst, "wb") : NULL;
         if (fp == NULL || fwrite(data, 1, size, fp) != size) {
             ok = FALSE;
         }
@@ -2919,6 +2805,18 @@ bool32 ModLoader_InstallFixtureMod(const char *srcDir, const char *dirName)
     }
     closedir(d);
     return ok;
+}
+
+/* Test support: copies srcDir, with its sub-folders, into <mods>/<dirName>. */
+bool32 ModLoader_InstallFixtureMod(const char *srcDir, const char *dirName)
+{
+    char modsDir[1024];
+    char path[1536];
+    ModLoader_GetModsDir(modsDir, sizeof(modsDir));
+    snprintf(path, sizeof(path), "%s/%s", modsDir, dirName);
+    RemoveDirRecursive(path);
+    Platform_EnsureDir(path);
+    return CopyFolderInto(srcDir, path);
 }
 
 void ModLoader_RemoveFixtureMod(const char *dirName)
@@ -2944,7 +2842,7 @@ bool32 ModLoader_RunLuaSelfTest(void)
     snprintf(path, sizeof(path), "%s/zz_selftest_lua_dir/lib", modsDir);
     Platform_EnsureDir(path);
     snprintf(path, sizeof(path), "%s/zz_selftest_lua_dir/mod.json", modsDir);
-    WriteTextFile(path, "{\"id\":\"selftest.lua_dir\",\"name\":\"Lua dir\",\"api_version\":2,\"entry\":\"main.lua\"}");
+    WriteTextFile(path, "{\"id\":\"selftest.lua_dir\",\"name\":\"Lua dir\",\"api_version\":2}");
     snprintf(path, sizeof(path), "%s/zz_selftest_lua_dir/main.lua", modsDir);
     WriteTextFile(path, kSelfTestMainLua);
     snprintf(path, sizeof(path), "%s/zz_selftest_lua_dir/lib/util.lua", modsDir);
@@ -2967,10 +2865,10 @@ bool32 ModLoader_RunLuaSelfTest(void)
     snprintf(path, sizeof(path), "%s/zz_selftest_lua_legacy", modsDir);
     Platform_EnsureDir(path);
     snprintf(path, sizeof(path), "%s/zz_selftest_lua_legacy/mod.json", modsDir);
-    WriteTextFile(path, "{\"id\":\"selftest.lua_legacy\",\"name\":\"Legacy\",\"api_version\":1,\"native_lib\":\"libold.dylib\"}");
+    WriteTextFile(path, "{\"id\":\"selftest.lua_legacy\",\"name\":\"Legacy\",\"api_version\":2,\"native_lib\":\"libold.dylib\"}");
 
     static const char *const kZipNames[] = { "mod.json", "main.lua", "lib/util.lua" };
-    static const char *const kZipTexts[] = { "{\"id\":\"selftest.lua_zip\",\"name\":\"Lua zip\",\"api_version\":2,\"entry\":\"main.lua\"}",
+    static const char *const kZipTexts[] = { "{\"id\":\"selftest.lua_zip\",\"name\":\"Lua zip\",\"api_version\":2}",
                                              kSelfTestZipMainLua, kSelfTestUtilLua };
     char zipPath[1536];
     snprintf(zipPath, sizeof(zipPath), "%s/zz_selftest_lua_zip.zip", modsDir);

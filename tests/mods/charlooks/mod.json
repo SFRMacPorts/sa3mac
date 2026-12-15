@@ -1,0 +1,8 @@
+{
+  "id": "charlooks.main",
+  "name": "Character looks test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Check CHARLOOKS (Step 3C3): characters as complete files, their poses by slot, a character's own folder, refusals, a team-up sound.",
+  "api_version": 2
+}

@@ -27,10 +27,6 @@
 #define TILE_SIZE_8BPP  64
 #define VRAM_SIZE       0x18000
 #define BG_VRAM_SIZE    0x10000
-// The size of OBJ_VRAM0_SIZE depends on the "Mode" of the graphics hardware.
-// The data is interpreted differently by the hardware in each mode.
-#define OBJ_VRAM0_SIZE  0x8000
-#define OBJ_VRAM1_SIZE  0x4000
 #define OAM_ENTRY_COUNT 512
 #define OAM_INDEX_NONE  0xFFFFu
 // Compile-time upper bounds for static buffers (supports 21:9 ultrawide + 0.5x zoom-out)
@@ -45,12 +41,9 @@ extern uint16_t gDisplayHeight;
 
 #undef VRAM_SIZE
 #define VRAM_SIZE (0x18000 + (0x800 * (12)))
-#define OBJ_VRAM_EXT_TILES 4096
-#define OBJ_VRAM_EXT_SIZE  (OBJ_VRAM_EXT_TILES * TILE_SIZE_4BPP)
 #define EXTENDED_OAM !TRUE // Sidecar extended OAM keeps OamData bit-exact
 
 extern uint8_t VRAM[VRAM_SIZE];
-extern uint8_t OBJ_VRAM[OBJ_VRAM_EXT_SIZE];
 
 #if !EXTENDED_OAM
 //#include "gba/types.h"
@@ -76,11 +69,6 @@ extern uint8_t OAM[OAM_SIZE];
 #define BG_SCREEN_ADDR(n) (void*)(((u8*)BG_VRAM) + (0x800 * (n)))
 #define BG_TILE_ADDR(n)   (void*)(((u8*)BG_VRAM) + (0x80 * (n)))
 
-#define OBJ_VRAM0         (&OBJ_VRAM[0])
-#define OBJ_VRAM1         (&OBJ_VRAM[0x4000])
-
-#define OBJ_VRAM_TOTAL_SIZE    OBJ_VRAM_EXT_SIZE
-
 #define DISPLAY_CENTER_X (DISPLAY_WIDTH / 2)
 #define DISPLAY_CENTER_Y (DISPLAY_HEIGHT / 2)
 
@@ -89,15 +77,6 @@ extern uint8_t OAM[OAM_SIZE];
 #define WIN_GET_LOWER(win_reg)  (((win_reg) & 0xFFFF0000) >> 16)
 #define WIN_GET_HIGHER(win_reg) (((win_reg) & 0x0000FFFF) >> 0)
 typedef uint32_t winreg_t;
-
-// NOTE/TODO: Maybe this should somewhere else?
-// NOTE: This appears to not match when using pointers, but with integers it's fine.
-//       uintptr_t should always be defined to be as big as a pointer, so there should be no issues.
-#define GET_TILE_NUM_COMMON(vramPtr, tileSize) (((uintptr_t)(vramPtr) - (uintptr_t)OBJ_VRAM0) / (tileSize))
-#define GET_TILE_NUM_FROM_BASE(base, vramPtr)  (((uintptr_t)(vramPtr) - (uintptr_t)(base)) / TILE_SIZE_4BPP)
-#define GET_TILE_NUM(vramPtr) GET_TILE_NUM_COMMON((vramPtr), TILE_SIZE_4BPP) 
-
-#define TOTAL_OBJ_TILE_COUNT 1024
 
 #define RGB16(r, g, b) ((r) | ((g) << 5) | ((b) << 10))
 #define RGB16_REV(r, g, b) (((b) << 10) | ((g) << 5) | (r))

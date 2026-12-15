@@ -1,0 +1,8 @@
+{
+  "id": "charsel.custom_only",
+  "name": "Step 3E All-Vanilla-Disabled + 2 Custom Characters Fixture",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Disables all 5 vanilla characters and registers 2 unlocked custom characters so both leader/partner orders are selectable.",
+  "api_version": 2
+}

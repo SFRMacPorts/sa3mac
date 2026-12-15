@@ -1,0 +1,8 @@
+{
+  "id": "charlooks.cast",
+  "name": "Character looks test: a cast of two",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Check CHARLOOKS case e: the game's five disabled and two characters added; a stage starts with them.",
+  "api_version": 2
+}

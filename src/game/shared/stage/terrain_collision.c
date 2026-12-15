@@ -5,8 +5,15 @@
 #include "game/shared/stage/player.h"
 
 #include "constants/zones.h"
+#include "platform/shared/mod_levels.h"
 
 const Collision *gRefCollision = NULL;
+
+void TerrainCollision_SetLevel(int levelId)
+{
+    gRefCollision = ModLevel_ResolveCollision(levelId);
+    SA2_LABEL(sub_801F044)();
+}
 
 static ALIGNED(8) u32 SA2_LABEL(gUnknown_3000410)[3];
 static ALIGNED(8) u32 SA2_LABEL(gUnknown_3000420)[3];

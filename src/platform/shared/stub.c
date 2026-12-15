@@ -21,7 +21,7 @@ char gNumMusicPlayers = 4;
 int gMaxLines = 0;
 
 u8 gUnknown_02035000[0xA000] = {};
-u8 gUnknown_0203F000[0x1000] = {};
+u8 gUnknown_0203F000[0x2000] = {};
 ScreenFade gUnknown_030010C0 = {};
 u8 gUnknown_03000970[4][4] = { 0 };
 Struct_03001060 gUnknown_03001060 = {};
@@ -55,6 +55,4 @@ typedef struct Strc_03001BF0 {
 } Strc_03001BF0;
 
 Strc_03001BF0 gUnknown_03001BF0 = {};
-PlayerSpriteInfo gUnknown_030010D0 = {};
-PlayerSpriteInfo gUnknown_0300110C = {};
 PlayerSpriteInfo gUnknown_03001B00[4] = {};

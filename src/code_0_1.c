@@ -3,6 +3,7 @@
 #include "lib/m4a/m4a.h"
 #include "game/sa3/stage/stage.h"
 #include "game/save.h"
+#include "platform/shared/mod_levels.h"
 
 extern void sub_8001D58(VoidFn voidFn, u16 color);
 extern void sub_8003F40(void);
@@ -51,27 +52,15 @@ void sub_800214C(void)
 void WarpToMap(s16 level, s16 warpId)
 {
     StageData *stageData = &gStageData;
-    s16 zone;
-    u32 act;
+    s16 zone = -1;
+    u8 act = 0;
+    bool8 disableTimeLimit = FALSE;
 
-    if (level < 73) {
-        if (level < 71) {
-            zone = ((level - 1) / 10);
-            act = (zone * 10) + 1;
-            act = level - act;
-            act++;
-
-            if ((level != 1) && (level != 11)) {
-                stageData->zone = zone;
-                stageData->act = act;
-            } else {
-                stageData->act = 1;
-            }
-        } else {
-            stageData->zone = level - 64;
-            stageData->act = 1;
+    if (ModLevel_ResolveWarpTarget(level, &zone, &act, &disableTimeLimit)) {
+        if (zone >= 0) {
+            stageData->zone = zone;
         }
-
+        stageData->act = act;
         stageData->currentLevel = level;
     }
 
@@ -90,7 +79,7 @@ void WarpToMap(s16 level, s16 warpId)
         }
         stageData->buttonConfig = *bc;
     }
-    if ((gStageData.zone < 7) && ((gStageData.act == 1 || gStageData.act == 2) || (gStageData.act == 8) || (gStageData.act == 9))) {
+    if (disableTimeLimit) {
         stageData->unk2 = 1;
     } else {
         stageData->unk2 = LOADED_SAVE->disableTimeLimit;
@@ -107,22 +96,17 @@ void WarpToMap(s16 level, s16 warpId)
 void sub_80022E8(s16 level)
 {
     StageData *stageData = &gStageData;
-    s16 zone;
-    u32 act;
 
     if (stageData->gameMode != GAME_MODE_MP_SINGLE_PACK) {
-        if (level < 73) {
-            if (level > 70) {
+        if (ModLevels_IsValid(level)) {
+            const ModStageMeta *meta = ModStage_GetMeta(level);
+            if (level == STAGE_ALTAR_EMERALD || level == STAGE_NONAGGRESSION) {
                 stageData->zone = (u16)level - 63;
                 stageData->act = 3;
                 stageData->currentLevel = level;
-            } else {
-                zone = (level - 1) / 10;
-                act = LEVEL_INDEX(zone, ACT_SPECIAL);
-                act = (level - act);
-                act++;
-                stageData->zone = zone;
-                stageData->act = act;
+            } else if (meta != NULL) {
+                stageData->zone = (meta->zone >= 0) ? meta->zone : 0;
+                stageData->act = meta->act;
                 stageData->currentLevel = level;
             }
         }

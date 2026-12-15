@@ -57,9 +57,7 @@ void Create_gTask_03001CFC(void)
     s->x = 0;
     s->y = 0;
     if (GAME_MODE_IS_SINGLE_PLAYER_OR_COOP(CURRENT_GAME_MODE)) {
-        s->tiles = OBJ_VRAM1 + 0x180;
     } else {
-        s->tiles = OBJ_VRAM1 + 0x1A0;
     }
     s->oamFlags = 0x400;
     s->anim = 0x535;
@@ -68,7 +66,6 @@ void Create_gTask_03001CFC(void)
     s->qAnimDelay = 0;
     s->prevVariant = -1;
     s->animSpeed = 0x20;
-    s->palId = 0;
     s->frameFlags = 0x41200;
     strc->unk2AE = 0;
     strc->unk2AC = 0x94;
@@ -222,7 +219,9 @@ void sub_802B0A4(Strc_3001CFC *arg0, Strc_3001CFC_sub *sub, s32 arg2, s32 arg3)
 
 void sub_802B160(Strc_3001CFC *arg0, Strc_3001CFC_sub *sub, s32 arg2, s32 arg3)
 {
-    if (((u32)(arg2 + 7) < 255) && (arg3 > -8) && (arg3 < 0xA8) && (((u32)sub->unkC > 0x1FU) || !(gStageData.timer & 2))) {
+    /* the view the player has, with the game's margins (x -7..W+7, y -7..H+7); at 240x160 this is the GBA's
+     * 255 and 0xA8 (RING_FIX_PLAN.md 1.2) */
+    if (((u32)(arg2 + 7) < (u32)DISPLAY_WIDTH + 15) && (arg3 > -8) && (arg3 < DISPLAY_HEIGHT + 8) && (((u32)sub->unkC > 0x1FU) || !(gStageData.timer & 2))) {
         arg0->s.oamBaseIndex = OAM_INDEX_NONE;
         arg0->s.x = arg2;
         arg0->s.y = (s16)arg3;
@@ -251,7 +250,7 @@ void sub_802B1A0(Strc_3001CFC *arg0, Strc_3001CFC_sub *sub, s32 arg2, s32 arg3)
         temp_r4 = p->spriteInfoBody;
         if (((p->charFlags.someIndex != 2) || !(gPlayers[p->charFlags.partnerIndex].moveState & MOVESTATE_DEAD)) && ((s32)sub->unkC <= sp0)
             && ((p->charFlags.anim0 != 0x66) || (p->framesInvulnerable == 0)) && !(p->moveState & MOVESTATE_DEAD)) {
-            Rect8 *b = &temp_r4->s.hitboxes[0].b;
+            Rect16 *b = &temp_r4->s.hitboxes[0].b;
             if ((arg2 - 8) <= (I(p->qWorldX) + b->left)) {
                 if ((arg2 + 8) < (I(p->qWorldX) + b->left)) {
                     if ((arg2 - 8) < (I(p->qWorldX) + b->left)) {

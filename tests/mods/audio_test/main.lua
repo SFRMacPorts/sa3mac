@@ -1,7 +1,7 @@
--- Fixture of the AUDIOAPI check (AUDIO_PLAN.md R1 and R4). The first part runs at load; the part
--- that needs time passes runs from frame_update, driven by the harness; then it reports through
--- storage. The tone files are made by scripts/audio/gen_test_tones.py when the check runs.
-local SE_JUMP = 0x74
+-- Fixture of the AUDIOAPI check (AUDIO_PLAN.md R1 and R4). The first part runs while content
+-- loads; the part that needs time passes runs from frame_update, driven by the harness; then it
+-- reports through storage. The tone files are made by scripts/audio/gen_test_tones.py when the
+-- check runs.
 local fails = {}
 local function expect(ok, what)
     if not ok then fails[#fails + 1] = what end
@@ -10,180 +10,186 @@ local function raises(fn, needle)
     local ok, err = pcall(fn)
     return (not ok) and (needle == nil or tostring(err):find(needle, 1, true) ~= nil)
 end
+local function has(list, id)
+    for _, v in ipairs(list) do
+        if v == id then return true end
+    end
+    return false
+end
 
 local audio = sa3.audio
-local cues = audio.cues
+local ME = "audiotest.main"
 
--- names and numbers
-expect(#cues == 829, "#cues is " .. tostring(#cues))
-expect(cues["se.jump"] == SE_JUMP and cues[SE_JUMP] == "se.jump", "se.jump <-> number")
-expect(cues["mus.route_99.act_1"] == 0x14, "mus.route_99.act_1")
-expect(cues["voice.sonic.whoa"] == 0x267, "voice.sonic.whoa")
-expect(cues["rom.116"] == 116 and cues["rom.828"] == 828, "rom.<number>")
-expect(cues["mus.extralife"] == cues["mus.1_up"], "second name of a cue")
-expect(cues["se.no_such_cue"] == nil and cues[829] == nil and cues[-1] == nil and cues[1.5] == nil, "unknown cue is nil")
-expect(raises(function() cues["mymod.x"] = 1 end, "read-only"), "cues is read-only")
-local count, mismatches, last = 0, 0, -1
-for name, number in pairs(cues) do
-    count = count + 1
-    if cues[name] ~= number or cues[number] ~= name or number <= last then mismatches = mismatches + 1 end
-    last = number
-end
-expect(count == 829 and mismatches == 0, "pairs(cues): " .. count .. " cues, " .. mismatches .. " wrong")
+-- the game's songs are content of the vanilla folder, under ids
+local all = audio.list()
+local VANILLA_COUNT = #all
+expect(VANILLA_COUNT >= 300, "#list() is " .. VANILLA_COUNT)
+expect(has(all, "se.jump") and has(all, "mus.route_99.act_1") and has(all, "voice.sonic.whoa")
+    and has(all, "unnamed.cue_612") and not has(all, "rom.159"),
+    "list() has the game's songs by id")
+expect(not has(all, "mus.extralife"), "a second name is not an id")
 
--- get
+-- get: a copy of the definition (a song of the game's: its bus and player)
 local jump = audio.get("se.jump")
-expect(jump ~= nil and jump.id == "se.jump" and jump.number == SE_JUMP and jump.kind == "rom" and jump.bus == "sfx"
-    and jump.player ~= "bgm" and jump.mod == nil and jump.names[1] == "rom." .. SE_JUMP, "get(se.jump)")
-local act = audio.get(0x14)
-expect(act ~= nil and act.id == "mus.route_99.act_1" and act.bus == "music" and act.player == "bgm", "get(number)")
+expect(jump ~= nil and jump.bus == "sfx" and jump.player ~= nil and jump.player ~= "bgm", "get(se.jump)")
+local act = audio.get("mus.route_99.act_1")
+expect(act ~= nil and act.bus == "music" and act.player == "bgm", "get(mus.route_99.act_1)")
 expect(audio.get("voice.sonic.whoa").bus == "voice" and audio.get("mus.1_up").bus == "jingle", "voice and jingle buses")
-local oneUp = audio.get("mus.extralife")
-expect(oneUp.id == "mus.1_up" and oneUp.names[2] == "mus.extralife", "get by a second name")
-expect(audio.get("se.no_such_cue") == nil and audio.get(829) == nil and audio.get(-1) == nil, "get of an unknown cue")
-expect(raises(function() audio.get({}) end, "name or a number"), "get of a table")
--- song_remaps of this mod are in force when the script runs
-expect(audio.get("se.spring").replaced_by == "se.dash_ring", "replaced_by from song_remaps")
-expect(audio.get("se.jump").replaced_by == nil, "replaced_by of an untouched cue")
+expect(audio.get("se.no_such_cue") == nil and audio.get("mus.extralife") == nil, "get of what is no id")
+jump.bus = "music"
+expect(audio.get("se.jump").bus == "sfx", "get returns a copy")
+-- info: who added it, and what the mixer makes of it
+local ji = audio.info("se.jump")
+expect(ji ~= nil and ji.id == "se.jump" and ji.added_by == "vanilla" and ji.sound.kind == "sample" and ji.sound.bus == "sfx"
+    and ji.sound.plays == nil and ji.sound.silent == false, "info(se.jump)")
 
--- list
-local all, rom, music, sfx, voice, jingle = audio.list(), audio.list{ kind = "rom" }, audio.list{ bus = "music" },
-    audio.list{ bus = "sfx" }, audio.list{ bus = "voice" }, audio.list{ bus = "jingle" }
-expect(#all == 829 and #rom == 829 and all[1] == cues[0] and all[829] == cues[828], "list() has every cue in order")
-expect(#music + #sfx + #voice + #jingle == 829 and #voice == 40 and #jingle > 10 and #music > 100 and #sfx > 100,
-    "list by bus: " .. #music .. " " .. #sfx .. " " .. #voice .. " " .. #jingle)
-expect(#audio.list{ kind = "sample" } == 0 and #audio.list{ kind = "stream" } == 0 and #audio.list{ kind = "sequence" } == 0,
-    "no mod cues yet")
-expect(#audio.list{ mod = "audiotest.main" } == 0 and #audio.list{ mod = false } == 829, "list by mod")
-expect(#audio.list{ kind = "rom", bus = "voice" } == 40, "list with two filters")
-expect(raises(function() audio.list{ kind = "wav" } end, "kind must be"), "list with a bad kind")
-expect(raises(function() audio.list{ bus = "drums" } end, "bus must be"), "list with a bad bus")
-
--- play_song / stop_song take a name or a number
-expect(pcall(audio.play_song, "se.select") and pcall(audio.stop_song, "se.select"), "play_song by name")
-expect(pcall(audio.play_song, SE_JUMP) and pcall(audio.stop_song, SE_JUMP), "play_song by number")
-expect(raises(function() audio.play_song("se.no_such_cue") end, "'se.no_such_cue' is not a sound cue"), "play_song of an unknown name")
-expect(raises(function() audio.play_song(829) end, "not a sound cue"), "play_song of a number outside the table")
-expect(raises(function() audio.stop_song(nil) end, "name or a number"), "stop_song(nil)")
+-- play_song / stop_song take ids only
+expect(pcall(audio.play_song, "se.select") and pcall(audio.stop_song, "se.select"), "play_song by id")
+expect(raises(function() audio.play_song("se.no_such_cue") end, "there is no sound cue 'se.no_such_cue'"), "play_song of an unknown id")
+expect(raises(function() audio.play_song(0x74) end, "a sound cue is named by its id"), "play_song of a number")
+expect(raises(function() audio.play_song("mus.extralife") end, "there is no sound cue 'mus.extralife'"), "play_song of a second name")
+expect(raises(function() audio.stop_song(nil) end, "a sound cue is named by its id"), "stop_song(nil)")
 audio.stop_all()
 
--- character sound fields
-sa3.characters.register("audiotest.named", {
-    name = "NAMED",
-    template = "sonic",
-    voices = {
-        hurt = "voice.tails.uargh", death = "rom.616", trick = "voice.knuckles.cool", victory = 0x26A,
-        victory_gold = "voice.sonic.yeah", select = "se.select", announcer_1 = "se.jump", announcer_2 = false,
-    },
-    abilities = { fly_sound = "se.spring", trick_down_followup_sound = "se.dash_ring" },
-})
-sa3.characters.register("audiotest.silent", {
-    name = "SILENT",
-    template = "sonic",
-    voices = { hurt = false, death = 0 },
-    abilities = { fly_sound = false },
-})
--- a name that is no cue yet is reserved (the mod may register it later); a name that can never be one is refused
-expect(pcall(sa3.characters.register, "audiotest.bad", { name = "BAD", template = "sonic", voices = { hurt = "voice.nobody" } }),
-    "a voice that names a cue nobody has registered yet")
-expect(cues["voice.nobody"] == nil and audio.get("voice.nobody") == nil, "a reserved name is not a cue")
-expect(raises(function()
-    sa3.characters.register("audiotest.bad4", { name = "BAD", template = "sonic", voices = { hurt = "rom.9999" } })
-end, "voices.hurt: 'rom.9999' cannot be the name of a sound cue"), "a voice with a name that cannot be a cue")
-expect(raises(function()
-    sa3.characters.register("audiotest.bad2", { name = "BAD", template = "sonic", abilities = { fly_sound = 829 } })
-end, "abilities.fly_sound"), "a sound number outside the table")
-expect(raises(function()
-    sa3.characters.register("audiotest.bad3", { name = "BAD", template = "sonic", voices = { trick = true } })
-end, "voices.trick"), "a voice that is true")
+-- same_as: a start of one cue starts another (what song_remaps did)
+audio.overwrite("se.spring", { same_as = "se.dash_ring" })
+audio.replace("se.ring_old_2", { same_as = "se.select" })
+audio.replace("se.lost_rings", { same_as = "se.select" })
+expect(audio.info("se.spring").sound.plays == "se.dash_ring" and audio.info("se.spring").changed.same_as == ME,
+    "info after same_as")
+expect(raises(function() audio.add("audiotest.copy", { same_as = "se.jump" }) end, "replace or overwrite a cue with it"),
+    "add with same_as")
+expect(raises(function() audio.overwrite("se.goal_ring", { same_as = "se.goal_ring" }) end, "cannot play itself"), "same_as itself")
+expect(raises(function() audio.overwrite("se.goal_ring", { same_as = 0x74 }) end, "same_as is the id"), "same_as a number")
+expect(raises(function() audio.overwrite("se.goal_ring", { same_as = "mus.extralife" }) end, "not a sound cue's id"),
+    "same_as a second name")
+expect(raises(function() audio.overwrite("se.no_such_cue", { same_as = "se.jump" }) end, "se.no_such_cue"), "overwrite of no cue")
+expect(audio.info("se.goal_ring").sound.plays == nil, "a refused same_as changed something")
 
--- animation step sounds
+-- character sound fields: ids, false for silence. A character is a complete definition: these are
+-- copies of Sonic's file (as loaded) with their own sounds; `number` is the game's five's only.
+local function character(name, own)
+    local d = sa3.characters.get("sonic")
+    d.number = nil
+    d.name = name
+    for event, cue in pairs(own) do
+        d.sounds[event] = cue
+    end
+    return d
+end
+sa3.characters.add("audiotest.named", character("NAMED", {
+    ["voice.hurt"] = "voice.tails.uargh", ["voice.death"] = "voice.sonic.alright", ["voice.trick"] = "voice.knuckles.cool",
+    ["voice.victory"] = "voice.tails.yeah", ["voice.victory_gold"] = "voice.sonic.yeah", ["voice.select"] = "se.select",
+    ["voice.announcer_1"] = "se.jump", ["voice.announcer_2"] = false,
+    fly = "se.spring", trick_down_followup = "se.dash_ring",
+}))
+sa3.characters.add("audiotest.silent", character("SILENT", { ["voice.hurt"] = false, ["voice.death"] = false, fly = false }))
+-- an id that is no cue yet is reserved (a later content folder may add it); what can never be one is refused
+expect(pcall(sa3.characters.add, "audiotest.bad", character("BAD", { ["voice.hurt"] = "voice.nobody" })),
+    "a voice that names a cue nobody has added yet")
+expect(audio.get("voice.nobody") == nil and not has(audio.list(), "voice.nobody"), "a reserved id is not a cue")
+expect(raises(function()
+    sa3.characters.add("audiotest.bad4", character("BAD", { ["voice.hurt"] = "has space" }))
+end, "sounds.voice.hurt: 'has space' cannot be the id of a sound cue"), "a voice with an id that cannot be a cue")
+expect(raises(function()
+    sa3.characters.add("audiotest.bad2", character("BAD", { fly = 0x74 }))
+end, "sounds.fly"), "a sound given as a number")
+expect(raises(function()
+    sa3.characters.add("audiotest.bad3", character("BAD", { ["voice.trick"] = true }))
+end, "sounds.voice.trick"), "a voice that is true")
+expect(raises(function()
+    sa3.characters.add("audiotest.bad5", character("BAD", { ["voice.hurt"] = "mus.extralife" }))
+end, "not a sound cue's id"), "a voice given by a second name")
+
+-- animation step sounds (the sheet is in sprites/audiotest/step/)
+local anims = 0
 local function anim(frameSound, stepSound)
-    return sa3.sprites.load({
+    anims = anims + 1
+    sa3.animations.add("audiotest.step" .. anims, {
+        pictures = "audiotest.step",
         sheet = "sheet_4bpp.png",
-        bpp = 4,
         frames = { { x = 0, y = 0, w = 32, h = 32, origin = { 16, 16 }, duration = 12, sound = frameSound } },
         variants = { { frames = { { frame = 0, duration = 12, sound = stepSound } }, loop_frame = 0 } },
     })
 end
-expect(pcall(anim, "se.jump", "rom.116"), "animation sounds by name")
-expect(pcall(anim, SE_JUMP, nil), "animation sound by number")
-expect(pcall(anim, "audiotest.anim_late", nil), "animation frame sound that is registered later")
-expect(raises(function() anim("rom.9999", nil) end, "rom.9999"), "animation frame sound that cannot be a cue")
-expect(raises(function() anim(nil, "rom.9999") end, "rom.9999"), "animation step sound that cannot be a cue")
-expect(raises(function() anim(829, nil) end, "not a sound cue"), "animation sound number outside the table")
+expect(pcall(anim, "se.jump", "se.spin_attack"), "animation sounds by id")
+expect(pcall(anim, "audiotest.anim_late", nil), "animation frame sound that is added later")
+expect(raises(function() anim(0x74, nil) end), "animation sound given as a number")
+expect(raises(function() anim("has space", nil) end, "has space"), "animation frame sound that cannot be a cue")
+expect(raises(function() anim(nil, "has space") end, "has space"), "animation step sound that cannot be a cue")
 
 
 -- ===================== R4: sample cues, handles, buses =====================
-local ME = "audiotest.main"
 
 -- sound fields set before the cue exists
-sa3.characters.register("audiotest.late", {
-    name = "LATE",
-    template = "sonic",
-    voices = { hurt = "audiotest.u8", trick = "audiotest.never" },
-    abilities = { fly_sound = "audiotest.s16", trick_down_followup_sound = "audiotest.aif" },
-})
-expect(#cues == 829 and #audio.list{ kind = "sample" } == 0, "reserved names do not count as cues")
+sa3.characters.add("audiotest.late", character("LATE", {
+    ["voice.hurt"] = "audiotest.u8", ["voice.trick"] = "audiotest.never", fly = "audiotest.s16",
+    trick_down_followup = "audiotest.aif",
+}))
+expect(#audio.list() == VANILLA_COUNT, "reserved ids do not count as cues")
 
 -- one cue per format
-local function reg(id, def) return audio.register(id, def) end
-expect(reg("audiotest.u8", { file = "tone_u8.wav" }) == true, "register 8-bit mono wav")
-expect(reg("audiotest.s16", { file = "tone_s16.wav", bus = "sfx" }) == true, "register 16-bit stereo wav")
-expect(reg("audiotest.s24", { file = "tone_s24.wav", volume = 0.5, bus = "voice" }) == true, "register 24-bit wav")
-expect(reg("audiotest.r32k", { file = "tone_32k.wav" }) == true, "register 32 kHz wav")
-expect(reg("audiotest.aif", { file = "tone.aif", bus = "jingle" }) == true, "register aiff")
-expect(reg("audiotest.ogg", { file = "tone.ogg", bus = "music" }) == true, "register ogg")
-expect(reg("audiotest.two", { file = "tone_u8.wav", max_instances = 2 }) == true, "register with max_instances")
-expect(reg("audiotest.many", { file = "tone_u8.wav", max_instances = 32, priority = 200 }) == true, "register with priority")
-expect(reg("audiotest.low", { file = "tone_u8.wav", priority = 10 }) == true, "register low priority")
-expect(reg("audiotest.vary", { file = "tone_u8.wav", pitch_variance = 0.1 }) == true, "register with pitch_variance")
-expect(reg("audiotest.remap", { file = "tone_32k.wav" }) == true, "register the song_remaps target")
-expect(reg("audiotest.anim_late", { file = "tone_32k.wav" }) == true, "register the animation sound")
+local add = audio.add
+add("audiotest.u8", { file = "tone_u8.wav" })
+add("audiotest.s16", { file = "tone_s16.wav", bus = "sfx" })
+add("audiotest.s24", { file = "tone_s24.wav", volume = 0.5, bus = "voice" })
+add("audiotest.r32k", { file = "tone_32k.wav" })
+add("audiotest.aif", { file = "tone.aif", bus = "jingle" })
+add("audiotest.ogg", { file = "tone.ogg", bus = "music" })
+add("audiotest.two", { file = "tone_u8.wav", max_instances = 2 })
+add("audiotest.many", { file = "tone_u8.wav", max_instances = 32, priority = 200 })
+add("audiotest.low", { file = "tone_u8.wav", priority = 10 })
+add("audiotest.vary", { file = "tone_u8.wav", pitch_variance = 0.1 })
+add("audiotest.remap", { file = "tone_32k.wav" })
+add("audiotest.anim_late", { file = "tone_32k.wav" })
+audio.replace("se.hit_with_no_rings", { same_as = "audiotest.remap" })
 
-local u8 = audio.get("audiotest.u8")
-expect(u8 ~= nil and u8.kind == "sample" and u8.bus == "sfx" and u8.mod == ME and u8.number >= 829 and u8.file == "tone_u8.wav"
+local u8i = audio.info("audiotest.u8")
+local u8 = u8i and u8i.sound
+expect(u8i ~= nil and u8i.added_by == ME and u8.kind == "sample" and u8.bus == "sfx" and u8.file == "tone_u8.wav"
     and u8.channels == 1 and u8.rate == 22050 and u8.frames == 11025 and math.abs(u8.duration - 0.5) < 1e-9
-    and u8.volume == 1 and u8.max_instances == 4 and u8.priority == 64 and u8.pitch_variance == 0 and u8.error == nil, "get(audiotest.u8)")
-local s16, s24, ogg = audio.get("audiotest.s16"), audio.get("audiotest.s24"), audio.get("audiotest.ogg")
-expect(s16.channels == 2 and s16.rate == 44100 and s16.frames == 22050, "get(audiotest.s16)")
-expect(s24.channels == 1 and s24.rate == 48000 and s24.frames == 19200 and s24.volume == 0.5 and s24.bus == "voice", "get(audiotest.s24)")
-expect(audio.get("audiotest.aif").rate == 44100 and audio.get("audiotest.aif").frames == 22050 and audio.get("audiotest.aif").bus == "jingle",
-    "get(audiotest.aif)")
-expect(ogg.channels == 2 and ogg.rate == 44100 and math.abs(ogg.duration - 0.5) < 0.03 and ogg.bus == "music", "get(audiotest.ogg)")
-expect(cues["audiotest.u8"] == u8.number and cues[u8.number] == "audiotest.u8", "a mod cue in sa3.audio.cues")
-expect(#audio.list{ kind = "sample" } == 12 and #audio.list{ mod = ME } == 12 and #audio.list{ mod = false } == 829 and #cues == 841,
-    "list and count with mod cues: " .. #audio.list{ kind = "sample" } .. " " .. #cues)
-expect(#audio.list{ kind = "sample", bus = "voice" } == 1, "list mod cues by bus")
-expect(audio.get("rom.119").replaced_by == "audiotest.remap", "song_remaps to a cue registered afterwards")
+    and u8.volume == 1 and u8.max_instances == 4 and u8.priority == 64 and u8.pitch_variance == 0 and u8.error == nil
+    and u8.silent == false, "info(audiotest.u8)")
+local function sound(id) return audio.info(id).sound end
+local s16, s24, ogg = sound("audiotest.s16"), sound("audiotest.s24"), sound("audiotest.ogg")
+expect(s16.channels == 2 and s16.rate == 44100 and s16.frames == 22050, "info(audiotest.s16)")
+expect(s24.channels == 1 and s24.rate == 48000 and s24.frames == 19200 and s24.volume == 0.5 and s24.bus == "voice", "info(audiotest.s24)")
+expect(sound("audiotest.aif").rate == 44100 and sound("audiotest.aif").frames == 22050 and sound("audiotest.aif").bus == "jingle",
+    "info(audiotest.aif)")
+expect(ogg.channels == 2 and ogg.rate == 44100 and math.abs(ogg.duration - 0.5) < 0.03 and ogg.bus == "music", "info(audiotest.ogg)")
+local def = audio.get("audiotest.s24")
+expect(def.file == "tone_s24.wav" and def.volume == 0.5 and def.bus == "voice" and def.rate == nil, "get gives the definition as written")
+expect(#audio.list() == VANILLA_COUNT + 12, "list with mod cues: " .. #audio.list())
+expect(sound("se.hit_with_no_rings").plays == "audiotest.remap", "same_as a cue added afterwards")
 
--- registering again replaces the file; unregister frees the name's sound
-expect(reg("audiotest.again", { file = "tone_u8.wav" }) == true and reg("audiotest.again", { file = "tone_32k.wav" }) == true
-    and audio.get("audiotest.again").rate == 32000, "registering a cue again replaces it")
-expect(audio.unregister("audiotest.again") == true and audio.get("audiotest.again") == nil and audio.unregister("audiotest.again") == false,
-    "unregister")
-expect(audio.unregister("se.jump") == false and audio.unregister("audiotest.no_such") == false, "unregister of a cue that is not this mod's")
+-- the verbs on a mod's own cue: replace, overwrite one field, disable
+add("audiotest.again", { file = "tone_u8.wav" })
+audio.replace("audiotest.again", { file = "tone_32k.wav" })
+expect(sound("audiotest.again").rate == 32000, "replace gives the cue a new sound")
+audio.overwrite("audiotest.again", { volume = 0.25 })
+expect(sound("audiotest.again").volume == 0.25 and sound("audiotest.again").rate == 32000 and audio.get("audiotest.again").file == "tone_32k.wav",
+    "overwrite changes only the field it names")
+audio.disable("audiotest.again")
+expect(not has(audio.list(), "audiotest.again") and audio.get("audiotest.again") ~= nil and audio.info("audiotest.again").disabled_by == ME,
+    "disable: gone from list, still get")
 
--- what register refuses outright
-expect(raises(function() reg("se.jump", { file = "tone_u8.wav" }) end, "mod 'audiotest.main', cue 'se.jump': that is a cue of the game"),
-    "register over a game cue")
-expect(raises(function() reg("rom.5", { file = "tone_u8.wav" }) end, "cue of the game"), "register over rom.<n>")
-expect(raises(function() reg("has space", { file = "tone_u8.wav" }) end, "not a usable name"), "register with a bad name")
-expect(raises(function() reg("audiotest.x", {}) end, "file must be"), "register without a file")
-expect(raises(function() reg("audiotest.x", { file = "tone_u8.wav", bus = "drums" }) end, "bus must be"), "register with a bad bus")
-expect(raises(function() reg("audiotest.x", { file = "tone_u8.wav", volume = -1 }) end, "volume must be between"), "register with a bad volume")
-expect(raises(function() reg("audiotest.x", { file = "tone_u8.wav", max_instances = 0 }) end, "max_instances"), "register with max_instances 0")
-expect(raises(function() reg("audiotest.x", { file = "tone_u8.wav", stream = "yes" }) end, "stream must be"), "register with a bad stream")
-expect(audio.get("audiotest.x") == nil, "a refused register leaves no cue")
+-- what add refuses outright
+expect(raises(function() add("se.jump", { file = "tone_u8.wav" }) end, "vanilla"), "add over a game cue names its folder")
+expect(raises(function() add("audiotest.u8", { file = "tone_u8.wav" }) end, ME), "add over a taken id names its folder")
+expect(raises(function() add("has space", { file = "tone_u8.wav" }) end), "add with a bad id")
+expect(raises(function() add("audiotest.x", {}) end, "file is the path of a sound file"), "add without a file")
+expect(raises(function() add("audiotest.x", { file = "tone_u8.wav", bus = "drums" }) end, "bus must be"), "add with a bad bus")
+expect(raises(function() add("audiotest.x", { file = "tone_u8.wav", volume = -1 }) end, "volume must be between"), "add with a bad volume")
+expect(raises(function() add("audiotest.x", { file = "tone_u8.wav", max_instances = 0 }) end, "max_instances"), "add with max_instances 0")
+expect(raises(function() add("audiotest.x", { file = "tone_u8.wav", stream = "yes" }) end, "stream must be"), "add with a bad stream")
+expect(audio.get("audiotest.x") == nil, "a refused add leaves no cue")
 
--- files that cannot be used: nil and the documented message; the cue exists and is silent
+-- files that cannot be used: the cue exists, is silent, and info says why (the console has a warning)
 local function refused(id, file, reason)
-    local ok, err = reg(id, { file = file })
-    local info = audio.get(id)
-    local good = ok == nil and type(err) == "string"
-        and err:find("sa3.audio.register: mod 'audiotest.main', cue '" .. id .. "': " .. file .. ": " .. reason, 1, true) ~= nil
-        and info ~= nil and info.error ~= nil and info.error:find(reason, 1, true) ~= nil and info.frames == nil
-    expect(good, "refused file " .. file .. ": " .. tostring(err))
+    add(id, { file = file })
+    local s = sound(id)
+    expect(s ~= nil and s.error ~= nil and s.error:find(reason, 1, true) ~= nil and s.frames == nil and s.silent == true,
+        "refused file " .. file .. ": " .. tostring(s and s.error))
     local h = audio.play(id)
     expect(h.playing == false and h.time == 0 and audio.is_playing(id) == false, "a failed cue is silent: " .. id)
 end
@@ -199,37 +205,38 @@ refused("audiotest.bad8", "../outside.wav", "file not found")
 -- the memory cap: 64 MiB of decoded sound per mod; big.wav is 4 MiB decoded
 local bigOk, bigErr = 0, nil
 for i = 1, 20 do
-    local ok, err = reg("audiotest.big" .. i, { file = "big.wav" })
-    if ok then bigOk = bigOk + 1 else bigErr = bigErr or err end
+    add("audiotest.big" .. i, { file = "big.wav" })
+    local s = sound("audiotest.big" .. i)
+    if s.error == nil then bigOk = bigOk + 1 else bigErr = bigErr or s.error end
 end
 sa3.storage.set("big_ok", bigOk)
 expect(bigOk == 15, "cues of 4 MiB that fit under the cap: " .. bigOk)
-expect(bigErr ~= nil and bigErr:find("big.wav: too large: 4194304 bytes decoded, ", 1, true) ~= nil
+expect(bigErr ~= nil and bigErr:find("too large: 4194304 bytes decoded, ", 1, true) ~= nil
     and bigErr:find(" of the mod's 67108864 are left", 1, true) ~= nil, "the cap's message: " .. tostring(bigErr))
 do -- sa3.audio.memory: what the cap counts, readable from Lua
     local mem, sum = audio.memory(), 0
-    for _, id in ipairs(audio.list{ mod = ME }) do
-        local g = audio.get(id)
-        if g.frames then sum = sum + g.frames * g.channels * 4 end
+    for _, id in ipairs(audio.list()) do
+        local info = audio.info(id)
+        if info.added_by == ME and info.sound.frames then sum = sum + info.sound.frames * info.sound.channels * 4 end
     end
     expect(mem ~= nil and mem.limit == 67108864 and mem.used == sum and mem.used + 4194304 > mem.limit,
         "sa3.audio.memory(): used " .. tostring(mem and mem.used) .. ", decoded samples " .. sum)
     expect(audio.memory(ME).used == mem.used and audio.memory("no.such.mod") == nil, "sa3.audio.memory(mod_id)")
 end
--- the harness checks the mod's total when full; unregistering (at start, like registering) frees it
+-- the harness checks the mod's total when full; disabling (while content loads, like adding) frees it
 sa3.storage.set("bytes_full", audio.memory().used)
-for i = 1, 20 do audio.unregister("audiotest.big" .. i) end
+for i = 1, 20 do audio.disable("audiotest.big" .. i) end
 sa3.storage.set("bytes_after", audio.memory().used)
 
 -- play: what it accepts
-expect(raises(function() audio.play("audiotest.no_such") end, "'audiotest.no_such' is not a sound cue"), "play of an unknown cue")
+expect(raises(function() audio.play("audiotest.no_such") end, "there is no sound cue 'audiotest.no_such'"), "play of an unknown cue")
 expect(raises(function() audio.play("audiotest.u8", { volume = 9 }) end, "volume must be between"), "play with a bad volume")
 expect(raises(function() audio.play("audiotest.u8", { pan = 2 }) end, "pan must be between"), "play with a bad pan")
 expect(raises(function() audio.play("audiotest.u8", { pitch = 0 }) end, "pitch must be between"), "play with a bad pitch")
 expect(raises(function() audio.play("audiotest.u8", { bus = "drums" }) end, "bus must be"), "play with a bad bus")
 expect(raises(function() audio.play("audiotest.u8", { position = 5 }) end, "position must be"), "play with a bad position")
-expect(raises(function() audio.stop("audiotest.no_such") end, "not a sound cue"), "stop of an unknown cue")
-expect(raises(function() audio.is_playing({}) end, "name or a number"), "is_playing of a table")
+expect(raises(function() audio.stop("audiotest.no_such") end, "no sound cue"), "stop of an unknown cue")
+expect(raises(function() audio.is_playing({}) end, "a sound cue is named by its id"), "is_playing of a table")
 
 -- buses
 local sfx, master = audio.bus("sfx"), audio.master
@@ -249,6 +256,8 @@ local function near(a, b, tol) return type(a) == "number" and math.abs(a - b) <=
 sa3.on("frame_update", function()
     tick = tick + 1
     if tick == 1 then
+        expect(raises(function() audio.add("audiotest.late_add", { file = "tone_u8.wav" }) end, "while content loads"),
+            "a verb after start")
         hV = audio.play("audiotest.s16", { loop = true, volume = 0.5 })
         hR = audio.play("mus.1_up", { volume = 0.5 })
         hP = audio.play("audiotest.u8", { position = { 100000, 0 }, loop = true }) -- far away: plays, silently

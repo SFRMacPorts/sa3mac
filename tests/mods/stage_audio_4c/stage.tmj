@@ -1,0 +1,65 @@
+{
+  "compressionlevel": -1,
+  "height": 2,
+  "infinite": false,
+  "layers": [
+    {
+      "data": [1, 1, 1, 1, 1, 1, 1, 1],
+      "height": 2,
+      "id": 1,
+      "name": "fg",
+      "opacity": 1,
+      "type": "tilelayer",
+      "visible": true,
+      "width": 4,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "draworder": "topdown",
+      "id": 2,
+      "name": "objects",
+      "objects": [
+        {
+          "height": 16,
+          "id": 1,
+          "name": "sound_emitter",
+          "properties": [
+            { "name": "cue", "type": "string", "value": "stage_audio_4c.emitter_loop" },
+            { "name": "min_distance", "type": "float", "value": 80.0 },
+            { "name": "max_distance", "type": "float", "value": 360.0 }
+          ],
+          "rotation": 0,
+          "type": "stage_audio_4c.emitter",
+          "visible": true,
+          "width": 16,
+          "x": 240,
+          "y": 80
+        }
+      ],
+      "opacity": 1,
+      "type": "objectgroup",
+      "visible": true,
+      "x": 0,
+      "y": 0
+    }
+  ],
+  "nextlayerid": 3,
+  "nextobjectid": 2,
+  "orientation": "orthogonal",
+  "properties": [
+    { "name": "music", "type": "string", "value": "stage_audio_4c.stage_bgm" },
+    { "name": "boss_music", "type": "string", "value": "stage_audio_4c.boss_bgm" },
+    { "name": "boss_pinch_music", "type": "string", "value": "stage_audio_4c.boss_pinch_bgm" },
+    { "name": "one_up", "type": "string", "value": "stage_audio_4c.one_up" },
+    { "name": "act_clear", "type": "string", "value": "stage_audio_4c.act_clear" }
+  ],
+  "renderorder": "right-down",
+  "tiledversion": "1.10.2",
+  "tileheight": 96,
+  "tilesets": [],
+  "tilewidth": 96,
+  "type": "map",
+  "version": "1.10",
+  "width": 4
+}

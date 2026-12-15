@@ -1,8 +1,8 @@
 #include "global.h"
+#include "platform/shared/color_store.h"
 #include "core.h"
 #include "color.h"
 #include "flags.h"
-#include "malloc_vram.h"
 #include "lib/m4a/m4a.h"
 #include "code_0_1.h"
 #include "multi_sio_stuff.h"
@@ -25,22 +25,15 @@
 #include "platform/shared/controls_bridge.h"
 #include "platform/shared/video_config.h"
 #include "platform/shared/mod_events.h"
+#include "platform/shared/mod_campaign.h"
+#include "platform/shared/mod_characters.h"
+#include "platform/shared/mod_lua.h"
+#include "platform/shared/mod_lua_screens.h"
+#include "platform/shared/mod_stage_fx.h"
+#include "game/game.h"
+#include "game/sa3/character_select.h"
 
-typedef struct GameOver {
-    /* 0x00 */ u16 unk0;
-    /* 0x04 */ Sprite s;
-    /* 0x2C */ Sprite s2;
-    /* 0x54 */ ScreenFade fade;
-} GameOver;
-
-typedef struct GameOver38 {
-    /* 0x00 */ u8 unk0;
-    /* 0x01 */ u8 unk1;
-    /* 0x02 */ u16 input;
-    /* 0x04 */ ColorRaw unk4[3];
-    /* 0x04 */ ColorRaw unkA[3];
-    /* 0x10 */ Sprite s;
-} GameOver38;
+#include "lauxlib.h"
 
 typedef struct TimeOver {
     /* 0x00 */ u16 unk0;
@@ -64,12 +57,7 @@ extern u8 gUnknown_080CE548[4];
 extern void *gUnknown_08E2EC78[8];
 
 void sub_8001D58(VoidFn proc, ColorRaw color);
-void Task_60_8003FEC(void);
-void TaskDestructor_8003D28(struct Task *t);
 void Task_00_8002988();
-void Task_38_8003620();
-void Task_800368C();
-void TaskDestructor_8003D68(struct Task *t);
 void sub_8002618();
 void sub_8002838(s16);
 void Task_8002BBC();
@@ -82,7 +70,6 @@ void sub_8003A14();
 void Task_8003C38();
 extern void sub_8003E44(s16);
 void sub_8003F40();
-void Task_8004058(void);
 void ClearPlayerDataAndSetSpawnPos(s16 level, s16 pid);
 void Task_TimeOver_InitSprites(void);
 void Task_TimeOver_Update(void);
@@ -129,44 +116,40 @@ extern void AddLives(u16 count);
 #define GAME_OVER_SCREEN_DURATION TIME(0, 7)
 #define TIME_OVER_SCREEN_DURATION TIME(0, 5)
 
+static void Task_GameOverLuaBridge(void)
+{
+    bool32 toTitle;
+    bool32 toMainMenu;
+    bool32 toCharSelect;
+    if (ModLuaScreens_IsOpen("game_over")) {
+        return;
+    }
+    toTitle = ModLuaScreens_IsOpen("title");
+    toMainMenu = ModLuaScreens_IsOpen("main_menu");
+    toCharSelect = ModLuaScreens_IsOpen("character_select");
+
+    TasksDestroyAll();
+    PAUSE_BACKGROUNDS_QUEUE();
+    gBgSpritesCount = 0;
+    PAUSE_GRAPHICS_QUEUE();
+
+    sub_8001E84();
+    sub_80260F0();
+    if (toTitle) {
+        sub_808ADF0(1);
+    } else if (toMainMenu) {
+        CreateMainMenu(0, 0);
+    } else if (toCharSelect) {
+        CreateCharacterSelect(CSCI_STORY_SINGLE);
+    } else {
+        LaunchGameIntro();
+    }
+}
+
 void sub_8002414(void)
 {
-    GameOver *strc;
-    Sprite *s;
     Player *p;
     s16 pid;
-
-    strc = TASK_DATA(TaskCreate(Task_60_8003FEC, sizeof(GameOver), 0x2000U, 0U, TaskDestructor_8003D28));
-    strc->unk0 = 0;
-    s = &strc->s;
-    s->tiles = OBJ_VRAM0 + 0x2800;
-    s->anim = 1427;
-    s->variant = 0;
-    s->oamFlags = 0;
-    s->x = 0;
-    s->y = DISPLAY_CENTER_Y;
-    s->animCursor = 0;
-    s->qAnimDelay = 0;
-    s->prevVariant = -1;
-    s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->palId = 0;
-    s->hitboxes[0].index = -1;
-    s->frameFlags = 0;
-
-    s = &strc->s2;
-    s->tiles = OBJ_VRAM0 + 0x29C0;
-    s->anim = 1427;
-    s->variant = 1;
-    s->oamFlags = 0;
-    s->x = 0;
-    s->y = DISPLAY_CENTER_Y;
-    s->animCursor = 0;
-    s->qAnimDelay = 0;
-    s->prevVariant = -1;
-    s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->palId = 0;
-    s->hitboxes[0].index = -1;
-    s->frameFlags = 0;
 
     gStageData.unk4 = 7;
     for (pid = 0; pid < MULTI_SIO_PLAYERS_MAX; pid++) {
@@ -175,7 +158,17 @@ void sub_8002414(void)
         p->unk13D = 0;
     }
     sub_80299FC();
-    m4aSongNumStart(MUS_GAME_OVER);
+    if (ModLuaScreens_OpenSimple("game_over", "game_over", 0, 0x2000U, NULL) != NULL) {
+        TaskCreate(Task_GameOverLuaBridge, 0U, 0x2001U, 0U, NULL);
+    } else {
+        TasksDestroyAll();
+        PAUSE_BACKGROUNDS_QUEUE();
+        gBgSpritesCount = 0;
+        PAUSE_GRAPHICS_QUEUE();
+        sub_8001E84();
+        sub_80260F0();
+        LaunchGameIntro();
+    }
 }
 
 void sub_8002508(void)
@@ -183,7 +176,7 @@ void sub_8002508(void)
     StageData *sd = &gStageData; // for matching...
     Player *p;
     s16 var_r2;
-    s8 character, characterPartner;
+    u16 character, characterPartner;
 
     if (sd->unk4 != 6) {
         ModEvent_StageClear();
@@ -361,6 +354,9 @@ void sub_8002838(s16 level)
     u16 *data = NULL;
 
     if (sd->gameMode != GAME_MODE_MP_SINGLE_PACK) {
+        if (ModStageFx_InitWater(level, ModStageFx_VanillaStageId(level))) {
+            return;
+        }
         switch (level) {
             case LEVEL_INDEX(ZONE_2, ACT_1):
                 data = gUnknown_08E2EC78[0];
@@ -405,7 +401,24 @@ void Task_00_8002988(void)
     Player *p;
     s16 pid;
     StageData *sd = &gStageData;
-    u8 characters[MULTI_SIO_PLAYERS_MAX] = { SONIC, TAILS, KNUCKLES, AMY };
+    u16 characters[MULTI_SIO_PLAYERS_MAX];
+    {
+        int total = ModChar_GetCount();
+        int nPlayable = 0;
+        int idx;
+        for (idx = 0; idx < total && nPlayable < MULTI_SIO_PLAYERS_MAX; idx++) {
+            if (ModChar_IsPlayable(idx)) {
+                characters[nPlayable++] = (u16)idx;
+            }
+        }
+        if (nPlayable == 0) {
+            characters[0] = 0;
+            nPlayable = 1;
+        }
+        for (idx = nPlayable; idx < MULTI_SIO_PLAYERS_MAX; idx++) {
+            characters[idx] = characters[idx % nPlayable];
+        }
+    }
 
     SA2_LABEL(sub_801F044)();
     CreateStageEntitiesManager();
@@ -511,6 +524,7 @@ void Task_8002BBC(void)
 
     var_sl = 0;
     gNextFreeAffineIndex = 6;
+    ModStageFx_OnUpdate();
     if ((sd->gameMode > 4U) && (sd->playerIndex != 0)) {
         var_sl = (u16)gMultiSioRecv->pat4.x - sd->timer;
         sd->timer = (u16)gMultiSioRecv->pat4.x;
@@ -534,17 +548,17 @@ void Task_8002BBC(void)
                             sub_8027878(gStageData.lives);
                         }
                         if (gStageData.zone != 8) {
-                            Player_HitWithoutRingsUpdate(temp_r4);
+                            Player_EnterStateNow(temp_r4, "shared.death");
                             if (temp_r5->charFlags.someIndex == 2) {
-                                Player_HitWithoutRingsUpdate(temp_r5);
+                                Player_EnterStateNow(temp_r5, "shared.death");
                             }
                         } else if (gStageData.playerIndex == 0) {
-                            Player_HitWithoutRingsUpdate(temp_r4);
+                            Player_EnterStateNow(temp_r4, "shared.death");
                             if (temp_r5->charFlags.someIndex == 2) {
                                 sub_80105F0(temp_r5);
                             }
                         } else {
-                            Player_HitWithoutRingsUpdate(temp_r5);
+                            Player_EnterStateNow(temp_r5, "shared.death");
                             temp_r5->moveState |= 0x100;
                             temp_r4->moveState |= 0x100;
                             sub_80105F0(temp_r4);
@@ -859,13 +873,119 @@ static const u16 gUnknown_080CE54C[3][NUM_LANGUAGES][3] = { {
                                                                 [ITALIAN] = { 16, ANIM_PAUSE_MENU, 1 },
                                                             } };
 
+extern bool32 OverlayMenu_IsOpen(void);
+
+static int PauseHost_IsConfigOpen(lua_State *L)
+{
+    lua_pushboolean(L, (OverlayMenu_IsPauseConfigOpen() || OverlayMenu_IsOpen()) ? 1 : 0);
+    return 1;
+}
+
+static void TaskDestructor_PauseLuaBridge(struct Task *t)
+{
+    if (OverlayMenu_IsPauseConfigOpen()) {
+        OverlayMenu_OnPauseConfigExit();
+    }
+    OverlayMenu_SetPauseMenuActive(FALSE);
+    gFlags &= ~FLAGS_PAUSE_GAME;
+    if (gStageData.taskA0 == t) {
+        gStageData.taskA0 = NULL;
+    }
+    gStageData.unkB9 = 0;
+}
+
+static void Task_PauseLuaBridge(void)
+{
+    bool32 toTitle;
+    bool32 toMainMenu;
+    if (ModLuaScreens_IsOpen("pause")) {
+        OverlayMenu_SetPauseMenuActive(TRUE);
+        if (OverlayMenu_IsPauseConfigOpen() && OverlayMenu_ConsumePauseConfigExitRequest()) {
+            m4aSongNumStart(SE_SELECT);
+        }
+        if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) {
+            s16 mpRes;
+            bool32 shouldUnpause = FALSE;
+            sub_8026720();
+            mpRes = sub_80264F0();
+            if (mpRes == -1) {
+                return;
+            }
+            if ((mpRes == 1) || (gStageData.unk4 != 3)) {
+                shouldUnpause = TRUE;
+            } else {
+                if (gStageData.unkB9 != (1 << gStageData.playerIndex)) {
+                    u8 idx;
+                    for (idx = 0; idx < 4; idx++) {
+                        if (gStageData.unkB9 == (1 << idx)) {
+                            break;
+                        }
+                    }
+                    if (idx < 4 && gMultiSioRecv[idx].pat0.unk0 != 0x68D0) {
+                        shouldUnpause = TRUE;
+                    }
+                }
+                if (gPlayers[gStageData.playerIndex].moveState & MOVESTATE_DEAD) {
+                    shouldUnpause = TRUE;
+                }
+            }
+            if (shouldUnpause) {
+                ModLuaScreens_Close("pause");
+            } else {
+                return;
+            }
+        } else {
+            return;
+        }
+    }
+    toTitle = ModLuaScreens_IsOpen("title");
+    toMainMenu = ModLuaScreens_IsOpen("main_menu");
+    if (toTitle || toMainMenu) {
+        OverlayMenu_SetPauseMenuActive(FALSE);
+        gFlags &= ~FLAGS_PAUSE_GAME;
+        gStageData.taskA0 = NULL;
+        gStageData.unkB9 = 0;
+        if (gStageData.act != 10) {
+            Player *p = &gPlayers[gStageData.playerIndex];
+            sub_8004CC8(gStageData.playerIndex);
+            sub_8004CC8(p->charFlags.partnerIndex);
+            DestroyStageEntitiesManager();
+            sub_8051140();
+        }
+        sub_8001E58();
+        TasksDestroyAll();
+        PAUSE_BACKGROUNDS_QUEUE();
+        gBgSpritesCount = 0;
+        PAUSE_GRAPHICS_QUEUE();
+        if (toTitle) {
+            sub_808ADF0(1);
+        } else if (CURRENT_GAME_MODE == GAME_MODE_TIME_ATTACK) {
+            CreateMainMenu(0, 2U);
+        } else if (CURRENT_GAME_MODE == GAME_MODE_BOSS_TIME_ATTACK) {
+            CreateMainMenu(0, 3U);
+        } else {
+            CreateMainMenu(0, 0);
+        }
+        return;
+    }
+    OverlayMenu_SetPauseMenuActive(FALSE);
+    gFlags &= ~FLAGS_PAUSE_GAME;
+    gStageData.taskA0 = NULL;
+    gStageData.unkB9 = 0;
+    m4aMPlayContinue(gMPlayTable->info);
+    m4aSongNumStop(SE_PAUSE);
+    TaskDestroy(gCurTask);
+}
+
 void sub_800341C(void)
 {
     u8 zone, actType;
     s32 var_r7;
-    u16 temp_r6;
-    u8 temp_r5;
-    void *vram;
+    const char *mode;
+    struct Task *bt;
+    lua_State *L;
+    int paramsRef = LUA_NOREF;
+    u16 initInput;
 
     if (gStageData.taskA0 != NULL) {
         return;
@@ -884,14 +1004,13 @@ void sub_800341C(void)
 
     if (GAME_MODE_IS_SINGLE_PLAYER(CURRENT_GAME_MODE)) {
         if (gStageData.act == 0xA) {
-            if (((((u32)(((LOADED_SAVE->collectedEmeralds) >> (gStageData.zone)) << 24) >> 24) & 1) || (gStageData.unkD == 1))) {
+            if (ModCampaign_HasWorldCollectible(gStageData.zone) || (gStageData.unkD == 1)) {
                 var_r7 = 0;
             } else {
                 var_r7 = 2;
             }
         } else if ((gStageData.zone > 6U) || (gStageData.act == 8) || (gStageData.act == 9) || (gStageData.act == 1)
                    || (gStageData.act == 2)) {
-        lbl:
             var_r7 = 2;
         } else {
             GetZoneAndActTypeFromStageID(gStageData.currentLevel, &zone, &actType);
@@ -909,222 +1028,60 @@ void sub_800341C(void)
         var_r7 = 2;
     }
 
-    vram = VramMalloc(gUnknown_080CE54C[var_r7][LOADED_SAVE->language][0]);
-    temp_r6 = gUnknown_080CE54C[var_r7][LOADED_SAVE->language][1];
-    temp_r5 = gUnknown_080CE54C[var_r7][LOADED_SAVE->language][2];
-    if (vram != ewram_end) {
-        struct Task *t = TaskCreate(Task_38_8003620, sizeof(GameOver38), 0xFFFEU, 4U, TaskDestructor_8003D68);
-        GameOver38 *strc;
-        Sprite *s;
-        gStageData.taskA0 = t;
-        strc = TASK_DATA(t);
-        strc->unk0 = 0;
-        strc->unk1 = var_r7;
-        strc->input = (3 & gInput);
-        s = &strc->s;
-        s->tiles = vram;
-        s->frameFlags = 0;
-        s->anim = temp_r6;
-        s->x = DISPLAY_CENTER_X;
-        s->y = DISPLAY_CENTER_Y;
-        s->oamFlags = 0;
-        s->qAnimDelay = 0;
-        s->prevAnim = 0xFFFF;
-        s->variant = temp_r5;
-        s->prevVariant = -1;
-        s->animSpeed = 0x10;
-        s->palId = 0;
-        s->hitboxes[0].index = -1;
-        UpdateSpriteAnimation(s);
-
-        DmaCopy16(3, &gObjPalette[249], &strc->unk4[0], sizeof(strc->unk4));
-        DmaCopy16(3, &gObjPalette[252], &strc->unkA[0], sizeof(strc->unkA));
-    }
-}
-
-void Task_38_8003620(void)
-{
-    s16 i;
-
-    gFlags |= FLAGS_PAUSE_GAME;
-    for (i = 0; i < 4; i++) {
-        MPlayStop(gMPlayTable[i].info);
-    }
-    m4aSongNumStart(SE_PAUSE);
-
-    if (gStageData.unkB9 == 0) {
-        SetSoleBit(gStageData.unkB9, gStageData.playerIndex);
-    }
-    gCurTask->main = Task_800368C;
-}
-
-static void DisplayPauseSprite(Sprite *s)
-{
-    Platform_BeginHudPass();
-    s->x = DISPLAY_CENTER_X;
-    s->y = DISPLAY_CENTER_Y;
-    UpdateSpriteAnimation(s);
-    DisplaySprite(s);
-    Platform_EndHudPass();
-}
-
-void Task_800368C(void)
-{
-    Player *temp_r4_2;
-    Sprite *s;
-    s16 temp_r1_2;
-    s32 temp_r3;
-    s32 var_r6;
-    u16 temp_r5;
-    ColorRaw *var_r2;
-    ColorRaw *var_r5;
-    u16 temp_r2;
-    s32 var_r5_2;
-    u8 var_r2_2;
-    GameOver38 *temp_r4;
-
-    temp_r4 = TASK_DATA(gCurTask);
-    s = &temp_r4->s;
-    var_r6 = 0;
-    OverlayMenu_SetPauseMenuActive(TRUE);
-    if (OverlayMenu_IsPauseConfigOpen()) {
-        if (OverlayMenu_ConsumePauseConfigExitRequest()) {
-            temp_r4->input = 0;
-            m4aSongNumStart(SE_SELECT);
+    /* Pre-register GBA second-choice palette swap (colors 9-11 <-> 12-14) for pause.lua */
+    if (var_r7 != 2) {
+        Sprite tmp;
+        u8 lang = LOADED_SAVE->language;
+        if (lang >= NUM_LANGUAGES) {
+            lang = ENGLISH;
         }
-        DisplayPauseSprite(s);
-        return;
+        memset(&tmp, 0, sizeof(tmp));
+        tmp.anim = gUnknown_080CE54C[var_r7][lang][1];
+        tmp.variant = gUnknown_080CE54C[var_r7][lang][2];
+        tmp.prevAnim = 0xFFFF;
+        tmp.prevVariant = -1;
+        tmp.animSpeed = 0x10;
+        tmp.hitboxes[0].index = -1;
+        UpdateSpriteAnimation(&tmp);
+        Sprite_SwappedColors(&tmp, "pause.second_choice", 9, 12, 3);
     }
-    if (!GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) && (SELECT_BUTTON & gPressedKeys)) {
-        m4aSongNumStart(SE_SELECT);
-        OverlayMenu_OnPauseConfigEnter();
-        DisplayPauseSprite(s);
-        return;
-    }
-    if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) {
-        sub_8026720();
-        temp_r1_2 = sub_80264F0();
-        if (temp_r1_2 == -1) {
+
+    mode = (var_r7 == 1) ? "time_attack" : ((var_r7 == 2) ? "minimal" : "normal");
+    initInput = (u16)(3 & gInput);
+    /* Priority MUST be < 0xFFFFU (TaskMainDummy2->priority) so TaskCreate links it,
+     * and after pause screen (0xFFFCU) so unpause cleanup & config exit run same-frame. */
+    bt = TaskCreate(Task_PauseLuaBridge, 0U, 0xFFFDU, TASK_x0004, TaskDestructor_PauseLuaBridge);
+    if (bt != NULL) {
+        s16 i;
+        gStageData.taskA0 = bt;
+        gFlags |= FLAGS_PAUSE_GAME;
+        for (i = 0; i < 4; i++) {
+            MPlayStop(gMPlayTable[i].info);
+        }
+        if (gStageData.unkB9 == 0) {
+            SetSoleBit(gStageData.unkB9, gStageData.playerIndex);
+        }
+        OverlayMenu_SetPauseMenuActive(TRUE);
+        L = ModLua_State();
+        if (L != NULL) {
+            lua_createtable(L, 0, 5);
+            lua_pushstring(L, mode);
+            lua_setfield(L, -2, "mode");
+            lua_pushinteger(L, (lua_Integer)var_r7);
+            lua_setfield(L, -2, "mode_id");
+            lua_pushinteger(L, (lua_Integer)initInput);
+            lua_setfield(L, -2, "init_input");
+            lua_pushboolean(L, GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? 1 : 0);
+            lua_setfield(L, -2, "is_multiplayer");
+            lua_pushcfunction(L, PauseHost_IsConfigOpen);
+            lua_setfield(L, -2, "_is_config_open");
+            paramsRef = luaL_ref(L, LUA_REGISTRYINDEX);
+        }
+        if (ModLuaScreens_Open("pause", paramsRef, 0xFFFCU, NULL) != NULL) {
             return;
         }
-        if ((temp_r1_2 == 1) || (gStageData.unk4 != 3)) {
-            gFlags &= ~0x400;
-            gStageData.taskA0 = NULL;
-            gStageData.unkB9 = 0;
-            m4aMPlayContinue(gMPlayTable->info);
-            m4aSongNumStop(SE_PAUSE);
-            TaskDestroy(gCurTask);
-            return;
-        }
-    }
-
-    if (temp_r4->unk1 != 2) {
-        u16 xorVal = (temp_r4->input ^ gReleasedKeys);
-        u16 released = (3 & gReleasedKeys);
-        temp_r3 = xorVal & released;
-        temp_r4->input &= gInput;
-        if (0xC0 & gPressedKeys) {
-            temp_r4->unk0 = (u8)(temp_r4->unk0 ^ 1);
-        }
-        if (temp_r4->unk0 == 0) {
-            var_r5 = &OBJ_PLTT[15 * PALETTE_LEN_4BPP + 9];
-            var_r2 = &OBJ_PLTT[15 * PALETTE_LEN_4BPP + 12];
-        } else {
-            var_r2 = &OBJ_PLTT[15 * PALETTE_LEN_4BPP + 9];
-            var_r5 = &OBJ_PLTT[15 * PALETTE_LEN_4BPP + 12];
-        }
-
-        DmaCopy16(3, &temp_r4->unkA, var_r2, sizeof(temp_r4->unkA));
-        DmaCopy16(3, &temp_r4->unk4, var_r5, sizeof(temp_r4->unk4));
-        if (2 & temp_r3) {
-            var_r6 = 1;
-        } else if (temp_r3 & 1) {
-            if (temp_r4->unk0 != 0) {
-                var_r6 = 2;
-            } else {
-                var_r6 = 1;
-            }
-        }
-    }
-    if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) {
-        var_r5_2 = 0;
-        if (gStageData.unkB9 == (1 << gStageData.playerIndex)) {
-            var_r5_2 = (u32)(0 - (u16)(START_BUTTON & gPressedKeys)) >> 0x1F;
-        } else {
-            union MultiSioData *recv;
-            for (var_r2_2 = 0, recv = gMultiSioRecv; var_r2_2 < 4; var_r2_2++) {
-                if (gStageData.unkB9 == (1 << var_r2_2)) {
-                    break;
-                }
-            }
-
-            if (recv[var_r2_2].pat0.unk0 != 0x68D0) {
-                var_r5_2 = 1;
-            }
-        }
-        if (gPlayers[gStageData.playerIndex].moveState & MOVESTATE_DEAD) {
-            var_r5_2 = 1;
-        }
-        if (var_r5_2 == 0) {
-            goto block_51;
-        } else {
-            gFlags &= ~0x400;
-            gStageData.taskA0 = NULL;
-            gStageData.unkB9 = 0;
-            m4aMPlayContinue(gMPlayTable->info);
-            m4aSongNumStop(SE_PAUSE);
-            TaskDestroy(gCurTask);
-            return;
-        }
-    } else if ((START_BUTTON & gPressedKeys) || (var_r6 == 1)) {
-        gFlags &= ~0x400;
-        gStageData.taskA0 = NULL;
+        TaskDestroy(bt);
         m4aMPlayContinue(gMPlayTable->info);
-        m4aSongNumStop(SE_PAUSE);
-        TaskDestroy(gCurTask);
-        return;
-    } else if (var_r6 == 2) {
-        gFlags &= ~0x400;
-        m4aSongNumStart(SE_SELECT);
-        if (gStageData.act == 10) {
-            if (gStageData.unkD == 1) {
-                TasksDestroyAll();
-                PAUSE_BACKGROUNDS_QUEUE();
-                gBgSpritesCount = 0;
-                PAUSE_GRAPHICS_QUEUE();
-                sub_808ADF0(1);
-                return;
-            }
-        } else {
-            temp_r4_2 = &gPlayers[gStageData.playerIndex];
-            sub_8004CC8(gStageData.playerIndex);
-            sub_8004CC8(temp_r4_2->charFlags.partnerIndex);
-            DestroyStageEntitiesManager();
-            sub_8051140();
-        }
-    block_41:
-        sub_8001E58();
-        TasksDestroyAll();
-        PAUSE_BACKGROUNDS_QUEUE();
-        gBgSpritesCount = 0;
-        PAUSE_GRAPHICS_QUEUE();
-
-        if (CURRENT_GAME_MODE == GAME_MODE_TIME_ATTACK) {
-            CreateMainMenu(0, 2U);
-        } else if (CURRENT_GAME_MODE == GAME_MODE_BOSS_TIME_ATTACK) {
-            CreateMainMenu(0, 3U);
-        } else if (((u32)gStageData.zone <= 6U) && ((u32)gStageData.act > 2U)) {
-            if (gStageData.act == 10) {
-                WarpToMap(LEVEL_INDEX(gStageData.zone, ACT_HUB), 4);
-            } else {
-                WarpToMap(LEVEL_INDEX(gStageData.zone, ACT_HUB), gStageData.act - 2);
-            }
-        } else {
-            sub_808ADF0(1);
-        }
-    } else {
-    block_51:
-        DisplayPauseSprite(s);
     }
 }
 
@@ -1161,7 +1118,6 @@ void Task_TimeOver_InitSprites()
     }
 
     s = &timeOver->s;
-    s->tiles = OBJ_VRAM0 + 0x2000;
     s->anim = 1427;
     s->variant = 2;
     s->oamFlags = 0;
@@ -1171,12 +1127,10 @@ void Task_TimeOver_InitSprites()
     s->qAnimDelay = 0;
     s->prevVariant = -1;
     s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->palId = 0;
     s->hitboxes[0].index = -1;
     s->frameFlags = 0;
 
     s = &timeOver->s2;
-    s->tiles = OBJ_VRAM0 + 0x29C0;
     s->anim = 1427;
     s->variant = 1;
     s->oamFlags = 0;
@@ -1186,7 +1140,6 @@ void Task_TimeOver_InitSprites()
     s->qAnimDelay = 0;
     s->prevVariant = -1;
     s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->palId = 0;
     s->hitboxes[0].index = -1;
     s->frameFlags = 0;
 
@@ -1229,21 +1182,6 @@ void Task_TimeOver_Update()
     }
 }
 
-void sub_8003BD8(void)
-{
-    GameOver *temp_r2;
-
-    temp_r2 = TASK_DATA(gCurTask);
-    temp_r2->fade.window = 0;
-    temp_r2->fade.flags = 1;
-    temp_r2->fade.brightness = 0;
-    temp_r2->fade.speed = Q(0.5);
-    temp_r2->fade.bldCnt = 0xBF;
-    temp_r2->fade.bldAlpha = 0;
-    ScreenFadeUpdateValues(&temp_r2->fade);
-    gCurTask->main = Task_8003C38;
-}
-
 void Task_8003C38(void)
 {
     Player *p, *partner;
@@ -1260,21 +1198,6 @@ void Task_8003C38(void)
     TaskDestroy(gCurTask);
 }
 
-void sub_8003CA4(void)
-{
-    GameOver *temp_r2;
-
-    temp_r2 = TASK_DATA(gCurTask);
-    temp_r2->fade.window = 0;
-    temp_r2->fade.flags = 1;
-    temp_r2->fade.brightness = 0;
-    temp_r2->fade.speed = Q(0.5);
-    temp_r2->fade.bldCnt = 0xBF;
-    temp_r2->fade.bldAlpha = 0;
-    ScreenFadeUpdateValues(&temp_r2->fade);
-    gCurTask->main = Task_8004058;
-}
-
 void sub_8003D04(u8 zone)
 {
     gStageData.zone = zone;
@@ -1282,8 +1205,6 @@ void sub_8003D04(u8 zone)
     CURRENT_LEVEL = 1;
     sub_8001D58(sub_8003F40, 0x7FFF);
 }
-
-void TaskDestructor_8003D28(Task *t) { }
 
 void sub_8003D2C(void)
 {
@@ -1294,14 +1215,6 @@ void sub_8003D2C(void)
     sub_8004CC8(p->charFlags.partnerIndex);
     DestroyStageEntitiesManager();
     sub_8051140();
-}
-
-void TaskDestructor_8003D68(struct Task *t)
-{
-    GameOver38 *strc = TASK_DATA(t);
-    OverlayMenu_SetPauseMenuActive(FALSE);
-    OverlayMenu_OnPauseConfigExit();
-    VramFree(strc->s.tiles);
 }
 
 void sub_8003D84(void) { }
@@ -1356,35 +1269,7 @@ void sub_8003E28(u16 song)
     }
 }
 
-void sub_8003E44(s16 level)
-{
-    void *vramBase;
-
-    if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-        vramBase = OBJ_VRAM0 + 0x4D80;
-        if (GAME_MODE_IS_MULTI_PLAYER_NO_COOP(CURRENT_GAME_MODE)) {
-            if (CURRENT_GAME_MODE == GAME_MODE_MP_MULTI_PACK) {
-                vramBase = OBJ_VRAM0 + 0x4DA0;
-            }
-        }
-
-        switch (level) {
-            case 13:
-            case 24:
-            case 25:
-            case 43:
-            case 44:
-            case 45:
-            case 49:
-                vramBase += 2 * TILE_SIZE_4BPP;
-                break;
-        }
-    } else {
-        vramBase = OBJ_VRAM0 + 0x2700;
-    }
-    gVramHeapMaxTileSlots = GET_TILE_NUM_FROM_BASE(vramBase, OBJ_VRAM0 + OBJ_VRAM_EXT_SIZE);
-    gVramHeapStartAddr = vramBase;
-}
+void sub_8003E44(s16 level) { }
 
 void sub_8003F40(void)
 {
@@ -1428,59 +1313,10 @@ void ClearCameraStruct(void)
     sub_80026BC();
 }
 
-void Task_60_8003FEC(void)
-{
-    Sprite *s;
-    u16 temp_r0;
-    u16 temp_r0_2;
-    u16 timeTxtX;
-
-    GameOver *gameOver = TASK_DATA(gCurTask);
-
-    if (++gameOver->unk0 >= GAME_OVER_SCREEN_DURATION) {
-        sub_8003CA4();
-        return;
-    }
-    timeTxtX = gameOver->unk0;
-    if (timeTxtX > DISPLAY_CENTER_X) {
-        timeTxtX = DISPLAY_CENTER_X;
-    }
-
-    {
-        s = &gameOver->s;
-        s->x = timeTxtX;
-        UpdateSpriteAnimation(s);
-        DisplaySprite(s);
-        s = &gameOver->s2;
-        s->x = DISPLAY_WIDTH - timeTxtX;
-        UpdateSpriteAnimation(s);
-        DisplaySprite(s);
-    }
-}
-
-void Task_8004058(void)
-{
-    // TODO: Unsure whether this is GameOver or TimeOver struct!
-    GameOver *gameOver = TASK_DATA(gCurTask);
-
-    if (UpdateScreenFade(&gameOver->fade) != SCREEN_FADE_RUNNING) {
-        TasksDestroyAll();
-        PAUSE_BACKGROUNDS_QUEUE();
-        gBgSpritesCount = 0;
-        PAUSE_GRAPHICS_QUEUE();
-
-        sub_8001E84();
-        sub_80260F0();
-        LaunchGameIntro();
-    }
-}
-
 void TaskDestructor_80040BC(Task *t)
 {
     TimeOver *timeOver = TASK_DATA(t);
 
-    VramFree(timeOver->s.tiles);
-    VramFree(timeOver->s2.tiles);
 }
 
 void ClearPlayerDataAndSetSpawnPos(s16 level, s16 pid)

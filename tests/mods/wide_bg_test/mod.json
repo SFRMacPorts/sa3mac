@@ -1,0 +1,8 @@
+{
+  "id": "widebgtest.main",
+  "name": "Wide BG Test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Exercises non-power-of-two 640x300 BG pictures, layer.lua metadata (scale_mode='native', wrap_x=true, wrap_y=false), and sa3.stage.{set,get}_bg_layer_opts.",
+  "api_version": 2
+}

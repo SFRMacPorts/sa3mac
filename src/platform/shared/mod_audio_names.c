@@ -75,7 +75,7 @@ const ModAudioRomName gModAudioRomNames[] = {
     { 75, "mus.drowning", 'm', FALSE }, /* MUS_DROWNING */
     { 76, "mus.minigame", 'm', FALSE }, /* MUS_MINIGAME */
     { 77, "mus.dummy.77", 'm', FALSE }, /* MUS_DUMMY__77 */
-    { 78, "mus.78", 'm', FALSE }, /* MUS_78 */
+    { 78, "mus.credits_epilogue", 'm', FALSE }, /* MUS_78 */
     { 79, "mus.ending_a_copy", 'm', FALSE }, /* MUS_ENDING_A_COPY */
     { 80, "mus.dummy.80", 'm', FALSE }, /* MUS_DUMMY__80 */
     { 81, "mus.emerald_get", 'j', FALSE }, /* MUS_EMERALD_GET */
@@ -102,16 +102,16 @@ const ModAudioRomName gModAudioRomNames[] = {
     { 101, "mus.dummy.101", 'm', FALSE }, /* MUS_DUMMY__101 */
     { 102, "se.ring_old", 's', FALSE }, /* SE_RING_OLD */
     { 103, "se.charselect_slide", 's', FALSE }, /* SE_CHARSELECT_SLIDE */
-    { 104, "se.104", 's', FALSE }, /* SE_104 */
-    { 105, "se.105", 's', FALSE }, /* SE_105 */
+    { 104, "se.menu_cursor", 's', FALSE }, /* SE_104 */
+    { 105, "se.menu_confirm", 's', FALSE }, /* SE_105 */
     { 106, "se.select", 's', FALSE }, /* SE_SELECT */
     { 107, "se.abort", 's', FALSE }, /* SE_ABORT */
     { 108, "se.dpad_select", 's', FALSE }, /* SE_DPAD_SELECT */
     { 109, "se.spin_attack", 's', FALSE }, /* SE_SPIN_ATTACK */
     { 110, "se.spin_release", 's', FALSE }, /* SE_SPIN_RELEASE */
     { 111, "se.ground_slide", 's', FALSE }, /* SE_GROUND_SLIDE */
-    { 112, "se.112", 's', FALSE }, /* SE_112 */
-    { 113, "se.113", 's', FALSE }, /* SE_113 */
+    { 112, "se.air_dash", 's', FALSE }, /* SE_112 */
+    { 113, "se.air_attack", 's', FALSE }, /* SE_113 */
     { 114, "se.grinding", 's', FALSE }, /* SE_GRINDING */
     { 115, "se.stopping", 's', FALSE }, /* SE_STOPPING */
     { 116, "se.jump", 's', FALSE }, /* SE_JUMP */
@@ -124,7 +124,7 @@ const ModAudioRomName gModAudioRomNames[] = {
     { 123, "mus.dummy.123", 'm', FALSE }, /* MUS_DUMMY__123 */
     { 124, "mus.dummy.124", 'm', FALSE }, /* MUS_DUMMY__124 */
     { 125, "se.knuckles.wall_climbing", 's', FALSE }, /* SE_KNUCKLES__WALL_CLIMBING */
-    { 126, "se.126", 's', FALSE }, /* SE_126 */
+    { 126, "se.knuckles.punch", 's', FALSE }, /* SE_126 */
     { 127, "mus.dummy.127", 'm', FALSE }, /* MUS_DUMMY__127 */
     { 128, "se.amy.piko_piko_neutral", 's', FALSE }, /* SE_AMY__PIKO_PIKO_NEUTRAL */
     { 129, "se.amy.piko_piko_neutral_air", 's', FALSE }, /* SE_AMY__PIKO_PIKO_NEUTRAL_AIR */
@@ -137,54 +137,54 @@ const ModAudioRomName gModAudioRomNames[] = {
     { 136, "mus.dummy.136", 'm', FALSE }, /* MUS_DUMMY__136 */
     { 137, "mus.dummy.137", 'm', FALSE }, /* MUS_DUMMY__137 */
     { 138, "se.poof", 's', FALSE }, /* SE_POOF */
-    { 139, "se.139", 's', FALSE }, /* SE_139 */
+    { 139, "se.enemy_destroy", 's', FALSE }, /* SE_139 */
     { 140, "mus.dummy.140", 'm', FALSE }, /* MUS_DUMMY__140 */
     { 141, "mus.dummy.141", 'm', FALSE }, /* MUS_DUMMY__141 */
     { 142, "se.pause", 's', FALSE }, /* SE_PAUSE */
-    { 143, "se.143", 's', FALSE }, /* SE_143 */
+    { 143, "se.boss_2.hit", 's', FALSE }, /* SE_143 */
     { 144, "se.capsule_destroy", 's', FALSE }, /* SE_CAPSULE_DESTROY */
     { 145, "mus.dummy.145", 'm', FALSE }, /* MUS_DUMMY__145 */
     { 146, "mus.dummy.146", 'm', FALSE }, /* MUS_DUMMY__146 */
     { 147, "mus.dummy.147", 'm', FALSE }, /* MUS_DUMMY__147 */
     { 148, "se.spring", 's', FALSE }, /* SE_SPRING */
-    { 149, "se.149", 's', FALSE }, /* SE_149 */
+    { 149, "se.water_splash", 's', FALSE }, /* SE_149 */
     { 150, "se.itembox", 's', FALSE }, /* SE_ITEMBOX */
     { 151, "se.shield_activate", 's', FALSE }, /* SE_SHIELD_ACTIVATE */
     { 152, "se.checkpoint", 's', FALSE }, /* SE_CHECKPOINT */
     { 153, "mus.dummy.153", 'm', FALSE }, /* MUS_DUMMY__153 */
     { 154, "se.spikes", 's', FALSE }, /* SE_SPIKES */
     { 155, "se.speed_booster", 's', FALSE }, /* SE_SPEED_BOOSTER */
-    { 156, "se.156", 's', FALSE }, /* SE_156 */
-    { 157, "se.157", 's', FALSE }, /* SE_157 */
-    { 158, "se.158", 's', FALSE }, /* SE_158 */
+    { 156, "se.air_bubble", 's', FALSE }, /* SE_156 */
+    { 157, "se.drown", 's', FALSE }, /* SE_157 */
+    { 158, "se.water_enter", 's', FALSE }, /* SE_158 */
     { 169, "se.bouncy_bar", 's', FALSE }, /* SE_BOUNCY_BAR */
     { 170, "se.trampoline", 's', FALSE }, /* SE_TRAMPOLINE */
-    { 220, "se.220", 's', FALSE }, /* SE_220 */
+    { 220, "se.boost_ready", 's', FALSE }, /* SE_220 */
     { 221, "se.char_boost", 's', FALSE }, /* SE_CHAR_BOOST */
-    { 222, "se.222", 's', FALSE }, /* SE_222 */
-    { 223, "se.223", 's', FALSE }, /* SE_223 */
-    { 224, "se.224", 's', FALSE }, /* SE_224 */
+    { 222, "se.boost_wind", 's', FALSE }, /* SE_222 */
+    { 223, "se.bound_bounce", 's', FALSE }, /* SE_223 */
+    { 224, "se.rail_spark", 's', FALSE }, /* SE_224 */
     { 225, "mus.dummy.225", 'm', FALSE }, /* MUS_DUMMY__225 */
-    { 226, "se.226", 's', FALSE }, /* SE_226 */
+    { 226, "se.knuckles.drill_claw", 's', FALSE }, /* SE_226 */
     { 227, "se.cream.flying", 's', FALSE }, /* SE_CREAM__FLYING */
     { 228, "mus.dummy.228", 'm', FALSE }, /* MUS_DUMMY__228 */
     { 229, "mus.dummy.229", 'm', FALSE }, /* MUS_DUMMY__229 */
     { 230, "se.air_trick_sa2", 's', FALSE }, /* SE_AIR_TRICK_SA2 */
-    { 231, "se.231", 's', FALSE }, /* SE_231 */
+    { 231, "se.gemerl.dash", 's', FALSE }, /* SE_231 */
     { 232, "mus.dummy.232", 'm', FALSE }, /* MUS_DUMMY__232 */
     { 233, "mus.dummy.233", 'm', FALSE }, /* MUS_DUMMY__233 */
     { 234, "mus.dummy.234", 'm', FALSE }, /* MUS_DUMMY__234 */
-    { 235, "se.235", 's', FALSE }, /* SE_235 */
+    { 235, "se.boss_explosion", 's', FALSE }, /* SE_235 */
     { 236, "mus.dummy.236", 'm', FALSE }, /* MUS_DUMMY__236 */
-    { 237, "se.237", 's', FALSE }, /* SE_237 */
+    { 237, "se.boss_alarm", 's', FALSE }, /* SE_237 */
     { 276, "se.launch_pad", 's', FALSE }, /* SE_LAUNCH_PAD */
     { 277, "se.dash_ring", 's', FALSE }, /* SE_DASH_RING */
     { 278, "mus.dummy.278", 'm', FALSE }, /* MUS_DUMMY__278 */
     { 279, "mus.dummy.279", 'm', FALSE }, /* MUS_DUMMY__279 */
     { 280, "se.rotating_handle", 's', FALSE }, /* SE_ROTATING_HANDLE */
-    { 281, "se.281", 's', FALSE }, /* SE_281 */
-    { 282, "se.282", 's', FALSE }, /* SE_282 */
-    { 290, "se.290", 's', FALSE }, /* SE_290 */
+    { 281, "se.water_run", 's', FALSE }, /* SE_281 */
+    { 282, "se.ice_slide", 's', FALSE }, /* SE_282 */
+    { 290, "se.pole_spin", 's', FALSE }, /* SE_290 */
     { 500, "voice.announcer.sonic_advance_3", 'v', FALSE }, /* VOICE__ANNOUNCER__SONIC_ADVANCE_3 */
     { 501, "voice.announcer.sonic_low", 'v', FALSE }, /* VOICE__ANNOUNCER__SONIC_LOW */
     { 502, "voice.announcer.sonic_high", 'v', FALSE }, /* VOICE__ANNOUNCER__SONIC_HIGH */
@@ -200,7 +200,7 @@ const ModAudioRomName gModAudioRomNames[] = {
     { 512, "voice.announcer.congratulations", 'v', FALSE }, /* VOICE__ANNOUNCER__CONGRATULATIONS */
     { 513, "se.pickup_omochao_1", 's', FALSE }, /* SE_PICKUP_OMOCHAO_1 */
     { 514, "se.pickup_omochao_2", 's', FALSE }, /* SE_PICKUP_OMOCHAO_2 */
-    { 515, "se.515", 's', FALSE }, /* SE_515 */
+    { 515, "se.omochao_put_down", 's', FALSE }, /* SE_515 */
     { 516, "voice.chao.collected", 'v', FALSE }, /* VOICE__CHAO__COLLECTED */
     { 517, "se.special_key", 's', FALSE }, /* SE_SPECIAL_KEY */
     { 518, "se.special_spring", 's', FALSE }, /* SE_SPECIAL_SPRING */
@@ -211,61 +211,61 @@ const ModAudioRomName gModAudioRomNames[] = {
     { 523, "se.bonus_capsule_switch", 's', FALSE }, /* SE_BONUS_CAPSULE_SWITCH */
     { 524, "se.bonus_defeated_enemy", 's', FALSE }, /* SE_BONUS_DEFEATED_ENEMY */
     { 525, "se.bonus_1up_counter", 's', FALSE }, /* SE_BONUS_1UP_COUNTER */
-    { 526, "se.526", 's', FALSE }, /* SE_526 */
-    { 527, "se.527", 's', FALSE }, /* SE_527 */
+    { 526, "se.special_stage.ring", 's', FALSE }, /* SE_526 */
+    { 527, "se.special_stage.boost", 's', FALSE }, /* SE_527 */
     { 528, "se.cream.cheese_attack", 's', FALSE }, /* SE_CREAM__CHEESE_ATTACK */
-    { 529, "se.529", 's', FALSE }, /* SE_529 */
-    { 530, "se.530", 's', FALSE }, /* SE_530 */
-    { 531, "se.531", 's', FALSE }, /* SE_531 */
-    { 532, "se.532", 's', FALSE }, /* SE_532 */
-    { 533, "se.533", 's', FALSE }, /* SE_533 */
-    { 534, "se.534", 's', FALSE }, /* SE_534 */
-    { 535, "se.535", 's', FALSE }, /* SE_535 */
-    { 536, "se.536", 's', FALSE }, /* SE_536 */
-    { 537, "se.537", 's', FALSE }, /* SE_537 */
-    { 538, "se.538", 's', FALSE }, /* SE_538 */
+    { 529, "se.amy.spindash", 's', FALSE }, /* SE_529 */
+    { 530, "se.amy.leap", 's', FALSE }, /* SE_530 */
+    { 531, "se.sonic.skid_strong", 's', FALSE }, /* SE_531 */
+    { 532, "se.tails.tail_spin", 's', FALSE }, /* SE_532 */
+    { 533, "se.knuckles.uppercut", 's', FALSE }, /* SE_533 */
+    { 534, "se.amy.hammer_big", 's', FALSE }, /* SE_534 */
+    { 535, "se.tag_action_throw", 's', FALSE }, /* SE_535 */
+    { 536, "se.tag_action_catch", 's', FALSE }, /* SE_536 */
+    { 537, "se.gemerl.charge", 's', FALSE }, /* SE_537 */
+    { 538, "se.swim", 's', FALSE }, /* SE_538 */
     { 539, "se.tails.swim", 's', FALSE }, /* SE_TAILS__SWIM */
     { 539, "se.tag_action_charged", 's', TRUE }, /* SE_TAG_ACTION_CHARGED */
     { 540, "se.tag_action_charging", 's', FALSE }, /* SE_TAG_ACTION_CHARGING */
-    { 541, "se.541", 's', FALSE }, /* SE_541 */
-    { 542, "se.542", 's', FALSE }, /* SE_542 */
-    { 543, "se.543", 's', FALSE }, /* SE_543 */
-    { 544, "se.544", 's', FALSE }, /* SE_544 */
-    { 545, "se.545", 's', FALSE }, /* SE_545 */
-    { 546, "se.546", 's', FALSE }, /* SE_546 */
-    { 547, "se.547", 's', FALSE }, /* SE_547 */
-    { 548, "se.548", 's', FALSE }, /* SE_548 */
-    { 549, "se.549", 's', FALSE }, /* SE_549 */
-    { 550, "se.550", 's', FALSE }, /* SE_550 */
-    { 551, "se.551", 's', FALSE }, /* SE_551 */
-    { 552, "se.552", 's', FALSE }, /* SE_552 */
-    { 553, "se.553", 's', FALSE }, /* SE_553 */
-    { 554, "se.554", 's', FALSE }, /* SE_554 */
-    { 555, "se.555", 's', FALSE }, /* SE_555 */
-    { 556, "se.556", 's', FALSE }, /* SE_556 */
-    { 557, "se.557", 's', FALSE }, /* SE_557 */
-    { 558, "se.558", 's', FALSE }, /* SE_558 */
-    { 559, "se.559", 's', FALSE }, /* SE_559 */
-    { 560, "se.560", 's', FALSE }, /* SE_560 */
-    { 561, "se.561", 's', FALSE }, /* SE_561 */
-    { 562, "se.562", 's', FALSE }, /* SE_562 */
-    { 563, "se.563", 's', FALSE }, /* SE_563 */
-    { 564, "se.564", 's', FALSE }, /* SE_564 */
-    { 565, "se.565", 's', FALSE }, /* SE_565 */
-    { 566, "se.566", 's', FALSE }, /* SE_566 */
-    { 567, "se.567", 's', FALSE }, /* SE_567 */
-    { 568, "se.568", 's', FALSE }, /* SE_568 */
-    { 569, "se.569", 's', FALSE }, /* SE_569 */
-    { 570, "se.570", 's', FALSE }, /* SE_570 */
-    { 571, "se.571", 's', FALSE }, /* SE_571 */
-    { 572, "se.572", 's', FALSE }, /* SE_572 */
-    { 573, "se.573", 's', FALSE }, /* SE_573 */
-    { 574, "se.574", 's', FALSE }, /* SE_574 */
-    { 575, "se.extra_boss_578", 's', FALSE }, /* SE_EXTRA_BOSS_578 */
-    { 576, "se.576", 's', FALSE }, /* SE_576 */
-    { 577, "se.577", 's', FALSE }, /* SE_577 */
-    { 578, "se.578", 's', FALSE }, /* SE_578 */
-    { 579, "se.579", 's', FALSE }, /* SE_579 */
+    { 541, "se.tag_action_launch", 's', FALSE }, /* SE_541 */
+    { 542, "se.tag_action_spin", 's', FALSE }, /* SE_542 */
+    { 543, "se.super_dash", 's', FALSE }, /* SE_543 */
+    { 544, "se.boss_warning", 's', FALSE }, /* SE_544 */
+    { 545, "se.boss_hit", 's', FALSE }, /* SE_545 */
+    { 546, "se.gemerl.laser", 's', FALSE }, /* SE_546 */
+    { 547, "se.gemerl.warp", 's', FALSE }, /* SE_547 */
+    { 548, "se.gemerl.attack", 's', FALSE }, /* SE_548 */
+    { 549, "se.boss_1.hammer", 's', FALSE }, /* SE_549 */
+    { 550, "se.boss_2.attack", 's', FALSE }, /* SE_550 */
+    { 551, "se.boss_3.laser", 's', FALSE }, /* SE_551 */
+    { 552, "se.boss_3.charge", 's', FALSE }, /* SE_552 */
+    { 553, "se.boss_4.move", 's', FALSE }, /* SE_553 */
+    { 554, "se.boss_4.attack_1", 's', FALSE }, /* SE_554 */
+    { 555, "se.boss_4.attack_2", 's', FALSE }, /* SE_555 */
+    { 556, "se.boss_4.slam", 's', FALSE }, /* SE_556 */
+    { 557, "se.boss_4.laser", 's', FALSE }, /* SE_557 */
+    { 558, "se.boss_4.push", 's', FALSE }, /* SE_558 */
+    { 559, "se.boss_5.cannon", 's', FALSE }, /* SE_559 */
+    { 560, "se.boss_5.ice", 's', FALSE }, /* SE_560 */
+    { 561, "se.boss_6.beam", 's', FALSE }, /* SE_561 */
+    { 562, "se.boss_6.shock", 's', FALSE }, /* SE_562 */
+    { 563, "se.boss_6.missile", 's', FALSE }, /* SE_563 */
+    { 564, "se.boss_7.claw", 's', FALSE }, /* SE_564 */
+    { 565, "se.boss_7.fire", 's', FALSE }, /* SE_565 */
+    { 566, "se.boss_7.slam", 's', FALSE }, /* SE_566 */
+    { 567, "se.final_boss.attack_1", 's', FALSE }, /* SE_567 */
+    { 568, "se.final_boss.attack_2", 's', FALSE }, /* SE_568 */
+    { 569, "se.final_boss.beam", 's', FALSE }, /* SE_569 */
+    { 570, "se.final_boss.charge", 's', FALSE }, /* SE_570 */
+    { 571, "se.final_boss.shockwave", 's', FALSE }, /* SE_571 */
+    { 572, "se.final_boss.shield", 's', FALSE }, /* SE_572 */
+    { 573, "se.final_boss.phase", 's', FALSE }, /* SE_573 */
+    { 574, "se.extra_boss.attack_1", 's', FALSE }, /* SE_574 */
+    { 575, "se.extra_boss.charge", 's', FALSE }, /* SE_EXTRA_BOSS_578 */
+    { 576, "se.extra_boss.laser", 's', FALSE }, /* SE_576 */
+    { 577, "se.extra_boss.missile", 's', FALSE }, /* SE_577 */
+    { 578, "se.super_attack", 's', FALSE }, /* SE_578 */
+    { 579, "se.extra_boss.shield", 's', FALSE }, /* SE_579 */
     { 580, "se.extra_boss_open", 's', FALSE }, /* SE_EXTRA_BOSS_OPEN */
     { 581, "se.credits_photo_snap", 's', FALSE }, /* SE_CREDITS_PHOTO_SNAP */
     { 582, "se.boulder", 's', FALSE }, /* SE_BOULDER */
@@ -273,14 +273,14 @@ const ModAudioRomName gModAudioRomNames[] = {
     { 584, "se.button_hit", 's', FALSE }, /* SE_BUTTON_HIT */
     { 585, "se.button_timer", 's', FALSE }, /* SE_BUTTON_TIMER */
     { 586, "se.ice_spike", 's', FALSE }, /* SE_ICE_SPIKE */
-    { 587, "se.587", 's', FALSE }, /* SE_587 */
-    { 588, "se.588", 's', FALSE }, /* SE_588 */
+    { 587, "se.breakable_wall", 's', FALSE }, /* SE_587 */
+    { 588, "se.crumble", 's', FALSE }, /* SE_588 */
     { 589, "se.smash_rock", 's', FALSE }, /* SE_SMASH_ROCK */
     { 590, "se.accordion_spring", 's', FALSE }, /* SE_ACCORDION_SPRING */
-    { 591, "se.591", 's', FALSE }, /* SE_591 */
+    { 591, "se.balloon_pop", 's', FALSE }, /* SE_591 */
     { 592, "se.waggle_coil", 's', FALSE }, /* SE_WAGGLE_COIL */
     { 593, "se.suction", 's', FALSE }, /* SE_SUCTION */
-    { 594, "se.594", 's', FALSE }, /* SE_594 */
+    { 594, "se.suction_release", 's', FALSE }, /* SE_594 */
     { 595, "se.propeller_button", 's', FALSE }, /* SE_PROPELLER_BUTTON */
     { 596, "se.death_crusher", 's', FALSE }, /* SE_DEATH_CRUSHER */
     { 597, "se.water_cannon", 's', FALSE }, /* SE_WATER_CANNON */
@@ -288,16 +288,17 @@ const ModAudioRomName gModAudioRomNames[] = {
     { 599, "se.panda_cart", 's', FALSE }, /* SE_PANDA_CART */
     { 600, "se.minecart_destroyed", 's', FALSE }, /* SE_MINECART_DESTROYED */
     { 601, "se.spring_in_a_box", 's', FALSE }, /* SE_SPRING_IN_A_BOX */
-    { 602, "se.602", 's', FALSE }, /* SE_602 */
+    { 602, "se.toy_spring", 's', FALSE }, /* SE_602 */
     { 603, "se.pendulum_hit", 's', FALSE }, /* SE_PENDULUM_HIT */
-    { 604, "se.604", 's', FALSE }, /* SE_604 */
+    { 604, "se.pendulum_swing", 's', FALSE }, /* SE_604 */
     { 605, "se.windup_block_push", 's', FALSE }, /* SE_WINDUP_BLOCK_PUSH */
     { 606, "se.minecart_roll", 's', FALSE }, /* SE_MINECART_ROLL */
-    { 607, "se.607", 's', FALSE }, /* SE_607 */
-    { 608, "se.608", 's', FALSE }, /* SE_608 */
+    { 607, "se.gravity_flip", 's', FALSE }, /* SE_607 */
+    { 608, "se.rail_switch", 's', FALSE }, /* SE_608 */
     { 609, "se.gondola", 's', FALSE }, /* SE_GONDOLA */
-    { 610, "se.610", 's', FALSE }, /* SE_610 */
+    { 610, "se.launcher_fire", 's', FALSE }, /* SE_610 */
     { 611, "se.ufo_platform", 's', FALSE }, /* SE_UFO_PLATFORM */
+    { 612, "unnamed.cue_612", 's', FALSE }, /* SONG_612 */
     { 613, "voice.sonic.okay", 'v', FALSE }, /* VOICE__SONIC__OKAY */
     { 614, "voice.sonic.yeah", 'v', FALSE }, /* VOICE__SONIC__YEAH */
     { 615, "voice.sonic.whoa", 'v', FALSE }, /* VOICE__SONIC__WHOA */
@@ -325,14 +326,14 @@ const ModAudioRomName gModAudioRomNames[] = {
     { 637, "voice.eggman.you_little", 'v', FALSE }, /* VOICE__EGGMAN__YOU_LITTLE */
     { 638, "voice.eggman.youre_going_to_pay_for_this", 'v', FALSE }, /* VOICE__EGGMAN__YOURE_GOING_TO_PAY_FOR_THIS */
     { 665, "se.rocket_exploding", 's', FALSE }, /* SE_ROCKET_EXPLODING */
-    { 666, "se.666", 's', FALSE }, /* SE_666 */
-    { 667, "se.667", 's', FALSE }, /* SE_667 */
-    { 668, "se.668", 's', FALSE }, /* SE_668 */
+    { 666, "se.cutscene_flash", 's', FALSE }, /* SE_666 */
+    { 667, "se.cutscene_rumble", 's', FALSE }, /* SE_667 */
+    { 668, "se.cutscene_warp", 's', FALSE }, /* SE_668 */
     { 669, "se.photo_camera", 's', FALSE }, /* SE_PHOTO_CAMERA */
-    { 670, "se.670", 's', FALSE }, /* SE_670 */
-    { 671, "se.671", 's', FALSE }, /* SE_671 */
-    { 672, "se.672", 's', FALSE }, /* SE_672 */
-    { 673, "se.673", 's', FALSE }, /* SE_673 */
+    { 670, "se.cutscene_sparkle", 's', FALSE }, /* SE_670 */
+    { 671, "se.cutscene_whoosh", 's', FALSE }, /* SE_671 */
+    { 672, "se.chao_happy", 's', FALSE }, /* SE_672 */
+    { 673, "se.cutscene_chime", 's', FALSE }, /* SE_673 */
     { 801, "mus.vs_bgm_6", 'm', FALSE }, /* MUS_VS_BGM_6 */
     { 802, "mus.vs_bgm_7", 'm', FALSE }, /* MUS_VS_BGM_7 */
     { 803, "mus.vs_bgm_9", 'm', FALSE }, /* MUS_VS_BGM_9 */
@@ -343,9 +344,9 @@ const ModAudioRomName gModAudioRomNames[] = {
     { 808, "mus.dummy.808", 'm', FALSE }, /* MUS_DUMMY__808 */
     { 809, "mus.dummy.809", 'm', FALSE }, /* MUS_DUMMY__809 */
     { 810, "se.vs.select", 's', FALSE }, /* SE_VS__SELECT */
-    { 811, "se.vs.811", 's', FALSE }, /* SE_VS__811 */
-    { 812, "se.vs.812", 's', FALSE }, /* SE_VS__812 */
-    { 813, "se.vs.813", 's', FALSE }, /* SE_VS__813 */
+    { 811, "se.vs.abort", 's', FALSE }, /* SE_VS__811 */
+    { 812, "se.vs.cursor", 's', FALSE }, /* SE_VS__812 */
+    { 813, "se.vs.spin", 's', FALSE }, /* SE_VS__813 */
     { 814, "se.vs.jump", 's', FALSE }, /* SE_VS__JUMP */
     { 815, "mus.dummy.815", 'm', FALSE }, /* MUS_DUMMY__815 */
     { 816, "mus.dummy.816", 'm', FALSE }, /* MUS_DUMMY__816 */
@@ -355,7 +356,7 @@ const ModAudioRomName gModAudioRomNames[] = {
     { 820, "se.vs.spring", 's', FALSE }, /* SE_VS__SPRING */
     { 821, "se.vs.spike", 's', FALSE }, /* SE_VS__SPIKE */
     { 822, "se.vs.ding_dong", 's', FALSE }, /* SE_VS__DING_DONG */
-    { 823, "se.vs.823", 's', FALSE }, /* SE_VS__823 */
+    { 823, "se.vs.goal", 's', FALSE }, /* SE_VS__823 */
     { 824, "mus.dummy.824", 'm', FALSE }, /* MUS_DUMMY__824 */
     { 825, "mus.dummy.825", 'm', FALSE }, /* MUS_DUMMY__825 */
     { 826, "se.vs.grinding", 's', FALSE }, /* SE_VS__GRINDING */

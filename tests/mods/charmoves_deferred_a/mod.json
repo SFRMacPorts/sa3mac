@@ -1,0 +1,7 @@
+{
+  "id": "charmoves.deferred_a",
+  "name": "CHARMOVES Deferred A",
+  "version": "1.0.0",
+  "api_version": 2,
+  "description": "Step 3C4 CHARMOVES case (g): character binding a move added by a later mod."
+}

@@ -1,0 +1,8 @@
+{
+  "id": "i18n_test",
+  "name": "Multi-language & Custom Language Fixture",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "End-to-end test fixture for custom languages (sa3.languages), synced sa3.strings fallback, localized characters and team_info, select_name_tag_by_lang, sa3.save.language_id, and sa3.mods.get(\"i18n_test\").hash.",
+  "api_version": 2
+}

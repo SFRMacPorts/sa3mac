@@ -1,0 +1,8 @@
+{
+  "id": "hardening.determinism",
+  "name": "Phase 7 Determinism & Content Hash Test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Phase 7 hardening fixture: verifies deterministic sa3.rng sequences, simulation hook determinism, audio-scope simulation guard, and deterministic mod hash.",
+  "api_version": 2
+}

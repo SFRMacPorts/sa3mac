@@ -5,7 +5,10 @@
 #include "core.h"
 #include "game/shared/stage/player.h"
 #include "game/sa3/stage/stage.h"
+#include "platform/shared/grow_list.h"
+#include "platform/shared/mod_characters.h"
 #include "platform/shared/mod_events.h"
+#include "platform/shared/mod_hash.h"
 #include "platform/shared/mod_player_states.h"
 #include "platform/shared/mod_lua_api_ext.h"
 #include "platform/shared/mod_loader.h"
@@ -58,7 +61,18 @@ static s16 FireCountEvent(const char *event, s16 count, int extra)
     return (s16)result;
 }
 
-s16 ModEvent_RingGain(s16 count) { return FireCountEvent("ring_gain", count, (int)gStageData.rings); }
+s16 ModEvent_RingGain(s16 count)
+{
+    s16 result = FireCountEvent("ring_gain", count, (int)gStageData.rings);
+    if (result > 0) {
+        int total = (int)gStageData.rings + (int)result;
+        ModChar_OnRingGain(&gPlayers[PLAYER_1], (int)result, total);
+        if (gPlayers[PLAYER_2].callback != NULL) {
+            ModChar_OnRingGain(&gPlayers[PLAYER_2], (int)result, total);
+        }
+    }
+    return result;
+}
 
 s16 ModEvent_LifeGain(s16 count) { return FireCountEvent("life_gain", count, (int)gStageData.lives); }
 
@@ -66,6 +80,9 @@ void ModEvent_RingLoss(struct Player *p, int count)
 {
     if (ModLua_HasHooks("ring_loss")) {
         ModLua_Fire("ring_loss", "Pi", p, count);
+    }
+    if (p != NULL) {
+        ModChar_OnRingLoss(p, count);
     }
 }
 
@@ -92,9 +109,27 @@ static bool32 FireCancelablePlayer(const char *event, struct Player *p, int extr
     return TRUE;
 }
 
-bool32 ModEvent_PlayerHurt(struct Player *p) { return FireCancelablePlayer("player_hurt", p, 0, FALSE); }
+bool32 ModEvent_PlayerHurt(struct Player *p)
+{
+    if (!FireCancelablePlayer("player_hurt", p, 0, FALSE)) {
+        return FALSE;
+    }
+    if (p != NULL) {
+        ModChar_OnHurt(p);
+    }
+    return TRUE;
+}
 
-bool32 ModEvent_PlayerDeath(struct Player *p) { return FireCancelablePlayer("player_death", p, 0, FALSE); }
+bool32 ModEvent_PlayerDeath(struct Player *p)
+{
+    if (!FireCancelablePlayer("player_death", p, 0, FALSE)) {
+        return FALSE;
+    }
+    if (p != NULL) {
+        ModChar_OnDeath(p);
+    }
+    return TRUE;
+}
 
 bool32 ModEvent_ItemBox(struct Player *p, int item) { return FireCancelablePlayer("item_box", p, item, TRUE); }
 
@@ -128,8 +163,15 @@ void ModEvent_Pause(bool32 paused)
 
 void ModEvent_StageClear(void)
 {
+    int level = (int)gStageData.currentLevel;
+    int timer = (int)gStageData.levelTimer;
+    int rings = (int)gStageData.rings;
     if (ModLua_HasHooks("stage_clear")) {
-        ModLua_Fire("stage_clear", "iii", (int)gStageData.currentLevel, (int)gStageData.levelTimer, (int)gStageData.rings);
+        ModLua_Fire("stage_clear", "iii", level, timer, rings);
+    }
+    ModChar_OnStageClear(&gPlayers[PLAYER_1], level, timer, rings);
+    if (gPlayers[PLAYER_2].callback != NULL) {
+        ModChar_OnStageClear(&gPlayers[PLAYER_2], level, timer, rings);
     }
 }
 
@@ -217,10 +259,11 @@ void ModEvent_StageExit(void)
 
 /* ============================== Timers and tasks ============================== */
 
-#define MAX_TIMERS 256
+/* Timers and tasks change during play (LIMITS_PLAN.md Kind C): the list grows with what scripts
+ * start, up to 65,535 waiting at once. The id a script gets is a handle (index plus check number):
+ * once the timer has fired or been cancelled its id is refused, even when its slot is reused. */
 
 typedef struct {
-    int id; /* 0 = free */
     int mod;
     int ref; /* registry ref: the function, or the coroutine thread */
     u32 due; /* sTick value at which it runs next */
@@ -228,32 +271,44 @@ typedef struct {
     bool8 isTask; /* a coroutine started with sa3.spawn */
 } Timer;
 
-static Timer sTimers[MAX_TIMERS];
-static int sNextTimerId = 1;
+static GrowList sTimers; /* Timer, by handle */
+static bool8 sTimersReady;
 static u32 sTick = 0;
 
-static Timer *AllocTimer(lua_State *L)
+static void TimersInit(void)
 {
-    for (int i = 0; i < MAX_TIMERS; i++) {
-        if (sTimers[i].id == 0) {
-            memset(&sTimers[i], 0, sizeof(sTimers[i]));
-            sTimers[i].id = sNextTimerId++;
-            if (sNextTimerId <= 0) {
-                sNextTimerId = 1;
-            }
-            sTimers[i].mod = ModLua_CurrentMod();
-            return &sTimers[i];
-        }
+    if (!sTimersReady) {
+        GrowList_Init(&sTimers, sizeof(Timer), GROW_LIST_CEILING, "timers and tasks waiting");
+        sTimersReady = TRUE;
     }
-    luaL_error(L, "too many timers and tasks (limit %d)", MAX_TIMERS);
-    return NULL;
 }
 
-static void FreeTimer(lua_State *L, Timer *t)
+/* A new timer of the current mod; raises a Lua error past the ceiling. Items move when the list
+ * grows: keep the handle, not the pointer, across anything that runs Lua. */
+static GrowHandle AllocTimer(lua_State *L, const char *what)
 {
-    if (t->id != 0) {
+    char err[200];
+    void *item = NULL;
+    TimersInit();
+    GrowHandle h = GrowList_AddHandle(&sTimers, &item, err, sizeof(err));
+    if (h == GROW_HANDLE_NONE || item == NULL) {
+        luaL_error(L, "%s: %s", what, err);
+        return GROW_HANDLE_NONE;
+    }
+    memset(item, 0, sizeof(Timer));
+    ((Timer *)item)->mod = ModLua_CurrentMod();
+    ((Timer *)item)->ref = LUA_NOREF;
+    return h;
+}
+
+static Timer *TimerOf(GrowHandle h) { return sTimersReady ? (Timer *)GrowList_FromHandle(&sTimers, h) : NULL; }
+
+static void FreeTimer(lua_State *L, GrowHandle h)
+{
+    Timer *t = TimerOf(h);
+    if (t != NULL) {
         luaL_unref(L, LUA_REGISTRYINDEX, t->ref);
-        t->id = 0;
+        GrowList_ReleaseHandle(&sTimers, h);
     }
 }
 
@@ -266,18 +321,21 @@ static int CheckFrames(lua_State *L, int idx)
 
 static int AddTimer(lua_State *L, bool32 repeat)
 {
-    ModLua_DenyInAudioScope(L, repeat ? "sa3.every" : "sa3.after");
+    const char *what = repeat ? "sa3.every" : "sa3.after";
+    ModLua_DenyInAudioScope(L, what);
     int frames = CheckFrames(L, 1);
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (ModLua_CurrentMod() < 0) {
         return luaL_error(L, "timers can only be created by a mod");
     }
-    Timer *t = AllocTimer(L);
+    GrowHandle h = AllocTimer(L, what);
     lua_pushvalue(L, 2);
-    t->ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    Timer *t = TimerOf(h);
+    t->ref = ref;
     t->due = sTick + (u32)frames;
     t->interval = repeat ? (u32)frames : 0;
-    lua_pushinteger(L, t->id);
+    lua_pushinteger(L, (lua_Integer)h);
     return 1;
 }
 
@@ -289,26 +347,31 @@ static int Sa3_Cancel(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.cancel");
     lua_Integer id = luaL_checkinteger(L, 1);
-    for (int i = 0; i < MAX_TIMERS; i++) {
-        /* a mod can only cancel what it created */
-        if (sTimers[i].id == id && id != 0 && sTimers[i].mod == ModLua_CurrentMod()) {
-            FreeTimer(L, &sTimers[i]);
-            lua_pushboolean(L, 1);
-            return 1;
-        }
+    Timer *t = (id > 0 && id <= (lua_Integer)0xFFFFFFFFu) ? TimerOf((GrowHandle)id) : NULL;
+    /* a mod can only cancel what it created; a fired or cancelled timer's id is refused */
+    if (t != NULL && t->mod == ModLua_CurrentMod()) {
+        FreeTimer(L, (GrowHandle)id);
+        lua_pushboolean(L, 1);
+        return 1;
     }
     lua_pushboolean(L, 0);
     return 1;
 }
 
-/* Runs a task until it yields or ends. Returns FALSE when the task is over. */
-static bool32 ResumeTask(lua_State *L, Timer *t, int nargs)
+/* Runs a task until it yields or ends. Returns FALSE when the task is over (or was cancelled while
+ * it ran). */
+static bool32 ResumeTask(lua_State *L, GrowHandle h, int nargs)
 {
+    Timer *t = TimerOf(h);
+    if (t == NULL) {
+        return FALSE;
+    }
+    int mod = t->mod;
     lua_rawgeti(L, LUA_REGISTRYINDEX, t->ref);
     lua_State *co = lua_tothread(L, -1);
     lua_pop(L, 1);
     int nres = 0;
-    int status = ModLua_Resume(t->mod, co, nargs, &nres, "task");
+    int status = ModLua_Resume(mod, co, nargs, &nres, "task");
     if (status != LUA_YIELD) {
         return FALSE;
     }
@@ -317,6 +380,10 @@ static bool32 ResumeTask(lua_State *L, Timer *t, int nargs)
     lua_pop(co, nres);
     if (frames < 1) {
         frames = 1;
+    }
+    t = TimerOf(h); /* the task may have started timers (the list moved) or cancelled itself */
+    if (t == NULL) {
+        return FALSE;
     }
     t->due = sTick + (u32)frames;
     return TRUE;
@@ -330,20 +397,21 @@ static int Sa3_Spawn(lua_State *L)
         return luaL_error(L, "tasks can only be started by a mod");
     }
     int nargs = lua_gettop(L) - 1;
-    Timer *t = AllocTimer(L);
+    GrowHandle h = AllocTimer(L, "sa3.spawn");
     lua_State *co = lua_newthread(L);
-    t->ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    Timer *t = TimerOf(h);
+    t->ref = ref;
     t->isTask = TRUE;
-    int id = t->id;
     lua_pushvalue(L, 1);
     for (int i = 0; i < nargs; i++) {
         lua_pushvalue(L, 2 + i);
     }
     lua_xmove(L, co, nargs + 1);
-    if (!ResumeTask(L, t, nargs)) {
-        FreeTimer(L, t);
+    if (!ResumeTask(L, h, nargs)) {
+        FreeTimer(L, h);
     }
-    lua_pushinteger(L, id);
+    lua_pushinteger(L, (lua_Integer)h);
     return 1;
 }
 
@@ -362,28 +430,35 @@ void ModEvents_Tick(void)
     lua_State *L = ModLua_State();
     ModLua_EndFrameStats();
     sTick++;
-    if (L == NULL) {
+    if (L == NULL || !sTimersReady) {
         return;
     }
-    for (int i = 0; i < MAX_TIMERS; i++) {
-        Timer *t = &sTimers[i];
-        if (t->id == 0 || (s32)(sTick - t->due) < 0) {
+    /* timers started while these run are not due before the next frame (frames >= 1) */
+    u32 n = sTimers.count;
+    for (u32 i = 0; i < n; i++) {
+        if (!GrowList_IsLive(&sTimers, i)) {
             continue;
         }
-        int id = t->id;
+        GrowHandle h = GrowList_HandleOf(&sTimers, i);
+        Timer *t = TimerOf(h);
+        if (t == NULL || (s32)(sTick - t->due) < 0) {
+            continue;
+        }
         if (t->isTask) {
-            if (!ResumeTask(L, t, 0) && t->id == id) {
-                FreeTimer(L, t);
+            if (!ResumeTask(L, h, 0)) {
+                FreeTimer(L, h); /* nothing when it cancelled itself */
             }
             continue;
         }
+        int mod = t->mod;
         lua_rawgeti(L, LUA_REGISTRYINDEX, t->ref);
-        bool32 ok = ModLua_PCall(t->mod, 0, 0, "timer");
-        if (t->id != id) {
-            continue; /* cancelled itself */
+        bool32 ok = ModLua_PCall(mod, 0, 0, "timer");
+        t = TimerOf(h); /* found again: the call may have moved the list or cancelled this timer */
+        if (t == NULL) {
+            continue;
         }
         if (!ok || t->interval == 0) {
-            FreeTimer(L, t); /* a failing repeating timer is stopped, like a failing hook */
+            FreeTimer(L, h); /* a failing repeating timer is stopped, like a failing hook */
         } else {
             t->due = sTick + t->interval;
         }
@@ -392,14 +467,33 @@ void ModEvents_Tick(void)
 
 /* ============================== Mod-to-mod ============================== */
 
-static int sExportRefs[MOD_LUA_MAX_MODS];
+/* What each mod exported, by Lua mod index (0 = nothing); never longer than the list of Lua mods. */
+static GrowList sExportRefs; /* int */
+static bool8 sExportsReady;
+
+static int *ExportOf(int modIdx, bool32 grow)
+{
+    if (!sExportsReady) {
+        GrowList_Init(&sExportRefs, sizeof(int), GROW_LIST_CEILING, "mods that export");
+        sExportsReady = TRUE;
+    }
+    while (grow && modIdx >= 0 && (u32)modIdx >= sExportRefs.count) {
+        if (GrowList_Add(&sExportRefs, NULL, 0) == NULL) {
+            return NULL;
+        }
+    }
+    return (modIdx >= 0) ? (int *)GrowList_At(&sExportRefs, (u32)modIdx) : NULL;
+}
 
 static void ClearExport(lua_State *L, int modIdx)
 {
-    if (sExportRefs[modIdx] != LUA_NOREF && sExportRefs[modIdx] != 0) {
-        luaL_unref(L, LUA_REGISTRYINDEX, sExportRefs[modIdx]);
+    int *ref = ExportOf(modIdx, FALSE);
+    if (ref != NULL && *ref != LUA_NOREF && *ref != 0) {
+        luaL_unref(L, LUA_REGISTRYINDEX, *ref);
     }
-    sExportRefs[modIdx] = LUA_NOREF;
+    if (ref != NULL) {
+        *ref = 0;
+    }
 }
 
 static int Sa3_Export(lua_State *L)
@@ -414,7 +508,13 @@ static int Sa3_Export(lua_State *L)
     if (lua_istable(L, -1)) {
         ModLua_MakeReadOnly(L); /* importers get a read-only view */
     }
-    sExportRefs[mod] = luaL_ref(L, LUA_REGISTRYINDEX);
+    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    int *slot = ExportOf(mod, TRUE);
+    if (slot == NULL) {
+        luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        return luaL_error(L, "sa3.export: out of memory");
+    }
+    *slot = ref;
     return 0;
 }
 
@@ -427,12 +527,13 @@ static int Sa3_Import(lua_State *L)
         lua_pushfstring(L, "mod '%s' is not loaded", id);
         return 2;
     }
-    if (sExportRefs[mod] == LUA_NOREF || sExportRefs[mod] == 0) {
+    int *ref = ExportOf(mod, FALSE);
+    if (ref == NULL || *ref == LUA_NOREF || *ref == 0) {
         lua_pushnil(L);
         lua_pushfstring(L, "mod '%s' has not exported anything (it may load after this mod)", id);
         return 2;
     }
-    lua_rawgeti(L, LUA_REGISTRYINDEX, sExportRefs[mod]);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, *ref);
     return 1;
 }
 
@@ -445,6 +546,33 @@ static const ModInfo *FindModInfo(const char *id)
         }
     }
     return NULL;
+}
+
+#define MT_MOD_INFO "sa3.ModInfo"
+
+static int ModInfo_Index(lua_State *L)
+{
+    const char *key = (lua_type(L, 2) == LUA_TSTRING) ? lua_tostring(L, 2) : NULL;
+    const char *id;
+    const char *hash;
+
+    if (key == NULL || strcmp(key, "hash") != 0) {
+        return 0;
+    }
+    lua_pushliteral(L, "id");
+    lua_rawget(L, 1);
+    id = (lua_type(L, -1) == LUA_TSTRING) ? lua_tostring(L, -1) : NULL;
+    hash = (id != NULL && id[0] != '\0') ? ModHash_GetModHash(id) : NULL;
+    lua_pop(L, 1);
+    if (hash == NULL) {
+        return 0;
+    }
+    /* Cache onto the Lua table so repeated `.hash` reads don't re-enter C. */
+    lua_pushliteral(L, "hash");
+    lua_pushstring(L, hash);
+    lua_rawset(L, 1);
+    lua_pushstring(L, hash);
+    return 1;
 }
 
 static void PushModInfo(lua_State *L, const ModInfo *info, int order)
@@ -471,11 +599,16 @@ static void PushModInfo(lua_State *L, const ModInfo *info, int order)
     lua_pushinteger(L, order);
     lua_setfield(L, -2, "order"); /* 1 = loaded first */
     lua_newtable(L);
-    for (int i = 0; i < info->dependencyCount; i++) {
-        lua_pushstring(L, info->dependencies[i]);
+    for (int i = 0; i < (int)info->dependencies.count; i++) {
+        lua_pushstring(L, ModInfo_Dependency(&info->dependencies, i));
         lua_rawseti(L, -2, i + 1);
     }
     lua_setfield(L, -2, "dependencies");
+    if (luaL_newmetatable(L, MT_MOD_INFO)) {
+        lua_pushcfunction(L, ModInfo_Index);
+        lua_setfield(L, -2, "__index");
+    }
+    lua_setmetatable(L, -2);
 }
 
 static int Mods_List(lua_State *L)
@@ -601,17 +734,17 @@ void ModLuaEvents_Install(lua_State *L)
     luaL_newlib(L, kConsole);
     lua_setfield(L, -2, "console");
 
-    for (int i = 0; i < MOD_LUA_MAX_MODS; i++) {
-        sExportRefs[i] = LUA_NOREF;
-    }
+    ExportOf(-1, FALSE);
+    GrowList_Clear(&sExportRefs); /* the VM is new: nothing exported yet */
 }
 
 void ModLuaEvents_Reset(void)
 {
     /* the VM is gone (or about to be): registry refs died with it */
-    memset(sTimers, 0, sizeof(sTimers));
-    for (int i = 0; i < MOD_LUA_MAX_MODS; i++) {
-        sExportRefs[i] = LUA_NOREF;
+    if (sTimersReady) {
+        GrowList_Clear(&sTimers); /* the handles given out before are refused from now on */
     }
+    ExportOf(-1, FALSE);
+    GrowList_Clear(&sExportRefs);
     ModConsole_Clear();
 }

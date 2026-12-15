@@ -9,10 +9,8 @@
 #include "gba/types.h"
 
 struct Player;
-struct SaveGame_; /* opaque SaveGame * */
 
 struct Player *ModLuaApi_CheckPlayer(lua_State *L, int idx);
-void *ModLuaApi_CheckSave(lua_State *L, int idx);
 
 int ModLuaApiExt_PlayerStates(lua_State *L);
 bool32 ModLuaApiExt_PlayerGet(lua_State *L, struct Player *p, const char *k);
@@ -21,8 +19,6 @@ bool32 ModLuaApiExt_StageGet(lua_State *L, const char *k);
 bool32 ModLuaApiExt_StageSet(lua_State *L, const char *k);
 bool32 ModLuaApiExt_CameraGet(lua_State *L, const char *k);
 bool32 ModLuaApiExt_CameraSet(lua_State *L, const char *k);
-bool32 ModLuaApiExt_SaveGet(lua_State *L, struct SaveGame_ *save, const char *k);
-bool32 ModLuaApiExt_SaveSet(lua_State *L, struct SaveGame_ *save, const char *k);
 
 void ModLuaApiExt_Reset(void);
 

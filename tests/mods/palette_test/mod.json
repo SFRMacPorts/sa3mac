@@ -1,0 +1,8 @@
+{
+  "id": "palettetest.files",
+  "name": "Palette files test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Replaces some of the game's palette files by path (check PALFILES).",
+  "api_version": 2
+}

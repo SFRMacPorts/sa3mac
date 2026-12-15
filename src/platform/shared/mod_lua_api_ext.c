@@ -17,10 +17,16 @@
 #include "platform/shared/mod_audio.h"
 #include "platform/shared/mod_characters.h"
 #include "platform/shared/mod_lua.h"
+#include "platform/shared/sprite_store.h"
 #include "platform/shared/mod_events.h"
 #include "platform/shared/mod_player_states.h"
 #include "game/shared/stage/player_callbacks.h"
 #include "platform/shared/mod_lua_api_ext.h"
+#include "platform/shared/mod_lua_moves_api.h"
+#include "platform/shared/mod_lua_audio.h"
+#include "platform/shared/mod_objects.h"
+#include "platform/shared/mod_bosses.h"
+#include "platform/shared/mod_stage_fx.h"
 #include "platform/shared/mod_sprites.h"
 #include "platform/shared/video_config.h"
 
@@ -181,15 +187,18 @@ void ModLuaApiExt_Reset(void)
     ResetCamTarget();
 }
 
-/* player:set_animation(anim [, variant = 0 [, frames]]): show this animation instead of the one
+/* player:set_animation(id [, variant = 0 [, frames]]): show this animation instead of the one
  * the player's state asks for, for `frames` frames or until clear_animation(). */
 static int Player_SetAnimation(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:set_animation");
     Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_Integer anim = luaL_checkinteger(L, 2);
+    const char *id = luaL_checkstring(L, 2);
+    lua_Integer anim = SpriteStore_FindAnim(id);
     lua_Integer variant = luaL_optinteger(L, 3, 0);
-    luaL_argcheck(L, ModSprite_VariantCount((int)anim) > 0, 2, "unknown animation id");
+    if (anim < 0 || ModSprite_VariantCount((int)anim) <= 0) {
+        return luaL_error(L, "player:set_animation: there is no animation '%s'", id);
+    }
     luaL_argcheck(L, variant >= 0 && variant < ModSprite_VariantCount((int)anim), 3, "the animation has no such variant");
     AnimOverride *o = &sAnimOverride[p - &gPlayers[0]];
     o->framesLeft = -1;
@@ -213,24 +222,214 @@ static int Player_ClearAnimation(lua_State *L)
     return 0;
 }
 
-/* player:hitbox([n = 1]) -> left, top, right, bottom in world pixels, or nil if that hitbox is off.
- * 1 is the body (what enemies hit), 2 the attack box. */
-static int Player_Hitbox(lua_State *L)
+/* ---- the three boxes (Step 3C2): collision box, hurtbox, attack box ---- */
+
+static const char *CharIdOf(const Player *p);
+
+#define PLAYER_BOX_SLOTS 16 /* the box numbers animation files use: 0 the hurtbox, 1 the attack box, up to 15 */
+
+/* player:box("hurtbox" | "attack" | n) -> left, top, right, bottom in world pixels, or nil when the pose
+ * shown has no such box. n is the box's number as animation files give it (0 the hurtbox, 1 the attack
+ * box, 2..15 the numbered extra boxes; the player's sprite holds the first two). */
+static int Player_Box(lua_State *L)
 {
     Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_Integer n = luaL_optinteger(L, 2, 1);
-    luaL_argcheck(L, n == 1 || n == 2, 2, "hitbox must be 1 or 2");
-    if (p->spriteInfoBody == NULL || p->spriteInfoBody->s.hitboxes[n - 1].index == -1) {
+    lua_Integer n;
+    if (lua_type(L, 2) == LUA_TSTRING) {
+        const char *name = lua_tostring(L, 2);
+        if (strcmp(name, "hurtbox") == 0) {
+            n = 0;
+        } else if (strcmp(name, "attack") == 0) {
+            n = 1;
+        } else if (strcmp(name, "collision") == 0) {
+            return luaL_error(L, "player:box: the collision box is player.collision (width, height, shape)");
+        } else {
+            return luaL_error(L, "player:box: '%s' is not a box (\"hurtbox\", \"attack\", or a box number 0..%d)", name,
+                              PLAYER_BOX_SLOTS - 1);
+        }
+    } else if (lua_isinteger(L, 2)) {
+        n = lua_tointeger(L, 2);
+        if (n < 0 || n >= PLAYER_BOX_SLOTS) {
+            return luaL_error(L, "player:box: box %d: a box number is 0..%d (0 the hurtbox, 1 the attack box)", (int)n,
+                              PLAYER_BOX_SLOTS - 1);
+        }
+    } else {
+        return luaL_error(L, "player:box(\"hurtbox\" | \"attack\" | n): which box");
+    }
+    if (p->spriteInfoBody == NULL || n >= (lua_Integer)ARRAY_COUNT(p->spriteInfoBody->s.hitboxes)
+        || !HITBOX_IS_ACTIVE(p->spriteInfoBody->s.hitboxes[n])) {
         lua_pushnil(L);
         return 1;
     }
-    const Rect8 *b = &p->spriteInfoBody->s.hitboxes[n - 1].b;
-    int x = I(p->qWorldX), y = I(p->qWorldY);
-    lua_pushinteger(L, x + b->left);
-    lua_pushinteger(L, y + b->top);
-    lua_pushinteger(L, x + b->right);
-    lua_pushinteger(L, y + b->bottom);
+    {
+        const Hitbox *hb = &p->spriteInfoBody->s.hitboxes[n];
+        int x = I(p->qWorldX), y = I(p->qWorldY);
+        lua_pushinteger(L, x + hb->b.left);
+        lua_pushinteger(L, y + hb->b.top);
+        lua_pushinteger(L, x + hb->b.right);
+        lua_pushinteger(L, y + hb->b.bottom);
+    }
     return 4;
+}
+
+/* Removed names (Step 3C2, no aliases): calling one is an error that gives the new name. */
+static int Player_HitboxRemoved(lua_State *L)
+{
+    return luaL_error(L, "player:hitbox(n) was removed: use player:box(\"hurtbox\"), player:box(\"attack\") or player:box(n) "
+                         "(n as animation files number the boxes: 0 the hurtbox, 1 the attack box)");
+}
+
+static const char *const kSpriteOffsetRemoved =
+    "player.%s was removed: the collision box is player.collision ({ shape, width, height, from, waiting }) and "
+    "player:set_collision(shape or { width, height } [, { anchor = \"feet\" | \"centre\" }])";
+
+/* player.collision -> { shape = name | nil, width, height, from = "pose" | "move", waiting = { shape, width, height } | nil } */
+static void PushShapeName(lua_State *L, const ModCharDef *c, int shapeIdx)
+{
+    const ModCharShape *shape = ModChar_ShapeAt(c, shapeIdx);
+    if (shape != NULL) {
+        lua_pushstring(L, shape->name);
+    } else {
+        lua_pushnil(L);
+    }
+}
+
+static void PushPlayerCollision(lua_State *L, const Player *p)
+{
+    u16 w = 0, h = 0, ww = 0, wh = 0;
+    int shapeIdx = -1, from = PLAYER_BOX_FROM_MOVE;
+    bool32 waiting = FALSE;
+    const ModCharDef *c = ModChar_GetForPlayer(p);
+    Player_GetBox(p, &w, &h, &shapeIdx, &from, &waiting, &ww, &wh);
+    lua_createtable(L, 0, 5);
+    PushShapeName(L, c, shapeIdx);
+    lua_setfield(L, -2, "shape");
+    lua_pushinteger(L, w);
+    lua_setfield(L, -2, "width");
+    lua_pushinteger(L, h);
+    lua_setfield(L, -2, "height");
+    lua_pushstring(L, (from == PLAYER_BOX_FROM_POSE) ? "pose" : "move");
+    lua_setfield(L, -2, "from");
+    if (waiting) {
+        lua_createtable(L, 0, 3);
+        PushShapeName(L, c, p->box.waitShape); /* -1: a plain size */
+        lua_setfield(L, -2, "shape");
+        lua_pushinteger(L, ww);
+        lua_setfield(L, -2, "width");
+        lua_pushinteger(L, wh);
+        lua_setfield(L, -2, "height");
+        lua_setfield(L, -2, "waiting");
+    }
+}
+
+/* A size of player:set_collision: whole pixels 2..1024; odd is rounded up (by the engine) with a warning. */
+static u16 SetCollisionSize(lua_State *L, int idx, const char *which)
+{
+    lua_Number n;
+    if (!lua_isnumber(L, idx)) {
+        luaL_error(L, "player:set_collision: the %s is a whole number of pixels, %d to %d", which, MOD_CHAR_SHAPE_SIZE_MIN,
+                   MOD_CHAR_SHAPE_SIZE_MAX);
+    }
+    n = lua_tonumber(L, idx);
+    if (n != floor(n)) {
+        luaL_error(L, "player:set_collision: the %s %f is not a whole number of pixels", which, n);
+    }
+    if (n < 1 || n > MOD_CHAR_SHAPE_SIZE_MAX) {
+        char num[32];
+        snprintf(num, sizeof(num), "%.14g", (double)n); /* lua_pushfstring has no %g */
+        luaL_error(L, "player:set_collision: the %s %s is past the limit: a size is %d to %d pixels", which, num,
+                   MOD_CHAR_SHAPE_SIZE_MIN, MOD_CHAR_SHAPE_SIZE_MAX);
+    }
+    return (u16)n;
+}
+
+/* player:set_collision(shape_or_size [, { anchor = "feet" | "centre" }]): the move's collision box, a shape
+ * name of the player's own character ("curled", "glide", a move's "crawl") or { width, height } in pixels.
+ * A pose that gives its own box overrides it while it shows. Anchored by the rule (the feet on the ground,
+ * the centre in the air) unless anchor names one. When terrain would be inside the new box the old one stays
+ * until the new one fits (player.collision.waiting). Returns true when the box is in force now, false when
+ * it waits. For Lua player states and movement hooks. */
+static int Player_SetCollision(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "player:set_collision");
+    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    int anchor = PLAYER_BOX_ANCHOR_RULE;
+    bool32 waiting = FALSE;
+    if (!lua_isnoneornil(L, 3)) {
+        luaL_checktype(L, 3, LUA_TTABLE);
+        lua_pushnil(L);
+        while (lua_next(L, 3) != 0) {
+            const char *k = (lua_type(L, -2) == LUA_TSTRING) ? lua_tostring(L, -2) : "?";
+            if (strcmp(k, "anchor") == 0) {
+                const char *a = lua_tostring(L, -1);
+                if (a != NULL && strcmp(a, "feet") == 0) {
+                    anchor = PLAYER_BOX_ANCHOR_FEET;
+                } else if (a != NULL && strcmp(a, "centre") == 0) {
+                    anchor = PLAYER_BOX_ANCHOR_CENTRE;
+                } else {
+                    return luaL_error(L, "player:set_collision: anchor is \"feet\" or \"centre\" (left out: the feet on the ground, the "
+                                         "centre in the air)");
+                }
+            } else {
+                return luaL_error(L, "player:set_collision: '%s' is not an option (anchor)", k);
+            }
+            lua_pop(L, 1);
+        }
+    }
+    if (lua_type(L, 2) == LUA_TSTRING) {
+        const char *shape = lua_tostring(L, 2);
+        if (!Player_SetShape(p, shape, anchor)) {
+            const ModCharDef *c = ModChar_GetForPlayer(p);
+            char names[400];
+            size_t len = 0;
+            names[0] = '\0';
+            for (int i = 0; c != NULL && (u32)i < c->shapeCount; i++) {
+                if (c->shapes[i].used && len + 32 < sizeof(names)) {
+                    len += (size_t)snprintf(names + len, sizeof(names) - len, "%s%s", len ? ", " : "", c->shapes[i].name);
+                }
+            }
+            return luaL_error(L, "player:set_collision: character '%s' has no collision shape '%s' (its shapes: %s)", CharIdOf(p), shape,
+                              names);
+        }
+    } else if (lua_istable(L, 2)) {
+        u16 w, h;
+        lua_getfield(L, 2, "width");
+        if (!lua_isnil(L, -1)) {
+            lua_getfield(L, 2, "height");
+        } else {
+            lua_pop(L, 1);
+            if (lua_rawlen(L, 2) != 2) {
+                return luaL_error(L, "player:set_collision: a size is { width, height } in pixels (or { width = w, height = h })");
+            }
+            lua_rawgeti(L, 2, 1);
+            lua_rawgeti(L, 2, 2);
+        }
+        w = SetCollisionSize(L, -2, "width");
+        h = SetCollisionSize(L, -1, "height");
+        lua_pop(L, 2);
+        if ((w | h) & 1) {
+            static u16 sWarnedW, sWarnedH; /* once per size, not every frame a state sets it */
+            if (w != sWarnedW || h != sWarnedH) {
+                sWarnedW = w;
+                sWarnedH = h;
+                ModLua_LogLevel(ModLua_CurrentMod(), MOD_LOG_WARN,
+                                "player:set_collision: %d x %d has an odd side; rounded up to %d x %d (sizes are even: the box sits "
+                                "centred on the position)",
+                                w, h, w + (w & 1), h + (h & 1));
+            }
+            w = (u16)(w + (w & 1));
+            h = (u16)(h + (h & 1));
+        }
+        if (!Player_SetBoxSize(p, w, h, anchor)) {
+            return luaL_error(L, "player:set_collision: %d x %d is past the limit: a size is %d to %d pixels", w, h, MOD_CHAR_SHAPE_SIZE_MIN,
+                              MOD_CHAR_SHAPE_SIZE_MAX);
+        }
+    } else {
+        return luaL_error(L, "player:set_collision(shape or { width, height } [, { anchor = \"feet\" | \"centre\" }])");
+    }
+    Player_GetBox(p, NULL, NULL, NULL, NULL, &waiting, NULL, NULL);
+    lua_pushboolean(L, !waiting);
+    return 1;
 }
 
 extern void Player_801479C(Player *p);
@@ -246,7 +445,7 @@ static int Player_SetState(lua_State *L)
     Player *p = ModLuaApi_CheckPlayer(L, 1);
     const char *name = luaL_checkstring(L, 2);
     if (!ModPlayerState_Enter(p, name)) {
-        return luaL_error(L, "unknown player state '%s' (see sa3.player_states())", name);
+        return luaL_error(L, "unknown player state '%s' (see sa3.moves())", name);
     }
     return 0;
 }
@@ -261,6 +460,7 @@ static int Player_MoveAndCollide(lua_State *L)
     } else {
         Player_801479C(p);
         sub_8016D30(p);
+        sub_8014E70(p); /* walls, as the game's ground moves test them (Step 3C2: a Lua move walked through walls) */
         sub_8012EB8(p);
     }
     return 0;
@@ -296,7 +496,7 @@ static int Player_FloorDist(lua_State *L)
     return 2;
 }
 
-/* sa3.player_states() -> { { name =, symbol =, sources = }, ... }: every state the engine has */
+/* sa3.moves() -> { { name =, symbol =, sources = }, ... }: every state the engine has */
 int ModLuaApiExt_PlayerStates(lua_State *L)
 {
     lua_createtable(L, gModPlayerStateCount, 0);
@@ -316,45 +516,128 @@ int ModLuaApiExt_PlayerStates(lua_State *L)
     return 1;
 }
 
-/* player:play_sound(event) / player:stop_sound(event) (R8): an engine event name
-   (MOD_PLAYER_SOUND_EVENTS: resolved through the state, the pair and the character, with no game
-   default) or one of the active Lua state's own events. TRUE when a cue was started / stopped. */
-static int PlayerSoundCue(lua_State *L, Player *p, const char *name)
+/* ---- slots (Step 3C3): a player shows, sounds and spawns by slot; its character fills them ---- */
+
+static int CheckSlot(lua_State *L, int idx, const char *what)
 {
+    const char *name = luaL_checkstring(L, idx);
+    int slot = ModChar_FindSlot(name);
+    if (slot < 0) {
+        luaL_error(L, "%s: there is no animation slot '%s' (a slot is a state's name, such as \"idle\", \"run\" or \"glide\", or one "
+                      "a move names in its slots)",
+                   what, name);
+    }
+    return slot;
+}
+
+static const char *CharIdOf(const Player *p)
+{
+    const ModCharDef *c = ModChar_GetForPlayer(p);
+    return (c != NULL) ? c->id : "?";
+}
+
+/* player:play(slot [, { variant =, speed =, restart = }]): show the character's animation for the
+ * slot. variant: the slot's own when left out; speed: 1 is normal; restart: start it again when the
+ * slot is already showing (default false). */
+static int Player_Play(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "player:play");
+    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    int slot = CheckSlot(L, 2, "player:play");
+    lua_Integer variant = -1;
+    lua_Number speed = 1.0;
+    bool32 restart = FALSE;
+    s16 anim;
+    u16 slotVariant;
+    if (!lua_isnoneornil(L, 3)) {
+        luaL_checktype(L, 3, LUA_TTABLE);
+        lua_pushnil(L);
+        while (lua_next(L, 3) != 0) {
+            const char *k = (lua_type(L, -2) == LUA_TSTRING) ? lua_tostring(L, -2) : "?";
+            if (strcmp(k, "variant") == 0) {
+                variant = luaL_checkinteger(L, -1);
+            } else if (strcmp(k, "speed") == 0) {
+                speed = luaL_checknumber(L, -1);
+            } else if (strcmp(k, "restart") == 0) {
+                restart = lua_toboolean(L, -1);
+            } else {
+                return luaL_error(L, "player:play: '%s' is not an option (variant, speed, restart)", k);
+            }
+            lua_pop(L, 1);
+        }
+    }
+    if (!ModChar_PlayerSlot(p, slot, &anim, &slotVariant)) {
+        return luaL_error(L, "player:play: character '%s' has no animation in slot '%s'", CharIdOf(p), ModChar_SlotName(slot));
+    }
+    if (variant >= 0) {
+        luaL_argcheck(L, variant < ModSprite_VariantCount(anim), 3, "the slot's animation has no such variant");
+    }
+    luaL_argcheck(L, speed > 0.0 && speed * 16.0 <= 255.0, 3, "speed is more than 0 and at most 15.9 (1 is normal)");
+    ModChar_PlaySlot(p, slot, (int)variant, (int)lround(speed * 16.0), restart);
+    return 0;
+}
+
+/* player:effect(slot [, dx, dy]): start the character's effect for the slot at the player (moved
+ * by dx, dy pixels, dx toward where it faces). Returns whether one was started (false: the
+ * character's file gives none). */
+static int Player_Effect(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "player:effect");
+    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    const char *name = luaL_checkstring(L, 2);
+    if (ModLuaMoves_TrySpawnBuiltinEffect(L, p, name)) {
+        return 1;
+    }
+    int effect = ModChar_FindEffect(name);
+    s32 dx = (s32)luaL_optinteger(L, 3, 0), dy = (s32)luaL_optinteger(L, 4, 0);
+    if (effect < 0) {
+        return luaL_error(L, "player:effect: there is no effect slot '%s'", name);
+    }
+    lua_pushboolean(L, ModChar_SpawnEffect(p, effect, dx, dy));
+    return 1;
+}
+
+/* player:sound(name [, cue]) / player:stop_sound(name [, cue]) (R8; Step 3C3): a player sound
+ * event (MOD_PLAYER_SOUND_EVENTS and the moves' own `sound_events`), resolved through the active
+ * move, the pair and the character, who names every event; or one of the active Lua move's own
+ * sounds (enter, exit, loop, or a name in its `sounds`). A name that is neither gives, in the same
+ * call, the cue to use when there is no answer. TRUE when a cue was started / stopped. */
+static int PlayerSoundCue(lua_State *L, Player *p, const char *what)
+{
+    const char *name = luaL_checkstring(L, 2);
     int ev = ModAudio_FindPlayerEvent(name);
+    s32 v;
     if (ev == MOD_SND_ANIM_STEP) {
-        return luaL_error(L, "player sound: anim_step is played by the animation, not by name");
+        return luaL_error(L, "%s: anim_step is played by the animation, not by name", what);
     }
     if (ev >= 0) {
         return ModChar_SoundCue(p, ev, 0);
     }
-    s32 v = ModPlayerState_NamedSound(p, name);
+    v = ModPlayerState_NamedSound(p, name);
+    if (v != MOD_SOUND_ABSENT) {
+        return (v > 0) ? v : 0;
+    }
+    if (lua_isnoneornil(L, 3)) {
+        return luaL_error(L, "%s: '%s' is not a player sound event (see sa3.audio's player events, or a move's sound_events); "
+                             "give the cue to play when no one answers it: %s(\"%s\", cue)",
+                          what, name, what, name);
+    }
+    v = ModLuaAudio_SoundValue(L, 3, what);
     return (v > 0) ? v : 0;
 }
 
-/* Starting or stopping a sound is not an answer: the `when` function of sa3.audio.replace may do
-   neither (as for every sa3.audio call; mod_lua_audio.c). Audio event handlers may. */
-static void DenyInReplaceCondition(lua_State *L, const char *what)
+static int Player_Sound(lua_State *L)
 {
-    if (ModLua_AudioScope() == MOD_LUA_SCOPE_AUDIO_CONDITION) {
-        luaL_error(L, "%s cannot be used from the `when` function of sa3.audio.replace", what);
-    }
-}
-
-static int Player_PlaySound(lua_State *L)
-{
-    DenyInReplaceCondition(L, "player:play_sound");
     Player *p = ModLuaApi_CheckPlayer(L, 1);
-    int cue = PlayerSoundCue(L, p, luaL_checkstring(L, 2));
+    int cue = PlayerSoundCue(L, p, "player:sound");
     lua_pushboolean(L, cue != 0 && Player_PlaySong(p, (u16)cue));
     return 1;
 }
 
 static int Player_StopSound(lua_State *L)
 {
-    DenyInReplaceCondition(L, "player:stop_sound");
     Player *p = ModLuaApi_CheckPlayer(L, 1);
-    int cue = PlayerSoundCue(L, p, luaL_checkstring(L, 2));
+    int cue = PlayerSoundCue(L, p, "player:stop_sound");
     if (cue != 0) {
         Player_StopSong(p, (u16)cue);
     }
@@ -366,10 +649,12 @@ static const luaL_Reg kPlayerMethods[] = {
     { "set_state", Player_SetState },         { "move_and_collide", Player_MoveAndCollide },
     { "apply_gravity", Player_ApplyGravity }, { "air_control", Player_AirControl },
     { "floor_dist", Player_FloorDist },
-    { "set_animation", Player_SetAnimation }, { "clear_animation", Player_ClearAnimation }, { "hitbox", Player_Hitbox },
+    { "set_animation", Player_SetAnimation }, { "clear_animation", Player_ClearAnimation },
+    { "box", Player_Box },                    { "set_collision", Player_SetCollision },  { "hitbox", Player_HitboxRemoved },
     { "hurt", Player_Hurt },                  { "kill", Player_Kill },                   { "give_item", Player_GiveItem },
     { "teleport", Player_Teleport },          { "set_flag", Player_SetFlag },            { "set_boost", Player_SetBoost },
-    { "play_sound", Player_PlaySound },       { "stop_sound", Player_StopSound },
+    { "play", Player_Play },                  { "effect", Player_Effect },
+    { "sound", Player_Sound },                { "stop_sound", Player_StopSound },
     { NULL, NULL },
 };
 
@@ -431,10 +716,10 @@ bool32 ModLuaApiExt_PlayerGet(lua_State *L, struct Player *p, const char *k)
         lua_pushinteger(L, p->idleAndCamCounter);
     } else if (strcmp(k, "ring_speed_factor") == 0) {
         lua_pushinteger(L, p->charFlags.ringSpeedFactor);
-    } else if (strcmp(k, "sprite_offset_x") == 0) {
-        lua_pushinteger(L, p->spriteOffsetX);
-    } else if (strcmp(k, "sprite_offset_y") == 0) {
-        lua_pushinteger(L, p->spriteOffsetY);
+    } else if (strcmp(k, "collision") == 0) {
+        PushPlayerCollision(L, p);
+    } else if (strcmp(k, "sprite_offset_x") == 0 || strcmp(k, "sprite_offset_y") == 0) {
+        luaL_error(L, kSpriteOffsetRemoved, k);
     } else if (strcmp(k, "cam_offset_x") == 0) {
         lua_pushnumber(L, Q8_TO_NUM(p->qCamOffsetX));
     } else if (strcmp(k, "cam_offset_y") == 0) {
@@ -442,13 +727,25 @@ bool32 ModLuaApiExt_PlayerGet(lua_State *L, struct Player *p, const char *k)
     } else if (strcmp(k, "anim_variant") == 0) {
         lua_pushinteger(L, p->charFlags.state1);
     } else if (strcmp(k, "sprite_anim") == 0) {
-        lua_pushinteger(L, (p->spriteInfoBody != NULL) ? p->spriteInfoBody->s.anim : -1);
+        if (p->spriteInfoBody != NULL) {
+            lua_pushstring(L, SpriteStore_AnimName(p->spriteInfoBody->s.anim));
+        } else {
+            lua_pushnil(L);
+        }
     } else if (strcmp(k, "sprite_variant") == 0) {
         lua_pushinteger(L, (p->spriteInfoBody != NULL) ? p->spriteInfoBody->s.variant : -1);
+    } else if (strcmp(k, "animation") == 0) {
+        /* the slot the player's character shows now (nil: none of its slots) */
+        int slot = ModChar_PlayerCurrentSlot(p);
+        if (slot >= 0) {
+            lua_pushstring(L, ModChar_SlotName(slot));
+        } else {
+            lua_pushnil(L);
+        }
     } else if (strcmp(k, "animation_override") == 0) {
         const AnimOverride *o = &sAnimOverride[p - &gPlayers[0]];
         if (o->active) {
-            lua_pushinteger(L, o->anim);
+            lua_pushstring(L, SpriteStore_AnimName(o->anim));
         } else {
             lua_pushnil(L);
         }
@@ -457,13 +754,16 @@ bool32 ModLuaApiExt_PlayerGet(lua_State *L, struct Player *p, const char *k)
     } else if (strcmp(k, "screen_y") == 0) {
         lua_pushinteger(L, I(p->qWorldY) - gCamera.y);
     } else {
+        if (ModLuaMoves_PlayerGet(L, p, k)) {
+            return TRUE;
+        }
         for (const luaL_Reg *r = kPlayerMethods; r->name != NULL; r++) {
             if (strcmp(k, r->name) == 0) {
                 lua_pushcfunction(L, r->func);
                 return TRUE;
             }
         }
-        return FALSE;
+        return ModObjects_PlayerGet(L, p, k);
     }
     return TRUE;
 }
@@ -472,9 +772,15 @@ bool32 ModLuaApiExt_PlayerSet(lua_State *L, struct Player *p, const char *k)
 {
     if (strcmp(k, "rotation") == 0 || strcmp(k, "ground_angle") == 0) {
         p->unk26 = (u8)(luaL_checkinteger(L, 3) & 0xFF);
-    } else if (strcmp(k, "anim") == 0) {
-        /* the engine's player animation state (what the character is doing); -1 = none */
-        p->charFlags.anim0 = (s16)ClampArg(L, 3, -1, 0x7FFF);
+    } else if (strcmp(k, "animation") == 0) {
+        /* player.animation = slot: as player:play(slot) */
+        int slot = CheckSlot(L, 3, "player.animation");
+        s16 anim;
+        u16 variant;
+        if (!ModChar_PlayerSlot(p, slot, &anim, &variant)) {
+            luaL_error(L, "player.animation: character '%s' has no animation in slot '%s'", CharIdOf(p), ModChar_SlotName(slot));
+        }
+        ModChar_PlaySlot(p, slot, -1, 0x10, FALSE);
     } else if (strcmp(k, "in_air") == 0) {
         SetFlag(&p->moveState, MOVESTATE_IN_AIR, lua_toboolean(L, 3));
     } else if (strcmp(k, "on_ground") == 0) {
@@ -501,16 +807,20 @@ bool32 ModLuaApiExt_PlayerSet(lua_State *L, struct Player *p, const char *k)
         }
     } else if (strcmp(k, "slow_frames") == 0) {
         p->timerSlowItem = (s16)ClampArg(L, 3, 0, 32767);
-    } else if (strcmp(k, "sprite_offset_x") == 0) {
-        p->spriteOffsetX = (s8)ClampArg(L, 3, -128, 127);
-    } else if (strcmp(k, "sprite_offset_y") == 0) {
-        p->spriteOffsetY = (s8)ClampArg(L, 3, -128, 127);
+    } else if (strcmp(k, "collision") == 0) {
+        luaL_error(L, "player.collision is read only: player:set_collision(shape or { width, height } [, { anchor = \"feet\" | "
+                      "\"centre\" }]) sets the move's collision box");
+    } else if (strcmp(k, "sprite_offset_x") == 0 || strcmp(k, "sprite_offset_y") == 0) {
+        luaL_error(L, kSpriteOffsetRemoved, k);
     } else if (strcmp(k, "cam_offset_x") == 0) {
         p->qCamOffsetX = (s16)ClampArg(L, 3, -127, 127) * 256;
     } else if (strcmp(k, "cam_offset_y") == 0) {
         p->qCamOffsetY = (s16)ClampArg(L, 3, -127, 127) * 256;
     } else {
-        return FALSE;
+        if (ModLuaMoves_PlayerSet(L, p, k)) {
+            return TRUE;
+        }
+        return ModObjects_PlayerSet(L, p, k);
     }
     return TRUE;
 }
@@ -575,13 +885,19 @@ bool32 ModLuaApiExt_StageGet(lua_State *L, const char *k)
     } else if (strcmp(k, "state") == 0) {
         lua_pushinteger(L, gStageData.unk4); /* engine stage state: 3 = playing, 6 = cleared, 7 = game over */
     } else {
+        if (ModLuaMoves_StageGet(L, k)) {
+            return TRUE;
+        }
         for (const luaL_Reg *r = kStageMethods; r->name != NULL; r++) {
             if (strcmp(k, r->name) == 0) {
                 lua_pushcfunction(L, r->func);
                 return TRUE;
             }
         }
-        return FALSE;
+        if (ModBosses_StageGet(L, k)) {
+            return TRUE;
+        }
+        return ModStageFx_StageGet(L, k);
     }
     return TRUE;
 }
@@ -595,7 +911,10 @@ bool32 ModLuaApiExt_StageSet(lua_State *L, const char *k)
     } else if (strcmp(k, "checkpoint_time") == 0) {
         gStageData.unk24 = (u32)ClampArg(L, 3, 0, 0xFFFF);
     } else {
-        return FALSE;
+        if (ModLuaMoves_StageSet(L, k)) {
+            return TRUE;
+        }
+        return ModStageFx_StageSet(L, k);
     }
     return TRUE;
 }
@@ -754,13 +1073,16 @@ bool32 ModLuaApiExt_CameraGet(lua_State *L, const char *k)
     } else if (strcmp(k, "center_y") == 0) {
         lua_pushinteger(L, gCamera.y + DISPLAY_CENTER_Y);
     } else {
+        if (ModLuaMoves_CameraGet(L, k)) {
+            return TRUE;
+        }
         for (const luaL_Reg *r = kCameraMethods; r->name != NULL; r++) {
             if (strcmp(k, r->name) == 0) {
                 lua_pushcfunction(L, r->func);
                 return TRUE;
             }
         }
-        return FALSE;
+        return ModStageFx_CameraGet(L, k);
     }
     return TRUE;
 }
@@ -777,240 +1099,15 @@ bool32 ModLuaApiExt_CameraSet(lua_State *L, const char *k)
     } else if (strcmp(k, "shift_y") == 0) {
         gCamera.shiftY = (s16)ClampArg(L, 3, -512, 512);
     } else {
-        return FALSE;
+        if (ModLuaMoves_CameraSet(L, k)) {
+            return TRUE;
+        }
+        return ModStageFx_CameraSet(L, k);
     }
     return TRUE;
 }
 
 /* ============================== Save ============================== */
-
-static void CheckRecordIndex(lua_State *L, int *zone, int *act, int *rank)
-{
-    *zone = (int)luaL_checkinteger(L, 2);
-    *act = (int)luaL_checkinteger(L, 3);
-    *rank = (int)luaL_checkinteger(L, 4);
-    luaL_argcheck(L, *zone >= 0 && *zone < NUM_COURSE_ZONES, 2, "zone out of range");
-    luaL_argcheck(L, *act >= 0 && *act < 4, 3, "act must be 0..3 (Act 1, 2, 3, Boss)");
-    luaL_argcheck(L, *rank >= 1 && *rank <= 5, 4, "rank must be 1..5");
-}
-
-/* save:get_time_record(zone, act, rank) -> { time = frames, character = n, partner = n } */
-static int Save_GetTimeRecord(lua_State *L)
-{
-    SaveGame *save = ModLuaApi_CheckSave(L, 1);
-    int zone, act, rank;
-    CheckRecordIndex(L, &zone, &act, &rank);
-    const TimeRecord *record = &save->timeRecords.table[zone][act][rank - 1];
-    lua_newtable(L);
-    lua_pushinteger(L, record->time);
-    lua_setfield(L, -2, "time");
-    lua_pushinteger(L, record->character1);
-    lua_setfield(L, -2, "character");
-    lua_pushinteger(L, record->character2);
-    lua_setfield(L, -2, "partner");
-    return 1;
-}
-
-/* save:set_time_record(zone, act, rank, { time =, character =, partner = }) */
-static int Save_SetTimeRecord(lua_State *L)
-{
-    ModLua_DenyInAudioScope(L, "save:set_time_record");
-    SaveGame *save = ModLuaApi_CheckSave(L, 1);
-    int zone, act, rank;
-    CheckRecordIndex(L, &zone, &act, &rank);
-    luaL_checktype(L, 5, LUA_TTABLE);
-    TimeRecord *record = &save->timeRecords.table[zone][act][rank - 1];
-    static const char *const kFields[] = { "time", "character", "partner" };
-    for (int i = 0; i < 3; i++) {
-        lua_getfield(L, 5, kFields[i]);
-        if (!lua_isnil(L, -1)) {
-            lua_Integer v = luaL_checkinteger(L, -1);
-            if (i == 0) {
-                luaL_argcheck(L, v >= 0 && v <= 0xFFFF, 5, "time must be 0..65535 frames");
-                record->time = (u16)v;
-            } else {
-                /* an unused record slot holds a value outside the roster; it must be restorable */
-                luaL_argcheck(L, v >= 0 && v <= 0xFF, 5, "character must be 0..255");
-                if (i == 1) {
-                    record->character1 = (u8)v;
-                } else {
-                    record->character2 = (u8)v;
-                }
-            }
-        }
-        lua_pop(L, 1);
-    }
-    return 0;
-}
-
-/* save:get_name() -> list of glyph codes (the game's own character set), empty when unset */
-static int Save_GetName(lua_State *L)
-{
-    SaveGame *save = ModLuaApi_CheckSave(L, 1);
-    lua_newtable(L);
-    for (int i = 0; i < MAX_PLAYER_NAME_LENGTH && save->playerName[i] != 0xFFFF; i++) {
-        lua_pushinteger(L, save->playerName[i]);
-        lua_rawseti(L, -2, i + 1);
-    }
-    return 1;
-}
-
-static int Save_SetName(lua_State *L)
-{
-    ModLua_DenyInAudioScope(L, "save:set_name");
-    SaveGame *save = ModLuaApi_CheckSave(L, 1);
-    luaL_checktype(L, 2, LUA_TTABLE);
-    lua_Integer n = luaL_len(L, 2);
-    luaL_argcheck(L, n <= MAX_PLAYER_NAME_LENGTH, 2, "name is too long");
-    for (int i = 0; i < MAX_PLAYER_NAME_LENGTH; i++) {
-        u16 code = 0xFFFF;
-        if (i < n) {
-            lua_rawgeti(L, 2, i + 1);
-            lua_Integer v = luaL_checkinteger(L, -1);
-            lua_pop(L, 1);
-            luaL_argcheck(L, v >= 0 && v < 0xFFFF, 2, "glyph code out of range");
-            code = (u16)v;
-        }
-        save->playerName[i] = code;
-    }
-    return 0;
-}
-
-static VsRecords *CheckVsRecord(lua_State *L, SaveGame *save)
-{
-    lua_Integer n = luaL_checkinteger(L, 2);
-    luaL_argcheck(L, n >= 1 && n <= (lua_Integer)ARRAY_COUNT(save->vsRecords), 2, "record must be 1..10");
-    return &save->vsRecords[n - 1];
-}
-
-/* save:get_vs_record(n) -> { player_id, name = {glyph codes}, wins, losses, draws }, or nil for an empty slot */
-static int Save_GetVsRecord(lua_State *L)
-{
-    SaveGame *save = ModLuaApi_CheckSave(L, 1);
-    const VsRecords *rec = CheckVsRecord(L, save);
-    if (!rec->slotFilled) {
-        lua_pushnil(L);
-        return 1;
-    }
-    lua_newtable(L);
-    lua_pushinteger(L, (lua_Integer)rec->playerId);
-    lua_setfield(L, -2, "player_id");
-    lua_pushinteger(L, rec->wins);
-    lua_setfield(L, -2, "wins");
-    lua_pushinteger(L, rec->losses);
-    lua_setfield(L, -2, "losses");
-    lua_pushinteger(L, rec->draws);
-    lua_setfield(L, -2, "draws");
-    lua_newtable(L);
-    for (int i = 0; i < MAX_PLAYER_NAME_LENGTH && rec->playerName[i] != 0xFFFF; i++) {
-        lua_pushinteger(L, rec->playerName[i]);
-        lua_rawseti(L, -2, i + 1);
-    }
-    lua_setfield(L, -2, "name");
-    return 1;
-}
-
-/* save:set_vs_record(n, record | nil): nil empties the slot; missing keys keep their value */
-static int Save_SetVsRecord(lua_State *L)
-{
-    ModLua_DenyInAudioScope(L, "save:set_vs_record");
-    SaveGame *save = ModLuaApi_CheckSave(L, 1);
-    VsRecords *rec = CheckVsRecord(L, save);
-    if (lua_isnoneornil(L, 3)) {
-        memset(rec, 0, sizeof(*rec));
-        for (int i = 0; i < MAX_PLAYER_NAME_LENGTH; i++) {
-            rec->playerName[i] = 0xFFFF;
-        }
-        return 0;
-    }
-    luaL_checktype(L, 3, LUA_TTABLE);
-    static const char *const kCounts[] = { "wins", "losses", "draws" };
-    u8 *counts[] = { &rec->wins, &rec->losses, &rec->draws };
-    for (int i = 0; i < 3; i++) {
-        lua_getfield(L, 3, kCounts[i]);
-        if (!lua_isnil(L, -1)) {
-            lua_Integer v = luaL_checkinteger(L, -1);
-            luaL_argcheck(L, v >= 0 && v <= 255, 3, "wins / losses / draws must be 0..255");
-            *counts[i] = (u8)v;
-        }
-        lua_pop(L, 1);
-    }
-    lua_getfield(L, 3, "player_id");
-    if (!lua_isnil(L, -1)) {
-        rec->playerId = (u32)luaL_checkinteger(L, -1);
-    }
-    lua_pop(L, 1);
-    lua_getfield(L, 3, "name");
-    if (!lua_isnil(L, -1)) {
-        luaL_checktype(L, -1, LUA_TTABLE);
-        lua_Integer n = luaL_len(L, -1);
-        luaL_argcheck(L, n <= MAX_PLAYER_NAME_LENGTH, 3, "name is too long");
-        for (int i = 0; i < MAX_PLAYER_NAME_LENGTH; i++) {
-            u16 code = 0xFFFF;
-            if (i < n) {
-                lua_rawgeti(L, -1, i + 1);
-                lua_Integer v = luaL_checkinteger(L, -1);
-                lua_pop(L, 1);
-                luaL_argcheck(L, v >= 0 && v < 0xFFFF, 3, "glyph code out of range");
-                code = (u16)v;
-            }
-            rec->playerName[i] = code;
-        }
-    }
-    lua_pop(L, 1);
-    rec->slotFilled = TRUE;
-    return 0;
-}
-
-static const luaL_Reg kSaveMethods[] = {
-    { "get_vs_record", Save_GetVsRecord },     { "set_vs_record", Save_SetVsRecord },
-    { "get_time_record", Save_GetTimeRecord }, { "set_time_record", Save_SetTimeRecord },
-    { "get_name", Save_GetName },              { "set_name", Save_SetName },
-    { NULL, NULL },
-};
-
-bool32 ModLuaApiExt_SaveGet(lua_State *L, struct SaveGame_ *saveOpaque, const char *k)
-{
-    SaveGame *save = (SaveGame *)saveOpaque;
-    if (strcmp(k, "player_id") == 0) {
-        lua_pushinteger(L, (lua_Integer)save->playerId);
-    } else if (strcmp(k, "vs_wins") == 0) {
-        lua_pushinteger(L, save->vsWins);
-    } else if (strcmp(k, "vs_losses") == 0) {
-        lua_pushinteger(L, save->vsLosses);
-    } else if (strcmp(k, "vs_draws") == 0) {
-        lua_pushinteger(L, save->vsDraws);
-    } else if (strcmp(k, "jump_button") == 0) {
-        lua_pushinteger(L, save->buttonConfig.jump);
-    } else if (strcmp(k, "attack_button") == 0) {
-        lua_pushinteger(L, save->buttonConfig.attack);
-    } else if (strcmp(k, "trick_button") == 0) {
-        lua_pushinteger(L, save->buttonConfig.trick);
-    } else {
-        for (const luaL_Reg *r = kSaveMethods; r->name != NULL; r++) {
-            if (strcmp(k, r->name) == 0) {
-                lua_pushcfunction(L, r->func);
-                return TRUE;
-            }
-        }
-        return FALSE;
-    }
-    return TRUE;
-}
-
-bool32 ModLuaApiExt_SaveSet(lua_State *L, struct SaveGame_ *saveOpaque, const char *k)
-{
-    SaveGame *save = (SaveGame *)saveOpaque;
-    if (strcmp(k, "vs_wins") == 0) {
-        save->vsWins = (u8)ClampArg(L, 3, 0, 255);
-    } else if (strcmp(k, "vs_losses") == 0) {
-        save->vsLosses = (u8)ClampArg(L, 3, 0, 255);
-    } else if (strcmp(k, "vs_draws") == 0) {
-        save->vsDraws = (u8)ClampArg(L, 3, 0, 255);
-    } else {
-        return FALSE;
-    }
-    return TRUE;
-}
+/* Save fields and methods are owned by the Lua-authoritative save runtime (data/lua/save/). */
 
 static void ResetCamTarget(void) { sCamTarget.kind = CAM_TARGET_NONE; }

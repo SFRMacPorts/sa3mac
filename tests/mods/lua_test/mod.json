@@ -1,0 +1,8 @@
+{
+  "id": "luatest.main",
+  "name": "Lua hooks test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Runs the core hooks, HUD drawing, player and stage state, timers and storage (check LUA).",
+  "api_version": 2
+}

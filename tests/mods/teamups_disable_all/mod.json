@@ -1,0 +1,7 @@
+{
+  "id": "teamups.disable_all",
+  "name": "TEAMUPS Disable All Vanilla Characters Fixture",
+  "version": "1.0.0",
+  "api_version": 2,
+  "description": "Step 3D TEAMUPS fixture: disables all 5 vanilla characters while keeping custom X + Y working."
+}

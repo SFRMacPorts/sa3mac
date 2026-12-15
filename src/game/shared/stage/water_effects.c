@@ -9,14 +9,14 @@
 #include "constants/anim_commands.h"
 #include "constants/animations.h"
 #include "platform/shared/video_config.h"
-#include "platform/shared/mod_sprites.h"
+#include "platform/shared/color_store.h"
+#include "platform/shared/sprite_store.h"
 
 /* This module is certainly based on the SA2 code, but heavily modified in SA3. */
 
 #define COLOR_SIZE sizeof(ColorRaw)
 
 #define BG_COPY_SIZE  (16 * (PALETTE_LEN_4BPP * COLOR_SIZE))
-#define OBJ_COPY_SIZE (15 * (PALETTE_LEN_4BPP * COLOR_SIZE))
 
 void MaskPaletteWithUnderwaterColor(u32 *dst, u32 *src, u32 mask, s32 size);
 void Task_StageWaterTask(void);
@@ -25,10 +25,8 @@ void TaskDestructor_8052C18(Task *t);
 void sub_8052C54(void);
 void VCountCB_WaterEffectCopyPalettes(void);
 void sub_8052D2C(Water *water);
-void CopyNColorsFromAnimPalette(u16 *destPalette, AnimId anim, u16 numColors);
 
 #include "platform/shared/mod_characters.h"
-extern AnimId gUnknown_080D1BF6[5];
 
 #define WATER_MASK_COLOR_A 0x7BDE
 #define WATER_MASK_COLOR_B 0x739C
@@ -77,14 +75,12 @@ void CreateStageWaterTask(s32 arg0, u32 flags)
     water->blendColors = arg0;
     sub_8052D2C(water);
     s = &water->s;
-    s->tiles = OBJ_VRAM0 + 0x4D80;
     s->anim = ANIM_WATER_SURFACE;
     s->variant = 0;
     s->prevVariant = -1;
     s->oamFlags = 0;
     s->qAnimDelay = 0;
     s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->palId = 0;
     s->frameFlags = 0;
     UpdateSpriteAnimation(s);
 }
@@ -125,8 +121,6 @@ void sub_805274C(ColorRaw *arg0, ColorRaw *arg1, u32 arg2, s32 count)
 
 void Task_StageWaterTask(void)
 {
-    u16 sp00[6];
-    u16 sp0C[16];
     Vec2_16 surfaceSpritePositions[(MAX_DISPLAY_WIDTH + 31) / 16];
     struct Camera *sp68;
     Sprite *s;
@@ -191,9 +185,6 @@ void Task_StageWaterTask(void)
     }
 
     zone = (gStageData.zone - 1);
-    DmaCopy16(3, &gObjPalette[249], sp00, ARRAY_COUNT(sp00) * COLOR_SIZE);
-    DmaCopy16(3, &gObjPalette[128], sp0C, ARRAY_COUNT(sp0C) * COLOR_SIZE);
-
     if (gStageData.zone == 4 && gStageData.act == 9) {
         var_sb++;
     }
@@ -202,21 +193,19 @@ void Task_StageWaterTask(void)
     } else {
         var_r5 = 4;
     }
-    CopyNColorsFromAnimPalette(water->wd.pal[0], gUnknown_080D1BF6[zone + var_sb], 0x100U);
+    /* Sprites below the water line take their underwater colours (color_store.h): the game's list
+     * for each list it keeps on this zone, each character's own for its normal colours, and the
+     * zone's water look for anything else. */
+    gSpriteWaterZone = zone + var_sb;
+    gSpriteWaterLook = Colors_WaterLook(gSpriteWaterZone, (u16)water->blendColors);
     for (i = 0; i < var_r5; i++) {
-        CopyNColorsFromAnimPalette(&water->wd.pal[i][0], ModChar_WaterPalette(gPlayers[i].charFlags.character, zone), PALETTE_LEN_4BPP);
+        u16 character = gPlayers[i].charFlags.character;
+        const ModCharDef *c = ModChar_Get(character);
+        u16 under = ModChar_UnderwaterColors(character, gSpriteWaterZone);
+        if (c != NULL && c->colors.normal != COLORS_NONE && under != COLORS_NONE) {
+            Colors_SetUnderwater(c->colors.normal, gSpriteWaterZone, under);
+        }
     }
-
-    if (GAME_MODE_IS_SINGLE_PLAYER_OR_COOP(CURRENT_GAME_MODE)) {
-        CopyNColorsFromAnimPalette(&water->wd.pal[2][0], ModChar_WaterSpecialPalette(gPlayers[gStageData.playerIndex].charFlags.character),
-                                   0x10U);
-    }
-
-    DmaCopy16(3, sp00, &water->wd.pal[15][9], ARRAY_COUNT(sp00) * COLOR_SIZE);
-    DmaWait(3);
-
-    DmaCopy16(3, sp0C, &water->wd.pal[8], ARRAY_COUNT(sp0C) * COLOR_SIZE);
-    DmaWait(3);
 
     MaskPaletteWithUnderwaterColor((u32 *)&water->wd.pal[16][0], (u32 *)gBgPalette, water->blendColors, 0x100);
 
@@ -315,6 +304,7 @@ bool16 IsWaterVisible(Water *water)
 void TaskDestructor_8052C18(Task *t)
 {
     gFlags &= ~FLAGS_40;
+    gSpriteUnderwaterNow = FALSE;
     REG_IME = 0;
     gIntrTable[INTR_INDEX_VCOUNT] = gIntrTableTemplate[INTR_INDEX_VCOUNT];
     REG_IME = 1;
@@ -329,37 +319,22 @@ void sub_8052C54(void)
 
     if (water->SA2_LABEL(unk2) == 0) {
         DmaCopy32(3, &water->wd.pal[16][0], BG_PLTT, BG_COPY_SIZE);
-        DmaCopy32(3, &water->wd.pal[0][0], OBJ_PLTT, OBJ_COPY_SIZE);
+        gSpriteUnderwaterNow = TRUE;
         gFlags |= (FLAGS_UPDATE_BACKGROUND_PALETTES | FLAGS_UPDATE_SPRITE_PALETTES);
     }
 }
 
-// DMAs the entire BG Palette and 15/16 OBJ palettes (not the last one) into internal Palette RAM
-// TODO: Find out why it's not the whole thing!
+// The background colours below the water line; sprites take their underwater colours from this line
+// on (color_store.h)
 void VCountCB_WaterEffectCopyPalettes(void)
 {
     Water *water = TASK_DATA(gCamera.task54);
-    ColorRaw *paletteOBJ = &water->wd.pal[0][0];
 
     DmaCopy32(3, &water->wd.pal[16][0], BG_PLTT, BG_COPY_SIZE);
-    DmaCopy32(3, paletteOBJ, OBJ_PLTT, OBJ_COPY_SIZE);
+    gSpriteUnderwaterNow = TRUE;
     gFlags |= (FLAGS_UPDATE_BACKGROUND_PALETTES | FLAGS_UPDATE_SPRITE_PALETTES);
 
     REG_IF = INTR_FLAG_VCOUNT;
 }
 
 void sub_8052D2C(Water *smol) { }
-
-void CopyNColorsFromAnimPalette(u16 *destPalette, AnimId anim, u16 numColors)
-{
-    const ACmd **animData;
-    s32 *animDataPattern0;
-
-    animData = (const ACmd **)gRefSpriteTables->animations[anim];
-    animDataPattern0 = (s32 *)*animData;
-    if (*animDataPattern0++ == ANIM_CMD__PALETTE) {
-        s32 paletteId = *animDataPattern0;
-        DmaCopy32(3, ModSprite_Palette(paletteId), destPalette, numColors * COLOR_SIZE);
-        gFlags |= FLAGS_UPDATE_SPRITE_PALETTES;
-    }
-}

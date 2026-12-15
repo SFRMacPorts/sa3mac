@@ -1,0 +1,8 @@
+{
+  "id": "charlooks.none",
+  "name": "Character looks test: no character left",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Check CHARLOOKS case e: disabling every playable character is a load error.",
+  "api_version": 2
+}

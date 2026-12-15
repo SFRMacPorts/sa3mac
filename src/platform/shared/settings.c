@@ -2,11 +2,55 @@
 #include <string.h>
 
 #include "global.h"
+#include "platform/shared/grow_list.h"
 #include "platform/shared/json_lite.h"
 #include "platform/shared/platform_paths.h"
 #include "platform/shared/settings.h"
 
 UserSettings gUserSettings;
+
+/* the enabled_mods list (settings.h): ids of up to 127 characters, as a mod's id */
+typedef struct {
+    char id[128];
+} EnabledModId;
+static GrowList sEnabledMods;
+static bool8 sEnabledModsReady;
+
+static void EnabledModsInit(void)
+{
+    if (!sEnabledModsReady) {
+        GrowList_Init(&sEnabledMods, sizeof(EnabledModId), GROW_LIST_CEILING, "enabled mods in settings.json");
+        sEnabledModsReady = TRUE;
+    }
+}
+
+int Settings_EnabledModCount(void) { return sEnabledModsReady ? (int)sEnabledMods.count : 0; }
+
+const char *Settings_EnabledMod(int index)
+{
+    const EnabledModId *e = (sEnabledModsReady && index >= 0) ? GrowList_At(&sEnabledMods, (u32)index) : NULL;
+    return (e != NULL) ? e->id : "";
+}
+
+void Settings_ClearEnabledMods(void)
+{
+    EnabledModsInit();
+    GrowList_Clear(&sEnabledMods);
+}
+
+bool32 Settings_AddEnabledMod(const char *id)
+{
+    char err[256];
+    EnabledModId *e;
+    EnabledModsInit();
+    e = GrowList_Add(&sEnabledMods, err, sizeof(err));
+    if (e == NULL) {
+        fprintf(stderr, "[SETTINGS] settings.json: enabled_mods: '%s' is left out: %s\n", id, err);
+        return FALSE;
+    }
+    snprintf(e->id, sizeof(e->id), "%s", id);
+    return TRUE;
+}
 
 static const char *const kAudioBusKeys[5] = { "music", "sfx", "voice", "jingle", "master" };
 
@@ -18,7 +62,6 @@ void Settings_InitDefaults(void)
     gUserSettings.hudScaleMode = HUD_SCALE_FIXED_1X;
     gUserSettings.menuPillarbox = TRUE;
     gUserSettings.vsync = TRUE;
-    gUserSettings.audioSmoothing = FALSE;
     for (int i = 0; i < 5; i++) {
         gUserSettings.audioBusVolume[i] = 1.0f;
         gUserSettings.audioBusMuted[i] = FALSE;
@@ -54,6 +97,7 @@ bool32 Settings_Load(void)
     JsonValue *root;
 
     Settings_InitDefaults();
+    Settings_ClearEnabledMods(); /* read again from the file (Settings_InitDefaults leaves it alone) */
     Platform_BuildPrefFilePath(path, sizeof(path), "settings.json");
     root = Json_ParseFile(path);
     if (root == NULL) {
@@ -75,7 +119,6 @@ bool32 Settings_Load(void)
 
     gUserSettings.menuPillarbox = Json_GetBool(root, "menu_pillarbox", TRUE) ? TRUE : FALSE;
     gUserSettings.vsync = Json_GetBool(root, "vsync", TRUE) ? TRUE : FALSE;
-    gUserSettings.audioSmoothing = Json_GetBool(root, "audio_smoothing", FALSE) ? TRUE : FALSE;
     gUserSettings.fullscreen = Json_GetBool(root, "fullscreen", FALSE) ? TRUE : FALSE;
     {
         JsonValue *buses = Json_Get(root, "audio_buses");
@@ -145,13 +188,12 @@ bool32 Settings_Load(void)
 
     {
         JsonValue *mods = Json_Get(root, "enabled_mods");
-        gUserSettings.enabledModsCount = 0;
+        Settings_ClearEnabledMods();
         if (mods != NULL && mods->type == JSON_ARRAY) {
-            for (size_t i = 0; i < mods->count && gUserSettings.enabledModsCount < SETTINGS_MAX_ENABLED_MODS; i++) {
-                if (mods->items[i] != NULL && mods->items[i]->type == JSON_STRING && mods->items[i]->strVal != NULL) {
-                    snprintf(gUserSettings.enabledMods[gUserSettings.enabledModsCount],
-                             sizeof(gUserSettings.enabledMods[0]), "%s", mods->items[i]->strVal);
-                    gUserSettings.enabledModsCount++;
+            for (size_t i = 0; i < mods->count; i++) {
+                if (mods->items[i] != NULL && mods->items[i]->type == JSON_STRING && mods->items[i]->strVal != NULL
+                    && !Settings_AddEnabledMod(mods->items[i]->strVal)) {
+                    break;
                 }
             }
         }
@@ -188,7 +230,6 @@ bool32 Settings_Save(void)
                    Json_NewString((gUserSettings.hudScaleMode == HUD_SCALE_WITH_ZOOM) ? "scale_with_zoom" : "fixed_1x"));
     Json_ObjectSet(root, "menu_pillarbox", Json_NewBool(gUserSettings.menuPillarbox));
     Json_ObjectSet(root, "vsync", Json_NewBool(gUserSettings.vsync));
-    Json_ObjectSet(root, "audio_smoothing", Json_NewBool(gUserSettings.audioSmoothing));
     Json_ObjectSet(root, "fullscreen", Json_NewBool(gUserSettings.fullscreen));
     {
         JsonValue *buses = Json_NewObject();
@@ -230,8 +271,8 @@ bool32 Settings_Save(void)
 
     mods = Json_NewArray();
     if (mods != NULL) {
-        for (int i = 0; i < gUserSettings.enabledModsCount; i++) {
-            Json_ArrayAppend(mods, Json_NewString(gUserSettings.enabledMods[i]));
+        for (int i = 0; i < Settings_EnabledModCount(); i++) {
+            Json_ArrayAppend(mods, Json_NewString(Settings_EnabledMod(i)));
         }
         Json_ObjectSet(root, "enabled_mods", mods);
     }

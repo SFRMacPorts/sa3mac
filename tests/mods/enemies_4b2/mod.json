@@ -1,0 +1,7 @@
+{
+  "id": "enemies_4b2",
+  "name": "Enemies 4B-2 Parity & Rule 13 Fixture",
+  "version": "1.0.0",
+  "api_version": 2,
+  "description": "Tests custom Lua enemy, overwrite of spinner speed, replace of akatento, and disable of aotento (Step 4B-2')."
+}

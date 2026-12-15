@@ -1,0 +1,8 @@
+{
+  "id": "gate5.worlds",
+  "name": "Gate 5 Worlds, Hubs & Topologies Fixture",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Exercises World 8 hubless solo 2-act seamless->boss, World 9 duo 4-act + .tmj hub, expanded Sonic Factory + custom .tmj overworld, and world/hub overwrite & disable.",
+  "api_version": 2
+}

@@ -18,40 +18,41 @@ local function raises(fn, needle)
 end
 local function near(a, b, tolerance) return type(a) == "number" and math.abs(a - b) <= tolerance end
 
-expect(audio.register(STAGE, { file = "stage.ogg", stream = true, loop_start = 1.0, loop_end = 3.0 }) == true, "register stage")
-expect(audio.register("audiostream.none", { file = "none.wav", stream = true, speed_up = "none" }) == true, "register none")
-expect(audio.register("audiostream.slow", { file = "slow.wav", stream = true, speed_up = { cue = "audiostream.fast" } }) == true, "register slow")
-expect(audio.register("audiostream.fast", { file = "fast.wav", stream = true }) == true, "register fast")
-expect(audio.register("audiostream.jingle", { file = "jingle.wav", stream = true, loop = false }) == true, "register jingle")
-expect(audio.register("audiostream.loopwav", { file = "loop.wav", stream = true, loop_start_samples = 4800, loop_end_samples = 19200 }) == true,
-       "register loopwav")
-expect(audio.register("audiostream.loopogg", { file = "loop.ogg", stream = true, loop_start = 0.1, loop_end = 0.4 }) == true, "register loopogg")
+audio.add(STAGE, { file = "stage.ogg", stream = true, loop_start = 1.0, loop_end = 3.0 })
+audio.add("audiostream.none", { file = "none.wav", stream = true, speed_up = "none" })
+audio.add("audiostream.slow", { file = "slow.wav", stream = true, speed_up = { cue = "audiostream.fast" } })
+audio.add("audiostream.fast", { file = "fast.wav", stream = true })
+audio.add("audiostream.jingle", { file = "jingle.wav", stream = true, loop = false })
+audio.add("audiostream.loopwav", { file = "loop.wav", stream = true, loop_start_samples = 4800, loop_end_samples = 19200 })
+audio.add("audiostream.loopogg", { file = "loop.ogg", stream = true, loop_start = 0.1, loop_end = 0.4 })
 
+local function sound(id) return audio.info(id).sound end
 do
-    local g = audio.get(STAGE)
+    local g = sound(STAGE)
     expect(g.kind == "stream" and g.stream == true and g.loop == true and g.rate == 44100 and g.channels == 2, "get(stage): kind, rate, channels")
     expect(g.loop_start_samples == 44100 and g.loop_end_samples == 132300 and near(g.loop_start, 1.0, 1e-6) and near(g.loop_end, 3.0, 1e-6),
            "get(stage): loop points")
     expect(g.speed_up == "tempo" and g.player == "bgm" and g.bus == "music" and g.file == "stage.ogg", "get(stage): speed_up, player, bus, file")
-    g = audio.get("audiostream.slow")
+    g = sound("audiostream.slow")
     expect(type(g.speed_up) == "table" and g.speed_up.cue == "audiostream.fast" and g.frames == 96000 and g.loop_end_samples == 96000,
            "get(slow): speed_up cue, length")
-    g = audio.get("audiostream.jingle")
-    expect(g.loop == false and audio.get("audiostream.none").speed_up == "none", "get(jingle).loop, get(none).speed_up")
-    g = audio.get("audiostream.loopwav")
+    g = sound("audiostream.jingle")
+    expect(g.loop == false and sound("audiostream.none").speed_up == "none", "get(jingle).loop, get(none).speed_up")
+    g = sound("audiostream.loopwav")
     expect(g.loop_start_samples == 4800 and g.loop_end_samples == 19200 and g.frames == 24000 and g.rate == 48000, "get(loopwav)")
 end
 
 -- what cannot be a stream: each says why, and the cue is there and silent
 do
     local function refused(id, def, ...)
-        local ok, err = audio.register(id, def)
-        local good = (ok == nil) and type(err) == "string" and err:find("audiostream.main", 1, true) and err:find(id, 1, true)
+        audio.add(id, def)
+        local g = sound(id)
+        local err = g and g.error
+        local good = type(err) == "string" and g.silent == true
         for _, needle in ipairs({ ... }) do
             good = good and err:find(needle, 1, true) ~= nil
         end
-        expect(good, "register " .. id .. " should fail with its reason, got: " .. tostring(err))
-        expect(audio.get(id) ~= nil and audio.get(id).error ~= nil, id .. " should exist with an error")
+        expect(good, id .. " should exist, silent, with its reason; got: " .. tostring(err))
     end
     refused("audiostream.bad_order", { file = "stage.ogg", stream = true, loop_start = 2.0, loop_end = 1.0 }, "bad loop points", "88200", "44100")
     refused("audiostream.bad_past", { file = "stage.ogg", stream = true, loop_end = 99.0 }, "bad loop points", "4365900")
@@ -59,19 +60,19 @@ do
     refused("audiostream.bad_aif", { file = "tone.aif", stream = true }, "unsupported format")
     refused("audiostream.bad_mp3", { file = "tone.mp3", stream = true }, "unsupported format")
     refused("audiostream.bad_missing", { file = "nope.ogg", stream = true }, "file not found")
-    expect(raises(function() audio.register("audiostream.x", { file = "loop.wav", loop_start = 0.1, loop_end_samples = 100 }) end, "not both"),
+    expect(raises(function() audio.add("audiostream.x", { file = "loop.wav", loop_start = 0.1, loop_end_samples = 100 }) end, "not both"),
            "loop points in two units should raise")
-    expect(raises(function() audio.register("audiostream.x", { file = "loop.wav", speed_up = 3 }) end, "speed_up"), "speed_up = 3 should raise")
-    expect(raises(function() audio.register("audiostream.x", { file = "loop.wav", stream = "yes" }) end, "stream"), "stream = \"yes\" should raise")
+    expect(raises(function() audio.add("audiostream.x", { file = "loop.wav", speed_up = 3 }) end, "speed_up"), "speed_up = 3 should raise")
+    expect(raises(function() audio.add("audiostream.x", { file = "loop.wav", stream = "yes" }) end, "stream"), "stream = \"yes\" should raise")
     expect(raises(function() music.tempo = 9 end, "0.25 to 4") and raises(function() music.volume = -1 end) and raises(function() music.speed = 2 end),
            "out-of-range or read-only writes to sa3.audio.music should raise")
     for _, id in ipairs({ "bad_order", "bad_past", "bad_empty", "bad_aif", "bad_mp3", "bad_missing" }) do
-        audio.unregister("audiostream." .. id) -- the Sound Test lists what is left
+        audio.disable("audiostream." .. id) -- the Sound Test lists what is left
     end
 end
 
--- registered at start like every cue; the harness removes the unpacked copy before playing it
-expect(audio.register("audiostream.late", { file = "late.ogg", stream = true }) == true, "register late")
+-- added at start like every cue; the harness removes the unpacked copy before playing it
+audio.add("audiostream.late", { file = "late.ogg", stream = true })
 
 local loops, stopped, changes = {}, {}, {}
 sa3.on("audio_loop", function(e) loops[e.cue] = (loops[e.cue] or 0) + 1 end)
@@ -81,11 +82,22 @@ sa3.on("audio_stop", function(e)
 end)
 sa3.on("music_change", function(e) changes[#changes + 1] = (e.previous or "-") .. ">" .. (e.cue or "-") end)
 
-local stage_song, one_up, saved
+-- the stage's song (Zone 1 Act 1) plays the .ogg in its place; until the harness says so (step 1)
+-- the audio_play handler gives the stage its own song. From step 16 to 17 the handler makes the
+-- 1-up start the stage clear jingle (a sequenced song of the game) instead.
+local stage_song, one_up = "mus.route_99.act_1", "mus.1_up"
+audio.overwrite(stage_song, { same_as = STAGE })
+audio.overwrite(one_up, { file = "one_up.wav", stream = true, loop = false })
+local stage_on, one_up_seq = false, false
+sa3.on("audio_play", function(e)
+    if e.requested == stage_song and not stage_on then return e.requested end
+    if e.requested == one_up and one_up_seq then return "mus.stage_clear" end
+end)
+
+local saved
 local function step(n, arg)
-    if n == 1 then -- the stage's own song (a number of the game) is the .ogg from here on
-        stage_song = arg
-        audio.replace(arg, STAGE)
+    if n == 1 then -- the stage's own song is the .ogg from here on
+        stage_on = true
     elseif n == 2 then
         expect(music.current() == STAGE, "in the stage music.current() is " .. tostring(music.current()))
         expect(audio.is_playing(stage_song) and audio.is_playing(STAGE), "is_playing of the stage's song and of the stream")
@@ -135,17 +147,15 @@ local function step(n, arg)
         expect(music.play("audiostream.slow") == true and music.current() == "audiostream.slow", "music.play(slow)")
     elseif n == 13 then
         expect(music.play(stage_song) == true and music.current() == STAGE, "music.play back to the stage's song")
-    elseif n == 14 then -- after start a mod can no longer register or unregister (replace / restore: steps 16, 17)
-        local AFTER = "only while the mods are applied at start"
-        expect(raises(function() audio.register("audiostream.later", { file = "late.ogg", stream = true }) end, AFTER), "register after start")
-        expect(raises(function() audio.unregister("audiostream.late") end, AFTER), "unregister after start")
-        expect(audio.get("audiostream.later") == nil and audio.get("audiostream.late") ~= nil, "a refused register / unregister changed the cues")
-    elseif n == 15 then
-        one_up = arg
+    elseif n == 14 then -- after start the verbs are refused
+        local AFTER = "the verbs work only while content loads"
+        expect(raises(function() audio.add("audiostream.later", { file = "late.ogg", stream = true }) end, AFTER), "add after start")
+        expect(raises(function() audio.disable("audiostream.late") end, AFTER), "disable after start")
+        expect(audio.get("audiostream.later") == nil and audio.info("audiostream.late").disabled_by == nil, "a refused add / disable changed the cues")
     elseif n == 16 then -- the 1-up jingle is a sequenced song of the game again (another one)
-        audio.replace(one_up, arg)
+        one_up_seq = true
     elseif n == 17 then
-        audio.restore(one_up)
+        one_up_seq = false
     elseif n == 99 then
         sa3.storage.set("fails", table.concat(fails, "; "))
         sa3.storage.set("loops", loops)

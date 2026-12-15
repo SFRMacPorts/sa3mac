@@ -1,9 +1,9 @@
+#include <string.h>
 #include "global.h"
 #include "core.h"
 #include "task.h"
 
 #include "malloc_ewram.h"
-#include "malloc_vram.h"
 
 // TODO: Merge with below include-block
 #include "game/shared/stage/camera.h"
@@ -12,6 +12,9 @@
 #include "game/shared/entities_manager.h"
 #include "game/save.h" // for DIFFICULTY_EASY
 #include "game/sa3/stage/stage.h"
+#include "platform/shared/mod_levels.h"
+#include "platform/shared/mod_objects.h"
+#include "platform/shared/mod_enemies.h"
 
 #include "constants/move_states.h"
 #include "constants/zones.h"
@@ -129,13 +132,10 @@
 #include "constants/sa2/songs.h"
 #endif
 
-#include "game/interactables/blue_red_button.h"
-
 #define NUM_ENEMY_DEFEAT_SCORES          5
 #define READ_START_INDEX(p, hrc, rx, ry) (*((u32 *)((((u8 *)(p)) + (((hrc) * (ry)) * (sizeof(u32)))) + ((rx) * (sizeof(u32))))))
 
 typedef struct Task *(*StagePreInitFunc)(void);
-typedef void (*MapEntityInit)(MapEntity *, u16, u16, u8);
 
 typedef struct Range {
     CamCoord xLow, yLow;
@@ -166,405 +166,247 @@ typedef struct EntitiesStruct {
     /* 0x4C */ u32 *items;
 } EntitiesStruct; /* 0x50 */
 
-// Items
-extern void CreateEntity_ItemBox(MapEntity_Itembox *, u16, u16, u8);
-
-// Enemies
-extern void CreateEntity_Spinner(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Akatento(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Aotento(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Condor(MapEntity *, u16, u16, u8);
-extern void CreateEntity_GekoGeko(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Buzzer(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Minimole(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Ape_0(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Ape_1(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Takkon(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Jousun_Right(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Jousun_Left(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Uutsubo_0(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Uutsubo_1(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Uutsubo_2(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Uutsubo_3(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Guard(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Juggling(MapEntity *, u16, u16, u8);
-extern void CreateEntity_GaoGao(MapEntity *, u16, u16, u8);
-extern void CreateEntity_BuBu(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Ginpe(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Yadokk(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Yukigasen_Right(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Yukigasen_Left(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Yukigasen_Right_HighCooldown(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Yukigasen_Left_HighCooldown(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Hariisen(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Clam(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Kyacchaa(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Kamaki(MapEntity *, u16, u16, u8);
-extern void CreateEntity_GuruGuru(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Marun(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Muukaden_0(MapEntity *, u16, u16, u8);
-extern void CreateEntity_Muukaden_1(MapEntity *, u16, u16, u8);
-
-// Interactables / Gimmicks
-void CreateEntity_Toggle_PlayerLayer_Swap(MapEntity *, u16, u16, u8);
-void CreateEntity_Toggle_PlayerLayer_Front(MapEntity *, u16, u16, u8);
-void CreateEntity_Toggle_PlayerLayer_Back(MapEntity *, u16, u16, u8);
-void CreateEntity_ZoneWarp(MapEntity *, u16, u16, u8); // 003 - ActRing and ZoneWarp are 2 IAs
-void CreateEntity_Warp(MapEntity *, u16, u16, u8); // 004
-void CreateEntity_Spring_Up(MapEntity *, u16, u16, u8);
-void CreateEntity_Spring_Down(MapEntity *, u16, u16, u8);
-void CreateEntity_Spring_Left(MapEntity *, u16, u16, u8);
-void CreateEntity_Spring_Right(MapEntity *, u16, u16, u8);
-void CreateEntity_Spring_UpLeft(MapEntity *, u16, u16, u8);
-void CreateEntity_Spring_DownLeft(MapEntity *, u16, u16, u8);
-void CreateEntity_Spring_UpRight(MapEntity *, u16, u16, u8);
-void CreateEntity_Spring_DownRight(MapEntity *, u16, u16, u8);
-void CreateEntity_Spring_Small_UpRight(MapEntity *, u16, u16, u8);
-void CreateEntity_Spring_Small_UpLeft(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable015(MapEntity *, u16, u16, u8);
-void CreateEntity_Platform_0_0(MapEntity *, u16, u16, u8);
-void CreateEntity_Platform_0_1(MapEntity *, u16, u16, u8);
-void CreateEntity_Platform_0_2(MapEntity *, u16, u16, u8);
-void CreateEntity_Platform_0_3(MapEntity *, u16, u16, u8);
-void CreateEntity_Platform_1_0(MapEntity *, u16, u16, u8);
-void CreateEntity_Platform_1_1(MapEntity *, u16, u16, u8);
-void CreateEntity_Platform_1_2(MapEntity *, u16, u16, u8);
-void CreateEntity_Platform_1_3(MapEntity *, u16, u16, u8);
-void CreateEntity_Platform_2_0(MapEntity *, u16, u16, u8);
-void CreateEntity_Platform_2_1(MapEntity *, u16, u16, u8);
-void CreateEntity_Platform_2_2(MapEntity *, u16, u16, u8);
-void CreateEntity_Platform_2_3(MapEntity *, u16, u16, u8);
-void CreateEntity_Spikes_Up(MapEntity *, u16, u16, u8); // 029
-void CreateEntity_Spikes_Down(MapEntity *, u16, u16, u8); // 030
-void CreateEntity_Spikes_Left(MapEntity *, u16, u16, u8); // 031
-void CreateEntity_Spikes_Right(MapEntity *, u16, u16, u8); // 032
-void CreateEntity_Spikes_HidingUp(MapEntity *, u16, u16, u8); // 033
-void CreateEntity_Spikes_HidingDown(MapEntity *, u16, u16, u8); // 034
-void CreateEntity_Booster_Default(MapEntity *, u16, u16, u8); // 035
-void CreateEntity_Booster_TiltLeft_Small(MapEntity *, u16, u16, u8); // 036
-void CreateEntity_Booster_TiltRight_Small(MapEntity *, u16, u16, u8); // 037
-void CreateEntity_Booster_TiltLeft_Big(MapEntity *, u16, u16, u8); // 038
-void CreateEntity_Booster_TiltRight_Big(MapEntity *, u16, u16, u8); // 039
-void CreateEntity_Booster_Wall(MapEntity *, u16, u16, u8); // 040
-void CreateEntity_TrampolineA(MapEntity *, u16, u16, u8);
-void CreateEntity_TrampolineB(MapEntity *, u16, u16, u8);
-void CreateEntity_Ramp(MapEntity *, u16, u16, u8);
-void CreateEntity_RotatingHandle(MapEntity *, u16, u16, u8);
-void CreateEntity_Lift(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable046(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable047(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable048(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable049(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable050(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable051(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable052(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable053(MapEntity *, u16, u16, u8);
-void CreateEntity_Checkpoint(MapEntity *, u16, u16, u8);
-void CreateEntity_GoalRing(MapEntity *, u16, u16, u8);
-void CreateEntity_BouncyBar(MapEntity *, u16, u16, u8);
-void CreateEntity_BreakableWall(MapEntity *, u16, u16, u8);
-void CreateEntity_DashRing0(MapEntity *, u16, u16, u8);
-void CreateEntity_DashRing1(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable060(MapEntity *, u16, u16, u8);
-void CreateEntity_PlatformRaisingWheel(MapEntity *, u16, u16, u8);
-void CreateEntity_PlatformRaisingWheelPlatform(MapEntity *, u16, u16, u8);
-void CreateEntity_Seesaw(MapEntity *, u16, u16, u8);
-void CreateEntity_DecoRock(MapEntity *, u16, u16, u8);
-void CreateEntity_FlatSpring(MapEntity *, u16, u16, u8);
-void CreateEntity_Omochao(MapEntity *, u16, u16, u8);
-void CreateEntity_ButtonPlatformA(MapEntity *, u16, u16, u8);
-void CreateEntity_ButtonPlatformB(MapEntity *, u16, u16, u8);
-void CreateEntity_PlatformCrumblingA(MapEntity *, u16, u16, u8);
-void CreateEntity_PlatformCrumblingB(MapEntity *, u16, u16, u8);
-void CreateEntity_GrindRail0(MapEntity *, u16, u16, u8); // 072 Grind Rail
-void CreateEntity_Interactable073(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable074(MapEntity *, u16, u16, u8);
-void CreateEntity_BonusCapsule(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable073(MapEntity *, u16, u16, u8); // 076 Grind Rail
-void CreateEntity_GrindRail1(MapEntity *, u16, u16, u8); // 077 Grind Rail
-void CreateEntity_GrindRail2(MapEntity *, u16, u16, u8);
-void CreateEntity_GrindRail3(MapEntity *, u16, u16, u8); // 079 Grind Rail
-void CreateEntity_GrindRail4(MapEntity *, u16, u16, u8); // 080 Grind Rail
-void CreateEntity_Interactable081(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable082(MapEntity *, u16, u16, u8);
-void CreateEntity_BonusGameUI(MapEntity *, u16, u16, u8);
-void CreateEntity_SlowChaosLift(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable085(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable085(MapEntity *, u16, u16, u8); // 086
-void CreateEntity_TriggerBossOrGoal(MapEntity *, u16, u16, u8);
-void CreateEntity_AttachedPlatform(MapEntity *, u16, u16, u8);
-void CreateEntity_WaterCannon(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable090(MapEntity *, u16, u16, u8);
-void CreateEntity_AccordionSpring(MapEntity *, u16, u16, u8);
-void CreateEntity_BungeeCord(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable093(MapEntity *, u16, u16, u8);
-void CreateEntity_Pole(MapEntity *, u16, u16, u8);
-void CreateEntity_WaterfallResist(MapEntity *, u16, u16, u8);
-void CreateEntity_ActRing(MapEntity *, u16, u16, u8); // 096 - ActRing and ZoneWarp are 2 IAs
-void CreateEntity_SpecialSpring(MapEntity *, u16, u16, u8);
-void CreateEntity_FactoryRing(MapEntity *, u16, u16, u8);
-void CreateEntity_BonusUfo(MapEntity *, u16, u16, u8);
-void CreateEntity_DeathCrusher(MapEntity *, u16, u16, u8);
-void CreateEntity_PlatformOnAPath(MapEntity *, u16, u16, u8);
-void CreateEntity_PlatformPropelled(MapEntity *, u16, u16, u8);
-void CreateEntity_PlatformMaybeFalling(MapEntity *, u16, u16, u8);
-void CreateEntity_Suction(MapEntity *, u16, u16, u8);
-void CreateEntity_AirBubbles(MapEntity *, u16, u16, u8);
-void CreateEntity_IceSpike(MapEntity *, u16, u16, u8);
-void CreateEntity_PlatformSquare(MapEntity *, u16, u16, u8);
-void CreateEntity_SunsetBridge(MapEntity *, u16, u16, u8);
-void CreateEntity_PlatformSpiked(MapEntity *, u16, u16, u8);
-void CreateEntity_SpringInABox(MapEntity *, u16, u16, u8);
-void CreateEntity_Rocket(MapEntity *, u16, u16, u8);
-void CreateEntity_FerrisWheel(MapEntity *, u16, u16, u8);
-void CreateEntity_WindupBlock(MapEntity *, u16, u16, u8);
-void CreateEntity_Minecart(MapEntity *, u16, u16, u8);
-void CreateEntity_PandaCart(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable116(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable117(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable118(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable119(MapEntity *, u16, u16, u8);
-void CreateEntity_Gondola(MapEntity *, u16, u16, u8); // In Chaos Angel
-void CreateEntity_Boulder(MapEntity *, u16, u16, u8);
-void CreateEntity_UfoPlatform(MapEntity *, u16, u16, u8);
-void CreateEntity_ClosingWall(MapEntity *, u16, u16, u8);
-void CreateEntity_IceLauncher(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable125(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable126(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable127(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable128(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable129(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable130(MapEntity *, u16, u16, u8);
-void CreateEntity_Pendulum(MapEntity *, u16, u16, u8);
-void CreateEntity_SpringPlatformA(MapEntity *, u16, u16, u8);
-void CreateEntity_SpringPlatformB(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable134(MapEntity *, u16, u16, u8);
-void CreateEntity_Interactable135(MapEntity *, u16, u16, u8);
-void CreateEntity_MazeEnter(MapEntity *, u16, u16, u8);
-void CreateEntity_MazeCorner(MapEntity *, u16, u16, u8);
-void CreateEntity_MazeExit(MapEntity *, u16, u16, u8);
-void CreateEntity_PlatformChaosAngel(MapEntity *, u16, u16, u8);
-void CreateEntity_ChaoInStage(MapEntity *, u16, u16, u8);
-void CreateEntity_SpecialKey(MapEntity *, u16, u16, u8);
-void CreateEntity_FinalZoneRing(MapEntity *, u16, u16, u8);
-void CreateEntity_ChaoInPlayground(MapEntity *, u16, u16, u8);
-void CreateEntity_EmeraldInPlayground(MapEntity *, u16, u16, u8);
-void CreateEntity_MultiplayerItemBox(MapEntity *, u16, u16, u8);
-void CreateEntity_MultiplayerChao(MapEntity *, u16, u16, u8);
-const MapEntityInit gSpriteInits_Enemies[] = {
-    /* 000 */ CreateEntity_Spinner,
-    /* 001 */ CreateEntity_Akatento,
-    /* 002 */ CreateEntity_Aotento,
-    /* 003 */ CreateEntity_Condor,
-    /* 004 */ CreateEntity_GekoGeko,
-    /* 005 */ CreateEntity_Buzzer,
-    /* 006 */ CreateEntity_Minimole,
-    /* 007 */ CreateEntity_Ape_0,
-    /* 008 */ CreateEntity_Ape_1,
-    /* 009 */ CreateEntity_Takkon,
-    /* 010 */ CreateEntity_Jousun_Right,
-    /* 011 */ CreateEntity_Jousun_Left,
-    /* 012 */ CreateEntity_Uutsubo_0,
-    /* 013 */ CreateEntity_Uutsubo_1,
-    /* 014 */ CreateEntity_Uutsubo_2,
-    /* 015 */ CreateEntity_Uutsubo_3,
-    /* 016 */ CreateEntity_Guard,
-    /* 017 */ CreateEntity_Juggling,
-    /* 018 */ CreateEntity_GaoGao,
-    /* 019 */ CreateEntity_BuBu,
-    /* 020 */ CreateEntity_Ginpe,
-    /* 021 */ CreateEntity_Yadokk,
-    /* 022 */ CreateEntity_Yukigasen_Right,
-    /* 023 */ CreateEntity_Yukigasen_Left,
-    /* 024 */ CreateEntity_Yukigasen_Right_HighCooldown,
-    /* 025 */ CreateEntity_Yukigasen_Left_HighCooldown,
-    /* 026 */ CreateEntity_Hariisen,
-    /* 027 */ CreateEntity_Clam,
-    /* 028 */ CreateEntity_Kyacchaa,
-    /* 029 */ CreateEntity_Kamaki,
-    /* 030 */ CreateEntity_GuruGuru,
-    /* 031 */ CreateEntity_Marun,
-    /* 032 */ CreateEntity_Muukaden_0,
-    /* 033 */ CreateEntity_Muukaden_1,
+/* Vanilla MapEntity.index -> Lua enemy id mapping (data/lua/enemies/<id>.lua). */
+static const char *const kEnemyLuaIds[] = {
+    /* 000 */ "spinner",
+    /* 001 */ "akatento",
+    /* 002 */ "aotento",
+    /* 003 */ "condor",
+    /* 004 */ "gekogeko",
+    /* 005 */ "buzzer",
+    /* 006 */ "minimole",
+    /* 007 */ "ape",
+    /* 008 */ "ape",
+    /* 009 */ "takkon",
+    /* 010 */ "jousun",
+    /* 011 */ "jousun",
+    /* 012 */ "uutsubo",
+    /* 013 */ "uutsubo",
+    /* 014 */ "uutsubo",
+    /* 015 */ "uutsubo",
+    /* 016 */ "guard",
+    /* 017 */ "juggling",
+    /* 018 */ "gaogao",
+    /* 019 */ "bu_bu",
+    /* 020 */ "ginpe",
+    /* 021 */ "yadokk",
+    /* 022 */ "yukigasen",
+    /* 023 */ "yukigasen",
+    /* 024 */ "yukigasen",
+    /* 025 */ "yukigasen",
+    /* 026 */ "hariisen",
+    /* 027 */ "clam",
+    /* 028 */ "kyacchaa",
+    /* 029 */ "kamaki",
+    /* 030 */ "guruguru",
+    /* 031 */ "marun",
+    /* 032 */ "muukaden",
+    /* 033 */ "muukaden",
 };
 
 const u8 gUnknown_080CF104[] = { 3, 5, 9, 17, 26, 30, 31, 255, 255 };
 
-const MapEntityInit gSpriteInits_Interactables[] = {
-    /* 000 */ CreateEntity_Toggle_PlayerLayer_Swap,
-    /* 001 */ CreateEntity_Toggle_PlayerLayer_Front,
-    /* 002 */ CreateEntity_Toggle_PlayerLayer_Back,
-    /* 003 */ CreateEntity_ZoneWarp,
-    /* 004 */ CreateEntity_Warp,
-    /* 005 */ CreateEntity_Spring_Up,
-    /* 006 */ CreateEntity_Spring_Down,
-    /* 007 */ CreateEntity_Spring_Left,
-    /* 008 */ CreateEntity_Spring_Right,
-    /* 009 */ CreateEntity_Spring_UpLeft,
-    /* 010 */ CreateEntity_Spring_DownLeft,
-    /* 011 */ CreateEntity_Spring_UpRight,
-    /* 012 */ CreateEntity_Spring_DownRight,
-    /* 013 */ CreateEntity_Spring_Small_UpRight,
-    /* 014 */ CreateEntity_Spring_Small_UpLeft,
-    /* 015 */ CreateEntity_Interactable015,
-    /* 016 */ CreateEntity_Platform_0_0,
-    /* 017 */ CreateEntity_Platform_0_1,
-    /* 018 */ CreateEntity_Platform_0_2,
-    /* 019 */ CreateEntity_Platform_0_3,
-    /* 020 */ CreateEntity_Platform_1_0,
-    /* 021 */ CreateEntity_Platform_1_1,
-    /* 022 */ CreateEntity_Platform_1_2,
-    /* 023 */ CreateEntity_Platform_1_3,
-    /* 024 */ CreateEntity_Platform_2_0,
-    /* 025 */ CreateEntity_Platform_2_1,
-    /* 026 */ CreateEntity_Platform_2_2,
-    /* 027 */ CreateEntity_Platform_2_3,
-    /* 028 */ CreateEntity_BlueButton,
-    /* 029 */ CreateEntity_Spikes_Up,
-    /* 030 */ CreateEntity_Spikes_Down,
-    /* 031 */ CreateEntity_Spikes_Left,
-    /* 032 */ CreateEntity_Spikes_Right,
-    /* 033 */ CreateEntity_Spikes_HidingUp,
-    /* 034 */ CreateEntity_Spikes_HidingDown,
-    /* 035 */ CreateEntity_Booster_Default,
-    /* 036 */ CreateEntity_Booster_TiltLeft_Small,
-    /* 037 */ CreateEntity_Booster_TiltRight_Small,
-    /* 038 */ CreateEntity_Booster_TiltLeft_Big,
-    /* 039 */ CreateEntity_Booster_TiltRight_Big,
-    /* 040 */ CreateEntity_Booster_Wall,
-    /* 041 */ CreateEntity_TrampolineA,
-    /* 042 */ CreateEntity_TrampolineB,
-    /* 043 */ CreateEntity_Ramp,
-    /* 044 */ CreateEntity_RotatingHandle,
-    /* 045 */ CreateEntity_Lift,
-    /* 046 */ CreateEntity_Interactable046,
-    /* 047 */ CreateEntity_Interactable047,
-    /* 048 */ CreateEntity_Interactable048,
-    /* 049 */ CreateEntity_Interactable049,
-    /* 050 */ CreateEntity_Interactable050,
-    /* 051 */ CreateEntity_Interactable051,
-    /* 052 */ CreateEntity_Interactable052,
-    /* 053 */ CreateEntity_Interactable053,
-    /* 054 */ CreateEntity_Checkpoint,
-    /* 055 */ CreateEntity_GoalRing,
-    /* 056 */ CreateEntity_BouncyBar,
-    /* 057 */ CreateEntity_BreakableWall,
-    /* 058 */ CreateEntity_DashRing0,
-    /* 059 */ CreateEntity_DashRing1,
-    /* 060 */ CreateEntity_Interactable060,
-    /* 061 */ CreateEntity_PlatformRaisingWheel,
-    /* 062 */ CreateEntity_PlatformRaisingWheelPlatform,
-    /* 063 */ CreateEntity_Seesaw,
-    /* 064 */ CreateEntity_DecoRock,
-    /* 065 */ CreateEntity_FlatSpring,
-    /* 066 */ CreateEntity_Omochao,
-    /* 067 */ CreateEntity_ButtonPlatformA,
-    /* 068 */ CreateEntity_ButtonPlatformB,
-    /* 069 */ CreateEntity_PlatformCrumblingA,
-    /* 070 */ CreateEntity_PlatformCrumblingB,
-    /* 071 */ CreateEntity_RedButton,
-    /* 072 */ CreateEntity_GrindRail0,
-    /* 073 */ CreateEntity_Interactable073,
-    /* 074 */ CreateEntity_Interactable074,
-    /* 075 */ CreateEntity_BonusCapsule,
-    /* 076 */ CreateEntity_Interactable073,
-    /* 077 */ CreateEntity_GrindRail1,
-    /* 078 */ CreateEntity_GrindRail2,
-    /* 079 */ CreateEntity_GrindRail3,
-    /* 080 */ CreateEntity_GrindRail4,
-    /* 081 */ CreateEntity_Interactable081,
-    /* 082 */ CreateEntity_Interactable082,
-    /* 083 */ CreateEntity_BonusGameUI,
-    /* 084 */ CreateEntity_SlowChaosLift,
-    /* 085 */ CreateEntity_Interactable085,
-    /* 086 */ CreateEntity_Interactable085,
-    /* 087 */ CreateEntity_TriggerBossOrGoal,
-    /* 088 */ CreateEntity_AttachedPlatform,
-    /* 089 */ CreateEntity_WaterCannon,
-    /* 090 */ CreateEntity_Interactable090,
-    /* 091 */ CreateEntity_AccordionSpring,
-    /* 092 */ CreateEntity_BungeeCord,
-    /* 093 */ CreateEntity_Interactable093,
-    /* 094 */ CreateEntity_Pole,
-    /* 095 */ CreateEntity_WaterfallResist,
-    /* 096 */ CreateEntity_ActRing,
-    /* 097 */ CreateEntity_SpecialSpring,
-    /* 098 */ CreateEntity_FactoryRing,
-    /* 099 */ CreateEntity_BonusUfo,
-    /* 100 */ CreateEntity_DeathCrusher,
-    /* 101 */ CreateEntity_PlatformOnAPath,
-    /* 102 */ CreateEntity_PlatformPropelled,
-    /* 103 */ CreateEntity_PlatformMaybeFalling,
-    /* 104 */ CreateEntity_Suction,
-    /* 105 */ CreateEntity_AirBubbles,
-    /* 106 */ CreateEntity_IceSpike,
-    /* 107 */ CreateEntity_PlatformSquare,
-    /* 108 */ CreateEntity_SunsetBridge,
-    /* 109 */ CreateEntity_PlatformSpiked,
-    /* 110 */ CreateEntity_SpringInABox,
-    /* 111 */ CreateEntity_Rocket,
-    /* 112 */ CreateEntity_FerrisWheel,
-    /* 113 */ CreateEntity_WindupBlock,
-    /* 114 */ CreateEntity_Minecart,
-    /* 115 */ CreateEntity_PandaCart,
-    /* 116 */ CreateEntity_Interactable116,
-    /* 117 */ CreateEntity_Interactable117,
-    /* 118 */ CreateEntity_Interactable118,
-    /* 119 */ CreateEntity_Interactable119,
-    /* 120 */ CreateEntity_Gondola,
-    /* 121 */ CreateEntity_Boulder,
-    /* 122 */ CreateEntity_UfoPlatform,
-    /* 123 */ CreateEntity_ClosingWall,
-    /* 124 */ CreateEntity_IceLauncher,
-    /* 125 */ CreateEntity_Interactable125,
-    /* 126 */ CreateEntity_Interactable126,
-    /* 127 */ CreateEntity_Interactable127,
-    /* 128 */ CreateEntity_Interactable128,
-    /* 129 */ CreateEntity_Interactable129,
-    /* 130 */ CreateEntity_Interactable130,
-    /* 131 */ CreateEntity_Pendulum,
-    /* 132 */ CreateEntity_SpringPlatformA,
-    /* 133 */ CreateEntity_SpringPlatformB,
-    /* 134 */ CreateEntity_Interactable134,
-    /* 135 */ CreateEntity_Interactable135,
-    /* 136 */ CreateEntity_MazeEnter,
-    /* 137 */ CreateEntity_MazeCorner,
-    /* 138 */ CreateEntity_MazeExit,
-    /* 139 */ CreateEntity_PlatformChaosAngel,
-    /* 140 */ CreateEntity_ChaoInStage,
-    /* 141 */ CreateEntity_SpecialKey,
-    /* 142 */ CreateEntity_FinalZoneRing,
-    /* 143 */ CreateEntity_ChaoInPlayground,
-    /* 144 */ CreateEntity_EmeraldInPlayground,
+/* Explicit MapEntity.index -> Lua object id mapping (data/lua/objects/<id>.lua).
+ * All 145 SP interactables, 25 MP interactables, and itemboxes dispatch unconditionally to Lua. */
+typedef struct {
+    const char *id;
+    const char *variantKey;
+    const char *variantVal;
+} InteractableLuaMap;
+
+static const InteractableLuaMap kInteractableLuaMapSP[] = {
+    /* 000 */ { "toggle_player_layer", "mode", "swap" },
+    /* 001 */ { "toggle_player_layer", "mode", "front" },
+    /* 002 */ { "toggle_player_layer", "mode", "back" },
+    /* 003 */ { "zone_warp", NULL, NULL },
+    /* 004 */ { "warp", NULL, NULL },
+    /* 005 */ { "spring", "direction", "spring_up" },
+    /* 006 */ { "spring", "direction", "spring_down" },
+    /* 007 */ { "spring", "direction", "spring_left" },
+    /* 008 */ { "spring", "direction", "spring_right" },
+    /* 009 */ { "spring", "direction", "spring_up_left" },
+    /* 010 */ { "spring", "direction", "spring_down_left" },
+    /* 011 */ { "spring", "direction", "spring_up_right" },
+    /* 012 */ { "spring", "direction", "spring_down_right" },
+    /* 013 */ { "spring", "direction", "spring_small_up_right" },
+    /* 014 */ { "spring", "direction", "spring_small_up_left" },
+    /* 015 */ { "obj_015", NULL, NULL },
+    /* 016 */ { "platform", NULL, NULL },
+    /* 017 */ { "platform", NULL, NULL },
+    /* 018 */ { "platform", NULL, NULL },
+    /* 019 */ { "platform", NULL, NULL },
+    /* 020 */ { "platform", NULL, NULL },
+    /* 021 */ { "platform", NULL, NULL },
+    /* 022 */ { "platform", NULL, NULL },
+    /* 023 */ { "platform", NULL, NULL },
+    /* 024 */ { "platform", NULL, NULL },
+    /* 025 */ { "platform", NULL, NULL },
+    /* 026 */ { "platform", NULL, NULL },
+    /* 027 */ { "platform", NULL, NULL },
+    /* 028 */ { "blue_red_button", "color", "blue" },
+    /* 029 */ { "spikes", "kind", "spikes_up" },
+    /* 030 */ { "spikes", "kind", "spikes_down" },
+    /* 031 */ { "spikes", "kind", "spikes_left" },
+    /* 032 */ { "spikes", "kind", "spikes_right" },
+    /* 033 */ { "spikes", "kind", "spikes_hiding_up" },
+    /* 034 */ { "spikes", "kind", "spikes_hiding_down" },
+    /* 035 */ { "booster", "kind", "booster_default" },
+    /* 036 */ { "booster", "kind", "booster_tilt_left_small" },
+    /* 037 */ { "booster", "kind", "booster_tilt_right_small" },
+    /* 038 */ { "booster", "kind", "booster_tilt_left_big" },
+    /* 039 */ { "booster", "kind", "booster_tilt_right_big" },
+    /* 040 */ { "booster", "kind", "booster_wall" },
+    /* 041 */ { "trampoline", "kind", "trampoline_a" },
+    /* 042 */ { "trampoline", "kind", "trampoline_b" },
+    /* 043 */ { "ramp", NULL, NULL },
+    /* 044 */ { "rotating_handle", NULL, NULL },
+    /* 045 */ { "lift", NULL, NULL },
+    /* 046 */ { "button_spring", NULL, NULL },
+    /* 047 */ { "button_spring", NULL, NULL },
+    /* 048 */ { "button_spring", NULL, NULL },
+    /* 049 */ { "button_spring", NULL, NULL },
+    /* 050 */ { "button_spring", NULL, NULL },
+    /* 051 */ { "button_spring", NULL, NULL },
+    /* 052 */ { "button_spring", NULL, NULL },
+    /* 053 */ { "button_spring", NULL, NULL },
+    /* 054 */ { "checkpoint", NULL, NULL },
+    /* 055 */ { "goal_ring", NULL, NULL },
+    /* 056 */ { "bouncy_bar", NULL, NULL },
+    /* 057 */ { "breakable_wall", NULL, NULL },
+    /* 058 */ { "dash_ring", "kind", "dash_ring_0" },
+    /* 059 */ { "dash_ring", "kind", "dash_ring_1" },
+    /* 060 */ { "obj_060", NULL, NULL },
+    /* 061 */ { "platform_raising_wheel", "kind", "wheel" },
+    /* 062 */ { "platform_raising_wheel", "kind", "platform" },
+    /* 063 */ { "seesaw", NULL, NULL },
+    /* 064 */ { "deco_rock", NULL, NULL },
+    /* 065 */ { "flat_spring", NULL, NULL },
+    /* 066 */ { "omochao", NULL, NULL },
+    /* 067 */ { "platform_enabled_by_button", "kind", "a" },
+    /* 068 */ { "platform_enabled_by_button", "kind", "b" },
+    /* 069 */ { "platform_crumbling", "kind", "a" },
+    /* 070 */ { "platform_crumbling", "kind", "b" },
+    /* 071 */ { "blue_red_button", "color", "red" },
+    /* 072 */ { "grind_rail", "kind", "start" },
+    /* 073 */ { "grind_rail", "kind", "end" },
+    /* 074 */ { "grind_rail", "kind", "end" },
+    /* 075 */ { "bonus_game_capsule", NULL, NULL },
+    /* 076 */ { "grind_rail", "kind", "end" },
+    /* 077 */ { "grind_rail", "kind", "segment" },
+    /* 078 */ { "grind_rail", "kind", "segment" },
+    /* 079 */ { "grind_rail", "kind", "switch" },
+    /* 080 */ { "grind_rail", "kind", "switch" },
+    /* 081 */ { "obj_081_082", "kind", "81" },
+    /* 082 */ { "obj_081_082", "kind", "82" },
+    /* 083 */ { "bonus_game_enemies", NULL, NULL },
+    /* 084 */ { "slow_chaos_lift", NULL, NULL },
+    /* 085 */ { "obj_085", NULL, NULL },
+    /* 086 */ { "obj_085", NULL, NULL },
+    /* 087 */ { "goal_ring", "kind", "trigger_boss_or_goal" },
+    /* 088 */ { "platform_attached", NULL, NULL },
+    /* 089 */ { "water_cannon", NULL, NULL },
+    /* 090 */ { "obj_090", NULL, NULL },
+    /* 091 */ { "accordion_spring", NULL, NULL },
+    /* 092 */ { "bungee_cord", NULL, NULL },
+    /* 093 */ { "waggle_coil", NULL, NULL },
+    /* 094 */ { "pole", NULL, NULL },
+    /* 095 */ { "waterfall_resist", NULL, NULL },
+    /* 096 */ { "act_ring", NULL, NULL },
+    /* 097 */ { "special_spring", NULL, NULL },
+    /* 098 */ { "factory_ring", NULL, NULL },
+    /* 099 */ { "bonus_ufo", NULL, NULL },
+    /* 100 */ { "death_crusher", NULL, NULL },
+    /* 101 */ { "platform_on_a_path", NULL, NULL },
+    /* 102 */ { "platform_propelled", NULL, NULL },
+    /* 103 */ { "platform_3_falling", NULL, NULL },
+    /* 104 */ { "suction", NULL, NULL },
+    /* 105 */ { "air_bubbles", NULL, NULL },
+    /* 106 */ { "ice_spike", NULL, NULL },
+    /* 107 */ { "platform_square", NULL, NULL },
+    /* 108 */ { "sunset_bridge", NULL, NULL },
+    /* 109 */ { "platform_spiked", NULL, NULL },
+    /* 110 */ { "spring_in_a_box", NULL, NULL },
+    /* 111 */ { "rocket", NULL, NULL },
+    /* 112 */ { "ferris_wheel", NULL, NULL },
+    /* 113 */ { "windup_block", NULL, NULL },
+    /* 114 */ { "minecart", NULL, NULL },
+    /* 115 */ { "panda_cart", NULL, NULL },
+    /* 116 */ { "obj_116", NULL, NULL },
+    /* 117 */ { "toggle_gravity", "mode", "toggle" },
+    /* 118 */ { "toggle_gravity", "mode", "invert" },
+    /* 119 */ { "toggle_gravity", "mode", "normal" },
+    /* 120 */ { "gondola", NULL, NULL },
+    /* 121 */ { "boulder", NULL, NULL },
+    /* 122 */ { "ufo_platform", NULL, NULL },
+    /* 123 */ { "closing_wall", NULL, NULL },
+    /* 124 */ { "ice_launcher", NULL, NULL },
+    /* 125 */ { "obj_125_126", "kind", "125" },
+    /* 126 */ { "obj_125_126", "kind", "126" },
+    /* 127 */ { "obj_127_128", "kind", "127" },
+    /* 128 */ { "obj_127_128", "kind", "128" },
+    /* 129 */ { "toy_balloon", NULL, NULL },
+    /* 130 */ { "toy_balloon", NULL, NULL },
+    /* 131 */ { "pendulum", NULL, NULL },
+    /* 132 */ { "spring_platform", "kind", "spring_platform_a" },
+    /* 133 */ { "spring_platform", "kind", "spring_platform_b" },
+    /* 134 */ { "obj_134", NULL, NULL },
+    /* 135 */ { "obj_135", NULL, NULL },
+    /* 136 */ { "maze", "kind", "enter" },
+    /* 137 */ { "maze", "kind", "corner" },
+    /* 138 */ { "maze", "kind", "exit" },
+    /* 139 */ { "platform_chaos_angel", NULL, NULL },
+    /* 140 */ { "chao", "kind", "stage" },
+    /* 141 */ { "special_key", NULL, NULL },
+    /* 142 */ { "final_zone_ring", NULL, NULL },
+    /* 143 */ { "chao", "kind", "playground" },
+    /* 144 */ { "emerald_in_playground", NULL, NULL },
 };
 
-const MapEntityInit gSpriteInits_InteractablesMultiplayer[] = {
-    /* 000 */ CreateEntity_Toggle_PlayerLayer_Swap,
-    /* 001 */ CreateEntity_Toggle_PlayerLayer_Front,
-    /* 002 */ CreateEntity_Toggle_PlayerLayer_Back,
-    /* 003 */ CreateEntity_Interactable015,
-    /* 004 */ CreateEntity_Spring_Up,
-    /* 005 */ CreateEntity_Spring_Left,
-    /* 006 */ CreateEntity_Spring_Right,
-    /* 007 */ CreateEntity_Spring_Small_UpRight,
-    /* 008 */ CreateEntity_Platform_0_0,
-    /* 009 */ CreateEntity_Platform_0_3,
-    /* 010 */ CreateEntity_Platform_1_0,
-    /* 011 */ CreateEntity_Platform_1_3,
-    /* 012 */ CreateEntity_Ramp,
-    /* 013 */ CreateEntity_Spikes_Up,
-    /* 014 */ CreateEntity_Booster_Default,
-    /* 015 */ CreateEntity_GrindRail0,
-    /* 016 */ CreateEntity_Interactable073,
-    /* 017 */ CreateEntity_Interactable074,
-    /* 018 */ CreateEntity_Interactable073,
-    /* 019 */ CreateEntity_GrindRail1,
-    /* 020 */ CreateEntity_GrindRail2,
-    /* 021 */ CreateEntity_GrindRail3,
-    /* 022 */ CreateEntity_GrindRail4,
-    /* 023 */ CreateEntity_MultiplayerItemBox,
-    /* 024 */ CreateEntity_MultiplayerChao,
+static const InteractableLuaMap kInteractableLuaMapMP[] = {
+    /* 000 */ { "toggle_player_layer", "mode", "swap" },
+    /* 001 */ { "toggle_player_layer", "mode", "front" },
+    /* 002 */ { "toggle_player_layer", "mode", "back" },
+    /* 003 */ { "obj_015", NULL, NULL },
+    /* 004 */ { "spring", "direction", "spring_up" },
+    /* 005 */ { "spring", "direction", "spring_left" },
+    /* 006 */ { "spring", "direction", "spring_right" },
+    /* 007 */ { "spring", "direction", "spring_small_up_right" },
+    /* 008 */ { "platform", NULL, NULL },
+    /* 009 */ { "platform", NULL, NULL },
+    /* 010 */ { "platform", NULL, NULL },
+    /* 011 */ { "platform", NULL, NULL },
+    /* 012 */ { "ramp", NULL, NULL },
+    /* 013 */ { "spikes", "kind", "spikes_up" },
+    /* 014 */ { "booster", "kind", "booster_default" },
+    /* 015 */ { "grind_rail", "kind", "start" },
+    /* 016 */ { "grind_rail", "kind", "end" },
+    /* 017 */ { "grind_rail", "kind", "end" },
+    /* 018 */ { "grind_rail", "kind", "end" },
+    /* 019 */ { "grind_rail", "kind", "segment" },
+    /* 020 */ { "grind_rail", "kind", "segment" },
+    /* 021 */ { "grind_rail", "kind", "switch" },
+    /* 022 */ { "grind_rail", "kind", "switch" },
+    /* 023 */ { "item_box_mp", NULL, NULL },
+    /* 024 */ { "mp_chao", NULL, NULL },
 };
+
+static void SpawnInteractableEntity(const InteractableLuaMap *map, size_t mapCount, MapEntity *me,
+                                    u16 regionX, u16 regionY, u8 entityId, bool32 isMp)
+{
+    u8 idx = me->index;
+    if (idx < mapCount) {
+        const InteractableLuaMap *entry = &map[idx];
+        if (entry->id != NULL) {
+            struct Task *t = (entry->variantKey == NULL && !isMp && entityId == 0)
+                ? ModObjects_SpawnFromMapEntity(entry->id, me, regionX, regionY, me->x)
+                : ModObjects_SpawnFromMapEntityEx(entry->id, me, regionX, regionY, me->x, entityId, entry->variantKey,
+                                                  entry->variantVal, isMp);
+            if (t == NULL) {
+                SET_MAP_ENTITY_INITIALIZED(me);
+            }
+        }
+    }
+}
 
 void Task_EntitiesManagerInit(void);
 void InitEntityBlock_Interactables(u16 param0, EntitiesStruct *es);
@@ -903,25 +745,41 @@ void CreateStageEntitiesManager(void)
 
     if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
         s16 level = CURRENT_LEVEL;
-        decompBuf = EwramMalloc(gSpritePosData_interactables[level]->size);
-        RLUnCompWram(gSpritePosData_interactables[level], decompBuf);
-        em->interactables = decompBuf;
+        const RLCompressed *interactables = (const RLCompressed *)ModLevel_ResolveInteractables(level);
+        const RLCompressed *itemboxes = (const RLCompressed *)ModLevel_ResolveItemboxes(level);
+        const RLCompressed *enemies = (const RLCompressed *)ModLevel_ResolveEnemies(level);
 
-        decompBuf = EwramMalloc(gSpritePosData_itemboxes[level]->size);
-        RLUnCompWram(gSpritePosData_itemboxes[level], decompBuf);
-        em->items = decompBuf;
+        if (interactables != NULL) {
+            decompBuf = EwramMalloc(interactables->size);
+            memcpy(decompBuf, (const u8 *)interactables + 4, interactables->size);
+            em->interactables = decompBuf;
+        } else {
+            em->interactables = NULL;
+        }
 
-        decompBuf = EwramMalloc(gSpritePosData_enemies[level]->size);
-        RLUnCompWram(gSpritePosData_enemies[level], decompBuf);
-        em->enemies = decompBuf;
+        if (itemboxes != NULL) {
+            decompBuf = EwramMalloc(itemboxes->size);
+            memcpy(decompBuf, (const u8 *)itemboxes + 4, itemboxes->size);
+            em->items = decompBuf;
+        } else {
+            em->items = NULL;
+        }
+
+        if (enemies != NULL) {
+            decompBuf = EwramMalloc(enemies->size);
+            memcpy(decompBuf, (const u8 *)enemies + 4, enemies->size);
+            em->enemies = decompBuf;
+        } else {
+            em->enemies = NULL;
+        }
 
         em->preInit = NULL;
 
     } else {
-        void *src;
+        const u8 *src = (const u8 *)gUnk_singlepak_rl_data;
+        u32 spSize = (u32)(src[1] | (src[2] << 8) | (src[3] << 16));
         decompBuf = (void *)gUnknown_0203F000;
-        src = (void *)gUnk_singlepak_rl_data;
-        RLUnCompWram(src, decompBuf);
+        memcpy(decompBuf, src + 4, spSize);
         em->interactables = decompBuf;
     }
 
@@ -955,17 +813,21 @@ void Task_EntitiesManagerInit(void)
                 return;
             }
 
-            es.interactables = (u32 *)em->interactables;
-            es.enemies = (u32 *)em->enemies;
-            es.items = (u32 *)em->items;
-            if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-                es.enemies = (u32 *)em->enemies + 3;
-                es.items = (u32 *)em->items + 3;
+            const u32 *header = (em->interactables != NULL) ? (const u32 *)em->interactables
+                              : (em->enemies != NULL)       ? (const u32 *)em->enemies
+                                                            : (const u32 *)em->items;
+            if (header == NULL) {
+                em->prevCamX = gCamera.x;
+                em->prevCamY = gCamera.y;
+                em->prevDisplayWidth = DISPLAY_WIDTH;
+                em->prevDisplayHeight = DISPLAY_HEIGHT;
+                return;
             }
-
-            es.interactables++;
-            es.regionsX = (u16)*es.interactables++;
-            es.regionsY = (u16)*es.interactables++;
+            es.regionsX = (u16)header[1];
+            es.regionsY = (u16)header[2];
+            es.interactables = (em->interactables != NULL) ? ((u32 *)em->interactables + 3) : NULL;
+            es.enemies = (em->enemies != NULL) ? ((u32 *)em->enemies + 3) : NULL;
+            es.items = (em->items != NULL) ? ((u32 *)em->items + 3) : NULL;
 
             if (gCamera.x > em->prevCamX) {
                 es.range1.xLow = em->prevCamX + (DISPLAY_WIDTH + 128);
@@ -1045,10 +907,13 @@ void Task_EntitiesManagerInit(void)
                     es.currentRegionX = (u16)I(es.range1.xLow);
                     while ((Q(es.currentRegionX) < es.range1.xHigh) && (es.currentRegionX < es.regionsX)) {
                         if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-                            InitEntityBlock_Interactables(0, &es);
-                            InitEntityBlock_Enemies(0, &es);
-                            InitEntityBlock_Items(0, &es);
-                        } else {
+                            if (es.interactables != NULL)
+                                InitEntityBlock_Interactables(0, &es);
+                            if (es.enemies != NULL)
+                                InitEntityBlock_Enemies(0, &es);
+                            if (es.items != NULL)
+                                InitEntityBlock_Items(0, &es);
+                        } else if (es.interactables != NULL) {
                             InitEntityBlock_InteractablesSinglePakMP(0, &es);
                         }
                         es.currentRegionX++;
@@ -1062,10 +927,13 @@ void Task_EntitiesManagerInit(void)
                     es.currentRegionX = (u16)I(es.range2.xLow);
                     while ((Q(es.currentRegionX) < es.range2.xHigh) && (es.currentRegionX < es.regionsX)) {
                         if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-                            InitEntityBlock_Interactables(1, &es);
-                            InitEntityBlock_Enemies(1, &es);
-                            InitEntityBlock_Items(1, &es);
-                        } else {
+                            if (es.interactables != NULL)
+                                InitEntityBlock_Interactables(1, &es);
+                            if (es.enemies != NULL)
+                                InitEntityBlock_Enemies(1, &es);
+                            if (es.items != NULL)
+                                InitEntityBlock_Items(1, &es);
+                        } else if (es.interactables != NULL) {
                             InitEntityBlock_InteractablesSinglePakMP(1, &es);
                         }
                         es.currentRegionX++;
@@ -1087,16 +955,23 @@ void SpawnMapEntities()
 
     if (!(1 & gStageData.stageFlags)) {
         EntitiesManager *em = TASK_DATA(gCurTask);
-        es.interactables = (u32 *)em->interactables;
-        es.enemies = (u32 *)em->enemies;
-        if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-            es.enemies = (u32 *)em->enemies + 3;
-            es.items = (u32 *)em->items + 3;
+        const u32 *header = (em->interactables != NULL) ? (const u32 *)em->interactables
+                          : (em->enemies != NULL)       ? (const u32 *)em->enemies
+                                                        : (const u32 *)em->items;
+        if (header == NULL) {
+            em->prevCamX = gCamera.x;
+            em->prevCamY = gCamera.y;
+            em->prevDisplayWidth = DISPLAY_WIDTH;
+            em->prevDisplayHeight = DISPLAY_HEIGHT;
+            em->SA2_LABEL(unk14) = 0;
+            gCurTask->main = Task_EntitiesManagerInit;
+            return;
         }
-
-        es.interactables++;
-        es.regionsX = (u16)*es.interactables++;
-        es.regionsY = (u16)*es.interactables++;
+        es.regionsX = (u16)header[1];
+        es.regionsY = (u16)header[2];
+        es.interactables = (em->interactables != NULL) ? ((u32 *)em->interactables + 3) : NULL;
+        es.enemies = (em->enemies != NULL) ? ((u32 *)em->enemies + 3) : NULL;
+        es.items = (em->items != NULL) ? ((u32 *)em->items + 3) : NULL;
 
         es.range2.xLow = gCamera.x - 128;
         es.range2.xHigh = gCamera.x + (DISPLAY_WIDTH + 128);
@@ -1133,10 +1008,13 @@ void SpawnMapEntities()
             es.currentRegionX = I(es.range2.xLow);
             while ((Q(es.currentRegionX) < es.range2.xHigh) && (es.currentRegionX < es.regionsX)) {
                 if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-                    InitEntityBlock_Interactables(1, (void *)&es);
-                    InitEntityBlock_Enemies(1, &es);
-                    InitEntityBlock_Items(1, &es);
-                } else {
+                    if (es.interactables != NULL)
+                        InitEntityBlock_Interactables(1, (void *)&es);
+                    if (es.enemies != NULL)
+                        InitEntityBlock_Enemies(1, &es);
+                    if (es.items != NULL)
+                        InitEntityBlock_Items(1, &es);
+                } else if (es.interactables != NULL) {
                     InitEntityBlock_InteractablesSinglePakMP(1, &es);
                 }
                 es.currentRegionX++;
@@ -1177,12 +1055,8 @@ void InitEntityBlock_Interactables(u16 param0, EntitiesStruct *es)
             es->worldY = TO_WORLD_POS(es->me->y, es->currentRegionY);
             if ((es->worldX >= range->xLow) && (es->worldX <= range->xHigh) && (es->worldY >= range->yLow)
                 && (es->worldY <= range->yHigh)) {
-                MapEntityInit initFunc = gSpriteInits_Interactables[es->me->index];
-                if (initFunc != NULL) {
-                    do {
-                        initFunc(es->me, es->currentRegionX, es->currentRegionY, es->entityIdInRegion);
-                    } while (0);
-                }
+                SpawnInteractableEntity(kInteractableLuaMapSP, ARRAY_COUNT(kInteractableLuaMapSP), es->me,
+                                        es->currentRegionX, es->currentRegionY, (u8)es->entityIdInRegion, FALSE);
             }
 
             es->me++;
@@ -1230,7 +1104,14 @@ void InitEntityBlock_Enemies(u16 param0, EntitiesStruct *es)
                     es->entityIdInRegion++;
                     continue;
                 } else {
-                    gSpriteInits_Enemies[es->me2->index](es->me2, es->currentRegionX, es->currentRegionY, es->entityIdInRegion);
+                    u8 eidx = es->me2->index;
+                    if (eidx < ARRAY_COUNT(kEnemyLuaIds)) {
+                        if (ModEnemies_Spawn(kEnemyLuaIds[eidx], es->me2, es->currentRegionX, es->currentRegionY,
+                                             (u8)es->entityIdInRegion)
+                            == NULL) {
+                            SET_MAP_ENTITY_INITIALIZED(es->me2);
+                        }
+                    }
                 }
             }
 
@@ -1265,7 +1146,11 @@ void InitEntityBlock_Items(u16 param0, EntitiesStruct *es)
             es->worldY = TO_WORLD_POS(es->me3->y, es->currentRegionY);
             if ((es->worldX >= range->xLow) && (es->worldX <= range->xHigh) && (es->worldY >= range->yLow)
                 && (es->worldY <= range->yHigh)) {
-                CreateEntity_ItemBox(es->me3, es->currentRegionX, es->currentRegionY, es->entityIdInRegion);
+                if (ModObjects_SpawnFromItemBox("itembox", es->me3, es->currentRegionX, es->currentRegionY, es->me3->x,
+                                                (u8)es->entityIdInRegion)
+                    == NULL) {
+                    SET_MAP_ENTITY_INITIALIZED(es->me3);
+                }
             }
 
             es->me3++;
@@ -1298,7 +1183,8 @@ void InitEntityBlock_InteractablesSinglePakMP(u16 param0, EntitiesStruct *es)
             es->worldY = TO_WORLD_POS(es->me->y, es->currentRegionY);
             if ((es->worldX >= range->xLow) && (es->worldX <= range->xHigh) && (es->worldY >= range->yLow)
                 && (es->worldY <= range->yHigh)) {
-                gSpriteInits_InteractablesMultiplayer[es->me->index](es->me, es->currentRegionX, es->currentRegionY, es->entityIdInRegion);
+                SpawnInteractableEntity(kInteractableLuaMapMP, ARRAY_COUNT(kInteractableLuaMapMP),
+                                        es->me, es->currentRegionX, es->currentRegionY, (u8)es->entityIdInRegion, TRUE);
             }
 
             es->me++;

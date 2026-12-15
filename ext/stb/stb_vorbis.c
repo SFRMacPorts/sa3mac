@@ -5065,7 +5065,10 @@ int stb_vorbis_seek64(stb_vorbis *f, stb_vorbis_int64 sample_number)
    if (sample_number != f->current_loc) {
       int n;
       int64 frame_start = f->current_loc;
-      (void)stb_vorbis_get_frame_float(f, &n, NULL);
+      if (!stb_vorbis_get_frame_float(f, &n, NULL)) {
+         f->current_playback_loc_valid = FALSE;
+         return 0;
+      }
       assert(sample_number > frame_start);
       assert(f->channel_buffer_start + (int) (sample_number-frame_start) <= f->channel_buffer_end);
       f->channel_buffer_start += (int) (sample_number - frame_start);

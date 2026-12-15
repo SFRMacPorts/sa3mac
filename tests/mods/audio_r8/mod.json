@@ -4,6 +4,5 @@
   "version": "1.0.0",
   "author": "sa3mac tests",
   "description": "Fixture of the R8 check: a character whose every sound entry is a test tone of its own pitch, pair entries, explicit silence and a Lua state's sounds (the tones are generated when the check runs; the mod is loaded as a folder and again as a .zip).",
-  "api_version": 2,
-  "entry": "main.lua"
+  "api_version": 2
 }

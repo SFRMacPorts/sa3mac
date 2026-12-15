@@ -27,7 +27,6 @@ void sub_80236C8(Sprite *s, u8 textId, NotificationText *notifText)
     notifText->unk1A = 0;
     notifText->unk1D = 0;
     notifText->unk1E = 0;
-    notifText->vram24 = OBJ_VRAM0 + 0x2000;
     notifText->unk1F = 0;
 
     lang = MIN(LOADED_SAVE->language, NUM_LANGUAGES - 1);
@@ -59,7 +58,6 @@ bool32 sub_8023734(NotificationText *chaoEwramData)
             chaoEwramData->unkC = 0;
             chaoEwramData->unk12 = 0x28;
             chaoEwramData->unk14 = 0x28;
-            chaoEwramData->vram24 = (void *)(OBJ_VRAM0 + 0x2000);
         }
     }
 
@@ -84,10 +82,6 @@ bool32 sub_8023734(NotificationText *chaoEwramData)
                 chaoEwramData->unk12 += charData->unk3;
             }
             chaoEwramData->unk1E = 4;
-            s->tiles = chaoEwramData->vram24;
-            {
-                chaoEwramData->vram24 += (4 * TILE_SIZE_4BPP);
-            }
             s->anim = charData->anim;
             s->variant = charData->pattern;
             s->x = chaoEwramData->unk12;
@@ -114,7 +108,6 @@ bool32 sub_8023734(NotificationText *chaoEwramData)
             s->qAnimDelay = 0;
             s->prevVariant = -1;
             s->animSpeed = 0x10;
-            s->palId = 0xF;
             s->hitboxes[0].index = -1;
             s->frameFlags = 0;
             UpdateSpriteAnimation(s);
@@ -143,7 +136,6 @@ bool32 sub_8023734(NotificationText *chaoEwramData)
                     chaoEwramData->unk14 += 0x10;
                     break;
                 case 0x154:
-                    chaoEwramData->vram24 = chaoEwramData->vram28;
                     break;
                 case 0x156:
                     chaoEwramData->unk5 += 1;

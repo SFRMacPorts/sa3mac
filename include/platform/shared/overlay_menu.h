@@ -7,9 +7,14 @@
 #include "platform/shared/controls_bridge.h"
 
 void OverlayMenu_Init(void);
+/* The Mods tab's rows (also read by check VERBS): the words of row `row` and its kind. */
+enum { OVERLAY_MODS_ROW_MOD, OVERLAY_MODS_ROW_INFO, OVERLAY_MODS_ROW_BUTTON };
+const char *OverlayMenu_ModsRow(int row, int *kind, char *right, size_t rightSize);
+int OverlayMenu_ModsRowCount(void);
 bool32 OverlayMenu_IsOpen(void);
 void OverlayMenu_Toggle(void);
 void OverlayMenu_Close(void);
+int OverlayMenu_GetReturnToTitleRow(void);
 
 bool32 OverlayMenu_HandleKeyDown(SDL_Keycode key, bool32 isRepeat, SDL_Window *window, SDL_Renderer *renderer, u32 *fullScreenFlags);
 bool32 OverlayMenu_HandleMouseButtonDown(u8 button, int logicalX, int logicalY, int logicalW, int logicalH, const SDL_Rect *worldDstRect,

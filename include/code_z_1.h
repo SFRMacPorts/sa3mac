@@ -81,8 +81,6 @@ typedef struct {
     Sprite s;
 } UnknownIwramDataB;
 
-// Copy colors (srcPalette -> gObjPalette) and mask them using gRgbMap
-void CopyObjPaletteMasked(const ColorRaw *srcPalette, u8 destObjPaletteColorOffset, u16 numColors);
 // Copy colors (srcPalette -> gBgPalette) and mask them using gRgbMap
 void CopyBgPaletteMasked(const ColorRaw *srcPalette, u8 destBgPaletteOffset, u16 numColors);
 

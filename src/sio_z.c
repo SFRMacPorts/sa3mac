@@ -68,7 +68,7 @@ static const u16 sIdent[4] ALIGNED(4) = { 0x494E, 0x544E, 0x4E45, 0x4F44 }; // s
 // It is curious that it is located here...
 extern const u8 Tileset_DebugAscii[];
 
-extern const ColorRaw sPalette_082B5344[0x100];
+extern ColorRaw sPalette_082B5344[0x100]; /* read from extracted/assets at start (palette_store.c) */
 extern u8 gUnknown_082B5544[0x4000];
 extern const u16 gUnknown_082B9544[0x280];
 

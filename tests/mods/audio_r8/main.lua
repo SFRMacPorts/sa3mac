@@ -4,7 +4,7 @@
 -- vanilla Sonic and reads from the mixer's output which tone sounded.
 local function tone(k) return string.format("r8.t%02d", k) end
 for k = 0, 34 do
-    assert(sa3.audio.register(tone(k), { file = string.format("t%02d.wav", k), bus = "sfx" }))
+    sa3.audio.add(tone(k), { file = string.format("t%02d.wav", k), bus = "sfx" })
 end
 
 -- tone k of the character's own entries is the event at index k of MOD_PLAYER_SOUND_EVENTS
@@ -20,44 +20,55 @@ for k, name in ipairs(EVENTS) do
     sounds[name] = tone(k - 1)
 end
 
-sa3.characters.register("r8.tone", {
-    name = "TONE",
-    template = "sonic",
-    sounds = sounds,
-    interactions = {
-        -- the inline form: with Knuckles as partner the death sound is tone 28
-        as_leader = { knuckles = { sounds = { death = tone(28) } } },
-        -- this character as Sonic's partner: its own jump in that pair is tone 34
-        as_partner = { sonic = { partner_sounds = { jump = tone(34) } } },
-    },
-})
+-- A complete definition to start from: a copy of Sonic's file as loaded (a character file is
+-- complete; `number` is the engine's slot of the game's five only, so a new character leaves it out).
+local function copy_of_sonic(name)
+    local d = sa3.characters.get("sonic")
+    d.number = nil
+    d.name = name
+    return d
+end
 
--- the API form: with Tails as partner the jump is tone 27 and getting hurt is explicitly silent
-sa3.characters.register_interaction("r8.tone", "tails", { sounds = { jump = tone(27), hurt = false } })
--- a wildcard: any partner, unless a more specific pair names the event
-sa3.characters.register_interaction("r8.tone", "*", { sounds = { skid = tone(29) } })
+-- Team-ups are written in the character's own file, under `interactions`, from its own side:
+--  - with Tails as partner the jump is tone 27 and getting hurt is explicitly silent;
+--  - with Knuckles as partner the death sound is tone 28;
+--  - as Sonic's partner its own jump is tone 34;
+--  - `anyone` (every partner the file does not name, and what a named entry leaves out): skid is tone 29.
+local tone_def = copy_of_sonic("TONE")
+for name, cue in pairs(sounds) do -- every event this fixture plays is a tone; any other stays Sonic's
+    tone_def.sounds[name] = cue
+end
+tone_def.interactions = {
+    anyone = { as_leader = { sounds = { skid = tone(29) } } },
+    tails = { as_leader = { sounds = { jump = tone(27), hurt = false } } },
+    knuckles = { as_leader = { sounds = { death = tone(28) } } },
+    sonic = { as_partner = { sounds = { jump = tone(34) } } },
+}
+sa3.characters.add("r8.tone", tone_def)
 
--- explicit silence on the character itself: no jump sound, no death voice
-sa3.characters.register("r8.quiet", {
-    name = "QUIET",
-    template = "sonic",
-    voices = { death = false },
-    sounds = { jump = false },
-})
+-- explicit silence on the character itself: no jump sound, no death voice (the rest is Sonic's file)
+local quiet_def = copy_of_sonic("QUIET")
+quiet_def.sounds.jump = false
+quiet_def.sounds["voice.death"] = false
+sa3.characters.add("r8.quiet", quiet_def)
 
 -- a Lua state's sounds: enter, loop, its own event, and an engine event while it is active
-sa3.player_states.register("r8.state", {
+sa3.moves.add("r8.state", {
     sounds = { enter = tone(30), loop = tone(31), jump = tone(32), r8_event = tone(33) },
     on_update = function(player) end,
 })
 
--- sa3.characters.get gives the entries back as a mod writes them: cue names, false for silence
+-- sa3.characters.get gives a copy of the definition as written: cue names, false for silence
 do
-    local got = sa3.characters.get("r8.tone").sounds
-    local ok = got.jump == tone(10) and got["voice.hurt"] == tone(0) and got.anim_step ~= nil and got.anim_step["se.jump"] == tone(26)
-    local quiet = sa3.characters.get("r8.quiet").sounds
-    ok = ok and quiet.jump == false and quiet["voice.death"] == false and quiet.skid == nil
-    assert(ok, "[audior8 fixture] sa3.characters.get(...).sounds does not give cue names and false")
+    local got = sa3.characters.get("r8.tone")
+    local ok = got.sounds.jump == tone(10) and got.sounds["voice.hurt"] == tone(0) and got.sounds.anim_step ~= nil
+        and got.sounds.anim_step["se.jump"] == tone(26)
+        and got.interactions.tails.as_leader.sounds.jump == tone(27) and got.interactions.tails.as_leader.sounds.hurt == false
+        and got.interactions.anyone.as_leader.sounds.skid == tone(29)
+    local quiet = sa3.characters.get("r8.quiet")
+    ok = ok and quiet.sounds.jump == false and quiet.sounds["voice.death"] == false
+        and quiet.sounds.skid == sa3.characters.get("sonic").sounds.skid
+    assert(ok, "[audior8 fixture] sa3.characters.get(...) does not give the sounds and interactions as written")
 end
 
 -- what the definitions do not accept
@@ -65,14 +76,34 @@ local function raises(fn, needle)
     local ok, err = pcall(fn)
     return (not ok) and tostring(err):find(needle, 1, true) ~= nil
 end
+-- The other interaction refusals use the loader's texts (mod_lua_content.c).
+local MSG_NOT_A_FIELD = "'flavour' is not a field of it"
+local MSG_NO_ANYONE = "anyone"
+local function with_interactions(name, interactions)
+    local d = copy_of_sonic(name)
+    d.interactions = interactions
+    return d
+end
 local refused = {
-    raises(function() sa3.characters.register("r8.bad", { name = "BAD", template = "sonic", sounds = { jmp = tone(0) } }) end,
-        "'jmp' is not a player sound event"),
-    raises(function() sa3.characters.register_interaction("r8.tone", "amy", { moves = {} }) end,
-        "'moves' is not a field of an interaction"),
-    raises(function() sa3.characters.register_interaction("r8.tone", "amy", { sounds = { jump = true } }) end,
-        "false means no sound"),
-    raises(function() sa3.characters.register_interaction("", "amy", { sounds = {} }) end, "a pair is two character ids"),
+    raises(function()
+        local d = copy_of_sonic("BAD")
+        d.sounds.jmp = tone(0)
+        sa3.characters.add("r8.bad", d)
+    end, "'jmp' is not a player sound event"),
+    raises(function()
+        sa3.characters.add("r8.bad", with_interactions("BAD", { anyone = {}, amy = { as_leader = { flavour = 1 } } }))
+    end, MSG_NOT_A_FIELD),
+    raises(function()
+        sa3.characters.add("r8.bad", with_interactions("BAD", { anyone = {}, amy = { as_leader = { sounds = { jump = true } } } }))
+    end, "false means no sound"),
+    raises(function()
+        sa3.characters.add("r8.bad", with_interactions("BAD", { amy = { as_leader = { sounds = {} } } }))
+    end, MSG_NO_ANYONE),
+    -- the pair functions are gone: team-ups are fields of the characters
+    (function()
+        local ok, v = pcall(function() return sa3.characters.register_interaction end)
+        return not ok or v == nil
+    end)(),
 }
 -- the harness sees the mod as not loaded when one of them did not raise its error
 for i = 1, #refused do

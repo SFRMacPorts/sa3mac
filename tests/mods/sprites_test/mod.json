@@ -1,9 +1,8 @@
 {
   "id": "spritetest.main",
-  "name": "Step 3A Sprite Test",
+  "name": "Sprite API test",
   "version": "1.0.0",
   "author": "sa3mac tests",
-  "description": "Exercises Step 3A sprites, 8bpp, recolor, full ACmd, instances across stage transitions, and ROM replacement.",
-  "api_version": 2,
-  "entry": "main.lua"
+  "description": "Runs the animation, colour list and look verbs and the sprite functions: poses, sheets, full colour, steps, recoloured copies, replacing the game's animations and poses, and sprites on the screen (check SPRITES).",
+  "api_version": 2
 }

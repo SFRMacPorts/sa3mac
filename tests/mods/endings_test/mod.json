@@ -1,0 +1,7 @@
+{
+  "id": "endings_test",
+  "name": "Phase 6B Endings & Cutscenes Fixture",
+  "version": "1.0.0",
+  "api_version": 2,
+  "description": "Check 6B' fixture: custom intro, rescue scene unlocking a custom character, mid-game scene, branching Lua predicate endings, and custom credits."
+}

@@ -67,8 +67,9 @@ void Task_HariisenProjInit(void);
 void TaskDestructor_HariisenProj(struct Task *t);
 
 extern const TileInfo2 gUnknown_080D2044[5];
-extern const u16 gPalette_080D206C[16];
-extern const u16 gPalette_080D208C[16];
+/* read from extracted/assets at start (palette_store.c) */
+extern u16 gPalette_080D206C[16];
+extern u16 gPalette_080D208C[16];
 extern const u16 gUnknown_080D20AC[2];
 extern const u16 gUnknown_080D20B0[4];
 extern const u8 gUnknown_080D20B8[12];

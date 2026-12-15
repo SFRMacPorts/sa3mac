@@ -1,0 +1,8 @@
+{
+  "id": "presentation_3f.main",
+  "name": "Step 3F Presentation & HUD/Results Test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Check 3F' (PRESENTATION): HUD ring_pos overwrite, 6th character on HUD/results/underwater look, and Lua screen registration.",
+  "api_version": 2
+}

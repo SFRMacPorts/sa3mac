@@ -206,6 +206,26 @@ typedef union PlayerUnk148 {
     PlayerUnk148_D d;
 } PlayerUnk148;
 
+/* The collision box of a player (Step 3C2; CHARACTER_LUA_PLAN Step 3C2 item 4). The box in force is
+ * Player.spriteOffsetX/Y (half sizes); this says what it is: the shape the current move asked for, whether
+ * a pose's own box overrides it, and a box waiting for room. Shapes are indices into the player's
+ * character's ModCharDef.shapes (-1: a plain size, no shape). */
+typedef struct PlayerBox {
+    s32 moveShape;  /* the shape the move set (-1: a plain size moveW x moveH) */
+    s32 shape;      /* the shape of the box in force (-1: a plain size) */
+    u8 from;        /* PlayerBoxFrom (mod_characters.h) of the box in force */
+    bool8 waiting;  /* a box asked for does not fit yet: wait* */
+    u16 moveW, moveH; /* the move's box, whole pixels */
+    s32 waitShape;
+    u8 waitFrom;
+    u8 waitAnchor;
+    u8 unused;
+    u16 waitW, waitH;
+    /* the move (ModPlayerState_ActiveName) that asked for the move's box through Lua (player:set_collision);
+     * NULL when a game move set it. When the player leaves that move, the standing shape comes back. */
+    const char *setIn;
+} PlayerBox;
+
 struct Player {
     // Code (Character Movement) to be executed
     PlayerCallback callback; // 0x00
@@ -236,15 +256,17 @@ struct Player {
     u16 keyInput2; // 0x20
     u16 unk22;
 
-    /* 0x24 */ s8 spriteOffsetX;
-    /* 0x25 */ s8 spriteOffsetY;
+    /* The collision box in force: its half width and half height in pixels (Step 3C2: 16 bits, sides up to
+     * 1024 px). Set only through the box functions of player.c (Player_SetShape ...); see `box`. */
+    s16 spriteOffsetX;
+    s16 spriteOffsetY;
     /* 0x26 */ u8 unk26; // rotation? - old comment: maybe a bitfield (upper 2 bits is 1 value)
     /* 0x27 */ u8 layer;
 
     struct {
         u8 unk28;
         u8 unk29;
-        /* 0x2A */ u8 character;     // SONIC..AMY or custom Lua roster ID (0..255)
+        /* 0x2A */ u16 character;    // SONIC..AMY or the Lua roster id (0..65534; LIMITS_PLAN.md Kind D)
         /*      */ u8 playerIndex : 4; // NOTE: Basically only set in Character Select and then completely unused. SA3 uses
                                        // gStageData.playerIndex instead everywhere.
 
@@ -371,6 +393,7 @@ struct Player {
 
     PlayerSpriteInfo *spriteInfoBody;
     PlayerSpriteInfo *spriteInfoLimbs;
+    u16 limbCount;
 
     Vec2_16 unkE8;
     u8 unkEC;
@@ -393,6 +416,8 @@ struct Player {
         u8 arr_u8[4];
         s16 arr_s16[2];
     } unk14C;
+
+    PlayerBox box; /* Step 3C2: what the collision box in force (spriteOffsetX/Y) is and where it comes from */
 };
 
 extern Player gPlayers[NUM_MULTI_PLAYER_CHARS];
@@ -484,7 +509,7 @@ extern bool32 sub_8020700(Sprite *s, s32 worldX, s32 worldY, s16 p3, Player *p, 
 // Collision - 'p5' might be hitbox ID?
 extern u32 sub_8020874(Sprite *s, s32 worldX, s32 worldY, s16 p3, Player *p, s16 p5, u8 p6);
 u32 sub_8020950(Sprite *s, s32 worldX, s32 worldY, Player *p, u8 param4); // collision
-bool32 sub_8020A58(Sprite *s, s16 hbIndex, s32 worldX, s32 worldY, Rect8 *param4, Player *p, u8 param6);
+bool32 sub_8020A58(Sprite *s, s16 hbIndex, s32 worldX, s32 worldY, Rect16 *param4, Player *p, u8 param6);
 bool32 sub_8020CE0(Sprite *s, s32 worldX, s32 worldY, s16 hbIndex, Player *p);
 bool32 sub_8020E3C(Sprite *s, s32 param1, s32 param2, s16 param3, Player *p);
 

@@ -1,7 +1,6 @@
 #include "global.h"
 #include "core.h"
 #include "sprite.h"
-#include "malloc_vram.h"
 #include "data/sprite_tables.h"
 #include "constants/animations.h"
 #include "constants/anim_commands.h"
@@ -30,13 +29,13 @@ s32 CountFrames(AnimationEd *ed);
 #define CMD_TILES_Y  (CMD_WINDOW_Y + CMD_MARGIN)
 
 s8 cmdSizes[CMD_COUNT] = {
-    AnimCommandSizeInWords(ACmd_GetTiles),          AnimCommandSizeInWords(ACmd_GetPalette),
+    1,                                              AnimCommandSizeInWords(ACmd_Colors),
     AnimCommandSizeInWords(ACmd_JumpBack),          AnimCommandSizeInWords(ACmd_4),
     AnimCommandSizeInWords(ACmd_PlaySoundEffect),   AnimCommandSizeInWords(ACmd_Hitbox),
     AnimCommandSizeInWords(ACmd_TranslateSprite),   AnimCommandSizeInWords(ACmd_8),
     AnimCommandSizeInWords(ACmd_SetIdAndVariant),   AnimCommandSizeInWords(ACmd_10),
     AnimCommandSizeInWords(ACmd_SetSpritePriority), AnimCommandSizeInWords(ACmd_SetOamOrder),
-    AnimCommandSizeInWords(ACmd_ShowFrame),
+    AnimCommandSizeInWords(ACmd_Look),
 };
 
 /* NOTE(Jace): This is still missing a lot of features, but right now it's more important to focus on removing ASM */
@@ -74,7 +73,6 @@ void CreateAnimationEd(void)
         AnimId anim = ANIM_ASCII;
         u8 pattern = 0;
         SPRITE_INIT_WITHOUT_VRAM(s, anim, pattern, 0, 2, 0);
-        s->tiles = OBJ_VRAM0;
         s->x = DISPLAY_CENTER_X + 32;
         s->y = 32;
         UpdateSpriteAnimation(s);
@@ -87,8 +85,7 @@ void CreateAnimationEd(void)
         const s32 indicatorSize = 4;
         AnimId anim = ANIM_BUZZER_PROJ;
         u8 pattern = 0;
-        sprIndicator->palId = 2;
-        SPRITE_INIT(sprIndicator, indicatorSize, anim, pattern, 3, 3);
+        SPRITE_INIT(sprIndicator, anim, pattern, 3, 3);
         UpdateSpriteAnimation(sprIndicator);
     }
 }
@@ -101,7 +98,7 @@ void Task_AnimEd()
 
     HandleInput(ed);
 
-    if (gSpriteTables.animations[s->anim] == NULL) {
+    if (gRefSpriteTables->animations[s->anim] == NULL) {
         // Render "EMPTY" string
     } else {
         UpdateSpriteAnimation(s);
@@ -141,7 +138,7 @@ void HandleInput(AnimationEd *ed)
 s32 CountFrames(AnimationEd *ed)
 {
     Sprite *sprPreview = &ed->sprPreview;
-    const ACmd **patterns = gSpriteTables.animations[sprPreview->anim];
+    const ACmd **patterns = gRefSpriteTables->animations[sprPreview->anim];
     s32 frameCount = 0;
 
     if (patterns != NULL) {
@@ -177,7 +174,7 @@ void DrawCommands(AnimationEd *ed)
 {
     Sprite *sprPreview = &ed->sprPreview;
     Sprite *sprIndicator = &ed->sprIndicator;
-    const ACmd **patterns = gSpriteTables.animations[sprPreview->anim];
+    const ACmd **patterns = gRefSpriteTables->animations[sprPreview->anim];
 
     if (patterns != NULL) {
         const ACmd *cursorFirst = patterns[sprPreview->variant];
@@ -216,7 +213,7 @@ void DrawCommands(AnimationEd *ed)
 s32 GetCurrentFrameIndex(Sprite *s)
 {
     s32 frameIndex = 0;
-    const ACmd **patterns = gSpriteTables.animations[s->anim];
+    const ACmd **patterns = gRefSpriteTables->animations[s->anim];
 
     if (patterns != NULL) {
         const ACmd *cursorFirst = patterns[s->variant];

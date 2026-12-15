@@ -4,10 +4,11 @@
 #include "global.h"
 
 void CreateStageMusicManager(u16 song);
+void CreateStageMusicManagerCue(int cue);
 void sub_80299D4(u16 songId);
-void sub_80299FC();
+void sub_80299E8(u16 songId);
+void sub_80299FC(void);
 void sub_8029A18(u16 songId);
-extern const u16 gLevelSongs[];
 
 // SA12: game/globals.h
 typedef struct MusicManagerState {

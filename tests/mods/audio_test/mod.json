@@ -3,8 +3,6 @@
   "name": "Audio API Test",
   "version": "1.0.0",
   "author": "sa3mac tests",
-  "description": "Fixture of the AUDIOAPI check: cue names in sa3.audio, in character and animation sound fields and in song_remaps; sample cues, handles and buses (the tone files are generated when the check runs).",
-  "api_version": 2,
-  "entry": "main.lua",
-  "patches_file": "patches.json"
+  "description": "Fixture of the AUDIOAPI check: sound cues by id in sa3.audio, in character and animation sound fields and in same_as; sample cues, handles and buses (the tone files are generated when the check runs).",
+  "api_version": 2
 }

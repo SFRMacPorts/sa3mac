@@ -28,6 +28,7 @@ DEBUG ?= 0
 # Sanitizer builds, each in its own object directory:
 #   make asan   -> sa3_asan.sdl   AddressSanitizer + UndefinedBehaviorSanitizer (SANITIZE=asan)
 #   make ubsan  -> sa3_ubsan.sdl  UndefinedBehaviorSanitizer only              (SANITIZE=ubsan)
+#   make tsan   -> sa3_tsan.sdl   ThreadSanitizer                              (SANITIZE=tsan)
 SANITIZE ?= 0
 
 BUILD_NAME := sa3
@@ -35,8 +36,8 @@ ifeq ($(DEBUG),1)
   BUILD_NAME := $(BUILD_NAME)_debug
 endif
 ifneq ($(SANITIZE),0)
-  ifeq (,$(filter $(SANITIZE),asan ubsan))
-    $(error SANITIZE must be asan or ubsan)
+  ifeq (,$(filter $(SANITIZE),asan ubsan tsan))
+    $(error SANITIZE must be asan, ubsan, or tsan)
   endif
   BUILD_NAME := $(BUILD_NAME)_$(SANITIZE)
 endif
@@ -54,8 +55,6 @@ FORMAT  := clang-format-13
 
 ### TOOLS ###
 
-GFX      := tools/gbagfx/gbagfx
-AIF      := tools/aif2pcm/aif2pcm
 SCANINC  := tools/scaninc/scaninc
 PREPROC  := tools/preproc/preproc
 TOOLDIRS := $(dir $(wildcard tools/*/Makefile))
@@ -67,7 +66,7 @@ ROM     := $(BUILD_NAME).sdl
 ELF     := $(ROM).elf
 MAP     := $(ROM).map
 
-INCLUDE_DIRS         := include extracted/data
+INCLUDE_DIRS         := include
 INCLUDE_CPP_ARGS     := $(INCLUDE_DIRS:%=-iquote %)
 INCLUDE_SCANINC_ARGS := $(INCLUDE_DIRS:%=-I %)
 
@@ -76,14 +75,8 @@ C_BUILDDIR := $(OBJ_DIR)/$(C_SUBDIR)
 C_SRCS     := $(shell find $(C_SUBDIR) -name "*.c")
 C_OBJS     := $(patsubst $(C_SUBDIR)/%.c,$(C_BUILDDIR)/%.o,$(C_SRCS))
 
-# Game data extracted from the user's own ROM into generated C sources
-EXTRACTED_SUBDIR     := extracted/data
+# Optional manual legacy extraction target directory (runtime extraction uses CExtractor into vanilla/)
 EXTRACTED_ASSETS_DIR := extracted/assets
-EXTRACTED_BUILDDIR   := $(OBJ_DIR)/$(EXTRACTED_SUBDIR)
-EXTRACTED_DATA_NAMES := $(shell $(PYTHON) scripts/extract_assets.py --list)
-EXTRACTED_C_SRCS     := $(addprefix $(EXTRACTED_SUBDIR)/,$(addsuffix .c,$(EXTRACTED_DATA_NAMES)))
-EXTRACTED_C_OBJS     := $(patsubst $(EXTRACTED_SUBDIR)/%.c,$(EXTRACTED_BUILDDIR)/%.o,$(EXTRACTED_C_SRCS))
-EXTRACTOR_SCRIPTS    := scripts/extract_assets.py $(wildcard scripts/extractors/*.py)
 
 # Vendored third-party C sources compiled straight into the binary
 # (embedded Lua 5.4 mod runtime; no dlopen / no external runtime dependency).
@@ -93,7 +86,7 @@ EXT_C_SRCS   := $(wildcard $(EXT_LUA_DIR)/*.c) ext/stb/sa3_vorbis.c
 EXT_C_OBJS   := $(patsubst ext/%.c,$(EXT_BUILDDIR)/%.o,$(EXT_C_SRCS))
 EXT_CFLAGS   := -DLUA_USE_C89 -iquote $(EXT_LUA_DIR)
 
-OBJS     := $(C_OBJS) $(EXTRACTED_C_OBJS) $(EXT_C_OBJS)
+OBJS     := $(C_OBJS) $(EXT_C_OBJS)
 OBJS_REL := $(patsubst $(OBJ_DIR)/%,%,$(OBJS))
 
 DEFAULT_MOD_ZIPS := mods/100_percent_save.zip mods/all_chao.zip
@@ -112,7 +105,16 @@ ifeq ($(strip $(LIBPNG_LIBS)),)
   LIBPNG_LIBS := -L/opt/homebrew/opt/libpng/lib -lpng16
 endif
 
-CPPFLAGS := $(INCLUDE_CPP_ARGS) $(shell sdl2-config --cflags) $(LIBPNG_CFLAGS) $(EXT_CFLAGS) -D DEBUG=$(DEBUG)
+VORBIS_CFLAGS := $(shell pkg-config --cflags vorbisenc vorbis ogg 2>/dev/null)
+VORBIS_LIBS   := $(shell pkg-config --libs vorbisenc vorbis ogg 2>/dev/null)
+ifeq ($(strip $(VORBIS_CFLAGS)),)
+  VORBIS_CFLAGS := -I/opt/homebrew/opt/libvorbis/include -I/opt/homebrew/opt/libogg/include
+endif
+ifeq ($(strip $(VORBIS_LIBS)),)
+  VORBIS_LIBS := -L/opt/homebrew/opt/libvorbis/lib -L/opt/homebrew/opt/libogg/lib -lvorbisenc -lvorbis -logg
+endif
+
+CPPFLAGS := $(INCLUDE_CPP_ARGS) $(shell sdl2-config --cflags) $(LIBPNG_CFLAGS) $(VORBIS_CFLAGS) $(EXT_CFLAGS) -D DEBUG=$(DEBUG)
 # -fwrapv: the game's fixed-point and RNG arithmetic relies on 32-bit two's-complement wraparound
 CFLAGS   := -Wimplicit -Wparentheses -Werror -Wstrict-overflow=1 -Wno-parentheses-equality -Wno-unused-value -fwrapv -x c -S
 ifeq ($(DEBUG),1)
@@ -121,12 +123,14 @@ else
   CFLAGS += -O2
 endif
 
-LIBS := $(shell sdl2-config --libs) $(LIBPNG_LIBS) -lz -lm
+LIBS := $(shell sdl2-config --libs) $(LIBPNG_LIBS) $(VORBIS_LIBS) -framework CoreAudio -lz -lm
 
 SANITIZE_FLAGS :=
 ifneq ($(SANITIZE),0)
   ifeq ($(SANITIZE),asan)
     SANITIZE_FLAGS := -fsanitize=address,undefined -fno-sanitize-recover=address
+  else ifeq ($(SANITIZE),tsan)
+    SANITIZE_FLAGS := -fsanitize=thread
   else
     SANITIZE_FLAGS := -fsanitize=undefined
   endif
@@ -139,19 +143,16 @@ endif
 
 ### SETUP ###
 
-.PHONY: all rom sdl asan ubsan check check-asan check-ubsan extract default_mods tools tool_libs clean clean-tools tidy format check_format $(TOOLDIRS)
+.PHONY: all rom sdl asan ubsan tsan check check-asan check-ubsan check-tsan extract default_mods tools tool_libs clean clean-tools tidy format check_format $(TOOLDIRS)
 
 # Ensure required directories exist
-$(shell mkdir -p $(C_BUILDDIR) $(EXTRACTED_BUILDDIR))
+$(shell mkdir -p $(C_BUILDDIR))
 
 # Prints a sub-command's output while the makefile is being parsed
 infoshell = $(foreach line, $(shell $1 | sed "s/ /__SPACE__/g"), $(info $(subst __SPACE__, ,$(line))))
 
 # Build the host tools before building the game; skip dependency scanning otherwise
 ifeq (,$(filter-out all rom sdl,$(MAKECMDGOALS)))
-ifeq (,$(wildcard baserom_sa3.gba))
-  $(error Missing baserom_sa3.gba in $(CURDIR). Please supply a legally obtained Sonic Advance 3 (Europe) ROM matching sa3.sha1 as baserom_sa3.gba)
-endif
 $(call infoshell, $(MAKE) tools)
 MAKE_TOOLS_OUTCOME=$(shell $(MAKE) tools > /dev/null 2>&1 && echo 0 || echo 1)
 ifneq ($(MAKE_TOOLS_OUTCOME),0)
@@ -176,6 +177,9 @@ asan:
 ubsan:
 	@$(MAKE) SANITIZE=ubsan rom
 
+tsan:
+	@$(MAKE) SANITIZE=tsan rom
+
 # Every headless check, on the normal build / on the sanitizer build
 check:
 	@$(MAKE) rom
@@ -187,8 +191,11 @@ check-asan: asan
 check-ubsan: ubsan
 	@scripts/run_checks.sh ./sa3_ubsan.sdl
 
+check-tsan: tsan
+	@scripts/run_checks.sh ./sa3_tsan.sdl AUDIOTHREAD
+
 extract: tools
-	@$(PYTHON) scripts/extract_assets.py --all --out-dir $(EXTRACTED_SUBDIR) --assets-dir $(EXTRACTED_ASSETS_DIR)
+	@$(PYTHON) scripts/extract_assets.py --all --assets-dir $(EXTRACTED_ASSETS_DIR)
 
 tools: $(TOOLDIRS)
 
@@ -204,7 +211,7 @@ clean-tools:
 	@$(foreach tooldir,$(TOOLDIRS),$(MAKE) clean -C $(tooldir);)
 
 tidy:
-	$(RM) -r build/* extracted
+	$(RM) -r build/* extracted vanilla
 	$(RM) $(BUILD_NAME)*.elf $(BUILD_NAME)*.map $(BUILD_NAME)*.sdl
 
 #### RECIPES ####
@@ -216,49 +223,20 @@ $(ELF): $(OBJS)
 
 default_mods: $(DEFAULT_MOD_ZIPS)
 
-$(DEFAULT_MOD_ZIPS): scripts/build_default_mods.py mods/100_percent_save/mod.json mods/100_percent_save/patches.json mods/all_chao/mod.json mods/all_chao/patches.json
+$(DEFAULT_MOD_ZIPS): scripts/build_default_mods.py mods/100_percent_save/mod.json mods/100_percent_save/main.lua mods/all_chao/mod.json mods/all_chao/main.lua
 	@echo "PACK $@"
 	@$(PYTHON) scripts/build_default_mods.py
 
-# The game's sound (samples as .wav, voices and songs as .json) is not compiled: the program
-# reads these files into RAM when it starts (src/platform/shared/audio/sound_store.c).
-SOUND_ASSETS := $(EXTRACTED_ASSETS_DIR)/sound/songs.json
-
-$(SOUND_ASSETS): baserom_sa3.gba $(EXTRACTOR_SCRIPTS)
-	@echo "EXTRACT sound files"
-	@$(PYTHON) scripts/extract_assets.py --target sound --out-dir $(EXTRACTED_SUBDIR) --assets-dir $(EXTRACTED_ASSETS_DIR)
-	@touch $@
-
-$(ROM): $(ELF) $(DEFAULT_MOD_ZIPS) $(SOUND_ASSETS)
+$(ROM): $(ELF) $(DEFAULT_MOD_ZIPS)
 	rm -f $@
 	cp $< $@
 	codesign --force --sign - $@
 
 %.png: ;
 %.pal: ;
-%.aif: ;
 
-%.4bpp: %.png    ; $(GFX) $< $@
-%.gbapal: %.pal  ; $(GFX) $< $@
-%.bin.rl: %.bin  ; $(GFX) $< $@
-%.bin.lz: %.bin  ; $(GFX) $< $@
-%.pcm.bin: %.aif ; $(AIF) $< $@
-
-$(EXTRACTED_SUBDIR)/%.c: baserom_sa3.gba $(EXTRACTOR_SCRIPTS)
-	@echo "EXTRACT $@"
-	@$(PYTHON) scripts/extract_assets.py --target $* --out-dir $(EXTRACTED_SUBDIR) --assets-dir $(EXTRACTED_ASSETS_DIR)
-	@touch $@
-
-$(EXTRACTED_BUILDDIR)/%.o: $(EXTRACTED_SUBDIR)/%.c
-	@echo "$(CC) <flags> -o $@ $<"
-	@mkdir -p $(dir $@)
-	@$(CPP) $(CPPFLAGS) $< -o $(EXTRACTED_BUILDDIR)/$*.i
-	@$(PREPROC) $(EXTRACTED_BUILDDIR)/$*.i sdl "" | $(CC) $(CFLAGS) -o $(EXTRACTED_BUILDDIR)/$*.s -
-	@$(AS) $(EXTRACTED_BUILDDIR)/$*.s -o $@
-
-$(EXTRACTED_BUILDDIR)/%.d: $(EXTRACTED_SUBDIR)/%.c
-	@mkdir -p $(dir $@)
-	$(SCANINC) -M $@ $(INCLUDE_SCANINC_ARGS) $<
+# Harden warnings for platform/shared/ (before $(CFLAGS) so -Wno-parentheses-equality and -Wno-unused-value stay in effect)
+$(C_BUILDDIR)/platform/shared/%.o: CFLAGS := -Wall -Wextra -Wno-unused-parameter $(CFLAGS)
 
 # Game sources: cpp -> preproc (charmap strings) -> compile -> assemble
 $(C_BUILDDIR)/%.o: $(C_SUBDIR)/%.c
@@ -281,7 +259,6 @@ $(EXT_BUILDDIR)/%.o: ext/%.c
 
 ifneq ($(NODEP),1)
 -include $(addprefix $(OBJ_DIR)/,$(C_SRCS:.c=.d))
--include $(addprefix $(OBJ_DIR)/,$(EXTRACTED_C_SRCS:.c=.d))
 endif
 
 ### FORMATTER ###

@@ -18,7 +18,7 @@ typedef struct {
     /* 0x114 */ Sprite sprite114;
     /* 0x114 */ Sprite sprites13C[8];
     /* 0x27C */ u8 unk27C;
-    /* 0x27D */ u8 unk27D;
+    /* 0x27D */ u16 unk27D;
     /* 0x27E */ u8 unk27E;
     /* 0x27F */ u8 unk27F;
     /* 0x280 */ u8 unk280;
@@ -70,7 +70,7 @@ typedef struct {
     /* 0x8C0 */ s16 unk8C0;
     /* 0x8C2 */ s16 ringsRequired;
     /* 0x8C4 */ u16 unk8C4;
-    /* 0x8C6 */ u8 unk8C6;
+    /* 0x8C6 */ u16 unk8C6;
     /* 0x8C7 */ u8 zone;
     /* 0x8C8 */ u8 unk8C8;
     /* 0x8C9 */ u8 unk8C9;
@@ -96,7 +96,7 @@ typedef struct {
     /* 0x8E0 */ u8 unk8E0;
     /* 0x8E1 */ u8 unk8E1;
     /* 0x8E2 */ u8 filler8E2[2];
-    /* 0x8E4 */ void *unk8E4; // TODO: type
+    /* 0x8E4 */ void *unk8E4; /* unused: was sprite video memory */
 } SpStgContext; /* 0x8E8 */
 
 typedef struct {
@@ -113,7 +113,7 @@ typedef struct {
     /* 0x16C */ Sprite sprite16C;
     /* 0x16C */ Sprite sprites194[5];
     /* 0x25C */ Sprite sprite25C;
-    /* 0x284 */ void *unk284; // VRAM ptr?
+    /* 0x284 */ void *unk284; /* unused: was sprite video memory */
     /* 0x288 */ s8 unk288;
     /* 0x289 */ s8 unk289;
     /* 0x28A */ s8 unk28A;
@@ -193,7 +193,7 @@ typedef struct {
     /* 0x30 */ u8 filler30[0x8];
     /* 0x38 */ SpriteTransform tf38;
     /* 0x44 */ u8 filler44[0x40];
-    /* 0x84 */ void *vram84;
+    /* 0x84 */ void *vram84; /* unused: was sprite video memory */
     /* 0x88 */ s32 unk88;
     /* 0x8C */ s32 unk8C;
     /* 0x90 */ s32 unk90;
@@ -215,6 +215,7 @@ typedef struct {
     /* 0xB8 */ s8 unkB8;
     /* 0xB9 */ s8 unkB9;
     /* 0xBC */ const SpStagePlayerAnimData *unkBC;
+    SpStagePlayerAnimData tornadoAnimBuf[22];
     /* 0xC0 */ Sprite spriteC0;
     /* 0xE8 */ Sprite spriteE8;
 } Arg2Task8; /* 0x110 */
@@ -280,7 +281,6 @@ extern void sub_80B1AF4(s16 param0, s16 param1, u8 param2);
 
 extern void sub_80BE46C(Sprite *s);
 
-extern void *gUnknown_03001E9C, *gUnknown_03001EA0; // VRAM Pointers
 
 extern const TileInfo3 sTileInfo_SpStageDigits[11];
 extern const TileInfo_16_2 gUnknown_080DBEF8[];

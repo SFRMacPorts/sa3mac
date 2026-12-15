@@ -1,0 +1,8 @@
+{
+  "id": "charlooks.parity",
+  "name": "Character looks test: the five from a mod's folder",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Check CHARLOOKS case g: characters/<id>.lua are copies of the game's five files, put here when the check installs it (scripts/frame_tour.sh mod); the frame tour must not change.",
+  "api_version": 2
+}

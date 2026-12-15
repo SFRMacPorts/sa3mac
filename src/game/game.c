@@ -2,7 +2,6 @@
 #include "core.h"
 #include "flags.h"
 #include "malloc_ewram.h"
-#include "malloc_vram.h"
 #include "multi_sio_stuff.h"
 #include "game/gTask_03001CFC.h"
 #include "data/sprite_tables.h"
@@ -14,6 +13,7 @@
 #include "game/sa3/title_screen.h"
 #include "game/shared/stage/tilemap_table.h"
 #include "platform/shared/mod_loader.h"
+#include "platform/shared/mod_save.h"
 #include "platform/shared/mod_sprites.h"
 
 void sub_80001EC(void);
@@ -31,10 +31,12 @@ s32 sub_8001FD4(void);
 bool16 sub_80020F0(void);
 VsRecords *sub_8001C30(u32 param0, u16 *param1);
 void sub_8001DDC(s32 param0);
+void InitSaveBuffersWithoutHooks(u32 playerId);
+void ApplyNewGameSavePatches(void);
 void sub_802616C(u8 param0);
 
 // ref to this inside sOptionsSlideInits[]
-void Options_Language(u16 param0, void *vram, s32 param2, s32 param3);
+void Options_Language(u16 param0, s32 param2, s32 param3);
 
 extern u16 gMedalTimes[][2];
 
@@ -47,34 +49,27 @@ void GameInit(void)
 
 void sub_80001EC(void)
 {
-    u16 *maxTileSlots;
-    void *vram;
-    u16 tileSlots;
-
     SetDefaultDisplaySettings();
     gStageData.unk7 = 0;
     gStageData.levelTimer = 0;
     gStageData.timer = 0;
     gStageData.colorSetting = CS_GBA;
     gTask_03001CFC = NULL;
-    maxTileSlots = &gVramHeapMaxTileSlots;
-    vram = OBJ_VRAM0 + (620 * TILE_SIZE_4BPP);
-    tileSlots = OBJ_VRAM_EXT_TILES - 620;
-    *maxTileSlots = tileSlots;
-    gVramHeapStartAddr = vram;
-    sub_8001DDC(0);
 
     if (gFlags & 0x100) {
+        InitSaveBuffersWithoutHooks(0);
         CallCompleteSave();
         TaskCreate(Task_8000284, 0U, 0x100U, 0U, NULL);
     } else if (sub_8001E94()) {
         sub_8001E84();
-        if (ModLoader_ApplySavePatchesOnBoot(LOADED_SAVE)) {
+        if (ModSave_RunBootHooks(LOADED_SAVE)) {
             sub_8001FD4();
         }
         TaskCreate(Task_8000284, 0U, 0x100U, 0U, NULL);
     } else {
-        if (ModLoader_ApplySavePatchesOnBoot(LOADED_SAVE)) {
+        InitSaveBuffersWithoutHooks(0);
+        ApplyNewGameSavePatches();
+        if (ModSave_RunBootHooks(LOADED_SAVE)) {
             sub_8001FD4();
             TaskCreate(Task_8000284, 0U, 0x100U, 0U, NULL);
         } else {
@@ -141,7 +136,7 @@ void sub_8000384(void) { SetDefaultDisplaySettings(); }
 void LaunchLanguageOptions(void)
 {
     SetDefaultDisplaySettings();
-    Options_Language(0, OBJ_VRAM0, 0, 0);
+    Options_Language(0, 0, 0);
 }
 
 void sub_80003AC(void) { SetDefaultDisplaySettings(); }
@@ -253,8 +248,6 @@ void sub_8000538(u16 stageId)
     u16 levelTimer;
     s32 var_r3;
     s32 var_r5;
-    u8 var_ip;
-    u8 var_r6;
 
     levelTimer = (u32)gStageData.levelTimer;
     if (!GetZoneAndActTypeFromStageID(stageId, &zone, &actType)) {
@@ -291,23 +284,9 @@ void sub_8000538(u16 stageId)
         LOADED_SAVE->collectedMedals[zone][var_r5] |= 1 << (2 - var_r3);
     }
 
-    for (var_r6 = 0; var_r6 < 5; var_r6++) {
-        if (LOADED_SAVE->timeRecords.table[zone][var_r5][var_r6].time > levelTimer) {
-            u8 rank = var_r6;
-            for (var_ip = 0; var_r6 < 4; var_r6++, var_ip++) {
-                LOADED_SAVE->timeRecords.table[zone][var_r5][(4 - var_ip)].character1
-                    = LOADED_SAVE->timeRecords.table[zone][var_r5][(3 - var_ip)].character1;
-                LOADED_SAVE->timeRecords.table[zone][var_r5][(4 - var_ip)].character2
-                    = LOADED_SAVE->timeRecords.table[zone][var_r5][(3 - var_ip)].character2;
-                LOADED_SAVE->timeRecords.table[zone][var_r5][(4 - var_ip)].time
-                    = LOADED_SAVE->timeRecords.table[zone][var_r5][(3 - var_ip)].time;
-            }
-
-            LOADED_SAVE->timeRecords.table[zone][var_r5][rank].character1 = gPlayers[PLAYER_1].charFlags.character;
-            LOADED_SAVE->timeRecords.table[zone][var_r5][rank].character2 = gPlayers[PLAYER_2].charFlags.character;
-            LOADED_SAVE->timeRecords.table[zone][var_r5][rank].time = levelTimer;
-            break;
-        }
+    if (var_r5 != 0xFF) {
+        ModSave_InsertTimeRecord(zone, (u8)var_r5, levelTimer, gPlayers[PLAYER_1].charFlags.character,
+                                 gPlayers[PLAYER_2].charFlags.character);
     }
 
     sub_802616C(60);

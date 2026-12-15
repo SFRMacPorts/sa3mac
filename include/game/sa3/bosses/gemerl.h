@@ -11,7 +11,7 @@ typedef bool32 (*GemerlAttacksCallback)(struct GemerlAttacks *);
 
 typedef struct Gemerl {
     /* 0x00 */ GemerlCallback callback;
-    /* 0x04 */ u8 *vram4;
+    /* 0x04 */ u8 *vram4; /* unused: was sprite video memory */
     /* 0x08 */ s32 qSomeX;
     /* 0x0C */ s32 qSomeY;
     /* 0x14 */ s32 unk10;

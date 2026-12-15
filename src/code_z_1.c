@@ -2,7 +2,6 @@
 #include <limits.h> // UINT_MAX, USHRT_MAX
 #include "global.h"
 #include "flags.h"
-#include "malloc_vram.h"
 #include "core.h"
 #include "trig.h"
 #include "color.h"
@@ -13,25 +12,6 @@ extern void sub_80BECF8(Sprite *s, SpriteTransform *transform, BgAffineReg *affi
 extern AnimCmdResult sub_80BF540(Sprite *s, u16 param1);
 
 // TODO: Merge code_z_2.c into this!
-
-// Copy colors (srcPalette -> gObjPalette) and mask them using gRgbMap
-void CopyObjPaletteMasked(const ColorRaw *srcPalette, u8 destObjPaletteColorOffset, u16 numColors)
-{
-    u16 i;
-
-    for (i = 0; i < numColors; srcPalette++, i++) {
-        gObjPalette[destObjPaletteColorOffset + i] = //
-            gRgbMap[R_CHANNEL][R_GET(*srcPalette)] | //
-            gRgbMap[G_CHANNEL][G_GET(*srcPalette)] | //
-            gRgbMap[B_CHANNEL][B_GET(*srcPalette)]; //
-    }
-
-    if (gUnknown_03003C08 != NULL) {
-        gUnknown_03003C08(gObjPalette, destObjPaletteColorOffset, numColors);
-    }
-
-    gFlags |= FLAGS_UPDATE_SPRITE_PALETTES;
-}
 
 // Copy colors (srcPalette -> gBgPalette) and mask them using gRgbMap
 void CopyBgPaletteMasked(const ColorRaw *srcPalette, u8 destBgPaletteColorOffset, u16 numColors)
@@ -57,6 +37,9 @@ void InvertRgbMap(void)
 {
     u8 i;
 
+#ifdef __clang__
+#pragma clang loop vectorize(disable) unroll(disable)
+#endif
     for (i = 0; i < ARRAY_COUNT(gRgbMap[R_CHANNEL]); i++) {
         gRgbMap[R_CHANNEL][i] = R_MASK - gRgbMap[R_CHANNEL][i];
         gRgbMap[G_CHANNEL][i] = G_MASK - gRgbMap[G_CHANNEL][i];
@@ -118,6 +101,9 @@ void sub_80C47C0(MaskingColors *arg0)
     s32 newColor;
     u8 i;
 
+#ifdef __clang__
+#pragma clang loop vectorize(disable) unroll(disable)
+#endif
     for (i = 0; i < ARRAY_COUNT(gRgbMap[R_CHANNEL]); i++) {
         signedFullColor = gRgbMap[R_CHANNEL][i];
         color = signedFullColor;
@@ -173,6 +159,9 @@ void sub_80C492C(MaskingColorsFloat *arg0)
     u8 i;
     const float chanMax = (float)COLOR_MASK;
 
+#ifdef __clang__
+#pragma clang loop vectorize(disable) unroll(disable)
+#endif
     for (i = 0; i < ARRAY_COUNT(gRgbMap[R_CHANNEL]); i++) {
         temp_r4 = gRgbMap[R_CHANNEL][i];
         color = (temp_r4);
@@ -255,6 +244,9 @@ void sub_80C4B48(void)
 {
     u8 i;
 
+#ifdef __clang__
+#pragma clang loop vectorize(disable) unroll(disable)
+#endif
     for (i = 0; i < ARRAY_COUNT(gRgbMap[R_CHANNEL]); i++) {
         gRgbMap[R_CHANNEL][i] = i << R_SHIFT;
         gRgbMap[G_CHANNEL][i] = i << G_SHIFT;
@@ -330,7 +322,6 @@ void *sub_80C4C60(const UnknownColorStruct **param0, u8 hitboxCount)
 
         {
             if (temp_r5->unk4 == 0) {
-                iwramDat->spr14->tiles = VramMalloc(temp_r5->unk3);
                 iwramDat->spr14->oamFlags = (s16)(((u32)(iwramDat->unk4 << 10) >> 0x17) << 6);
 
                 iwramDat->spr14->anim = temp_r5->anim;
@@ -338,12 +329,10 @@ void *sub_80C4C60(const UnknownColorStruct **param0, u8 hitboxCount)
                 iwramDat->spr14->qAnimDelay = 0;
                 iwramDat->spr14->prevVariant = 0xFF;
                 iwramDat->spr14->animSpeed = 0x10;
-                iwramDat->spr14->palId = 0;
                 iwramDat->spr14->x = 0;
                 iwramDat->spr14->y = 0;
                 iwramDat->spr14->frameFlags = (iwramDat->unk4 & 0xC00000) >> 10;
             } else {
-                iwramDat->spr14->tiles = VramMalloc(temp_r5->unk3);
                 iwramB->s.oamFlags = (s16)(((u32)(iwramDat->unk4 << 10) >> 0x17) << 6);
 
                 // TODO: Is iwramDat actually the correct base poiter here?
@@ -352,7 +341,6 @@ void *sub_80C4C60(const UnknownColorStruct **param0, u8 hitboxCount)
                 iwramDat->spr14->qAnimDelay = 0;
                 iwramDat->spr14->prevVariant = 0xFF;
                 iwramDat->spr14->animSpeed = 0x10;
-                iwramDat->spr14->palId = 0;
                 iwramDat->spr14->x = 0;
                 iwramDat->spr14->y = 0;
                 iwramDat->spr14->frameFlags = (iwramDat->unk4 & 0xC00000) >> 10;
@@ -594,17 +582,13 @@ void sub_80C5294(UnknownIwramData *data)
         prevTiles = prev->tiles;
         if (prevTiles & 0xF0000000) {
             Sprite *s2 = data->spr14;
-            s2->tiles = (void *)(uintptr_t)(prevTiles & 0x0FFFFFFF);
             s2->frameFlags &= ~0x18000;
             s2->frameFlags |= ((prev->tiles >> 28) - 1) << 15;
         } else {
             if (prevTiles == 0) {
-                VramFree(data->spr14->tiles);
             }
             if (entry->tiles == 0) {
-                data->spr14->tiles = VramMalloc(entry->tileCount);
             } else {
-                data->spr14->tiles = (void *)(uintptr_t)entry->tiles;
             }
         }
         data->unk20 = (s32 *)entry;

@@ -13,10 +13,12 @@
  * (Bring Your Own ROM) builds on non-GBA platforms.
  * Resolution order: "--rom <path>" / "--rom=<path>", "SA3_ROM_PATH", then "baserom_sa3.gba".
  */
+void RomLoader_SetArgs(int argc, char **argv);
 bool32 RomLoader_Init(int argc, char **argv);
+bool32 RomLoader_EnsureLoaded(void);
+bool32 RomLoader_IsLoaded(void);
 void RomLoader_Shutdown(void);
 const u8 *RomLoader_GetData(void);
 size_t RomLoader_GetSize(void);
-const void *RomLoader_OffsetToPtr(u32 gbaAddrOrOffset);
 
 #endif // GUARD_PLATFORM_SHARED_ROM_LOADER_H

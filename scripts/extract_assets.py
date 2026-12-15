@@ -1,49 +1,36 @@
 #!/usr/bin/env python3
-"""Deterministic Tier B asset extractor from baserom_sa3.gba."""
+"""Deterministic portable asset extractor from baserom_sa3.gba.
+
+All game assets are now portable files loaded into RAM at runtime (zero generated
+C sources). This script currently extracts the remaining Python-side targets
+(`stage_ui_singlepak_palettes` and `sprites`) into `extracted/assets/`.
+"""
 
 import argparse
-import inspect
 import sys
 from collections import OrderedDict
 from pathlib import Path
 from typing import Callable, Dict
 
-from extractors.batch_5a import BATCH_5A_TARGETS
-from extractors.batch_5b import BATCH_5B_TARGETS
-from extractors.batch_5c import BATCH_5C_TARGETS
-from extractors.batch_5d import BATCH_5D_TARGETS
-from extractors.batch_5e import BATCH_5E_TARGETS
-from extractors.common import load_rom, write_if_changed
-from extractors.gfx_data_0 import GFX_DATA_0_TARGETS
-from extractors.sound import SOUND_TARGETS
-from extractors.tilemaps import TILEMAP_TARGETS
+from extractors.common import load_rom
+from extractors.sprites import SPRITE_TARGETS
 from extractors.trivial import TRIVIAL_TARGETS
 
-TargetFn = Callable[[bytes], str]
-
-# Targets that write portable asset files only and no C.
-ASSET_ONLY_TARGETS = ("sound",)
+TargetFn = Callable[[bytes, Path], None]
 
 TARGETS: Dict[str, TargetFn] = OrderedDict()
 TARGETS.update(TRIVIAL_TARGETS)
-TARGETS.update(GFX_DATA_0_TARGETS)
-TARGETS.update(SOUND_TARGETS)
-TARGETS.update(TILEMAP_TARGETS)
-TARGETS.update(BATCH_5A_TARGETS)
-TARGETS.update(BATCH_5B_TARGETS)
-TARGETS.update(BATCH_5C_TARGETS)
-TARGETS.update(BATCH_5D_TARGETS)
-TARGETS.update(BATCH_5E_TARGETS)
+TARGETS.update(SPRITE_TARGETS)
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        description="Extract Tier B C asset files from baserom_sa3.gba."
+        description="Extract portable asset files from baserom_sa3.gba."
     )
     parser.add_argument(
         "--list",
         action="store_true",
-        help="List registered target names (one per line) and exit.",
+        help="List registered asset target names (one per line) and exit.",
     )
     parser.add_argument(
         "--target",
@@ -53,11 +40,6 @@ def main(argv=None) -> int:
         "--all",
         action="store_true",
         help="Extract all registered targets.",
-    )
-    parser.add_argument(
-        "--out-dir",
-        default="extracted/data",
-        help="Output directory for generated .c files (default: extracted/data).",
     )
     parser.add_argument(
         "--assets-dir",
@@ -72,10 +54,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     if args.list:
-        # the targets that become a .c file; "sound" writes only files the game reads at run time
         for name in TARGETS:
-            if name not in ASSET_ONLY_TARGETS:
-                print(name)
+            print(name)
         return 0
 
     if not args.all and not args.target:
@@ -85,19 +65,11 @@ def main(argv=None) -> int:
         parser.error(f"Unknown target '{args.target}'.")
 
     rom = load_rom(args.rom)
-    out_dir = Path(args.out_dir)
     assets_dir = Path(args.assets_dir)
 
     selected = list(TARGETS.keys()) if args.all else [args.target]
     for name in selected:
-        fn = TARGETS[name]
-        if len(inspect.signature(fn).parameters) >= 2:
-            content = fn(rom, assets_dir)
-        else:
-            content = fn(rom)
-        if content is not None:
-            out_path = out_dir / f"{name}.c"
-            write_if_changed(out_path, content)
+        TARGETS[name](rom, assets_dir)
 
     return 0
 

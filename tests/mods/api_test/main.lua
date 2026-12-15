@@ -113,15 +113,15 @@ local font = sa3.ui.load_font("font.png", { cell_w = 4, cell_h = 6, chars = "AB 
 check("image_size", image.width == 8 and image.height == 8)
 check("font_size", font.height == 6)
 check("bad_image", not pcall(sa3.ui.load_image, "missing.png"))
-check("bad_path", not pcall(sa3.ui.load_image, "../example_mod/sprites/bolt.png"))
+check("bad_path", not pcall(sa3.ui.load_image, "../api_peer/main.lua"))
 
 -- fonts made of game sprites
 local gfont = sa3.ui.game_font("ascii")
 check("game_font", gfont.height > 0 and gfont:has("A") and not gfont:has(" ") and sa3.ui.text_width("10", gfont) > 0)
-local dfont = sa3.ui.sprite_font({ anim = 1122, chars = "0123456789", first_variant = 16 })
+local dfont = sa3.ui.sprite_font({ anim = "ascii", chars = "0123456789", first_variant = 16 })
 check("sprite_font", dfont:has("7") and not dfont:has("A") and sa3.ui.text_width("7", dfont) == sa3.ui.text_width("7", gfont))
 check("bad_game_font", not pcall(sa3.ui.game_font, "nope"))
-check("bad_sprite_font", not pcall(sa3.ui.sprite_font, { anim = 1122, chars = "A", first_variant = 5000 }))
+check("bad_sprite_font", not pcall(sa3.ui.sprite_font, { anim = "ascii", chars = "A", first_variant = 5000 }))
 
 local RED, GREEN, BLUE, WHITE = sa3.rgb(248, 0, 0), sa3.rgb(0, 248, 0), sa3.rgb(0, 0, 248), sa3.rgb(248, 248, 248)
 local YELLOW = sa3.rgb(248, 248, 0)
@@ -146,10 +146,10 @@ sa3.on("hud_render", function(hud)
     hud:draw_text(0, Y + 20, "AB A", { font = font, color = GREEN })
     local w, h = hud:draw_text(0, Y + 40, "TEXT", WHITE)
     R.text_w, R.text_h = w, h
-    hud:draw_sprite(0, 0, 205, Y + 30)               -- animation 0, frame 0
+    hud:draw_sprite("sonic.idle", 0, 205, Y + 30)    -- animation sonic.idle, frame 0
     hud:draw_text(0, Y + 60, "SCORE 10", { font = gfont })              -- the game's own colours
     hud:draw_text(0, Y + 90, "2468", { font = dfont, color = RED })     -- tinted
-    hud:draw_sprite(859, 0, 340, Y + 40)             -- an animation with 8bpp tiles
+    hud:draw_sprite("unnamed.0859", 0, 340, Y + 40)  -- an animation with 8bpp tiles
     R.hud_w, R.hud_h = hud.width, hud.height
 end)
 
@@ -273,7 +273,7 @@ local steps = {
     [264] = function(p)
         -- fields
         check("fields_types", type(p.rotation) == "number" and type(p.on_ground) == "boolean" and type(p.underwater) == "boolean"
-            and type(p.screen_x) == "number" and type(p.spindash_charge) == "number" and type(p.sprite_anim) == "number")
+            and type(p.screen_x) == "number" and type(p.spindash_charge) == "number" and type(p.sprite_anim) == "string")
         check("partner", p.partner ~= nil and p.partner.index ~= p.index and p.partner.is_partner)
         p.input_locked = true
         check("input_lock", p.input_locked and p:has_state(C.MOVESTATE_IGNORE_INPUT))
@@ -300,7 +300,12 @@ local steps = {
         sa3.save:set_name(name)
         -- camera
         sa3.camera.shake(6, 20)
-        check("camera_fields", type(sa3.camera.center_x) == "number" and type(sa3.camera.shift_x) == "number")
+        local zoom0 = sa3.camera.zoom
+        local zoomWriteOk, zoomWriteErr = pcall(function() sa3.camera.zoom = 2.0 end)
+        check("camera_fields", type(sa3.camera.center_x) == "number" and type(sa3.camera.shift_x) == "number"
+              and type(zoom0) == "number" and not zoomWriteOk
+              and tostring(zoomWriteErr):find("zoom", 1, true) ~= nil
+              and sa3.camera.zoom == zoom0)
         -- diagnostics
         sa3.console.info("api test info line")
         sa3.console.warn("api test warning")
@@ -310,16 +315,16 @@ local steps = {
     [270] = function(p)
         -- animation override: the sprite shows another animation, the player's own state is untouched
         local shown, state = p.sprite_anim, p.anim
-        R.anim_target = shown + 1
+        R.anim_target = (shown == "sonic.look_up") and "sonic.look_down" or "sonic.look_up"
         p:set_animation(R.anim_target, 0, 6)
         check("anim_override_set", p.animation_override == R.anim_target and p.anim == state)
-        check("anim_bad_id", not pcall(p.set_animation, p, 999999))
+        check("anim_bad_id", not pcall(p.set_animation, p, "no.such"))
         check("anim_bad_variant", not pcall(p.set_animation, p, R.anim_target, 5000))
         local info = sa3.sprites.info(R.anim_target)
-        check("sprite_info_game", info ~= nil and info.variants >= 1 and sa3.sprites.info(999999) == nil)
+        check("sprite_info_game", info ~= nil and info.variants >= 1 and sa3.sprites.info("no.such") == nil)
         check("state_name", type(p.state) == "string")
-        local states = sa3.player_states()
-        check("state_list", #states >= 300 and states[1].symbol ~= nil and states[1].name ~= nil)
+        local states = sa3.moves()
+        check("state_list", #states >= 150 and states[1].symbol ~= nil and states[1].name ~= nil)
         local named, unique, seen = true, true, {}
         for _, st in ipairs(states) do
             if st.name == st.symbol or st.about == "" or not st.name:match("^[a-z][a-z0-9_]+$") then named = false end
@@ -344,8 +349,18 @@ local steps = {
         s:set_vs_record(3, old)
         check("vs_record_restore", (s:get_vs_record(3) == nil) == (old == nil))
         check("vs_record_range", not pcall(s.get_vs_record, s, 11))
-        local l, t, r, b = p:hitbox()
-        check("hitbox", l ~= nil and l < r and t < b and l <= p.x and r >= p.x)
+        local l, t, r, b = p:box("hurtbox")
+        local c = p.collision
+        check("box", l ~= nil and l < r and t < b and l <= p.x and r >= p.x and p:box(0) == l
+                  and not pcall(p.box, p, "nosuch") and not pcall(p.hitbox, p, 1))
+        check("collision", c ~= nil and c.width == 12 and c.height == 28 and c.shape == "standing"
+                  and (c.from == "move" or c.from == "pose") and not pcall(function() p.collision = {} end)
+                  and not pcall(function() return p.sprite_offset_x end))
+        local inForce = p:set_collision("curled")
+        local curled = p.collision
+        p:set_collision("standing")
+        check("set_collision", type(inForce) == "boolean" and curled.shape == "curled" and curled.width == 12 and curled.height == 18
+                  and p.collision.height == 28 and not pcall(p.set_collision, p, "nosuch"))
     end,
     [160] = function(p)
         R.cam_x0 = sa3.camera.x
@@ -369,8 +384,8 @@ local steps = {
         check("cam_snap_back", sa3.camera.target == "player" and sa3.camera.x <= R.cam_x1 - 100)
     end,
     [250] = function(p)
-        p:set_state("ground")
-        check("set_state", p.state == "ground")
+        p:set_state("shared.ground")
+        check("set_state", p.state == "shared.ground")
     end,
     [272] = function(p)
         check("anim_override_shown", p.sprite_anim == R.anim_target)
@@ -440,10 +455,10 @@ sa3.on("frame_update", function()
     if F == 700 then
         check("state_change", counts.state_change >= 1)
         -- the names must match what the player really did: hurt at 100, a jump at 300, killed at 390
-        check("state_seen_hurt", states_seen["hurt_knockback"] == true)
-        check("state_seen_jump", states_seen["jump"] == true)
-        check("state_seen_death", states_seen["death_update"] == true) -- kill() runs the death entry directly
-        check("state_seen_ground", states_seen["ground"] == true or states_seen["stand_idle"] == true)
+        check("state_seen_hurt", states_seen["shared.hurt_knockback"] == true)
+        check("state_seen_jump", states_seen["shared.jump"] == true)
+        check("state_seen_death", states_seen["shared.death_update"] == true) -- kill() runs the death entry directly
+        check("state_seen_ground", states_seen["shared.ground"] == true or states_seen["shared.stand_idle"] == true)
         check("every", every_runs == 4)
         check("task", table.concat(task_log, ",") == "a0,b6,c7")
         check("timer_cancel", R.cancelled_timer_ran == nil)

@@ -1,7 +1,8 @@
 #include <string.h>
 
 #include "global.h"
-#include "constants/anim_commands.h"
+#include "platform/shared/picture_store.h"
+#include "platform/shared/sprite_store.h"
 #include "platform/shared/sa3_ui_assets.h"
 
 #define SA3_UI_FONT_ANIM_ID    1028
@@ -11,8 +12,8 @@
 
 Sa3UiGlyph gSa3UiFont[SA3_UI_FONT_COUNT];
 Sa3UiPalette gSa3UiPal;
-u8 gSa3OptionsDisplayTiles[SA3_OPTIONS_ROW_TILE_BYTES];
-u8 gSa3OptionsModsTiles[SA3_OPTIONS_ROW_TILE_BYTES];
+u32 gSa3OptionsDisplayPicture;
+u32 gSa3OptionsModsPicture;
 
 static Sa3UiGlyph sFallbackFont[SA3_UI_FONT_COUNT];
 static bool8 sFallbackBuilt = FALSE;
@@ -202,8 +203,8 @@ void Sa3UiAssets_InitFallback(void)
     BuildFallbackFont();
     memcpy(gSa3UiFont, sFallbackFont, sizeof(gSa3UiFont));
     gSa3UiPal = sFallbackPal;
-    memset(gSa3OptionsDisplayTiles, 0, sizeof(gSa3OptionsDisplayTiles));
-    memset(gSa3OptionsModsTiles, 0, sizeof(gSa3OptionsModsTiles));
+    Canvas_Clear(gSa3OptionsDisplayPicture);
+    Canvas_Clear(gSa3OptionsModsPicture);
     sUsingFallback = TRUE;
     sInitialized = TRUE;
 }
@@ -268,71 +269,48 @@ static int AnimVariantForAscii(int code)
     }
 }
 
-static int AnimCmdWords(const s32 *cmd)
+/* The picture a variant of an animation shows first (sprite_store.h). */
+static const Picture *FirstPicture(int anim, int variant)
 {
-    switch (cmd[0]) {
-        case ANIM_CMD__TILES:
-        case ANIM_CMD__PALETTE:
-        case ANIM_CMD__HITBOX:
-        case ANIM_CMD__8:
-            return 3;
-        case ANIM_CMD__PLAY_SOUND:
-        case ANIM_CMD__TRANSLATE:
-        case ANIM_CMD__CHANGE_ANIM:
-        case ANIM_CMD__SET_PRIORITY:
-        case ANIM_CMD__12:
-            return 2;
-        case ANIM_CMD__10:
-            return 4;
-        case ANIM_CMD__JUMP_BACK:
-        case ANIM_CMD__END:
-            return 0;
-        default:
-            return (cmd[0] < 0) ? 0 : 2;
+    SpriteStoreAnim a;
+    const s32 *cmd;
+    if (!SpriteStore_GetAnim(anim, &a) || variant < 0 || variant >= a.variantCount || a.variants[variant] == NULL) {
+        return NULL;
+    }
+    cmd = (const s32 *)a.variants[variant];
+    for (int guard = 0; guard < 256; guard++) {
+        if (cmd[0] >= 0) {
+            return (cmd[1] >= 0 && cmd[1] < a.frameCount) ? Picture_Get(a.frames[cmd[1]].picture) : NULL;
+        }
+        if (cmd[0] == -3 || cmd[0] == -4 || cmd[0] == -9) {
+            return NULL;
+        }
+        cmd += SpriteStore_CmdWords(cmd[0]);
+    }
+    return NULL;
+}
+
+/* A picture's colour indices into a w x h grid (top left; clear outside it). */
+static void PictureGrid(const Picture *p, u8 *grid, int w, int h)
+{
+    memset(grid, 0, (size_t)w * h);
+    for (int y = 0; y < h && y < p->height; y++) {
+        for (int x = 0; x < w && x < p->width; x++) {
+            grid[y * w + x] = (p->pixels != NULL) ? (u8)(p->pixels[y * p->width + x] & 0xF) : 0;
+        }
     }
 }
 
-static bool32 FindFirstTilesCmd(const ACmd *variantScript, u32 *outTileIdx, u32 *outCount)
-{
-    const s32 *cmd = (const s32 *)variantScript;
-    for (int guard = 0; cmd != NULL && guard < 256; guard++) {
-        if (cmd[0] == ANIM_CMD__TILES) {
-            if (cmd[1] < 0 || cmd[2] <= 0) {
-                return FALSE;
-            }
-            *outTileIdx = (u32)cmd[1];
-            *outCount = (u32)cmd[2];
-            return TRUE;
-        }
-        int words = AnimCmdWords(cmd);
-        if (words == 0) {
-            return FALSE;
-        }
-        cmd += words;
-    }
-    return FALSE;
-}
-
-static void ExtractGlyphBitmap(const u8 *tiles4bpp, u32 tileIdx, u32 count, int yShift, bool32 mirrorX, Sa3UiGlyph *outGlyph)
+static void ExtractGlyphBitmap(const Picture *p, int yShift, bool32 mirrorX, Sa3UiGlyph *outGlyph)
 {
     u8 grid[16][16];
+    u8 pic[16][16];
+    PictureGrid(p, &pic[0][0], 16, 16);
     memset(grid, 0, sizeof(grid));
-
-    u32 maxTiles = (count < 4u) ? count : 4u;
-    for (u32 t = 0; t < maxTiles; t++) {
-        int tx = (int)(t % 2u) * 8;
-        int ty = (int)(t / 2u) * 8;
-        const u8 *tile = tiles4bpp + (size_t)(tileIdx + t) * 32u;
-        for (int y = 0; y < 8; y++) {
-            int dy = ty + y + yShift;
-            if (dy < 0 || dy >= 16) {
-                continue;
-            }
-            for (int x = 0; x < 8; x += 2) {
-                u8 b = tile[y * 4 + x / 2];
-                grid[dy][tx + x] = (u8)(b & 0xFu);
-                grid[dy][tx + x + 1] = (u8)((b >> 4) & 0xFu);
-            }
+    for (int y = 0; y < 16; y++) {
+        int dy = y + yShift;
+        if (dy >= 0 && dy < 16) {
+            memcpy(grid[dy], pic[y], 16);
         }
     }
 
@@ -399,68 +377,6 @@ static void ExtractGlyphBitmap(const u8 *tiles4bpp, u32 tileIdx, u32 count, int 
     outGlyph->advance = (u8)adv;
 }
 
-static void DecodeOptionsRow200x16(const u8 *tiles4bpp, u32 baseTile, u8 outImg[SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH])
-{
-    u32 t = 0;
-    for (int bx = 0; bx < 6; bx++) {
-        for (int ty = 0; ty < 2; ty++) {
-            for (int tx = 0; tx < 4; tx++) {
-                const u8 *tile = tiles4bpp + (size_t)(baseTile + t) * 32u;
-                for (int y = 0; y < 8; y++) {
-                    for (int x = 0; x < 8; x += 2) {
-                        u8 b = tile[y * 4 + x / 2];
-                        outImg[ty * 8 + y][bx * 32 + tx * 8 + x] = (u8)(b & 0xFu);
-                        outImg[ty * 8 + y][bx * 32 + tx * 8 + x + 1] = (u8)((b >> 4) & 0xFu);
-                    }
-                }
-                t++;
-            }
-        }
-    }
-    for (int ty = 0; ty < 2; ty++) {
-        const u8 *tile = tiles4bpp + (size_t)(baseTile + t) * 32u;
-        for (int y = 0; y < 8; y++) {
-            for (int x = 0; x < 8; x += 2) {
-                u8 b = tile[y * 4 + x / 2];
-                outImg[ty * 8 + y][192 + x] = (u8)(b & 0xFu);
-                outImg[ty * 8 + y][192 + x + 1] = (u8)((b >> 4) & 0xFu);
-            }
-        }
-        t++;
-    }
-}
-
-static void EncodeOptionsRow200x16(const u8 img[SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH], u8 outBytes[SA3_OPTIONS_ROW_TILE_BYTES])
-{
-    u32 t = 0;
-    for (int bx = 0; bx < 6; bx++) {
-        for (int ty = 0; ty < 2; ty++) {
-            for (int tx = 0; tx < 4; tx++) {
-                u8 *dst = outBytes + t * 32u;
-                for (int y = 0; y < 8; y++) {
-                    for (int x = 0; x < 8; x += 2) {
-                        u8 lo = (u8)(img[ty * 8 + y][bx * 32 + tx * 8 + x] & 0xFu);
-                        u8 hi = (u8)(img[ty * 8 + y][bx * 32 + tx * 8 + x + 1] & 0xFu);
-                        dst[y * 4 + x / 2] = (u8)(lo | (hi << 4));
-                    }
-                }
-                t++;
-            }
-        }
-    }
-    for (int ty = 0; ty < 2; ty++) {
-        u8 *dst = outBytes + t * 32u;
-        for (int y = 0; y < 8; y++) {
-            for (int x = 0; x < 8; x += 2) {
-                u8 lo = (u8)(img[ty * 8 + y][192 + x] & 0xFu);
-                u8 hi = (u8)(img[ty * 8 + y][192 + x + 1] & 0xFu);
-                dst[y * 4 + x / 2] = (u8)(lo | (hi << 4));
-            }
-        }
-        t++;
-    }
-}
-
 typedef struct {
     int srcIdx;
     int x0;
@@ -470,7 +386,7 @@ typedef struct {
 
 static void ComposeOptionsRow(const u8 tmpl[SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH],
                               const u8 srcs[3][SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH], const RowGlyphSlice *slices, int sliceCount,
-                              u8 outBytes[SA3_OPTIONS_ROW_TILE_BYTES])
+                              u32 canvas)
 {
     u8 img[SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH];
     memcpy(img, tmpl, sizeof(img));
@@ -491,21 +407,21 @@ static void ComposeOptionsRow(const u8 tmpl[SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_
         }
         cx += span + slices[i].gap;
     }
-    EncodeOptionsRow200x16(img, outBytes);
+    {
+        Picture *c = Picture_GetMutable(canvas);
+        for (int y = 0; c != NULL && y < SA3_OPTIONS_ROW_HEIGHT; y++) {
+            for (int x = 0; x < SA3_OPTIONS_ROW_WIDTH; x++) {
+                Canvas_Put(c, x, y, img[y][x]);
+            }
+        }
+    }
 }
 
-bool32 Sa3UiAssets_InitFromGameData(const SpriteTables *tables, const u8 *optionsPalBytes, const u8 *optionsBgPalBytes)
+bool32 Sa3UiAssets_InitFromGameData(const u8 *optionsPalBytes, const u8 *optionsBgPalBytes)
 {
     BuildFallbackFont();
 
-    if (tables == NULL || tables->animations == NULL || tables->tiles_4bpp == NULL || optionsPalBytes == NULL
-        || optionsBgPalBytes == NULL) {
-        Sa3UiAssets_InitFallback();
-        return FALSE;
-    }
-
-    const ACmd *const *fontVariants = (const ACmd *const *)tables->animations[SA3_UI_FONT_ANIM_ID];
-    if (fontVariants == NULL) {
+    if (optionsPalBytes == NULL || optionsBgPalBytes == NULL) {
         Sa3UiAssets_InitFallback();
         return FALSE;
     }
@@ -513,6 +429,7 @@ bool32 Sa3UiAssets_InitFromGameData(const SpriteTables *tables, const u8 *option
     Sa3UiGlyph loadedFont[SA3_UI_FONT_COUNT];
     for (int code = SA3_UI_FONT_FIRST; code <= SA3_UI_FONT_LAST; code++) {
         Sa3UiGlyph *dst = &loadedFont[code - SA3_UI_FONT_FIRST];
+        const Picture *p;
         if (code == ' ') {
             memset(dst, 0, sizeof(*dst));
             dst->width = 3;
@@ -527,68 +444,66 @@ bool32 Sa3UiAssets_InitFromGameData(const SpriteTables *tables, const u8 *option
         } else {
             variant = AnimVariantForAscii(code);
         }
-        if (variant < 0 || fontVariants[variant] == NULL) {
-            Sa3UiAssets_InitFallback();
-            return FALSE;
-        }
-        u32 tileIdx = 0;
-        u32 tileCount = 0;
-        if (!FindFirstTilesCmd(fontVariants[variant], &tileIdx, &tileCount)) {
+        p = FirstPicture(SA3_UI_FONT_ANIM_ID, variant);
+        if (p == NULL) {
             Sa3UiAssets_InitFallback();
             return FALSE;
         }
         int yShift = (code == ',' || code == '.' || code == '_') ? 7 : 0;
-        ExtractGlyphBitmap(tables->tiles_4bpp, tileIdx, tileCount, yShift, mirror, dst);
-    }
-
-    const ACmd *const *optVariants = (const ACmd *const *)tables->animations[SA3_OPTIONS_ROW_ANIM];
-    if (optVariants == NULL) {
-        Sa3UiAssets_InitFallback();
-        return FALSE;
+        ExtractGlyphBitmap(p, yShift, mirror, dst);
     }
 
     static const int kRowVariantIds[5] = { 0, 1, 2, 6, 7 };
-    u32 rowBaseTiles[5];
+    u8 rows[5][SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH];
+    const Picture *rowPic = NULL;
     for (int i = 0; i < 5; i++) {
-        u32 count = 0;
-        if (optVariants[kRowVariantIds[i]] == NULL || !FindFirstTilesCmd(optVariants[kRowVariantIds[i]], &rowBaseTiles[i], &count)) {
+        const Picture *p = FirstPicture(SA3_OPTIONS_ROW_ANIM, kRowVariantIds[i]);
+        if (p == NULL) {
             Sa3UiAssets_InitFallback();
             return FALSE;
         }
+        PictureGrid(p, &rows[i][0][0], SA3_OPTIONS_ROW_WIDTH, SA3_OPTIONS_ROW_HEIGHT);
+        rowPic = (i == 4) ? p : rowPic;
     }
+    u8 (*rowSrcs)[SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH] = rows; /* v0, v1, v2 */
+    u8 (*rowV6)[SA3_OPTIONS_ROW_WIDTH] = rows[3];                       /* SOUND TEST */
+    u8 (*rowV7)[SA3_OPTIONS_ROW_WIDTH] = rows[4];                       /* EXIT */
 
-    u8 rowSrcs[3][SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH];
-    u8 rowV6[SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH];
-    u8 rowV7[SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH];
-    DecodeOptionsRow200x16(tables->tiles_4bpp, rowBaseTiles[0], rowSrcs[0]); /* v0: PLAYER DATA */
-    DecodeOptionsRow200x16(tables->tiles_4bpp, rowBaseTiles[1], rowSrcs[1]); /* v1: DIFFICULTY */
-    DecodeOptionsRow200x16(tables->tiles_4bpp, rowBaseTiles[2], rowSrcs[2]); /* v2: TIME LIMIT */
-    DecodeOptionsRow200x16(tables->tiles_4bpp, rowBaseTiles[3], rowV6);      /* v6: SOUND TEST */
-    DecodeOptionsRow200x16(tables->tiles_4bpp, rowBaseTiles[4], rowV7);      /* v7: EXIT */
+    /* the two rows the port adds ("DISPLAY", "MODS") are canvases cut from the game's rows, in the
+     * EXIT row's colours */
+    if (gSa3OptionsDisplayPicture == PICTURE_NONE) {
+        gSa3OptionsDisplayPicture = Pictures_CreateCanvas(SA3_OPTIONS_ROW_WIDTH, SA3_OPTIONS_ROW_HEIGHT, "");
+        gSa3OptionsModsPicture = Pictures_CreateCanvas(SA3_OPTIONS_ROW_WIDTH, SA3_OPTIONS_ROW_HEIGHT, "");
+    }
+    Canvas_SetColors555(gSa3OptionsDisplayPicture, rowPic->palette555, 0, rowPic->colorCount);
+    Canvas_SetColors555(gSa3OptionsModsPicture, rowPic->palette555, 0, rowPic->colorCount);
+    Picture_GetMutable(gSa3OptionsDisplayPicture)->list = rowPic->list;
+    Picture_GetMutable(gSa3OptionsModsPicture)->list = rowPic->list;
 
-    /* Combine v0/v1/v2 with v6 into a 4-entry array via rowSrcs2 for clean slice indexing */
     u8 displaySrcs[3][SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH];
-    memcpy(displaySrcs[0], rowSrcs[1], sizeof(rowV6)); /* idx 0 = v1 */
-    memcpy(displaySrcs[1], rowV6, sizeof(rowV6));      /* idx 1 = v6 */
-    memcpy(displaySrcs[2], rowSrcs[0], sizeof(rowV6)); /* idx 2 = v0 */
+    memcpy(displaySrcs[0], rowSrcs[1], sizeof(displaySrcs[0])); /* idx 0 = v1 */
+    memcpy(displaySrcs[1], rowV6, sizeof(displaySrcs[0]));      /* idx 1 = v6 */
+    memcpy(displaySrcs[2], rowSrcs[0], sizeof(displaySrcs[0])); /* idx 2 = v0 */
     static const RowGlyphSlice kDisplaySlices[3] = {
         { 0, 10, 20, 1 }, /* DI */
         { 1, 10, 17, 1 }, /* S */
         { 2, 10, 43, 0 }, /* PLAY */
     };
-    ComposeOptionsRow(rowV7, displaySrcs, kDisplaySlices, 3, gSa3OptionsDisplayTiles);
+    ComposeOptionsRow((const u8 (*)[SA3_OPTIONS_ROW_WIDTH])rowV7, (const u8 (*)[SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH])displaySrcs,
+                      kDisplaySlices, 3, gSa3OptionsDisplayPicture);
 
     u8 modsSrcs[3][SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH];
-    memcpy(modsSrcs[0], rowSrcs[2], sizeof(rowV6)); /* idx 0 = v2 */
-    memcpy(modsSrcs[1], rowV6, sizeof(rowV6));      /* idx 1 = v6 */
-    memcpy(modsSrcs[2], rowSrcs[1], sizeof(rowV6)); /* idx 2 = v1 */
+    memcpy(modsSrcs[0], rowSrcs[2], sizeof(modsSrcs[0])); /* idx 0 = v2 */
+    memcpy(modsSrcs[1], rowV6, sizeof(modsSrcs[0]));      /* idx 1 = v6 */
+    memcpy(modsSrcs[2], rowSrcs[1], sizeof(modsSrcs[0])); /* idx 2 = v1 */
     static const RowGlyphSlice kModsSlices[4] = {
         { 0, 22, 31, 1 }, /* M */
         { 1, 18, 27, 1 }, /* O */
         { 2, 10, 17, 1 }, /* D */
         { 1, 10, 17, 0 }, /* S */
     };
-    ComposeOptionsRow(rowV7, modsSrcs, kModsSlices, 4, gSa3OptionsModsTiles);
+    ComposeOptionsRow((const u8 (*)[SA3_OPTIONS_ROW_WIDTH])rowV7, (const u8 (*)[SA3_OPTIONS_ROW_HEIGHT][SA3_OPTIONS_ROW_WIDTH])modsSrcs,
+                      kModsSlices, 4, gSa3OptionsModsPicture);
 
     memcpy(gSa3UiFont, loadedFont, sizeof(gSa3UiFont));
     gSa3UiPal.yellowStripeLight = ReadPalColor(optionsBgPalBytes, 14, 7);

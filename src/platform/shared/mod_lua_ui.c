@@ -7,11 +7,16 @@
 
 #include "global.h"
 #include "core.h"
+#include "flags.h"
 #include "constants/animations.h"
+#include "game/save.h"
 #include "game/sa3/stage/stage.h"
+#include "platform/shared/controls_bridge.h"
 #include "platform/shared/mod_events.h"
 #include "platform/shared/mod_lua.h"
 #include "platform/shared/mod_sprites.h"
+#include "platform/shared/overlay_menu.h"
+#include "platform/shared/sprite_store.h"
 #include "platform/shared/ui_draw.h"
 
 /*
@@ -26,7 +31,8 @@
 #define MT_FONT  "sa3.Font"
 
 #define UI_MAX_IMAGE_DIM 2048
-#define UI_FONT_MAX_GLYPHS 256
+#define UI_FONT_MAX_CODE   0xFFFF /* a font's characters: codes 0..65,535 (text is UTF-8) */
+#define UI_FONT_MAX_GLYPHS 0xFFFF /* the most glyphs one font can have (its table is sized by its glyphs) */
 
 typedef struct {
     u16 *fb;
@@ -46,15 +52,20 @@ typedef struct {
     int columns;
     int spacing;
     int lineHeight;
-    s16 glyphOf[256]; /* byte -> cell index (sprite font: variant), -1 = not in the font */
-    u8 advance[UI_FONT_MAX_GLYPHS];
+    /* character code -> glyph (bitmap font: cell index; sprite font: variant), sorted by code */
+    struct UiFontCode {
+        u16 code, glyph;
+    } *codes;
+    u32 codeCount;
+    u32 glyphCount; /* the tables below hold this many */
+    u16 *advance;
     /* sprite font: every glyph is one variant of a game or mod animation */
     bool8 isSprite;
     int anim;
     int spaceWidth;
-    u16 frame[UI_FONT_MAX_GLYPHS];
-    s16 offX[UI_FONT_MAX_GLYPHS], offY[UI_FONT_MAX_GLYPHS];
-    u16 glyphW[UI_FONT_MAX_GLYPHS], glyphH[UI_FONT_MAX_GLYPHS];
+    u16 *frame;
+    s16 *offX, *offY;
+    u16 *glyphW, *glyphH;
 } UiFont;
 
 static Canvas sCanvas;
@@ -479,14 +490,15 @@ static int Hud_DrawImage(lua_State *L)
 }
 
 /*
- * hud:draw_sprite(anim, frame, x, y [, alpha])
- * hud:draw_sprite(anim, frame, x, y, { variant =, alpha = })
+ * hud:draw_sprite(id, frame, x, y [, alpha])
+ * hud:draw_sprite(id, frame, x, y, { variant =, alpha = })
  * One frame of any game or mod animation, with the frame's anchor at x/y.
  */
 static int Hud_DrawSprite(lua_State *L)
 {
     CheckCanvas(L);
-    int anim = (int)luaL_checkinteger(L, 2);
+    const char *animId = luaL_checkstring(L, 2);
+    int anim = SpriteStore_FindAnim(animId);
     int frame = (int)luaL_checkinteger(L, 3);
     int x = IntArg(L, 4), y = IntArg(L, 5);
     int variant = 0;
@@ -498,9 +510,11 @@ static int Hud_DrawSprite(lua_State *L)
     } else {
         a = AlphaOpt(L, 6);
     }
-    luaL_argcheck(L, ModSprite_VariantCount(anim) > 0, 2, "unknown animation id");
+    if (anim < 0 || ModSprite_VariantCount(anim) <= 0) {
+        return luaL_error(L, "hud:draw_sprite: there is no animation '%s'", animId);
+    }
     if (variant < 0 || variant >= ModSprite_VariantCount(anim)) {
-        return luaL_error(L, "animation %d has no variant %d", anim, variant);
+        return luaL_error(L, "hud:draw_sprite: animation '%s' has no variant %d", animId, variant);
     }
     luaL_argcheck(L, frame >= 0, 3, "frame must be 0 or more");
     if (Scratch() == NULL) {
@@ -513,6 +527,129 @@ static int Hud_DrawSprite(lua_State *L)
 }
 
 /* ============================== Fonts & text ============================== */
+
+/* The length of the UTF-8 character at s[0] (at most `left` bytes); 1 for a byte that does not
+ * start a whole one (read as that byte's code, so Latin-1 text still shows). */
+static size_t CodeLen(const char *s, size_t left)
+{
+    u8 c = (u8)s[0];
+    size_t len = (c < 0x80) ? 1 : ((c & 0xE0) == 0xC0) ? 2 : ((c & 0xF0) == 0xE0) ? 3 : ((c & 0xF8) == 0xF0) ? 4 : 1;
+    if (len > left) {
+        return 1;
+    }
+    for (size_t k = 1; k < len; k++) {
+        if (((u8)s[k] & 0xC0) != 0x80) {
+            return 1;
+        }
+    }
+    return len;
+}
+
+/* The character code at s[*i], moving *i past it. */
+static u32 NextCode(const char *s, size_t n, size_t *i)
+{
+    size_t len = CodeLen(s + *i, n - *i);
+    const u8 *b = (const u8 *)s + *i;
+    u32 c;
+    *i += len;
+    switch (len) {
+        case 2: c = ((u32)(b[0] & 0x1F) << 6) | (b[1] & 0x3F); break;
+        case 3: c = ((u32)(b[0] & 0x0F) << 12) | ((u32)(b[1] & 0x3F) << 6) | (b[2] & 0x3F); break;
+        case 4: c = ((u32)(b[0] & 0x07) << 18) | ((u32)(b[1] & 0x3F) << 12) | ((u32)(b[2] & 0x3F) << 6) | (b[3] & 0x3F); break;
+        default: c = b[0]; break;
+    }
+    return c;
+}
+
+/* The glyph of a character code, -1 when the font has none. */
+static int GlyphOf(const UiFont *f, u32 code)
+{
+    u32 lo = 0, hi = f->codeCount;
+    if (code > UI_FONT_MAX_CODE) {
+        return -1;
+    }
+    while (lo < hi) {
+        u32 mid = (lo + hi) / 2;
+        if (f->codes[mid].code == code) {
+            return f->codes[mid].glyph;
+        }
+        if (f->codes[mid].code < code) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return -1;
+}
+
+static void FreeFontTables(UiFont *f)
+{
+    free(f->codes);
+    free(f->advance);
+    free(f->frame);
+    free(f->offX);
+    free(f->offY);
+    free(f->glyphW);
+    free(f->glyphH);
+    f->codes = NULL;
+    f->advance = f->frame = f->glyphW = f->glyphH = NULL;
+    f->offX = f->offY = NULL;
+    f->codeCount = f->glyphCount = 0;
+}
+
+/* The font's tables for `glyphs` glyphs and up to `codes` character codes (zeroed). */
+static void AllocFontTables(lua_State *L, UiFont *f, u32 glyphs, u32 codes, bool32 sprite)
+{
+    f->glyphCount = glyphs;
+    f->codes = (struct UiFontCode *)calloc(codes ? codes : 1, sizeof(*f->codes));
+    f->advance = (u16 *)calloc(glyphs ? glyphs : 1, sizeof(u16));
+    if (sprite) {
+        f->frame = (u16 *)calloc(glyphs ? glyphs : 1, sizeof(u16));
+        f->offX = (s16 *)calloc(glyphs ? glyphs : 1, sizeof(s16));
+        f->offY = (s16 *)calloc(glyphs ? glyphs : 1, sizeof(s16));
+        f->glyphW = (u16 *)calloc(glyphs ? glyphs : 1, sizeof(u16));
+        f->glyphH = (u16 *)calloc(glyphs ? glyphs : 1, sizeof(u16));
+    }
+    if (f->codes == NULL || f->advance == NULL
+        || (sprite && (f->frame == NULL || f->offX == NULL || f->offY == NULL || f->glyphW == NULL || f->glyphH == NULL))) {
+        luaL_error(L, "out of memory for a font of %u glyphs", (unsigned)glyphs);
+    }
+}
+
+static int CompareCodes(const void *a, const void *b)
+{
+    const struct UiFontCode *x = (const struct UiFontCode *)a, *y = (const struct UiFontCode *)b;
+    if (x->code != y->code) {
+        return (x->code > y->code) - (x->code < y->code);
+    }
+    return (x->glyph > y->glyph) - (x->glyph < y->glyph);
+}
+
+/* Character `code` is drawn with glyph `glyph` (the later of two for one code wins, as before). */
+static void MapCode(UiFont *f, u32 code, u32 glyph)
+{
+    if (code <= UI_FONT_MAX_CODE) {
+        f->codes[f->codeCount].code = (u16)code;
+        f->codes[f->codeCount].glyph = (u16)glyph;
+        f->codeCount++;
+    }
+}
+
+/* Sorts the codes; for a code given twice, the later glyph stays (glyphs are given in rising
+ * order, so it is the larger one). */
+static void FinishCodes(UiFont *f)
+{
+    u32 out = 0;
+    qsort(f->codes, f->codeCount, sizeof(*f->codes), CompareCodes);
+    for (u32 i = 0; i < f->codeCount; i++) {
+        if (out > 0 && f->codes[out - 1].code == f->codes[i].code) {
+            f->codes[out - 1] = f->codes[i];
+        } else {
+            f->codes[out++] = f->codes[i];
+        }
+    }
+    f->codeCount = out;
+}
 
 /* sa3.ui.load_font(path, { cell_w =, cell_h =, chars =, first =, spacing =, line_height =, monospace = }) */
 static int Ui_LoadFont(lua_State *L)
@@ -531,30 +668,53 @@ static int Ui_LoadFont(lua_State *L)
     }
     font->columns = font->img.w / font->cellW;
     int cells = font->columns * (font->img.h / font->cellH);
-    if (cells > UI_FONT_MAX_GLYPHS) {
-        cells = UI_FONT_MAX_GLYPHS;
-    }
     font->spacing = OptInt(L, 2, "spacing", 1);
     font->lineHeight = OptInt(L, 2, "line_height", font->cellH + 1);
     font->spaceWidth = OptInt(L, 2, "space_width", (font->cellW + 1) / 2);
     bool32 mono = OptBool(L, 2, "monospace");
 
-    memset(font->glyphOf, 0xFF, sizeof(font->glyphOf)); /* all -1 */
+    /* the glyph table holds the cells a character uses: chars[i] (UTF-8, codes 0..65,535) is cell i,
+     * or without chars, code first + i is cell i up to code 65,535 */
     if (OptField(L, 2, "chars")) {
-        size_t n;
+        size_t n, i = 0;
+        u32 count = 0;
         const char *chars = luaL_checklstring(L, -1, &n);
-        for (size_t i = 0; i < n && (int)i < cells; i++) {
-            font->glyphOf[(u8)chars[i]] = (s16)i;
+        while (i < n) {
+            NextCode(chars, n, &i);
+            count++;
+        }
+        if (count > (u32)cells) {
+            count = (u32)cells;
+        }
+        if (count > UI_FONT_MAX_GLYPHS) {
+            return luaL_error(L, "font: %u characters; a font has at most %d glyphs", (unsigned)count, UI_FONT_MAX_GLYPHS);
+        }
+        cells = (int)count;
+        AllocFontTables(L, font, count, count, FALSE);
+        i = 0;
+        for (u32 g = 0; g < count; g++) {
+            MapCode(font, NextCode(chars, n, &i), g);
         }
         lua_pop(L, 1);
     } else {
         int first = OptInt(L, 2, "first", 32);
-        for (int i = 0; i < cells && first + i < 256; i++) {
-            if (first + i >= 0) {
-                font->glyphOf[first + i] = (s16)i;
-            }
+        int start = (first < 0) ? -first : 0; /* the cells before code 0 are not characters */
+        int last = cells;
+        if (first > UI_FONT_MAX_CODE) {
+            last = start;
+        } else if (first + last - 1 > UI_FONT_MAX_CODE) {
+            last = UI_FONT_MAX_CODE - first + 1;
+        }
+        if (last < start) {
+            last = start;
+        }
+        cells = last;
+        AllocFontTables(L, font, (u32)cells, (u32)(last - start), FALSE);
+        for (int g = start; g < last; g++) {
+            MapCode(font, (u32)(first + g), (u32)g);
         }
     }
+    FinishCodes(font);
     /* proportional width: up to the right-most pixel of each glyph */
     for (int g = 0; g < cells; g++) {
         int gx = (g % font->columns) * font->cellW;
@@ -570,7 +730,7 @@ static int Ui_LoadFont(lua_State *L)
         }
         int width = mono ? font->cellW : (right < 0) ? font->spaceWidth : right + 1;
         int adv = width + font->spacing;
-        font->advance[g] = (u8)((adv < 0) ? 0 : (adv > 255) ? 255 : adv);
+        font->advance[g] = (u16)((adv < 0) ? 0 : (adv > 0xFFFF) ? 0xFFFF : adv);
     }
     return 1;
 }
@@ -585,7 +745,6 @@ static int BuildSpriteFont(lua_State *L, int anim, const char *chars, size_t nCh
     UiFont *font = (UiFont *)lua_newuserdatauv(L, sizeof(UiFont), 0);
     memset(font, 0, sizeof(*font));
     luaL_setmetatable(L, MT_FONT);
-    memset(font->glyphOf, 0xFF, sizeof(font->glyphOf));
     font->isSprite = TRUE;
     font->anim = anim;
     font->spacing = spacing;
@@ -593,22 +752,34 @@ static int BuildSpriteFont(lua_State *L, int anim, const char *chars, size_t nCh
     if (variants <= 0) {
         return luaL_error(L, "unknown animation id %d", anim);
     }
+    /* the glyph table: one entry per variant of the animation; chars is UTF-8, codes 0..65,535 */
+    u32 codes = 0;
+    for (size_t k = 0; k < nChars; codes++) {
+        NextCode(chars, nChars, &k);
+    }
+    AllocFontTables(L, font, (u32)variants, codes, TRUE);
     int found = 0;
-    for (size_t i = 0; i < nChars; i++) {
+    size_t at = 0;
+    for (u32 i = 0; i < codes; i++) {
+        u32 code = NextCode(chars, nChars, &at);
         int v = firstVariant + (int)i;
         int frame = 0;
-        SpriteOffset dim;
-        if (v < 0 || v >= variants || v >= UI_FONT_MAX_GLYPHS || !ModSprite_VariantFirstFrame(anim, v, &frame, &dim)) {
+        const SpriteFrame *f = NULL;
+        if (v < 0 || v >= variants || code > UI_FONT_MAX_CODE || !ModSprite_VariantFirstFrame(anim, v, &frame, &f) || f == NULL) {
             continue; /* this character has no glyph */
         }
-        font->glyphOf[(u8)chars[i]] = (s16)v;
+        struct {
+            s16 offsetX, offsetY;
+            u16 width, height;
+        } dim = { f->originX, f->originY, f->width, f->height }; /* drawn origin-first: the glyph's top left lands on x */
+        MapCode(font, code, (u32)v);
         font->frame[v] = (u16)frame;
         font->offX[v] = dim.offsetX;
         font->offY[v] = dim.offsetY;
         font->glyphW[v] = dim.width;
         font->glyphH[v] = dim.height;
         int adv = dim.width + spacing;
-        font->advance[v] = (u8)((adv < 0) ? 0 : (adv > 255) ? 255 : adv);
+        font->advance[v] = (u16)((adv < 0) ? 0 : (adv > 0xFFFF) ? 0xFFFF : adv);
         if (dim.width > font->cellW) {
             font->cellW = dim.width;
         }
@@ -618,18 +789,27 @@ static int BuildSpriteFont(lua_State *L, int anim, const char *chars, size_t nCh
         found++;
     }
     if (found == 0) {
-        return luaL_error(L, "animation %d has none of the requested glyph variants", anim);
+        return luaL_error(L, "animation '%s' has none of the requested glyph variants", SpriteStore_AnimName(anim));
     }
+    FinishCodes(font);
     font->spaceWidth = (spaceWidth >= 0) ? spaceWidth : (font->cellW + 1) / 2;
     font->lineHeight = (lineHeight > 0) ? lineHeight : font->cellH + 1;
     return 1;
 }
 
-/* sa3.ui.sprite_font({ anim =, chars =, first_variant = 0, spacing = 0, space_width =, line_height = }) */
+/* sa3.ui.sprite_font({ anim = id, chars =, first_variant = 0, spacing = 0, space_width =, line_height = }) */
 static int Ui_SpriteFont(lua_State *L)
 {
     luaL_checktype(L, 1, LUA_TTABLE);
-    int anim = OptInt(L, 1, "anim", -1);
+    int anim = -1;
+    if (OptField(L, 1, "anim")) {
+        const char *id = luaL_checkstring(L, -1);
+        anim = SpriteStore_FindAnim(id);
+        if (anim < 0) {
+            return luaL_error(L, "sprite_font: there is no animation '%s'", id);
+        }
+        lua_pop(L, 1);
+    }
     if (!OptField(L, 1, "chars")) {
         return luaL_error(L, "sprite_font needs chars: the characters of the variants, in order");
     }
@@ -656,7 +836,9 @@ static int Ui_GameFont(lua_State *L)
 
 static int Font_Gc(lua_State *L)
 {
-    FreeImage(&((UiFont *)luaL_checkudata(L, 1, MT_FONT))->img);
+    UiFont *font = (UiFont *)luaL_checkudata(L, 1, MT_FONT);
+    FreeImage(&font->img);
+    FreeFontTables(font);
     return 0;
 }
 
@@ -664,9 +846,10 @@ static int Font_Gc(lua_State *L)
 static int Font_Has(lua_State *L)
 {
     UiFont *font = (UiFont *)luaL_checkudata(L, 1, MT_FONT);
-    size_t n;
+    size_t n, i = 0;
     const char *c = luaL_checklstring(L, 2, &n);
-    lua_pushboolean(L, n == 1 && font->glyphOf[(u8)c[0]] >= 0);
+    u32 code = (n > 0) ? NextCode(c, n, &i) : 0;
+    lua_pushboolean(L, n > 0 && i == n && GlyphOf(font, code) >= 0);
     return 1;
 }
 
@@ -704,8 +887,8 @@ static int MeasureRun(const UiFont *font, const char *s, size_t n)
         return total;
     }
     int total = 0;
-    for (size_t i = 0; i < n; i++) {
-        int g = font->glyphOf[(u8)s[i]];
+    for (size_t i = 0; i < n;) {
+        int g = GlyphOf(font, NextCode(s, n, &i));
         total += (g >= 0) ? font->advance[g] : font->spaceWidth + font->spacing;
     }
     return total;
@@ -726,7 +909,9 @@ static int LayoutText(const UiFont *font, const char *text, int wrap, LineFn emi
         const char *end = p;
         const char *lastSpace = NULL;
         while (*end != '\0' && *end != '\n') {
-            if (wrap > 0 && end > p && MeasureRun(font, p, (size_t)(end - p) + 1) > wrap) {
+            /* a font's text is UTF-8: a line breaks between whole characters */
+            size_t len = (font != NULL) ? CodeLen(end, 4) : 1; /* stops at the text's end: NUL is no continuation byte */
+            if (wrap > 0 && end > p && MeasureRun(font, p, (size_t)(end - p) + len) > wrap) {
                 if (lastSpace != NULL) {
                     end = lastSpace;
                 }
@@ -735,7 +920,7 @@ static int LayoutText(const UiFont *font, const char *text, int wrap, LineFn emi
             if (*end == ' ') {
                 lastSpace = end;
             }
-            end++;
+            end += len;
         }
         if (emit != NULL) {
             emit(p, (size_t)(end - p), line, ctx);
@@ -797,8 +982,8 @@ static void DrawLine(const char *s, size_t n, int line, void *ctxv)
         if (Scratch() == NULL) {
             return;
         }
-        for (size_t i = 0; i < n; i++) {
-            int g = f->glyphOf[(u8)s[i]];
+        for (size_t i = 0; i < n;) {
+            int g = GlyphOf(f, NextCode(s, n, &i));
             if (g < 0) {
                 x += f->spaceWidth + f->spacing;
                 continue;
@@ -830,8 +1015,8 @@ static void DrawLine(const char *s, size_t n, int line, void *ctxv)
     }
     if (ctx->font != NULL) {
         const UiFont *f = ctx->font;
-        for (size_t i = 0; i < n; i++) {
-            int g = f->glyphOf[(u8)s[i]];
+        for (size_t i = 0; i < n;) {
+            int g = GlyphOf(f, NextCode(s, n, &i));
             if (g < 0) {
                 x += f->spaceWidth + f->spacing;
                 continue;
@@ -1030,7 +1215,24 @@ u16 ModInput_Process(u16 keys)
 
 bool32 ModInput_IsCaptured(void) { return sCaptureMod >= 0; }
 
-static u16 KeyMaskArg(lua_State *L, int idx) { return (u16)(luaL_checkinteger(L, idx) & KEYS_MASK); }
+static u16 KeyMaskArg(lua_State *L, int idx)
+{
+    if (lua_type(L, idx) == LUA_TSTRING) {
+        const char *s = lua_tostring(L, idx);
+        if (strcmp(s, "a") == 0 || strcmp(s, "A") == 0) return A_BUTTON;
+        if (strcmp(s, "b") == 0 || strcmp(s, "B") == 0) return B_BUTTON;
+        if (strcmp(s, "select") == 0 || strcmp(s, "SELECT") == 0) return SELECT_BUTTON;
+        if (strcmp(s, "start") == 0 || strcmp(s, "START") == 0) return START_BUTTON;
+        if (strcmp(s, "right") == 0 || strcmp(s, "RIGHT") == 0) return DPAD_RIGHT;
+        if (strcmp(s, "left") == 0 || strcmp(s, "LEFT") == 0) return DPAD_LEFT;
+        if (strcmp(s, "up") == 0 || strcmp(s, "UP") == 0) return DPAD_UP;
+        if (strcmp(s, "down") == 0 || strcmp(s, "DOWN") == 0) return DPAD_DOWN;
+        if (strcmp(s, "r") == 0 || strcmp(s, "R") == 0) return R_BUTTON;
+        if (strcmp(s, "l") == 0 || strcmp(s, "L") == 0) return L_BUTTON;
+        return (u16)luaL_argerror(L, idx, "expected button name (a, b, select, start, right, left, up, down, r, l) or keymask");
+    }
+    return (u16)(luaL_checkinteger(L, idx) & KEYS_MASK);
+}
 
 static int Input_Held(lua_State *L)
 {
@@ -1175,6 +1377,23 @@ static void NewType(lua_State *L, const char *name, lua_CFunction index, lua_CFu
     lua_pop(L, 1);
 }
 
+static int Ui_OpenEngineSettings(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.ui.open_engine_settings");
+    if (gFlags & FLAGS_PAUSE_GAME) {
+        if (!OverlayMenu_IsPauseConfigOpen()) {
+            OverlayMenu_OnPauseConfigEnter();
+        }
+        lua_pushboolean(L, OverlayMenu_IsPauseConfigOpen() ? 1 : 0);
+        return 1;
+    }
+    if (!OverlayMenu_IsOpen()) {
+        OverlayMenu_Toggle();
+    }
+    lua_pushboolean(L, OverlayMenu_IsOpen() ? 1 : 0);
+    return 1;
+}
+
 /* The sa3 table is on top of the stack. */
 void ModLuaUi_Install(lua_State *L)
 {
@@ -1182,7 +1401,7 @@ void ModLuaUi_Install(lua_State *L)
     NewType(L, MT_FONT, Font_Index, Font_Gc);
 
     static const luaL_Reg kUi[] = {
-        { "load_image", Ui_LoadImage }, { "load_font", Ui_LoadFont }, { "sprite_font", Ui_SpriteFont }, { "game_font", Ui_GameFont }, { "measure_text", Hud_MeasureText }, { "text_width", Hud_TextWidth },
+        { "load_image", Ui_LoadImage }, { "load_font", Ui_LoadFont }, { "sprite_font", Ui_SpriteFont }, { "game_font", Ui_GameFont }, { "measure_text", Hud_MeasureText }, { "text_width", Hud_TextWidth }, { "open_engine_settings", Ui_OpenEngineSettings },
         { NULL, NULL },
     };
     luaL_newlib(L, kUi);

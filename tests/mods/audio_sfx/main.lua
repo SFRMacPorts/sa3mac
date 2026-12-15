@@ -13,14 +13,25 @@ local function raises(fn, needle)
     return (not ok) and (needle == nil or tostring(err):find(needle, 1, true) ~= nil)
 end
 
-expect(audio.register("audiosfx.tone", { file = "tone_s24.wav" }) == true, "register tone")
-expect(audio.register("audiosfx.tone2", { file = "tone_32k.wav" }) == true, "register tone2")
-expect(audio.register("audiosfx.tone3", { file = "tone_u8.wav" }) == true, "register tone3")
-expect(audio.register("audiosfx.loop", { file = "tone_32k.wav" }) == true, "register loop")
+audio.add("audiosfx.tone", { file = "tone_s24.wav" })
+audio.add("audiosfx.tone2", { file = "tone_32k.wav" })
+audio.add("audiosfx.tone3", { file = "tone_u8.wav" })
+audio.add("audiosfx.loop", { file = "tone_32k.wav" })
+-- the ring plays the tone wherever it is started; the goal ring the loop (for stop and is_playing)
+audio.overwrite(RING, { same_as = "audiosfx.tone" })
+audio.overwrite("se.goal_ring", { same_as = "audiosfx.loop" })
+expect(audio.info(RING).sound.plays == "audiosfx.tone" and audio.info("audiosfx.tone").sound.plays == nil, "info after same_as")
+expect(raises(function() audio.overwrite(RING, { same_as = RING }) end, "cannot play itself"), "a cue in its own place")
 
 local plays, sources, requested, stopped, loops, music = {}, {}, {}, {}, {}, {}
 local stop_total, guard_calls, when_calls = 0, 0, 0
-local cancel, substitute, want = false, nil, false
+-- what the audio_play handler does with a start of the ring:
+--   "asked"   the cue that was asked for plays (in place of its same_as)
+--   "same_as" nothing in the way: the tone plays
+--   "cancel"  nothing plays
+--   "choose"  a choice by the start: the second tone when `want`, else the cue asked for
+--   "other"   the third tone
+local mode, want = "asked", false
 local event_ok = true
 local loop_handle, rom_handle
 
@@ -28,13 +39,19 @@ sa3.on("audio_play", function(e)
     plays[e.cue] = (plays[e.cue] or 0) + 1
     sources[e.cue] = e.source
     if e.requested ~= e.cue then requested[e.requested] = e.cue end
-    if audio.cues[e.cue] ~= e.id or audio.cues[e.requested] ~= e.requested_id or audio.get(e.cue).bus ~= e.bus
+    if audio.get(e.cue) == nil or audio.get(e.requested) == nil or e.id ~= nil or e.requested_id ~= nil
         or (e.source ~= "game" and e.source ~= "lua") or not raises(function() e.cue = "x" end) then
         event_ok = false
     end
     if e.requested == RING then
-        if cancel then return false end
-        if substitute then return substitute end
+        if mode == "asked" then return e.requested end
+        if mode == "cancel" then return false end
+        if mode == "other" then return "audiosfx.tone3" end
+        if mode == "choose" then
+            when_calls = when_calls + 1
+            if e.cue ~= "audiosfx.tone" or e.source ~= "game" or e.bus ~= "sfx" then event_ok = false end
+            return want and "audiosfx.tone2" or e.requested
+        end
     end
 end)
 
@@ -61,73 +78,34 @@ end)
 
 sa3.on("audiosfx_step", function(n)
     if n == 1 then
-        expect(audio.get(RING).replaced_by == nil, "the ring cue is replaced before anything asked for it")
-        expect(audio.replace(RING, "audiosfx.tone") == true, "replace returns true")
-        local g = audio.get(RING)
-        expect(g.replaced_by == "audiosfx.tone" and g.replaced_when == false and g.replaced_by_mod == "audiosfx.main", "get after replace")
-        expect(audio.get("audiosfx.tone").replaced_by == nil, "the replacing cue is described as replaced")
-        expect(raises(function() audio.replace(RING, RING) end, "cannot replace itself"), "a cue replacing itself")
-        expect(raises(function() audio.replace(RING, "audiosfx.tone", { when = 5 }) end, "when must be a function"), "when = 5")
-        expect(raises(function() audio.replace(RING, 5000) end, "not a sound cue"), "replace by a number that is no cue")
-        expect(audio.get(RING).replaced_by == "audiosfx.tone", "a refused replace changed the replacement")
+        expect(raises(function() audio.overwrite(RING, { same_as = "audiosfx.tone2" }) end, "while content loads"),
+            "a verb while the game runs")
+        expect(audio.info(RING).sound.plays == "audiosfx.tone", "a refused overwrite changed the cue")
+        mode = "same_as"
     elseif n == 2 then
-        cancel = true
+        mode = "cancel"
     elseif n == 3 then
-        cancel = false
-        want = false
-        audio.replace(RING, "audiosfx.tone2", { when = function(ctx)
-            when_calls = when_calls + 1
-            if ctx.requested ~= RING or ctx.cue ~= "audiosfx.tone2" or ctx.source ~= "game" or ctx.bus ~= "sfx" then event_ok = false end
-            return want
-        end })
-        local g = audio.get(RING)
-        expect(g.replaced_by == "audiosfx.tone2" and g.replaced_when == true, "get after a conditional replace")
+        mode, want = "choose", false
     elseif n == 4 then
         want = true
     elseif n == 5 then
-        expect(audio.restore(RING) == true and audio.restore(RING) == false, "restore: true once, then false")
-        expect(audio.get(RING).replaced_by == nil and audio.get(RING).replaced_when == nil, "get after restore")
-        substitute = "audiosfx.tone3"
+        mode = "other"
     elseif n == 6 then
-        substitute = nil
+        mode = "asked"
     elseif n == 7 then
         sa3.storage.set("at7", { ring = plays[RING] or 0, tone = plays["audiosfx.tone"] or 0, tone2 = plays["audiosfx.tone2"] or 0,
             tone3 = plays["audiosfx.tone3"] or 0, when_calls = when_calls, requested = requested[RING] or "" })
-        audio.replace(RING, "audiosfx.tone") -- stays until the mod is taken away
+        mode = "same_as" -- stays until the mod is taken away
     elseif n == 8 then
-        -- stop and is_playing of a replaced cue act on what its start began
-        audio.replace("se.select", "audiosfx.loop")
-        loop_handle = audio.play("se.select", { loop = true })
-        expect(loop_handle.playing and audio.is_playing("se.select") and audio.is_playing("audiosfx.loop"), "is_playing of a replaced cue")
-        expect(sources["audiosfx.loop"] == "lua" and requested["se.select"] == "audiosfx.loop", "audio_play for sa3.audio.play of a replaced cue")
+        -- stop and is_playing of a cue that plays another act on what its start began
+        loop_handle = audio.play("se.goal_ring", { loop = true })
+        expect(loop_handle.playing and audio.is_playing("se.goal_ring") and audio.is_playing("audiosfx.loop"), "is_playing of a replaced cue")
+        expect(sources["audiosfx.loop"] == "lua" and requested["se.goal_ring"] == "audiosfx.loop", "audio_play for sa3.audio.play of a replaced cue")
     elseif n == 9 then
         expect((loops["audiosfx.loop"] or 0) >= 2, "audio_loop for a looping mod sound: " .. tostring(loops["audiosfx.loop"]))
-        audio.stop("se.select")
-        expect(not audio.is_playing("se.select") and not audio.is_playing("audiosfx.loop") and not loop_handle.playing,
+        audio.stop("se.goal_ring")
+        expect(not audio.is_playing("se.goal_ring") and not audio.is_playing("audiosfx.loop") and not loop_handle.playing,
             "stop of a replaced cue did not stop its replacement")
-        expect(audio.restore("se.select") == true, "restore se.select")
-        -- a `when` that tries to start a sound: it raises, and that replacement is removed
-        audio.replace("se.select", "audiosfx.tone2", { when = function() audio.play("audiosfx.tone") return true end })
-        expect(audio.get("se.select").replaced_when == true, "conditional replacement of se.select")
-        local tones = plays["audiosfx.tone"] or 0
-        audio.play_song("se.select")
-        expect(audio.get("se.select").replaced_by == nil, "a `when` that raised was not removed")
-        expect((plays["audiosfx.tone"] or 0) == tones and sources["se.select"] == "lua" and audio.is_playing("se.select"),
-            "after a failing `when` the original did not play")
-        audio.stop("se.select")
-        -- the same for a `when` that starts or stops a player's sound: refused, replacement removed
-        for _, call in ipairs({ "play_sound", "stop_sound" }) do
-            local raised = false
-            audio.replace("se.select", "audiosfx.tone2", { when = function()
-                local ok, err = pcall(function() sa3.player()[call](sa3.player(), "jump") end)
-                raised = (not ok) and tostring(err):find("`when` function", 1, true) ~= nil
-                error(err)
-            end })
-            audio.play_song("se.select")
-            expect(raised, "player:" .. call .. " was not refused in a `when` function")
-            expect(audio.get("se.select").replaced_by == nil, "a `when` calling player:" .. call .. " was not removed")
-            audio.stop("se.select")
-        end
         rom_handle = audio.play("se.select", { loop = true }) -- a looping handle on a cue of the game
     elseif n == 10 then
         expect((loops["se.select"] or 0) >= 1, "audio_loop for a looping handle on a game cue: " .. tostring(loops["se.select"]))

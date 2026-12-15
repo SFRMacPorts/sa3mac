@@ -1,0 +1,8 @@
+{
+  "id": "charboxes.taller",
+  "name": "Character boxes test: a taller Sonic",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Check CHARBOXES case a: characters/sonic.lua is a copy of the game's file with a standing height of 34, made when the check installs it; Sonic collides at that height with no rebuild.",
+  "api_version": 2
+}

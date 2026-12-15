@@ -3,27 +3,22 @@
 
 #include "global.h"
 
-struct JsonValue;
-struct MP2KPlayerState;
-struct MP2KTrack;
-
 /*
- * The cue registry (AUDIO_PLAN.md Section 3.2). Every sound the game can start is a cue with a
- * name and a number. The game's own cues keep the numbers of the song table and get their names
- * from include/constants/songs.h (scripts/gen_song_names.py); a cue without a constant is
- * "rom.<number>", which also works for every other game cue. Cues added by mods get numbers
- * after the game's, assigned when they are registered.
+ * The unified cue registry. Every sound (vanilla extracted cues and mod cues alike) is a cue
+ * with a name and a dynamically assigned number >= MOD_AUDIO_CUE_BASE (0 is reserved for explicit
+ * silence in character sound tables). Cues are backed by decoded or streamed .ogg / .wav / .aif
+ * audio files and mixed natively at 48 kHz stereo float.
  *
- * Every m4aSongNum* call goes through ModAudio_Route, so anything that starts a sound by number
- * (the game, the menus, Lua) is subject to the registry without a second code path.
+ * Temporary m4aSongNum* C forwarders map legacy ROM song indices (0..828) via
+ * ModAudio_FindCueByRomIndex / ModAudio_Route while game C callers still pass songs.h IDs.
  */
 
-typedef enum { MOD_AUDIO_KIND_ROM, MOD_AUDIO_KIND_SAMPLE, MOD_AUDIO_KIND_STREAM, MOD_AUDIO_KIND_SEQUENCE, MOD_AUDIO_KIND_COUNT } ModAudioKind;
+typedef enum { MOD_AUDIO_KIND_SAMPLE, MOD_AUDIO_KIND_STREAM, MOD_AUDIO_KIND_COUNT } ModAudioKind;
 typedef enum { MOD_AUDIO_BUS_MUSIC, MOD_AUDIO_BUS_SFX, MOD_AUDIO_BUS_VOICE, MOD_AUDIO_BUS_JINGLE, MOD_AUDIO_BUS_COUNT } ModAudioBus;
 typedef enum { MOD_AUDIO_START, MOD_AUDIO_START_OR_CHANGE, MOD_AUDIO_START_OR_CONTINUE, MOD_AUDIO_STOP, MOD_AUDIO_CONTINUE } ModAudioOp;
 
-#define MOD_AUDIO_NO_CUE       (-1)
-#define MOD_AUDIO_NO_CONDITION (-1)
+#define MOD_AUDIO_NO_CUE   (-1)
+#define MOD_AUDIO_CUE_BASE 1024
 
 /* One line of the generated name table (mod_audio_names.c). */
 typedef struct {
@@ -41,30 +36,30 @@ typedef struct {
     const char *name; /* the cue's own name */
     ModAudioKind kind;
     ModAudioBus bus;
-    int player; /* game cues: index of the sequencer player (0 BGM, 1-3 SE1-SE3); otherwise -1 */
-    int ownerMod; /* Lua mod index of the mod that registered it; -1 for the game's cues */
+    int player; /* 0 bgm, 1 se1, 2 se2, 3 se3 */
+    int ownerMod; /* Lua mod index of the mod that registered it; -1 for vanilla cues */
     int replacedBy; /* the replacement in force (see "replacement" below), or MOD_AUDIO_NO_CUE */
-    bool8 replacedWhen; /* that replacement has a condition: it applies only to the starts its `when` accepts */
     const char *replacedByMod; /* id of the mod that made it */
-    /* sample and stream cues only */
     const char *file; /* as given to register */
     const char *error; /* why the file could not be loaded (the cue is then silent), or NULL */
     u32 frames, rate;
     int channels;
     float volume, pitchVariance;
     int maxInstances, priority;
-    bool8 loops; /* it loops when nothing says otherwise (see "stream cues") */
+    bool8 loops; /* it loops when nothing says otherwise */
     u32 loopStart, loopEnd; /* sample frames of the file: [loopStart, loopEnd) repeats */
     int speedUp; /* ModAudioSpeedUp */
     const char *speedCue; /* MOD_AUDIO_SPEED_CUE: the name of the other cue */
 } ModAudioCueInfo;
 
-/* Number of cues; valid numbers are 0 .. count-1. The first ModAudio_RomCueCount() are the game's. */
+/* Number of registered cues; ModAudio_RomCueCount() is the number of vanilla cues. */
 int ModAudio_CueCount(void);
 int ModAudio_RomCueCount(void);
+/* Temporary bridge for legacy C callers passing include/constants/songs.h ROM indices (0..828). */
+int ModAudio_FindCueByRomIndex(u16 romIdx);
+const char *ModAudio_RomIndexCueName(u16 romIdx);
 
-/* Name to number: a cue's name, any other name the game has for it, or "rom.<number>".
- * MOD_AUDIO_NO_CUE when there is no such cue. */
+/* Name to cue ID (or MOD_AUDIO_NO_CUE). Resolves primary names and aliases in gModAudioRomNames. */
 int ModAudio_FindCue(const char *name);
 /* The same, and also a name that is only reserved so far (see "sample cues" below). */
 int ModAudio_FindCueOrReserved(const char *name);
@@ -82,74 +77,62 @@ const char *ModAudio_PlayerName(int player);
 int ModAudio_FindKind(const char *name); /* -1 when unknown */
 int ModAudio_FindBus(const char *name);
 
-/* ---------- replacement (AUDIO_PLAN.md R5) ----------
+/* ---------- replacement (AUDIO_PLAN.md R5, Step L1) ----------
  *
  * A replacement says "when cue A is started, start cue B instead". Either side may be a cue of
- * the game or of a mod. There are two kinds, both owned by the mod that made them (by its id) and
- * both made at start and gone after a reset without that mod (mods apply only at start), when
- * the original plays again:
- *  - scripted: sa3.audio.replace(A, B [, { when = fn }]); taken back with sa3.audio.restore(A).
- *    One per mod and cue (replacing again changes it). With several mods the newest wins; when it
- *    goes the one before it is in force again.
- *  - "song_remaps" in a mod's patches file: no script, no condition. They come after every
- *    scripted replacement; among themselves the first mod to remap a cue keeps it.
- * One step only: a replacement of B is not followed when B plays for A. A replacement whose B
- * cannot sound (a name nobody registered, a file that failed to load, a cue its mod unregistered)
- * is passed over. A condition is asked at every start of A, newest replacement first, and the
- * first one that accepts decides; if it raises an error that replacement is removed.
+ * the game or of a mod. A content folder makes one by replacing or overwriting A with a new sound
+ * (B is then a cue of its own, "<A>@<folder>") or with { same_as = B } (sa3.audio, mod_lua_audio.c);
+ * the game's sound files (songs.json "file") are replacements of their numbers too. Each belongs
+ * to its folder (by id), one per folder and cue, all made at start and gone after a reset without
+ * that folder. The newest is in force, the game's sound files come after every folder's; when one
+ * cannot sound (a file that failed to load, a disabled cue) the one before it is in force. A start
+ * that should choose by its circumstances is the audio_play event's (its handler returns the cue
+ * to start instead).
+ * One step only: a replacement of B is not followed when B plays for A.
  *
  * ModAudio_Route is the only place a replacement is applied: every m4aSongNum* function calls
  * it, and ModAudio_Play, ModAudio_StopCue and ModAudio_IsPlaying go through the same code.
  *
  * What the rest means for a cue A that has a replacement:
- *  - A start of A starts B (or A, when no condition accepts). The registry remembers per cue
- *    what its last start began. If a start of A chooses another cue than the start before it
- *    did, what that earlier start began is stopped first, as a song that is started again on
- *    its player is.
+ *  - A start of A starts B. The registry remembers per cue what its last start began. If a start
+ *    of A chooses another cue than the start before it did, what that earlier start began is
+ *    stopped first, as a song that is started again on its player is.
  *  - stop, continue and "is it playing" of A (m4aSongNumStop / Continue, the "or change" / "or
- *    continue" forms, sa3.audio.stop, sa3.audio.is_playing) act on what A's last start began.
- *    Before any start of A they act on B when the replacement has no condition, else on A. No
- *    condition is asked for them. So a sound that is still playing when its replacement is
- *    made, changed or taken back plays on and is still reached by a stop of A.
+ *    continue" forms, sa3.audio.stop, sa3.audio.is_playing) act on what A's last start began,
+ *    before any start of A on B. So a sound that is still playing when its replacement is made,
+ *    changed or taken back plays on and is still reached by a stop of A.
  *  - Starting B itself is not affected, and B counts as playing whoever started it; so
  *    is_playing(A) is also true while B sounds because something else started it.
- *  - sa3.audio.get(A).replaced_by is the name of B for the replacement in force (the first in
- *    the order above whose B can sound), whether or not it has a condition; replaced_when is
- *    true when it has one, replaced_by_mod is the id of the mod that made it. No condition is
- *    asked by get. get(B) says nothing about A.
+ *  - sa3.audio.info(A).sound.plays is the id of B for the replacement in force; get(B) says
+ *    nothing about A.
  *  - A handle from sa3.audio.play(A) is a handle on the sound that started (B's).
  */
 
-/* A scripted replacement. `condition` is a value the Lua layer made for a `when` function
- * (MOD_AUDIO_NO_CONDITION: none); the registry hands it back through ModAudioHook_Condition and
- * gives it up through ModAudioHook_FreeCondition. FALSE: a number is not a cue slot, or from == to. */
-bool32 ModAudio_Replace(const char *ownerMod, int from, int to, int condition);
-/* Takes back what `ownerMod` did to `from` (its scripted replacement and its song_remaps entry).
- * FALSE when it had none. */
+/* `ownerMod` (a content folder id) makes a start of `from` start `to`, in place of its earlier
+ * replacement of `from`. FALSE: a number is not a cue slot, or from == to. */
+bool32 ModAudio_Replace(const char *ownerMod, int from, int to);
+/* Takes back what `ownerMod` did to `from`. FALSE when it had nothing. */
 bool32 ModAudio_Restore(const char *ownerMod, int from);
-/* One "song_remaps" entry. */
-bool32 ModAudio_AddRemap(const char *ownerMod, int from, int to);
+/* sa3.audio.disable: from now on a start of the cue begins nothing (its replacements included); a
+ * mod cue's decoded sound is freed. */
+void ModAudio_Disable(int number);
+bool32 ModAudio_IsDisabled(int number);
+/* The cue can sound: one of the game's, or a mod's whose file loaded, and not disabled. */
+bool32 ModAudio_CuePlayable(int number);
 int ModAudio_ReplacementCount(void);
-/* The cue that a start of `number` begins when no condition is counted (itself when nothing
- * without a condition replaces it). Asks nothing and changes nothing. */
+/* The cue that a start of `number` begins (itself when nothing replaces it). Changes nothing. */
 int ModAudio_Resolve(int number);
 
-/* What the sequencer is to act on after a route: a song and the player it is on. */
-struct MP2KSongHeader;
+/* Result of routing a cue to a native player slot. */
 typedef struct {
-    struct MP2KSongHeader *header;
-    int player; /* index in gMPlayTable */
+    int cue;      /* resolved cue ID that started/stopped */
+    int player;   /* 0..3 (bgm, se1, se2, se3) */
+    bool8 hosted; /* TRUE if voice is hosted on native player (0..3), FALSE if free voice */
 } ModAudioRouted;
 
-/* Called by every m4aSongNum* function before it touches a player. Applies replacements and,
- * for a start, reports "audio_play" (a handler may cancel it or put another cue in its place).
- * TRUE: *number is now the cue whose song the sequencer acts on, `out` that song and its player
- * (for a song of the game: its line of the song table; for a sequence cue: its song and the
- * player chosen for this start, see "sequence cues"). FALSE: there is nothing for the sequencer
- * to do (the number is not a cue, the cue is not a song, or the start was cancelled). */
+/* Routes a cue ID or legacy ROM index (0..828) through replacements and audio_play hooks onto its
+ * native player slot (0..3). Returns TRUE when an action started/updated sound. */
 bool32 ModAudio_Route(u16 *number, ModAudioOp op, ModAudioRouted *out);
-/* The same for a start on a sequencer player the caller chose instead of the song table's
- * (the ring sound alternates between two). `pan` (-1 .. 1) is used when a mod cue plays instead. */
 bool32 ModAudio_RouteOn(u16 *number, int player, float pan, ModAudioRouted *out);
 
 /* ---------- events (AUDIO_PLAN.md R5): sa3.on("audio_play" / "audio_stop" / "music_change" / "audio_loop") ----------
@@ -170,7 +153,7 @@ bool32 ModAudio_RouteOn(u16 *number, int player, float pan, ModAudioRouted *out)
  *    is the cue sounding on the game's music player, else the newest mod sound on the music
  *    bus, else nothing (also while the music is paused).
  *
- * Handlers and `when` conditions run on the game thread but are not part of the simulation:
+ * Handlers run on the game thread but are not part of the simulation:
  * while one runs, every sa3 call that changes the game raises an error (mod_lua.c,
  * ModLua_DenyInAudioScope), which costs that handler its hook like any other error.
  */
@@ -193,17 +176,12 @@ typedef struct {
 
 /* Who starts sounds from now on (the Lua layer sets it around its own calls). Returns the value before. */
 ModAudioSource ModAudio_SetSource(ModAudioSource source);
-/* The sequencer's side (m4a_sound_mixer.c): a track of this player jumped back. */
-void ModAudio_NoteSequencerLoop(int player);
 
 /* Implemented by the Lua layer (mod_lua_audio.c). */
 bool32 ModAudioHook_Listening(int kind);
 /* MOD_AUDIO_HOOK_GO, MOD_AUDIO_HOOK_CANCEL, or the number of the cue to start instead. */
 int ModAudioHook_Play(const ModAudioEvent *e);
 void ModAudioHook_Notify(const ModAudioEvent *e);
-/* 1: the condition accepts this start, 0: it does not, -1: it raised an error. */
-int ModAudioHook_Condition(int condition, const ModAudioEvent *e);
-void ModAudioHook_FreeCondition(int condition);
 
 /* ---------- sample cues (AUDIO_PLAN.md R4) ----------
  *
@@ -215,10 +193,13 @@ void ModAudioHook_FreeCondition(int condition);
  * Limits, all checked:
  *  - MOD_AUDIO_SAMPLE_CAP_BYTES of decoded sound per mod (4 bytes per sample per channel);
  *    a file that would go over it is refused with an error that names both numbers.
- *  - MOD_AUDIO_MAX_VOICES mod sounds at once. When all are busy a new sound takes the place of
- *    the one with the lowest priority (the oldest of those) unless that priority is higher than
- *    its own, in which case the new sound does not play.
- *  - max_instances per cue: starting one more ends the oldest instance (over 5 ms).
+ *  - Mod sounds at once: as many as are started (the list of voices grows), up to
+ *    MOD_AUDIO_VOICE_CEILING (LIMITS_PLAN.md Kind C: the sounds playing at once are not a budget).
+ *    Only at that ceiling does a new sound take the place of the one with the lowest priority
+ *    (the oldest of those) unless that priority is higher than its own, in which case the new
+ *    sound does not play.
+ *  - max_instances per cue (1 .. MOD_AUDIO_VOICE_CEILING, default 4): starting one more ends the
+ *    oldest instance (over 5 ms).
  *
  * Level: a full-scale sample at volume 1 on a bus at 1 peaks at MOD_AUDIO_VOICE_GAIN in the
  * output. Pan -1 .. 1 is a balance: at 0 both sides are at full level, at -1 the right is silent.
@@ -230,19 +211,19 @@ void ModAudioHook_FreeCondition(int condition);
  * and stays silent until the file is registered under that name.
  */
 #define MOD_AUDIO_SAMPLE_CAP_BYTES ((size_t)64 * 1024 * 1024)
-#define MOD_AUDIO_MAX_VOICES       32
+#define MOD_AUDIO_VOICE_CEILING    65535 /* the 16-bit range (LIMITS_PLAN.md rule 14) */
 #define MOD_AUDIO_VOICE_GAIN       0.25f
 #define MOD_AUDIO_BUS_MASTER       MOD_AUDIO_BUS_COUNT /* index of the master in the bus functions */
 #define MOD_AUDIO_OUTPUT_RATE      48000
 
-typedef enum { MOD_AUDIO_SPEED_NONE, MOD_AUDIO_SPEED_TEMPO, MOD_AUDIO_SPEED_CUE } ModAudioSpeedUp;
+typedef enum { MOD_AUDIO_SPEED_NONE, MOD_AUDIO_SPEED_TEMPO, MOD_AUDIO_SPEED_CUE, MOD_AUDIO_SPEED_STRETCH } ModAudioSpeedUp;
 enum { MOD_AUDIO_LOOP_DEFAULT = -1, MOD_AUDIO_LOOP_OFF, MOD_AUDIO_LOOP_ON };
 
 typedef struct {
     int bus;
     float volume; /* 0 .. 4 */
     float pitchVariance; /* 0 .. 1: each play is pitched by a factor in [1 - v, 1 + v] */
-    int maxInstances; /* 1 .. MOD_AUDIO_MAX_VOICES */
+    int maxInstances; /* 1 .. MOD_AUDIO_VOICE_CEILING */
     int priority; /* 0 .. 255, higher is more important */
     /* see "stream cues" */
     bool8 stream;
@@ -269,45 +250,9 @@ void ModAudio_DefaultCueDef(ModAudioCueDef *def);
 int ModAudio_RegisterSample(int modIdx, const char *modId, const char *name, const char *path, const char *file, const ModAudioCueDef *def,
                             char *err, size_t errSize);
 /* The same from the file's bytes, which the registry takes over and frees (NULL: "file not
- * found"). This is how a mod's sound files arrive: read by ModLoader_ReadModFile, from the
- * mod's folder or from inside its .zip. With def->stream the cue is a stream cue. */
+ * found"). With def->stream the cue is a stream cue. */
 int ModAudio_RegisterData(int modIdx, const char *modId, const char *name, u8 *data, size_t size, const char *file, const ModAudioCueDef *def,
                           char *err, size_t errSize);
-/* ---------- sequence cues (AUDIO_PLAN.md R7) ----------
- *
- * A sequence cue is a song the game's own sequencer plays: a song in the song-file format of the
- * game's songs (audio/sound_store.h), from a file of the mod (a parsed .json) or from the same
- * content given as a Lua table. It is built by the sound store's own loader
- * (SoundStore_BuildSong): there is no second parser. Its instruments are the game's ("voices": an
- * index of voices.json), or its own list, whose entries are game instruments ({ "voice": k }) or
- * instruments in the format of voices.json whose "sample" may name a .wav / .ogg / .aif of the
- * mod (the song's "samples"). Those files are read through ModLoader_ReadModFile, so from the
- * mod's .zip too. The song's bytes (commands, instruments, its samples as 8-bit) count towards
- * the mod's MOD_AUDIO_SAMPLE_CAP_BYTES.
- *
- * It plays like a song of the game, on a sequencer player, and everything that works on a song
- * of the game works on it: tempo (speed shoes, sa3.audio.music.tempo) changes how fast it runs,
- * not its pitch; fades, pause, stop and continue, m4aMPlayAllStop, the overlay's hold, priority
- * ("priority" of the song against the player's), "is it playing", sa3.audio.music.position and
- * seeking (as for a song of the game), audio_loop when a track jumps back. Its handles are like
- * handles on a game cue (volume, pan, pitch through the sequencer's controls).
- *
- * The player it goes on: when it is started for a cue of the game (a replacement), that cue's
- * player; started by sa3.audio.music.play / push, or as the music the stage restores, the music
- * player; on a player the caller names (m4aSongNumStartOn), that one; otherwise its own
- * (ModAudioCueDef.player).
- *
- * A song that cannot be built leaves the cue registered and silent, with the loader's message
- * (the file, the place in it and what is wrong) as its error, logged once, like a sample whose
- * file is broken.
- */
-/* song: the song's content; file: the mod's file it came from, NULL for a Lua table. problem:
- * why there is no content (the file is missing or not valid JSON), else NULL. Returns as
- * ModAudio_RegisterData does (1 loaded, 0 registered and silent with `err`, -1 refused). Used:
- * def->bus (default music), def->player, def->volume (a factor on the player's output while the
- * song is on it). */
-int ModAudio_RegisterSequence(int modIdx, const char *modId, const char *name, const struct JsonValue *song, const char *file,
-                              const char *problem, const ModAudioCueDef *def, char *err, size_t errSize);
 
 /* Only the mod that registered it. Its sounds stop; the name stays reserved (silent). */
 bool32 ModAudio_Unregister(int modIdx, int number);
@@ -329,7 +274,9 @@ typedef struct {
     float fadeIn; /* seconds */
     float delay; /* seconds */
     bool8 positional;
+    bool8 ambient; /* stage-scoped ambient/positional loop stopped by ModAudio_StopStageLoops */
     float x, y; /* world position in pixels */
+    float minDist, maxDist; /* positional attenuation range in pixels (0 = screen-relative default) */
 } ModAudioPlayOpts;
 
 enum { MOD_AUDIO_PARAM_VOLUME, MOD_AUDIO_PARAM_PAN, MOD_AUDIO_PARAM_PITCH };
@@ -338,6 +285,10 @@ void ModAudio_DefaultPlayOpts(ModAudioPlayOpts *opts);
 /* Any cue. Returns a handle; 0 when nothing was started (the cue is silent, or every voice is
  * taken by more important sounds, or the game's player refused the song). */
 u32 ModAudio_Play(int number, const ModAudioPlayOpts *opts);
+/* Stage-scoped ambient/positional loop helpers (game thread; zero sound-thread allocations). */
+u32 ModAudio_PlayAmbientLoop(int number, const ModAudioPlayOpts *opts);
+void ModAudio_StopStageLoops(float fade);
+int ModAudio_StageLoopCount(void);
 void ModAudio_HandleStop(u32 handle, float fade);
 void ModAudio_HandlePause(u32 handle);
 void ModAudio_HandleResume(u32 handle);
@@ -345,6 +296,10 @@ bool32 ModAudio_HandlePlaying(u32 handle); /* started (or waiting out its delay)
 float ModAudio_HandleTime(u32 handle); /* seconds it has sounded; 0 for a handle that is over */
 bool32 ModAudio_HandleGet(u32 handle, int param, float *out);
 bool32 ModAudio_HandleSet(u32 handle, int param, float value);
+bool32 ModAudio_HandleSetPosition(u32 handle, float x, float y);
+bool32 ModAudio_HandleGetPosition(u32 handle, float *outX, float *outY);
+bool32 ModAudio_HandleSetRange(u32 handle, float minDist, float maxDist);
+bool32 ModAudio_HandleGetSpatial(u32 handle, float *outPan, float *outGain);
 void ModAudio_StopCue(int number, float fade);
 void ModAudio_StopBus(int bus, float fade); /* MOD_AUDIO_BUS_MASTER: everything */
 bool32 ModAudio_IsPlaying(int number);
@@ -358,16 +313,14 @@ void ModAudio_SetBusVolume(int bus, float volume); /* clamped to 0 .. 1 */
 bool32 ModAudio_BusMuted(int bus);
 void ModAudio_SetBusMuted(int bus, bool32 muted);
 
-/* The mixer's side (m4a_sound_mixer.c). With no mod sound playing, no handle on a game cue and
- * every bus at its default these change nothing: every gain is exactly 1 and nothing is added. */
-void ModAudio_BeginFrame(void); /* once per SoundMain, before the players run; reports the frame's events last */
-void ModAudio_PlayerGain(int player, float *from, float *to); /* over this frame */
-void ModAudio_MixVoices(float *stereo, int frames); /* m4aSoundVSync: adds the mod sounds, master, limiter */
-void ModAudio_SetFrozen(bool32 frozen); /* m4aSoundSetFrozen: what plays now is held */
-/* The sequencer has just set up a track of a song that starts (its controls back at their
- * defaults): a volume, pan or pitch that sa3.audio.player set on the song before this first tick
- * is put on the track again. Nothing happens unless a script set one. */
-void ModAudio_TrackStarted(struct MP2KPlayerState *player, struct MP2KTrack *track);
+/* Frame tick, sound-thread submission, and unified mixer. */
+void ModAudio_BeginFrame(void);
+void ModAudio_SubmitFrame(bool32 silent);
+void ModAudio_MixVoices(float *stereo, int frames);
+void ModAudio_SetFrozen(bool32 frozen);
+bool32 ModAudio_IsFrozen(void);
+/* Returns a Sound Test level-meter pulse in [0, 0x80] for the last mixed frame (atomic relaxed load). */
+u16 ModAudio_SoundTestMeter(void);
 
 /* ---------- stream cues and the music (AUDIO_PLAN.md R6) ----------
  *
@@ -400,9 +353,10 @@ void ModAudio_TrackStarted(struct MP2KPlayerState *player, struct MP2KTrack *tra
  *
  * speed_up, for a sound on the music player when the game changes the music's tempo (speed
  * shoes: 2, the slow item: 0.5): "tempo" plays the file faster or slower by that factor (the
- * pitch moves with it); "none" leaves it alone; a cue switches to that other cue at the same
- * relative position (position / length) while the game's tempo is above 1, and back the same
- * way. The other cue must be a loaded sample or stream cue when the switch is due, else the
+ * pitch moves with it); "stretch" changes playback speed by that factor while preserving pitch
+ * (WSOLA time-stretch, bypassed at 1.0x); "none" leaves it alone; a cue switches to that other cue
+ * at the same relative position (position / length) while the game's tempo is above 1, and back the
+ * same way. The other cue must be a loaded sample or stream cue when the switch is due, else the
  * sound stays on its own file (logged once). Below 1 a cue-mode sound is left alone.
  *
  * The music: the cue on the game's music player (a song of the game or a mod sound on it).
@@ -430,12 +384,6 @@ void ModAudio_TrackStarted(struct MP2KPlayerState *player, struct MP2KTrack *tra
 /* TRUE when the song on `player` is what a start of cue `number` began (or would begin): the
  * question the game asks with "songHeader == gSongTable[n].header". */
 bool32 ModAudio_SongIsOn(int player, int number);
-/* The sequencer's side (m4a.c). TempoControl: m4aMPlayTempoControl and MPlayStart hand in the
- * tempo scale the game asks for and use what comes back (the same number unless a mod has set a
- * music tempo and the player is the music player). */
-struct MP2KPlayerState;
-u16 ModAudio_TempoControl(struct MP2KPlayerState *info, u16 tempo);
-void ModAudio_NotePlayerStart(struct MP2KPlayerState *info);
 
 bool32 ModAudio_MusicPlay(int number, bool32 restart, float fadeIn);
 void ModAudio_MusicStop(float fade);
@@ -482,12 +430,18 @@ bool32 ModAudio_GetPlayer(int player, ModAudioPlayerState *out);
 void ModAudio_PlayerPause(int player);
 void ModAudio_PlayerContinue(int player);
 void ModAudio_PlayerStop(int player);
+void ModAudio_PlayerAllStop(void);
+void ModAudio_PlayerAllContinue(void);
 void ModAudio_PlayerFade(int player, float seconds, bool32 fadeIn); /* out: then it is stopped */
+void ModAudio_PlayerFadeOutTemp(int player, float seconds); /* out: then paused without clearing cue */
+void ModAudio_PlayerImmInit(int player);
 void ModAudio_PlayerSetTempo(int player, float factor); /* 0.25 .. 4 */
+void ModAudio_PlayerSetTempoRaw(int player, u16 tempoQ8); /* 0x100 = 1.0 */
 void ModAudio_PlayerSetVolume(int player, float volume); /* 0 .. 1 */
 void ModAudio_PlayerSetPan(int player, float pan); /* -1 .. 1 */
 void ModAudio_PlayerSetPitch(int player, float semitones); /* -127 .. 127 */
 bool32 ModAudio_PlayerPlay(int player, int number); /* FALSE: nothing started */
+void ModAudio_PlayerSyncStatus(int player, bool32 *outHasTrack, bool32 *outPaused);
 
 /* The Sound Test: the cues of mods, in number order, after the game's entries. */
 int ModAudio_ModCueCount(void);
@@ -502,11 +456,11 @@ int ModAudio_OpenStreamCount(void);
  *
  * Every sound the engine starts on behalf of a player is one of these events. The engine asks
  * ModChar_SoundCue(player, event, gameCue) (mod_characters.h) for the cue, which looks in order at
- *   1. the player's active Lua state: its `sounds` table (sa3.player_states.register),
- *   2. the pair (leader, partner): sa3.characters.register_interaction / inline `interactions`,
- *      exact pair, then (leader, "*"), then ("*", partner), then ("*", "*"),
- *   3. the character's own entry (`sounds`, and the older `voices`, `abilities.fly_sound`,
- *      `abilities.trick_down_followup_sound` fields, which write the same entries),
+ *   1. the player's active Lua state: its `sounds` table (sa3.moves.add),
+ *   2. the pair, from the player's own side: its character's `interactions[partner]`
+ *      (`as_leader.sounds` when it leads, `as_partner.sounds` when it follows), then its
+ *      `interactions.anyone` the same way,
+ *   3. the character's own `sounds` (every event of the format is named there),
  *   4. gameCue, the cue the game itself plays there (0: the game plays nothing there).
  * An entry is a cue (a game cue, or a mod's sample, stream or sequence cue); 0 / false is explicit
  * silence and ends the search; an absent entry falls through. The answer is then started like
@@ -548,28 +502,105 @@ typedef enum {
 #define MOD_PLAYER_SOUND_ENUM(e, name) MOD_SND_##e,
     MOD_PLAYER_SOUND_EVENTS(MOD_PLAYER_SOUND_ENUM)
 #undef MOD_PLAYER_SOUND_ENUM
-    MOD_SND_COUNT
+    MOD_SND_COUNT /* the engine's own events; a move's own events follow them */
 } ModPlayerSoundEvent;
 
+/*
+ * The list is open (Step 3C3): a move (sa3.moves) names its own sound events in its definition
+ * (`sound_events = { "spark", ... }`), which are added after the engine's, MOD_SND_COUNT and up.
+ * Every character file names every event of the format in its `sounds` (a cue, or false for
+ * silence): the engine's events always, a move's own events when its abilities bind that move.
+ * The added events go with the content (ModAudio_ResetPlayerEvents at every load). The list grows
+ * while folders load, up to 65,535 events in all, and is frozen when the game starts (LIMITS_PLAN.md
+ * Kind A); names are found through a name index.
+ */
+#define MOD_SND_NAME_LEN      32
+int ModAudio_PlayerEventCount(void); /* the events there are now: MOD_SND_COUNT and the moves' own */
 const char *ModAudio_PlayerEventName(int event); /* NULL when out of range */
 int ModAudio_FindPlayerEvent(const char *name); /* -1 when there is no such event */
+/* A move's own event: the event's index (the existing one when another move added the same name),
+ * or -1 with err (an engine event's name is not taken: the move's `sounds` sets those). */
+int ModAudio_AddPlayerEvent(const char *name, const char *moveId, char *err, size_t errSize);
+/* Did the move add the event (an engine event: FALSE)? */
+bool32 ModAudio_PlayerEventOfMove(int event, const char *moveId);
+/* The first move that added the event (NULL: one of the engine's). */
+const char *ModAudio_PlayerEventMove(int event);
+void ModAudio_ResetPlayerEvents(void);
 
-/* One level's entries (a character, one side of a pair, a Lua state). */
+/* One level's entries (a character, one side of a pair, a Lua state). Its lists are sized by what it
+ * holds (LIMITS_PLAN.md Kind B): `cue` holds the events up to the highest one the table sets (any
+ * later event is absent), `anim` one entry per anim_step cue named; the pass after every folder has
+ * loaded trims each table to exactly that (ModSoundTable_Fit). A table owns its memory: ModSoundTable_Free releases it, and a copy
+ * is made with ModSoundTable_Copy (never by assigning the struct, which would share it). */
 #define MOD_SOUND_ABSENT    (-1) /* not set here: look at the next level */
-#define MOD_SOUND_ANIM_MAX  32
+typedef struct {
+    u16 from; /* anim_step: the cue the step plays ... */
+    s32 to;   /* ... and what plays instead (0 = silence) */
+} ModSoundAnim;
 typedef struct ModSoundTable {
-    s32 cue[MOD_SND_COUNT]; /* MOD_SOUND_ABSENT, 0 = silence, else the cue */
-    u16 animFrom[MOD_SOUND_ANIM_MAX]; /* anim_step: the cue the step plays ... */
-    s32 animTo[MOD_SOUND_ANIM_MAX];   /* ... and what plays instead (0 = silence) */
-    u8 animCount;
+    s32 *cue;          /* MOD_SOUND_ABSENT, 0 = silence, else the cue; events past cueCount are absent */
+    u32 cueCount;
+    ModSoundAnim *anim; /* the anim_step entries */
+    u32 animCount, animCap;
 } ModSoundTable;
 
-void ModSoundTable_Clear(ModSoundTable *t); /* everything absent */
+/* An empty table that owns nothing (for memory that holds no table yet; it frees nothing). */
+void ModSoundTable_Clear(ModSoundTable *t);
+/* Releases the table's memory; it is then empty. */
+void ModSoundTable_Free(ModSoundTable *t);
+/* dst (freed first) becomes a copy of src. FALSE: out of memory (dst is then empty). */
+bool32 ModSoundTable_Copy(ModSoundTable *dst, const ModSoundTable *src);
 /* The entry for event (for MOD_SND_ANIM_STEP, the one for animCue): MOD_SOUND_ABSENT, 0 or a cue. */
 s32 ModSoundTable_Get(const ModSoundTable *t, int event, u16 animCue);
-/* Copies every entry src sets over dst (later wins); FALSE if the anim_step list is full. */
+/* Sets the entry for event (not MOD_SND_ANIM_STEP); FALSE: not an event, or out of memory. */
+bool32 ModSoundTable_Set(ModSoundTable *t, int event, s32 cue);
+/* Copies every entry src sets over dst (later wins); FALSE: out of memory, or the anim_step list is at
+ * its ceiling (65,535). */
 bool32 ModSoundTable_Merge(ModSoundTable *dst, const ModSoundTable *src);
-bool32 ModSoundTable_SetAnim(ModSoundTable *t, u16 animCue, s32 cue); /* FALSE: list full */
+bool32 ModSoundTable_SetAnim(ModSoundTable *t, u16 animCue, s32 cue); /* FALSE: at the ceiling, or out of memory */
+/* After every folder has loaded: the table keeps exactly what it sets (no spare room). */
+void ModSoundTable_Fit(ModSoundTable *t);
+/* TRUE when both tables have the same entries (even if allocated separately or trimmed differently). */
+bool32 ModSoundTable_Equal(const ModSoundTable *a, const ModSoundTable *b);
+
+/* ---------- Stage music, boss music, and jingle cue routing (Step 4C) ----------
+ *
+ * Stage definitions register their `music`, `boss_music`, `boss_pinch_music`, and jingle overrides
+ * as cue IDs (0 = explicit silence, MOD_AUDIO_NO_CUE = unset / use default registry cue).
+ * `music_manager.c` queries these instead of hardcoding C song constants.
+ */
+typedef enum {
+    MOD_STAGE_JINGLE_DROWNING = 0,
+    MOD_STAGE_JINGLE_INVINCIBILITY,
+    MOD_STAGE_JINGLE_1_UP,
+    MOD_STAGE_JINGLE_ACT_CLEAR,
+    MOD_STAGE_JINGLE_ACT_CLEAR_GOLD,
+    MOD_STAGE_JINGLE_BOSS_CLEAR,
+    MOD_STAGE_JINGLE_BOSS_CLEAR_GOLD,
+    MOD_STAGE_JINGLE_COUNT
+} ModAudioStageJingle;
+
+typedef struct {
+    int music;                           /* cue ID, 0 = silence, MOD_AUDIO_NO_CUE = unset */
+    int bossMusic;                       /* cue ID, 0 = silence, MOD_AUDIO_NO_CUE = unset */
+    int bossPinchMusic;                  /* cue ID, 0 = silence, MOD_AUDIO_NO_CUE = unset */
+    int jingles[MOD_STAGE_JINGLE_COUNT]; /* cue ID, 0 = silence, MOD_AUDIO_NO_CUE = default */
+} ModAudioStageCues;
+
+void ModAudio_DefaultStageCues(ModAudioStageCues *cues);
+bool32 ModAudio_SetStageCues(const char *stageId, const ModAudioStageCues *cues);
+bool32 ModAudio_GetStageCues(const char *stageId, ModAudioStageCues *out);
+void ModAudio_SetActiveStage(const char *stageId);
+void ModAudio_SetActiveStageCues(const ModAudioStageCues *cues);
+void ModAudio_ClearActiveStage(void);
+const char *ModAudio_ActiveStage(void);
+int ModAudio_StageMusicCue(void);
+int ModAudio_StageBossMusicCue(bool32 pinch);
+int ModAudio_StageJingleCue(ModAudioStageJingle jingle);
+const char *ModAudio_StageJingleName(ModAudioStageJingle jingle);
+int ModAudio_FindStageJingle(const char *name);
+bool32 ModAudio_PlayStageBossMusic(bool32 pinch);
+bool32 ModAudio_PlayStageJingle(ModAudioStageJingle jingle);
 
 /* HEADLESS_TEST_AUDIOAPI=1 (check AUDIOAPI): the part of the check that needs no mod. */
 bool32 ModAudio_SelfTest(void);

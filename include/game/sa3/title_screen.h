@@ -31,7 +31,7 @@ typedef struct {
     u16 unk1A;
     u16 unk1C;
     u16 unk1E;
-    u8 *vram20;
+    u8 *vram20; /* unused: was sprite video memory */
     s32 unk24;
     Sprite spr28;
     Sprite spr50;

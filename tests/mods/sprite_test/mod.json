@@ -1,0 +1,8 @@
+{
+  "id": "spritetest.files",
+  "name": "Sprite files test",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Replaces some of the game's sprite and animation files by path (check SPRITEFILES).",
+  "api_version": 2
+}

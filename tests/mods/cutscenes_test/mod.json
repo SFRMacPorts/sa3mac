@@ -1,0 +1,8 @@
+{
+  "id": "cutscenes_test.main",
+  "name": "Cutscene Sequencer 6A' Test Fixture",
+  "version": "1.0.0",
+  "author": "sa3mac tests",
+  "description": "Exercises sa3.cutscenes Rule 13 verbs, full-screen and in-stage coroutine sequencing, every cs:* and actor:* call, audio cues, zoom overlay isolation, and START skip cleanup (Check 6A').",
+  "api_version": 2
+}

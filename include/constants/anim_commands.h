@@ -23,7 +23,7 @@
 #define END()                       ANIM_CMD__END,
 #define PLAY_SOUND(id)              ANIM_CMD__PLAY_SOUND, id,
 #define HITBOX(index, left, top, right, bottom)                                                                                            \
-    ANIM_CMD__HITBOX, index, (((left & 0xFF) << 0) | ((top & 0xFF) << 8) | ((right & 0xFF) << 16) | ((bottom & 0xFF) << 24)),
+    ANIM_CMD__HITBOX, index, (((left & 0xFFFF) << 0) | ((top & 0xFFFF) << 16)), (((right & 0xFFFF) << 0) | ((bottom & 0xFFFF) << 16)),
 #define TRANSLATE(x, y)               ANIM_CMD__TRANSLATE, (((u16)x << 0) | ((u16)y << 16)),
 #define CMD_8(a, b)                   ANIM_CMD__8, a, b,
 #define CHANGE_ANIM(anim, variant)    ANIM_CMD__CHANGE_ANIM, (((u16)anim << 0) | ((u16)variant << 16)),
@@ -34,12 +34,9 @@
 
 #if (defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__))
 #undef PALETTE
-#undef HITBOX
 #undef TRANSLATE
 #undef CHANGE_ANIM
 #define PALETTE(num, count, offset) ANIM_CMD__PALETTE, num, (((u16)count << 16) | ((u16)offset << 0)),
-#define HITBOX(index, left, top, right, bottom)                                                                                            \
-    ANIM_CMD__HITBOX, index, (((left & 0xFF) << 24) | ((top & 0xFF) << 16) | ((right & 0xFF) << 8) | ((bottom & 0xFF) << 0)),
 #define TRANSLATE(x, y)            ANIM_CMD__TRANSLATE, (((u16)x << 16) | ((u16)y << 0)),
 #define CHANGE_ANIM(anim, variant) ANIM_CMD__CHANGE_ANIM, (((u16)anim << 16) | ((u16)variant << 0)),
 #endif

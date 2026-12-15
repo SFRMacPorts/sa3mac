@@ -68,10 +68,22 @@ enum { MOD_LOG_DEBUG, MOD_LOG_INFO, MOD_LOG_WARN, MOD_LOG_ERROR };
 void ModConsole_Add(int level, const char *modId, const char *text);
 void ModConsole_Toggle(void);
 bool32 ModConsole_IsOpen(void);
-/* Number of messages at MOD_LOG_ERROR since the mods were last (re)loaded. */
+/* Number of messages at MOD_LOG_ERROR / MOD_LOG_WARN since the mods were last (re)loaded. */
 int ModConsole_ErrorCount(void);
+int ModConsole_WarningCount(void);
+/* Entries currently in the console ring buffer (0 = oldest, Count-1 = newest). */
+int ModConsole_Count(void);
+bool32 ModConsole_Get(int idx, int *levelOut, const char **modOut, const char **textOut);
+/* A message still in the console contains `needle` (for the checks). */
+bool32 ModConsole_Has(const char *needle);
 void ModConsole_Clear(void);
 /* Draws the console (when open) or the unread-error badge; TRUE if anything was drawn. */
 bool32 ModConsole_Draw(u16 *fb, int fbW, int fbH);
+/* The console's command line (while it is open): typed text, backspace, return. ModConsole_Run runs one
+ * command line ("boxes", "boxes off", "help", "clear"); FALSE for an unknown command. */
+void ModConsole_TypeText(const char *text);
+void ModConsole_Backspace(void);
+void ModConsole_Submit(void);
+bool32 ModConsole_Run(const char *line);
 
 #endif // GUARD_PLATFORM_SHARED_MOD_EVENTS_H
