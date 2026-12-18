@@ -2020,9 +2020,9 @@ sounds) is valid and behaves like one that is over.
 | `sa3.audio.stop_all()` | Stop all player slots and every free sound (`m4aMPlayAllStop`). |
 
 All sounds (`vanilla` and mods alike) are mixed together in one 48 kHz float mixer on the game
-thread: what is playing is held while the pause menu or the overlay menu holds sound, and it plays
-at speed in fast-forward. A full-scale sample at volume 1 on a bus at 1 peaks at a quarter of full
-output; a soft limiter keeps the sum in range.
+thread: what is playing is held while the pause menu or the overlay menu holds sound. A full-scale
+sample at volume 1 on a bus at 1 peaks at a quarter of full output; a soft limiter keeps the sum in
+range.
 
 ### Buses
 

@@ -116,7 +116,6 @@ typedef struct SoundFrameBlock {
 
     float masterStart;
     float masterEnd;
-    float speed;               /* 1.0f normally, SPEEDUP_SCALE (5.0f) during fast-forward */
     u32 frames;                /* output sample frames for this block (normally SOUND_FRAME_SAMPLES) */
     bool8 silent;              /* TRUE when sSoundVSyncOff or no audible voices */
 } SoundFrameBlock;
@@ -218,10 +217,6 @@ void ModAudio_RenderBlock(SoundFrameBlock *blk, float *outLR, u32 outFrames, boo
 
 /* Global SPSC frame queue produced by mod_audio.c / m4a_wrapper.c and consumed by AudioOut_Pull. */
 SoundFrameQueue *ModAudio_GetFrameQueue(void);
-
-/* Game thread: set playback speed factor (1.0f normal, SPEEDUP_SCALE during fast-forward)
- * stamped into subsequent SoundFrameBlocks. */
-void ModAudio_SetPlaybackSpeed(float speed);
 
 /* Game thread (caller MUST hold Platform_LockAudio() or audio thread inactive): flush all
  * pending blocks in the global SoundFrameQueue and reclaim all retired stream decoders. */

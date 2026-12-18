@@ -14,7 +14,7 @@
 #define ADJUST_MIN       0.0005f
 #define AVERAGE_STEP     0.05f  /* EMA step per nominal game frame (800 samples) */
 #define SETTLE_RATE      1.002f /* gentle rate to snap back onto whole samples before passthrough */
-#define BOUND_BLOCKS_1X  10u    /* drop excess blocks beyond 10 frames (~167 ms) at 1x speed */
+#define BOUND_BLOCKS      10u    /* drop excess blocks beyond 10 frames (~167 ms) */
 #define LIMITER_KNEE     0.95f  /* protect against Catmull-Rom overshoot without double-compressing mix */
 
 static AudioOut sGlobalAudioOut;
@@ -65,7 +65,6 @@ void AudioOut_Init(AudioOut *ao, u32 sampleRate, u32 framesPerGameFrame)
     if (ao->fadeSamples == 0u) {
         ao->fadeSamples = 1u;
     }
-    ao->curSpeed = 1.0f;
     ao->fadeGain = 1.0f;
     ao->avgQueue = 0.5f * (float)ao->blockFrames;
 
@@ -152,8 +151,7 @@ static bool8 RefillBuffer(AudioOut *ao, SoundFrameQueue *q, u32 outRem, double r
         bool8 wasFadedOut = ao->fadedOut;
 
         /* Enforce bounded queue ceiling so the SPSC ring never overflows under >0.5% positive drift. */
-        u32 boundBlocks = (ao->curSpeed > 1.5f) ? (SOUND_QUEUE_CAP - 4u) : BOUND_BLOCKS_1X;
-        u32 maxAllowed = boundBlocks + (ao->hasActiveSlot ? 1u : 0u);
+        u32 maxAllowed = BOUND_BLOCKS + (ao->hasActiveSlot ? 1u : 0u);
         if (pending > maxAllowed) {
             u32 toDrop = pending - maxAllowed;
             if (ao->hasActiveSlot) {
@@ -225,7 +223,6 @@ static bool8 RefillBuffer(AudioOut *ao, SoundFrameQueue *q, u32 outRem, double r
         }
 
         ao->inFrames = n;
-        ao->curSpeed = (blk->speed > 0.0f) ? blk->speed : 1.0f;
         atomic_fetch_add_explicit(&ao->framesIn, (u64)n, memory_order_relaxed);
 
         if (ao->inRunOn || wasFadedOut || ao->fadeGain < 1.0f) {
@@ -301,7 +298,6 @@ void AudioOut_PullFloat(AudioOut *ao, SoundFrameQueue *q, float *outInterleaved,
             ao->lastGeneration = gen;
             ao->inFrames = 0u;
             ao->pos = 0.0;
-            ao->curSpeed = 1.0f;
             ao->hasActiveSlot = FALSE;
             ao->inRunOn = FALSE;
             ao->runOnSamples = 0u;
@@ -329,8 +325,7 @@ void AudioOut_PullFloat(AudioOut *ao, SoundFrameQueue *q, float *outInterleaved,
         u32 unrendered = (ao->hasActiveSlot && pending > 0u) ? (pending - 1u) : pending;
         double remInBuf = (ao->inFrames > 0u && ao->pos < (double)ao->inFrames) ? ((double)ao->inFrames - ao->pos) : 0.0;
         double backlogInput = ao->inRunOn ? 0.0 : (remInBuf + (double)unrendered * (double)ao->blockFrames);
-        float speedForBacklog = (ao->curSpeed > 0.0f) ? ao->curSpeed : 1.0f;
-        float backlogDevice = (float)(backlogInput / (double)speedForBacklog);
+        float backlogDevice = (float)backlogInput;
 
         atomic_store_explicit(&ao->queuedFrames, (u32)(backlogInput + 0.5), memory_order_relaxed);
 
@@ -366,8 +361,8 @@ void AudioOut_PullFloat(AudioOut *ao, SoundFrameQueue *q, float *outInterleaved,
         }
     }
 
-    bool8 plain = (ao->curSpeed == 1.0f && adjust == 0.0f);
-    double rate = (double)ao->curSpeed * (1.0 + (double)adjust);
+    bool8 plain = (adjust == 0.0f);
+    double rate = 1.0 + (double)adjust;
     if (plain && ao->resampling) {
         rate = SETTLE_RATE;
     }
@@ -397,15 +392,6 @@ void AudioOut_PullFloat(AudioOut *ao, SoundFrameQueue *q, float *outInterleaved,
                 produced = outFrames;
                 break;
             }
-            /* Recompute rate if speed changed on the newly arrived block. */
-            plain = (ao->curSpeed == 1.0f && adjust == 0.0f);
-            rate = (double)ao->curSpeed * (1.0 + (double)adjust);
-            if (plain && ao->resampling) {
-                rate = SETTLE_RATE;
-            }
-            if (!plain) {
-                ao->resampling = TRUE;
-            }
         }
 
         if (ao->inFrames == 0u || ao->pos >= (double)ao->inFrames) {
@@ -416,19 +402,10 @@ void AudioOut_PullFloat(AudioOut *ao, SoundFrameQueue *q, float *outInterleaved,
                 produced = outFrames;
                 break;
             }
-            /* Recompute rate in case curSpeed changed (e.g. entering/leaving 5x fast-forward). */
-            plain = (ao->curSpeed == 1.0f && adjust == 0.0f);
-            rate = (double)ao->curSpeed * (1.0 + (double)adjust);
-            if (plain && ao->resampling) {
-                rate = SETTLE_RATE;
-            }
-            if (!plain) {
-                ao->resampling = TRUE;
-            }
         }
 
         /* Stream is read two samples late throughout (Catmull-Rom needs two lookahead samples),
-         * so switching between passthrough, drift resampling, and 5x box-filter never jumps. */
+         * so switching between passthrough and drift resampling never jumps. */
         while (produced < outFrames && ao->pos < (double)ao->inFrames && !ao->fadedOut) {
             s32 whole = (s32)ao->pos;
             double frac = ao->pos - (double)whole;
@@ -445,26 +422,6 @@ void AudioOut_PullFloat(AudioOut *ao, SoundFrameQueue *q, float *outInterleaved,
                 l = s[0];
                 r = s[1];
                 ao->pos += 1.0;
-            } else if (rate > 1.5) {
-                /* Fast-forward: centered box-averaging filter over `count` input samples. */
-                s32 count = (s32)(rate + 0.5);
-                if (count > 2 * (AUDIO_OUT_HISTORY - 2)) {
-                    count = 2 * (AUDIO_OUT_HISTORY - 2);
-                }
-                s32 start = (s32)floor(ao->pos - 2.0 - (double)(count - 1) * 0.5 + 0.5);
-                if (start + count - 1 > whole) {
-                    start = whole - count + 1;
-                }
-                l = 0.0f;
-                r = 0.0f;
-                for (s32 k = start; k < start + count; k++) {
-                    const float *s = At(ao, k);
-                    l += s[0];
-                    r += s[1];
-                }
-                l /= (float)count;
-                r /= (float)count;
-                ao->pos += rate;
             } else {
                 /* 4-point Catmull-Rom interpolation between samples whole-2 and whole-1. */
                 const float *a = At(ao, whole - 3);

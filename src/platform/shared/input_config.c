@@ -32,7 +32,6 @@ static const InputActionInfo sActionTable[INPUT_ACT_COUNT] = {
     { "R (Partner)", "r",            R_BUTTON,      "E",           "rightshoulder" },
     { "Start",       "start",        START_BUTTON,  "Return",      "start" },
     { "Select",      "select",       SELECT_BUTTON, "Right Shift", "back" },
-    { "Fast Fwd",    "fast_forward", 0,             "Space",       "None" },
 };
 
 static SDL_GameController *sControllers[INPUT_MAX_CONTROLLERS];
@@ -648,17 +647,6 @@ u16 Input_GetGbaKeyMask(void)
     return (u16)(mask & ~sSuppressedGbaButtons);
 }
 
-bool32 Input_IsFastForwardActive(void)
-{
-    if (IsKbMouseBindActive(gUserSettings.kbMouseBinds[INPUT_ACT_FAST_FORWARD])) {
-        return TRUE;
-    }
-    if (IsPadBindActiveOnDevices(gUserSettings.padBinds[INPUT_ACT_FAST_FORWARD])) {
-        return TRUE;
-    }
-    return FALSE;
-}
-
 int Input_GetConnectedControllerCount(void)
 {
     int n = 0;
@@ -940,10 +928,10 @@ bool32 InputConfig_RunSelfTest(void)
     Input_HandleKeyEvent(SDLK_RETURN, FALSE);
     Input_TickFrame();
 
-    /* 2. Remap Jump -> Mouse Left, Action -> Mouse Wheel Up, Fast Fwd -> Mouse Right */
+    /* 2. Remap Jump -> Mouse Left, Action -> Mouse Wheel Up, Partner -> Mouse Right */
     InputConfig_FormatMouseButton(SDL_BUTTON_LEFT, gUserSettings.kbMouseBinds[INPUT_ACT_A], 32);
     InputConfig_FormatMouseWheel(+1, gUserSettings.kbMouseBinds[INPUT_ACT_B], 32);
-    InputConfig_FormatMouseButton(SDL_BUTTON_RIGHT, gUserSettings.kbMouseBinds[INPUT_ACT_FAST_FORWARD], 32);
+    InputConfig_FormatMouseButton(SDL_BUTTON_RIGHT, gUserSettings.kbMouseBinds[INPUT_ACT_R], 32);
 
     Input_HandleMouseButtonEvent(SDL_BUTTON_LEFT, TRUE);
     if ((Input_GetGbaKeyMask() & A_BUTTON) == 0) {
@@ -969,8 +957,8 @@ bool32 InputConfig_RunSelfTest(void)
     }
 
     Input_HandleMouseButtonEvent(SDL_BUTTON_RIGHT, TRUE);
-    if (!Input_IsFastForwardActive()) {
-        fprintf(stderr, "[INPUT_TEST] FAIL: Remapped Mouse Right did not activate Fast Fwd\n");
+    if ((Input_GetGbaKeyMask() & R_BUTTON) == 0) {
+        fprintf(stderr, "[INPUT_TEST] FAIL: Remapped Mouse Right did not set R_BUTTON\n");
         ok = FALSE;
     }
     Input_HandleMouseButtonEvent(SDL_BUTTON_RIGHT, FALSE);
@@ -988,7 +976,7 @@ bool32 InputConfig_RunSelfTest(void)
 
     if (strcmp(gUserSettings.kbMouseBinds[INPUT_ACT_A], "Mouse Left") != 0
         || strcmp(gUserSettings.kbMouseBinds[INPUT_ACT_B], "Mouse Wheel Up") != 0
-        || strcmp(gUserSettings.kbMouseBinds[INPUT_ACT_FAST_FORWARD], "Mouse Right") != 0
+        || strcmp(gUserSettings.kbMouseBinds[INPUT_ACT_R], "Mouse Right") != 0
         || strcmp(gUserSettings.padBinds[INPUT_ACT_A], "righttrigger") != 0
         || strcmp(gUserSettings.padBinds[INPUT_ACT_SELECT], "joybtn:2") != 0
         || gUserSettings.controllerLeftStick != FALSE || gUserSettings.controllerDeadzone != 12000) {

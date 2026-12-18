@@ -463,9 +463,9 @@ static int GetRowCount(ActiveUiMode mode, TabKind kind)
             /* 6 display/FOV settings + 5 sound buses + Save/Back (+ Return to Title in-game) */
             return (mode == UI_MODE_DISPLAY_CONFIG) ? DISPLAY_ROW_SAVE + 1 : DISPLAY_ROW_SAVE + 2;
         case TAB_KIND_KEYBOARD:
-            return INPUT_ACT_COUNT + 2; /* 11 actions + Reset Defaults + Save/Back */
+            return INPUT_ACT_COUNT + 2; /* 10 actions + Reset Defaults + Save/Back */
         case TAB_KIND_GAMEPAD:
-            return INPUT_ACT_COUNT + 4; /* Stick + Deadzone + 11 actions + Reset Defaults + Save/Back */
+            return INPUT_ACT_COUNT + 4; /* Stick + Deadzone + 10 actions + Reset Defaults + Save/Back */
         case TAB_KIND_ACTIONS:
             return 5; /* A, B, R + Reset Defaults + Save/Back */
         case TAB_KIND_MODS:

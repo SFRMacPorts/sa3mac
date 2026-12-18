@@ -17,7 +17,6 @@ typedef enum {
     INPUT_ACT_R,
     INPUT_ACT_START,
     INPUT_ACT_SELECT,
-    INPUT_ACT_FAST_FORWARD,
     INPUT_ACT_COUNT
 } InputAction;
 
@@ -62,7 +61,6 @@ void Input_SuppressButtonsUntilReleased(u16 gbaMask);
 void Input_TickFrame(void);
 
 u16 Input_GetGbaKeyMask(void);
-bool32 Input_IsFastForwardActive(void);
 
 int Input_GetConnectedControllerCount(void);
 SDL_GameController *Input_GetPrimaryController(void);

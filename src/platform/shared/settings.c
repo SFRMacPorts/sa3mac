@@ -142,7 +142,7 @@ bool32 Settings_Load(void)
 
     {
         static const char *const kLegacyV1KbDefaults[INPUT_ACT_COUNT] = {
-            "Up", "Down", "Left", "Right", "C", "X", "S", "D", "Return", "\\", "Space",
+            "Up", "Down", "Left", "Right", "C", "X", "S", "D", "Return", "\\",
         };
         s32 schemaVer = Json_GetInt(root, "input_schema_version", 1);
         JsonValue *kbBinds = Json_Get(root, "keyboard_mouse_bindings");

@@ -21,7 +21,6 @@ SoundFrameBlock gModAudioSyncBlock;
 ModStreamDecoder **gModAudioPendingRetired;
 u32 gModAudioPendingRetiredCount;
 u32 gModAudioPendingRetiredCap;
-float gModAudioPlaybackSpeedOverride; /* 0.0f = use Platform_AudioSpeedScale() */
 
 static const char *sRomNameByIdx[MAX_ROM_SONG_INDEX];
 static bool8 sRomMapReady;
@@ -744,7 +743,6 @@ void ModAudio_Reset(void)
     gModAudioFrozen = FALSE;
     atomic_store_explicit(&gModAudioSoundTestMeterAtomic, 0, memory_order_relaxed);
     gModAudioMasterPrev = 1.0f;
-    gModAudioPlaybackSpeedOverride = 0.0f;
     gModAudioRandom = 0x2545F491u;
     ModAudioInt_ResetStageCues();
     Platform_UnlockAudio();

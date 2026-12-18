@@ -208,12 +208,11 @@ static bool32 BlockPushCmd(SoundFrameBlock *blk, const ModVoiceCmd *cmd)
 
 /* Game thread: advance deterministic voice state for `frames` output samples and snapshot
  * every audible/fading voice into `blk` for the sound thread (or headless synchronous render). */
-static void ModAudio_BuildFrameBlock(SoundFrameBlock *blk, int frames, bool32 silent, float speedScale)
+static void ModAudio_BuildFrameBlock(SoundFrameBlock *blk, int frames, bool32 silent)
 {
     float master = ModAudioInt_BusGain(MOD_AUDIO_BUS_MASTER);
     blk->cmdCount = 0;
     blk->frames = (frames > 0) ? (u32)frames : SOUND_FRAME_SAMPLES;
-    blk->speed = (speedScale > 0.0f) ? speedScale : 1.0f;
 
     if (!gModAudioReady || frames <= 0 || silent) {
         blk->masterStart = gModAudioMasterPrev;
@@ -945,11 +944,10 @@ void ModAudio_SubmitFrame(bool32 silent)
 {
     ModAudioInt_EnsureFrameQueue();
     if (Platform_AudioThreadActive()) {
-        float speed = (gModAudioPlaybackSpeedOverride > 0.0f) ? gModAudioPlaybackSpeedOverride : Platform_AudioSpeedScale();
         SoundFrameBlock *blk = SoundFrameQueue_BeginWrite(&gModAudioFrameQueue);
         if (blk != NULL) {
             ModAudioInt_ReclaimBlockRetired(blk);
-            ModAudio_BuildFrameBlock(blk, SOUND_FRAME_SAMPLES, silent, speed);
+            ModAudio_BuildFrameBlock(blk, SOUND_FRAME_SAMPLES, silent);
             SoundFrameQueue_CommitWrite(&gModAudioFrameQueue);
         } else {
             /* Ring full: still advance deterministic game-thread voice state without dropping
@@ -960,7 +958,7 @@ void ModAudio_SubmitFrame(bool32 silent)
             gModAudioPendingRetired = NULL;
             gModAudioPendingRetiredCount = 0;
             gModAudioPendingRetiredCap = 0;
-            ModAudio_BuildFrameBlock(&gModAudioSyncBlock, SOUND_FRAME_SAMPLES, silent, speed);
+            ModAudio_BuildFrameBlock(&gModAudioSyncBlock, SOUND_FRAME_SAMPLES, silent);
             /* Move any newly retired decoders back to sPendingRetired so they stay alive until
              * the sound thread catches up. */
             if (gModAudioSyncBlock.retiredCount > 0) {
@@ -991,7 +989,7 @@ void ModAudio_SubmitFrame(bool32 silent)
     } else {
         /* Headless synchronous path: bit-for-bit identical PCM to pre-thread unified mixer. */
         static float sHeadlessBuf[SOUND_FRAME_SAMPLES * 2];
-        ModAudio_BuildFrameBlock(&gModAudioSyncBlock, SOUND_FRAME_SAMPLES, silent, 1.0f);
+        ModAudio_BuildFrameBlock(&gModAudioSyncBlock, SOUND_FRAME_SAMPLES, silent);
         ModAudio_RenderBlock(&gModAudioSyncBlock, sHeadlessBuf, SOUND_FRAME_SAMPLES, FALSE);
         ModAudioInt_ReclaimBlockRetired(&gModAudioSyncBlock);
         Platform_CaptureAudio(sHeadlessBuf, SOUND_FRAME_SAMPLES * 2);
@@ -1005,7 +1003,7 @@ void ModAudio_MixVoices(float *stereo, int frames)
         atomic_store_explicit(&gModAudioSoundTestMeterAtomic, 0, memory_order_relaxed);
         return;
     }
-    ModAudio_BuildFrameBlock(&gModAudioSyncBlock, frames, FALSE, 1.0f);
+    ModAudio_BuildFrameBlock(&gModAudioSyncBlock, frames, FALSE);
     ModAudio_RenderBlock(&gModAudioSyncBlock, stereo, (u32)frames, FALSE);
     ModAudioInt_ReclaimBlockRetired(&gModAudioSyncBlock);
 }
@@ -1014,9 +1012,4 @@ SoundFrameQueue *ModAudio_GetFrameQueue(void)
 {
     ModAudioInt_EnsureFrameQueue();
     return &gModAudioFrameQueue;
-}
-
-void ModAudio_SetPlaybackSpeed(float speed)
-{
-    gModAudioPlaybackSpeedOverride = (speed > 0.0f) ? speed : 0.0f;
 }

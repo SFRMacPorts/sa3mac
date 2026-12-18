@@ -19,9 +19,6 @@ This codebase is under active development. Expect bugs, breaking changes, and in
 - **Active gameplay & GBA parity issues:**
   - **Falling-ring foreground collision:** Edge cases where dropped/scattered rings enter foreground ceilings/overhangs or collide with foreground floors remain under active investigation.
   - **Zone, boss, cutscene, and multiplayer coverage:** Automated checks cover the 42 headless checks and 21–30 Individual-Level TAS replays; full playthroughs across all zones, bosses, cutscenes, options screens, and multiplayer paths have lighter automated and sanitizer coverage and may still expose bugs.
-- **Audio & polish items still open:**
-  - Fast-forward audio playback (`5x` speed vs muted) and subtle high-frequency / mixing-rate differences from GBA hardware remain open tuning items.
-  - Warm-launch performance optimization, modding tutorial documentation, and standalone release polish are not yet finalized.
 - **Current modding platform limits** (see [`docs/MODDING_LUA.md`](docs/MODDING_LUA.md)):
   - Single-pak multiplayer camera ignores `set_target` / `follow`.
   - Raw keyboard text input is not exposed to Lua mods (button inputs only).

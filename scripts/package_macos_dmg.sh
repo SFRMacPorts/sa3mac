@@ -246,7 +246,6 @@ Controls (Default Keyboard / Gamepad — all remappable in Options or Start -> S
   Partner (R):      E                  |  Right Shoulder
   Select:           Right Shift        |  Back
   Start / Pause:    Enter              |  Start
-  Fast Forward:     Space (hold)       |  Remappable
 
 In-Game Config & Options:
   During gameplay: Press Start (Enter) to pause, then Select (Right Shift / Pad Back)

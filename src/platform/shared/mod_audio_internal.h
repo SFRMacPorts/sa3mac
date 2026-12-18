@@ -172,7 +172,6 @@ extern SoundFrameBlock gModAudioSyncBlock;
 extern ModStreamDecoder **gModAudioPendingRetired;
 extern u32 gModAudioPendingRetiredCount;
 extern u32 gModAudioPendingRetiredCap;
-extern float gModAudioPlaybackSpeedOverride;
 
 extern GrowList gModAudioVoiceList;
 #define VOICE(i) (*GROW_LIST_AT(&gModAudioVoiceList, Voice *, (i)))

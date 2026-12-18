@@ -43,7 +43,6 @@
 #include "platform/shared/dma.h"
 #include "platform/shared/lua_data.h"
 #include "platform/shared/mod_bosses.h"
-#include "platform/shared/input.h"
 #include "platform/shared/input_config.h"
 #include "platform/shared/json_lite.h"
 #include "platform/shared/mod_loader.h"
@@ -172,7 +171,6 @@ unsigned int preFullscreenVideoScale = INITIAL_VIDEO_SCALE;
 static SDL_AudioDeviceID sAudioDevice = 0;
 extern u32 fullScreenFlags;
 
-bool speedUp = false;
 bool videoScaleChanged = false;
 bool isRunning = true;
 bool paused = false;
@@ -258,7 +256,6 @@ static bool sHasHudOverlay = false;
 double lastGameTime = 0;
 double curGameTime = 0;
 double fixedTimestep = 1.0 / 60.0; // 16.666667ms
-double timeScale = 1.0;
 double accumulator = 0.0;
 
 static void StoreSaveFile(void);
@@ -9530,7 +9527,7 @@ static bool32 RunHeadlessAudioFeatures(void)
 /* ---- AUDIOOUT (plan/steps/sound-thread.md): the pull-based output stage (audio_out.c) driven
  * directly against a simulated SoundFrameQueue + ModAudio_RenderBlock (15 ms total processing
  * buffer window with immediate playback on first block, 1/3/10 late frames with 50 ms run-on +
- * 5 ms fade-out/in, 5x fast-forward + return to 1x, 1 hour at +/-0.4% and +/-1.0% drift),
+ * 5 ms fade-out/in, 1 hour at +/-0.4% and +/-1.0% drift),
  * followed by Section 2 pause/freeze hold tests (m4aSoundSetFrozen). ---- */
 #define AO_RATE       48000u
 #define AO_BLOCK      800u
@@ -9588,7 +9585,7 @@ static float AoSim_Rms(const AoSim *s)
     return (float)sqrt(s->rmsSumSq / (double)s->rmsCount);
 }
 
-static bool32 AoSim_PushFrame(AoSim *s, float speed)
+static bool32 AoSim_PushFrame(AoSim *s)
 {
     SoundFrameBlock *blk = SoundFrameQueue_BeginWrite(&s->q);
     if (blk == NULL) {
@@ -9619,7 +9616,6 @@ static bool32 AoSim_PushFrame(AoSim *s, float speed)
     blk->retiredCount = 0;
     blk->masterStart = 1.0f;
     blk->masterEnd = 1.0f;
-    blk->speed = speed;
     blk->frames = AO_BLOCK;
     blk->silent = FALSE;
     SoundFrameQueue_CommitWrite(&s->q);
@@ -9707,7 +9703,7 @@ static bool32 RunHeadlessAudioOut(void)
             u32 seed = 12345;
             AoSim_Init(&s, sinePcm, AO_PULL_CHUNK);
             /* First block must produce audible output on the very first pull (zero priming wait) */
-            AoSim_PushFrame(&s, 1.0f);
+            AoSim_PushFrame(&s);
             AoSim_PullUntil(&s, (double)AO_PULL_CHUNK, FALSE, TRUE);
             AO_EXPECT(AoSim_Rms(&s) >= steadyRms * 0.5f,
                       "immediate playback: first pull was silent (rms=%.6f, expected >= %.5f)",
@@ -9722,7 +9718,7 @@ static bool32 RunHeadlessAudioOut(void)
                     at = s.now;
                 }
                 AoSim_PullUntil(&s, at, k >= 30, k >= 30);
-                AoSim_PushFrame(&s, 1.0f);
+                AoSim_PushFrame(&s);
             }
             AudioOut_GetStats(&s.ao, &st);
             AO_EXPECT(st.underruns == 0 && st.blocksDropped == 0,
@@ -9744,7 +9740,7 @@ static bool32 RunHeadlessAudioOut(void)
             /* Prime steady state (30 frames) */
             for (int k = 0; k < 30; k++) {
                 t += (double)AO_BLOCK;
-                AoSim_PushFrame(&s, 1.0f);
+                AoSim_PushFrame(&s);
                 AoSim_PullUntil(&s, t, FALSE, FALSE);
             }
 
@@ -9754,7 +9750,7 @@ static bool32 RunHeadlessAudioOut(void)
             AoSim_PullUntil(&s, t, TRUE, TRUE);
             float rms1 = AoSim_Rms(&s);
             for (int k = 0; k < 20; k++) {
-                AoSim_PushFrame(&s, 1.0f);
+                AoSim_PushFrame(&s);
                 t += (double)AO_BLOCK;
                 AoSim_PullUntil(&s, t, TRUE, FALSE);
             }
@@ -9769,7 +9765,7 @@ static bool32 RunHeadlessAudioOut(void)
             AoSim_PullUntil(&s, t, TRUE, TRUE);
             float rms3 = AoSim_Rms(&s);
             for (int k = 0; k < 30; k++) {
-                AoSim_PushFrame(&s, 1.0f);
+                AoSim_PushFrame(&s);
                 t += (double)AO_BLOCK;
                 AoSim_PullUntil(&s, t, TRUE, FALSE);
             }
@@ -9792,14 +9788,14 @@ static bool32 RunHeadlessAudioOut(void)
             /* Resume normal frames: 5 ms fade-in + steady recovery */
             AoSim_ResetMetrics(&s);
             for (int k = 0; k < 10; k++) {
-                AoSim_PushFrame(&s, 1.0f);
+                AoSim_PushFrame(&s);
                 t += (double)AO_BLOCK;
                 AoSim_PullUntil(&s, t, TRUE, FALSE);
             }
             float fadeInMaxStep = s.maxStep;
             AoSim_ResetMetrics(&s);
             for (int k = 0; k < 20; k++) {
-                AoSim_PushFrame(&s, 1.0f);
+                AoSim_PushFrame(&s);
                 t += (double)AO_BLOCK;
                 AoSim_PullUntil(&s, t, TRUE, TRUE);
             }
@@ -9818,48 +9814,6 @@ static bool32 RunHeadlessAudioOut(void)
             AoSim_Free(&s);
         }
 
-        /* 1c. 5x fast-forward for 5 s + return to 1x for 10 s */
-        {
-            AoSim s;
-            AudioOutStats st;
-            double t = 0.0;
-            const float stepFast = sineStep * SPEEDUP_SCALE;
-            AoSim_Init(&s, sinePcm, AO_PULL_CHUNK);
-
-            for (int k = 0; k < 30; k++) {
-                AoSim_PushFrame(&s, 1.0f);
-                t += (double)AO_BLOCK;
-                AoSim_PullUntil(&s, t, FALSE, FALSE);
-            }
-            AoSim_ResetMetrics(&s);
-            for (int k = 0; k < 300 * (int)SPEEDUP_SCALE; k++) {
-                AoSim_PushFrame(&s, SPEEDUP_SCALE);
-                t += (double)AO_BLOCK / (double)SPEEDUP_SCALE;
-                AoSim_PullUntil(&s, t, TRUE, TRUE);
-            }
-            AudioOut_GetStats(&s.ao, &st);
-            AO_EXPECT(st.underruns == 0 && st.blocksDropped == 0,
-                      "5x fast-forward: underruns=%u blocksDropped=%u", st.underruns, st.blocksDropped);
-            AO_EXPECT(s.maxStep <= stepFast * 1.25f && s.maxStep >= stepFast * 0.5f,
-                      "5x fast-forward: maxStep=%.5f (expected ~%.5f)", s.maxStep, stepFast);
-
-            /* Return to 1x for 10 s */
-            AoSim_ResetMetrics(&s);
-            for (int k = 0; k < 600; k++) {
-                AoSim_PushFrame(&s, 1.0f);
-                t += (double)AO_BLOCK;
-                AoSim_PullUntil(&s, t, k >= 30, k >= 30);
-            }
-            AudioOut_GetStats(&s.ao, &st);
-            AO_EXPECT(st.underruns == 0 && st.blocksDropped == 0,
-                      "return from 5x to 1x: underruns=%u blocksDropped=%u", st.underruns, st.blocksDropped);
-            AO_EXPECT(s.maxStep <= sineStep * 1.25f,
-                      "return from 5x to 1x: maxStep=%.5f (sine %.5f)", s.maxStep, sineStep);
-            AO_EXPECT(AoSim_Rms(&s) >= steadyRms * 0.8f,
-                      "return from 5x to 1x: rms=%.5f (expected ~%.5f)", AoSim_Rms(&s), steadyRms);
-            AoSim_Free(&s);
-        }
-
         /* 1d. 1 hour simulated at +/-0.4% drift: 0 underruns, 0 drops, 0 run-ons */
         {
             const double drifts[2] = { 1.004, 0.996 };
@@ -9872,13 +9826,13 @@ static bool32 RunHeadlessAudioOut(void)
                 AoSim_Init(&s, sinePcm, AO_PULL_CHUNK);
                 /* Prime 30 frames at 1x */
                 for (int k = 0; k < 30; k++) {
-                    AoSim_PushFrame(&s, 1.0f);
+                    AoSim_PushFrame(&s);
                     t += (double)AO_BLOCK;
                     AoSim_PullUntil(&s, t, FALSE, FALSE);
                 }
                 /* 1 hour = 216,000 game frames */
                 for (int k = 0; k < 216000; k++) {
-                    AoSim_PushFrame(&s, 1.0f);
+                    AoSim_PushFrame(&s);
                     t += period;
                     AoSim_PullUntil(&s, t, FALSE, FALSE);
                 }
@@ -9901,13 +9855,13 @@ static bool32 RunHeadlessAudioOut(void)
                 double period = (double)AO_BLOCK / drifts[d];
                 AoSim_Init(&s, sinePcm, AO_PULL_CHUNK);
                 for (int k = 0; k < 30; k++) {
-                    AoSim_PushFrame(&s, 1.0f);
+                    AoSim_PushFrame(&s);
                     t += (double)AO_BLOCK;
                     AoSim_PullUntil(&s, t, FALSE, FALSE);
                 }
                 /* 1 hour = 216,000 game frames */
                 for (int k = 0; k < 216000; k++) {
-                    AoSim_PushFrame(&s, 1.0f);
+                    AoSim_PushFrame(&s);
                     t += period;
                     AoSim_PullUntil(&s, t, FALSE, FALSE);
                 }
@@ -9923,7 +9877,7 @@ static bool32 RunHeadlessAudioOut(void)
                 /* Safe recovery: 5 s back at 0% drift */
                 AoSim_ResetMetrics(&s);
                 for (int k = 0; k < 300; k++) {
-                    AoSim_PushFrame(&s, 1.0f);
+                    AoSim_PushFrame(&s);
                     t += (double)AO_BLOCK;
                     AoSim_PullUntil(&s, t, k >= 60, k >= 60);
                 }
@@ -10169,13 +10123,12 @@ static bool32 At_RegisterSyntheticCues(int *outSfx, int *outStreamMain, char *er
 /* ---- AUDIOTHREAD (plan/steps/sound-thread.md): real two-thread test under SDL_AUDIODRIVER=dummy.
  * Opens a real SDL callback audio device so SDL spawns its audio callback thread, then runs 60 s
  * real-time exercising vanilla .ogg/.wav sample & stream cues, synthetic looping/speed-up .wav
- * streams, seeks, pause/freeze holds, 5x fast-forward, Sound Test meter & stats reads, and locked
+ * streams, seeks, pause/freeze holds, Sound Test meter & stats reads, and locked
  * ModAudio_Reset() reloads, asserting zero races/errors and clean shutdown. ---- */
 static bool32 RunHeadlessAudioThread(void)
 {
     bool32 ok = TRUE;
     UserSettings kept = gUserSettings;
-    bool prevSpeedUp = speedUp;
     int durationSecs = 60;
     const char *durEnv = getenv("HEADLESS_AUDIOTHREAD_SECS");
     if (durEnv != NULL && durEnv[0] != '\0') {
@@ -10250,7 +10203,6 @@ static bool32 RunHeadlessAudioThread(void)
             /* Periodic locked ModAudio_Reset() reloads while sound thread is actively running */
             if (f == resetFrame1 || f == resetFrame2) {
                 m4aSoundSetFrozen(FALSE);
-                speedUp = false;
                 ModAudio_Reset();
                 if (!At_RegisterSyntheticCues(&sfxCue, &streamMainCue, err, sizeof(err))) {
                     printf("[AUDIOTHREAD] FAIL: post-reset synthetic cue registration failed at frame %d: %s\n", f, err);
@@ -10261,7 +10213,6 @@ static bool32 RunHeadlessAudioThread(void)
             } else if (phase == 0) {
                 /* Vanilla .ogg music stream */
                 m4aSoundSetFrozen(FALSE);
-                speedUp = false;
                 m4aMPlayTempoControl(&gMPlayInfo_BGM, 0x100);
                 m4aSongNumStart(((f / 360) % 2 == 0) ? BGM_CYBER_TRACK_ACT_1 : BGM_ROUTE_99_ACT_1);
             } else if (phase == 45) {
@@ -10289,12 +10240,8 @@ static bool32 RunHeadlessAudioThread(void)
                 /* Speed-up cue switch (tempo > 1x) + seek */
                 m4aMPlayTempoControl(&gMPlayInfo_BGM, 0x140);
                 ModAudio_SetMusicPosition(0.25f);
-            } else if (phase == 260) {
-                /* 5x fast-forward */
-                speedUp = true;
             } else if (phase == 310) {
-                /* Return to 1x + normal tempo */
-                speedUp = false;
+                /* Return to normal tempo */
                 m4aMPlayTempoControl(&gMPlayInfo_BGM, 0x100);
             }
 
@@ -10328,7 +10275,6 @@ static bool32 RunHeadlessAudioThread(void)
 
         AudioOutStats st;
         AudioOut_GetStats(AudioOut_GetGlobal(), &st);
-        speedUp = prevSpeedUp;
         m4aSoundSetFrozen(FALSE);
         m4aMPlayAllStop();
 
@@ -19458,20 +19404,13 @@ void VBlankIntrWait(void)
         ProcessSDLEvents();
         OverlayMenu_PollGamepad(sdlWindow, sdlRenderer, &fullScreenFlags);
 
-        bool wantFastForward
-            = !(OverlayMenu_IsOpen() || OverlayMenu_IsEmbeddedCapturingInput() || OverlayMenu_IsPauseConfigOpen())
-              && Input_IsFastForwardActive();
-        if (wantFastForward != speedUp) {
-            speedUp = wantFastForward;
-            timeScale = speedUp ? SPEEDUP_SCALE : 1.0;
-        }
         // The sound device is never paused and its queue never thrown away (that cut or bunched
         // the menu cues). While the overlay menu is open or the game is paused, what was playing is
         // held silent and the sound engine keeps running, so the menu's own cues are heard.
         m4aSoundSetFrozen(paused || OverlayMenu_IsOpen());
 
         if (!OverlayMenu_IsOpen() && (!paused || stepOneFrame)) {
-            double dt = fixedTimestep / timeScale; // TODO: Fix speedup
+            double dt = fixedTimestep;
             if (sIdleSoundActive) {
                 sIdleSoundActive = false;
                 if (!headless && !stepOneFrame) {
@@ -19862,11 +19801,6 @@ bool32 Platform_AudioThreadActive(void)
     return (sAudioDevice != 0) ? TRUE : FALSE;
 }
 
-float Platform_AudioSpeedScale(void)
-{
-    return speedUp ? SPEEDUP_SCALE : 1.0f;
-}
-
 static u32 Platform_RequestCoreAudioBufferFrames(u32 requestedFrames)
 {
     AudioDeviceID devId = kAudioObjectUnknown;
@@ -19924,9 +19858,8 @@ static void Platform_LogAudioTelemetryIfNeeded(void)
         sLogMax = st.queuedFrames;
     }
     if (nowMs >= sLogNext) {
-        printf("[AUDIO_OUT] t=%u ms queue %u..%u frames, run_ons %u, ran_dry %u, dropped %u, adjusted %u, speed %s\n",
-               nowMs - sKeyScriptStart, sLogMin, sLogMax, st.runOns, st.underruns, st.blocksDropped, st.blocksAdjusted,
-               speedUp ? "fast" : "1");
+        printf("[AUDIO_OUT] t=%u ms queue %u..%u frames, run_ons %u, ran_dry %u, dropped %u, adjusted %u\n",
+               nowMs - sKeyScriptStart, sLogMin, sLogMax, st.runOns, st.underruns, st.blocksDropped, st.blocksAdjusted);
         sLogMin = 0xFFFFFFFFu;
         sLogMax = 0;
         sLogNext = nowMs + 1000;

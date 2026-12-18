@@ -21,8 +21,6 @@
  *  - Compensates steady clock drift smoothly with Catmull-Rom resampling up to +/-0.5%
  *    (AUDIO_OUT_ADJUST_MAX = 0.005f, under a tenth of a semitone), settling back to exact
  *    passthrough when on target.
- *  - Plays fast-forward (e.g. 5x) with a centered box-averaging filter and transitions smoothly
- *    back to 1x.
  *  - When game frames arrive late, continues rendering running sound via ModAudio_RenderBlock(...,
  *    isRunOn = TRUE) for up to AUDIO_OUT_RUNON_LIMIT_MS (50 ms), then fades out linearly over
  *    AUDIO_OUT_FADE_MS (5 ms) to silence, and fades back in linearly over 5 ms on recovery.
@@ -39,7 +37,7 @@
 #define AUDIO_OUT_FADE_MS         5u
 #define AUDIO_OUT_ADJUST_MAX      0.005f /* at most 0.5% (under a tenth of a semitone) */
 #define AUDIO_OUT_MAX_BLOCK       2048u  /* max input sample frames per SoundFrameBlock */
-#define AUDIO_OUT_HISTORY         8      /* input samples kept from previous block for interpolation & 5x filter */
+#define AUDIO_OUT_HISTORY         4      /* input samples kept from previous block for Catmull-Rom interpolation */
 #define AUDIO_OUT_MAX_FADE_FRAMES 512u   /* stack cap for 5 ms crossfade tail (240 at 48 kHz) */
 
 typedef struct AudioOutStats {
@@ -50,7 +48,7 @@ typedef struct AudioOutStats {
     u32 runOns;         /* times the queue ran dry and entered late-frame run-on */
     u32 underruns;      /* times run-on hit the 50 ms limit and faded out (ran_dry) */
     u32 blocksDropped;  /* excess blocks dropped when queue exceeded its bound */
-    u32 blocksAdjusted; /* pulls where drift compensation or fast-forward resampled */
+    u32 blocksAdjusted; /* pulls where drift compensation resampled */
     u32 queuedFrames;   /* most recent measured backlog in sample frames */
 } AudioOutStats;
 
@@ -65,7 +63,6 @@ typedef struct AudioOut {
     float inBuf[AUDIO_OUT_MAX_BLOCK * 2];
     u32 inFrames;
     double pos;
-    float curSpeed;
     bool8 hasActiveSlot;
     bool8 hasGeneration;
     u32 lastGeneration;
