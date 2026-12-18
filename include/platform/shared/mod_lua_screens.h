@@ -56,6 +56,11 @@ void *ModLuaScreens_GetHostData(struct TaskNode *t);
 /* Saves the active player/partner team before Character Select clears it, for cancel restore. */
 void ModLuaScreens_SavePriorTeam(int leaderChar, int partnerChar);
 
+/* Looks up the sprite the open screen `id` last drew with draw_gba_sprite option `key`.
+ * On success writes its position and the screen's frame counter at that draw (it rises every
+ * update and draw pass, so a value that did not move means the sprite was not drawn). Used by checks. */
+bool32 ModLuaScreens_FindKeyedSprite(const char *id, const char *key, s16 *outX, s16 *outY, u32 *outFrame);
+
 /* Invokes `draw(ctx, hud)` for every active Lua screen that defines a draw callback. */
 void ModLuaScreens_DrawAll(u16 *fb, int w, int h, bool *ioHas);
 

@@ -785,6 +785,7 @@ return {
         local draw_partner_x = st.partner_x
         local draw_leader_nt_y = nil
         local draw_bg2_cx = nil
+        local draw_bg2_angle = nil
         local pending_bg2_entry = nil
         local pending_bg2_pal = nil
 
@@ -880,7 +881,6 @@ return {
                         else
                             st.partner_x = DISPLAY_WIDTH + 60
                             st.partner_nt_x = DISPLAY_WIDTH + 60
-                            ctx:set_dispcnt(ctx:get_dispcnt() | DISPCNT_BG1_ON)
                             st.phase = "confirm_leader_1"
                         end
                     else
@@ -891,6 +891,8 @@ return {
 
         elseif st.phase == "confirm_leader_1" then
             -- Matches GBA CharSelect_TaskConfirmPlayer (1-frame leader lock-in: CharSelect_UpdateNameAffine runs before qUnk4C = Q(300)).
+            -- The spin name holds its angle this frame while the static leader name (BG1) comes on, then leaves.
+            ctx:set_dispcnt(ctx:get_dispcnt() | DISPCNT_BG1_ON)
             draw_bg2_cx = st.bg2_cx
             st.bg2_cx = 300
             st.bg2_cy = DISPLAY_CENTER_Y + 5
@@ -1113,15 +1115,18 @@ return {
             else
                 local was_done = (st.leader_x >= DISPLAY_CENTER_X and st.bg0_scroll_x <= 0)
                 if was_done then
-                    st.leader_x = 320
+                    -- GBA parks its "chosen" portrait sprite at x=320 here, but on the same frame its "active"
+                    -- portrait takes over the leader at the centre, so the leader never leaves the screen.
+                    -- This screen draws the leader from one position, so it stays at the centre.
+                    st.leader_x = DISPLAY_CENTER_X
                     st.bg1_scroll_x = 201
                     st.bg0_scroll_x = 0
                     st.leader_nt_x = DISPLAY_CENTER_X
                     st.leader_nt_y = nametag_y
                     st.partner_nt_x = DISPLAY_WIDTH + 60
                     st.partner_nt_y = nametag_y
-                    st.bg2_cx = DISPLAY_CENTER_X
-                    st.bg2_cy = DISPLAY_CENTER_Y + 5
+                    -- The spin name (BG2) stays where the partner slide left it; the leader's name is loaded into it
+                    -- there, and back_to_leader_finish brings it to the centre upright (GBA CharSelect_TaskResumePlayerPick).
                     st.bg2_text_mode = false
                     apply_char_bg2(ctx, roster[st.leader_idx], 6)
                     st.phase = "back_to_leader_finish"
@@ -1150,12 +1155,16 @@ return {
             end
 
         elseif st.phase == "back_to_leader_finish" then
-            -- Matches GBA CharSelect_TaskResumePlayerPick (1-frame reset of BG2 angle & header before CharSelect_TaskChoosePlayer).
+            -- Matches GBA CharSelect_TaskResumePlayerPick: this frame still shows BG2 where it was (the affine is
+            -- applied before the reset), then the spin angle restarts at 0 at the centre. The static leader name
+            -- (BG1) stays on until select_leader turns it off, the frame the spin name appears there upright,
+            -- so the name carries on spinning from where it stood (GBA CharSelect_TaskChoosePlayer).
+            draw_bg2_cx = st.bg2_cx
+            draw_bg2_angle = st.angle
             st.leader_x = DISPLAY_CENTER_X
             st.angle = 0
             st.bg2_cx = DISPLAY_CENTER_X
             st.bg2_cy = DISPLAY_CENTER_Y + 5
-            ctx:set_dispcnt(ctx:get_dispcnt() & (~DISPCNT_BG1_ON))
             st.phase = "select_leader"
 
         elseif st.phase == "confirm_converge" then
@@ -1285,7 +1294,7 @@ return {
         if st.bg2_text_mode then
             ctx:bg_scroll(2, math.floor(st.bg2_scroll_x), st.bg2_scroll_y or -22)
         else
-            update_bg2_affine(ctx, st.angle, 256, math.floor(draw_bg2_cx or st.bg2_cx), math.floor(st.bg2_cy))
+            update_bg2_affine(ctx, draw_bg2_angle or st.angle, 256, math.floor(draw_bg2_cx or st.bg2_cx), math.floor(st.bg2_cy))
         end
 
         local lang = get_language()

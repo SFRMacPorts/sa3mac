@@ -573,10 +573,19 @@ local function update_platforms(self, players)
     end
 end
 
+-- Boss6_TaskIntroWaitDrop & co. keep the leader 48 px (0x30) inside the camera's current left and right limits
+-- (boss_6.c:300-305). The left limit sweeps in with the trigger's pan, so the leader is pushed along with it; fixed
+-- arena coordinates instead would teleport the leader past the rings before the arena the moment the boss spawns.
+-- On the GBA the right limit stays at the trigger area's right edge (1632) for the whole entry, because its camera
+-- never pans past the arena; a wider view stretches the camera's right limit further, so cap it there.
+local ENTRY_CLAMP_INSET = 0x30
+local TRIGGER_RIGHT_OFF = 140 -- 1492 + 140 = 1632, the boss trigger area's right edge
+
 local function clamp_entry_players(self, players)
     local I = sa3 and sa3.int
-    local min_x = self.origin_x + PLAT_L_X_OFF + 48 -- 1368 + 0x30 = 1416 (boss_6.c:304)
-    local max_x = self.origin_x + PLAT_R_X_OFF - 48 -- 1608 - 0x30 = 1560 (boss_6.c:305)
+    local cam = sa3.camera
+    local min_x = cam.min_x + ENTRY_CLAMP_INSET
+    local max_x = math.min(cam.max_x, self.origin_x + TRIGGER_RIGHT_OFF) - ENTRY_CLAMP_INSET
     local lead = players[1]
     if lead and not lead.dead then
         local px_i = (I and lead.x_q) and I.i(lead.x_q) or math.floor(lead.x)
@@ -588,6 +597,26 @@ local function clamp_entry_players(self, players)
             lead.speed_x = 0
         end
     end
+end
+
+-- y = 240 in Q24.8: the line both players must drop below before the arena locks (boss_6.c:335,353).
+local DROP_LINE_Y_Q = 0xF000
+
+local function has_dropped_into_arena(p)
+    local y_q = p.y_q or math.floor(p.y * 256)
+    return y_q > DROP_LINE_Y_Q
+end
+
+-- Boss6_TaskIntroWaitBothPlayers (boss_6.c:336-356): the camera locks only once the partner has
+-- dropped into the arena too. Locking raises the camera's top limit to 184 (0xB8), and the engine's
+-- player bounds clamp would pull a partner still up on the entry ledge (y ~129) straight down into
+-- the solid wall block left of the drop shaft, where it is stuck for the whole fight.
+local function partner_has_dropped(lead)
+    local partner = lead.partner
+    if partner == nil or partner.role == 0 then
+        return true
+    end
+    return has_dropped_into_arena(partner)
 end
 
 local def = {
@@ -623,7 +652,7 @@ local def = {
         self.fire_cd = 0 -- unk48
         self.plat_l = { drop = 0.0, grace = 0, occupied = false, force_rise = false }
         self.plat_r = { drop = 0.0, grace = 0, occupied = false, force_rise = false }
-        self.state = "wait_drop" -- wait_drop -> intro (180f) -> combat
+        self.state = "wait_drop" -- wait_drop -> wait_partner -> intro (180f) -> combat
 
         self.trail = {}
         for i = 1, TRAIL_LEN do
@@ -766,6 +795,10 @@ local def = {
             apply_hit_flash(self, false)
             update_balls(self, players)
             update_platforms(self, players)
+            -- The outer platforms stay solid through the whole defeat (Boss6Platform_TaskUpdate collides every
+            -- frame, boss_6.c:960-1061), so players standing on one at the killing blow are carried back up
+            -- instead of falling into the pit. After defeat this runs only the solid pass, never damage.
+            self:check_player_hits()
 
             local st = self.defeat_stage
             if st == "bounce" then
@@ -855,7 +888,6 @@ local def = {
                     end
                 end
             elseif st == "escape" then
-                self:check_player_hits()
                 if escape.tick_escape(self) then
                     set_players_ignore_input(players, false)
                     for _, name in ipairs({ "egg_mobile", "eggman", "gemerl" }) do
@@ -869,7 +901,6 @@ local def = {
                     self.defeat_stage = "post_escape"
                 end
             elseif st == "post_escape" then
-                self:check_player_hits()
                 local cam_x = (sa3 and sa3.camera and sa3.camera.x) or 0
                 local lead_x = (lead and lead.x) or 0
                 if cam_x > (self.origin_x + 600) or lead_x > (self.origin_x + 720) then
@@ -881,17 +912,24 @@ local def = {
 
         local eg = self:get_part("eggman")
 
-        -- Wait for player to drop into the arena (y > 240) before locking camera & starting intro
-        -- (Boss6_TaskIntroWaitDrop -> Boss6_TaskIntroLockCamera, boss_6.c:319-398)
-        if self.state == "wait_drop" then
+        -- Wait for the leader to drop into the arena (y > 240), then for the partner, before locking
+        -- the camera & starting the intro
+        -- (Boss6_TaskIntroWaitDrop -> Boss6_TaskIntroWaitBothPlayers -> Boss6_TaskIntroLockCamera,
+        --  boss_6.c:313-382)
+        if self.state == "wait_drop" or self.state == "wait_partner" then
             clamp_entry_players(self, players)
             update_platforms(self, players)
             self:check_player_hits()
             sync_boss_parts(self)
 
-            local trig_ready = (self.trigger_phase == nil or self.trigger_phase == 2)
-            local lead_y_q = (lead and lead.y_q) or (lead and math.floor(lead.y * 256) or 0)
-            if trig_ready and lead and not lead.dead and lead_y_q > 0xF000 then
+            if self.state == "wait_drop" then
+                local trig_ready = (self.trigger_phase == nil or self.trigger_phase == 2)
+                if trig_ready and lead and not lead.dead and has_dropped_into_arena(lead) then
+                    self.state = "wait_partner"
+                end
+            end
+            if self.state == "wait_partner" and lead and has_dropped_into_arena(lead)
+                and partner_has_dropped(lead) then
                 self:lock_arena(self.min_x, self.max_x, self.cam_min_y, self.cam_max_y)
                 self:set_music("mus.vs.boss")
                 self.state = "intro"

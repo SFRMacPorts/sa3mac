@@ -1183,14 +1183,8 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    if (sHeadlessTestCharSel || sHeadlessTestPresentation || sHeadlessTestChar3g || sHeadlessTestChar3h) {
+    if (sHeadlessTestPresentation || sHeadlessTestChar3g || sHeadlessTestChar3h) {
         int rc = 0;
-        if (sHeadlessTestCharSel) {
-            bool ok = ModLuaScreens_Has("character_select") && ModLuaScreens_Has("character_select_mp") && ModChar_GetCount() >= 5;
-            fprintf(stderr, "[CHARSEL] %s (screens=%d/%d chars=%d)\n", ok ? "PASS" : "FAIL",
-                    (int)ModLuaScreens_Has("character_select"), (int)ModLuaScreens_Has("character_select_mp"), ModChar_GetCount());
-            if (!ok) rc = 1;
-        }
         if (sHeadlessTestPresentation) {
             bool hasScreens = ModLuaScreens_Has("hud") && ModLuaScreens_Has("results");
             ModLoader_Shutdown();
@@ -16228,6 +16222,193 @@ next:
 }
 
 /* ==========================================================================
+ * HEADLESS_TEST_CHARSEL=1 (check CHARSEL):
+ * The Lua character_select and character_select_mp screens and the five vanilla
+ * characters are registered. Then story character select is opened and driven:
+ * A picks the leader, and B in partner select goes back. From the B press until
+ * player select is back, the leader portrait must be drawn every frame, on
+ * screen, sliding right from the split-screen spot to the centre without a
+ * jump (the GBA keeps it steady; a one-frame jump offscreen reads as a flash).
+ * The spinning name on BG2 slides out with the partner; when it comes back to
+ * the centre it must start upright, where the static leader name stood (the GBA
+ * resets the spin angle as it re-centres), not at the angle partner select left.
+ * Going the other way, A freezes the spin name for a frame before the static
+ * leader name (BG1) takes its place: BG1 must not come on while it still spins.
+ * ========================================================================== */
+#define CS_TAG "[CHARSEL]"
+#define CS_LEADER_KEY "p1_p0" /* first part of the leader portrait (draw_char_portrait key "p1", tag "_p") */
+#define CS_TIMEOUT_FRAMES 240
+/* Leader portrait x in character_select.lua's own 240x160 menu layout (not the widescreen view). */
+#define CS_LEADER_CENTRE_X 120
+#define CS_LEADER_SPLIT_X 60
+/* BG2 spin name: "slid away" past this x; "back at the centre" within this many pixels; "upright" within this
+ * many degrees (one spin step, angle 0xC0 of 0x10000, is about 1 degree). */
+#define CS_NAME_AWAY_X 200
+#define CS_NAME_CENTRE_SLACK 2
+#define CS_NAME_UPRIGHT_DEG 3.0
+
+/* Where BG2's name tilemap centre (texture 64,64) lands on screen and how far it is turned, from the affine registers. */
+static void CharSelReadSpinName(double *outCentreX, double *outDegrees)
+{
+    const BgAffineParams *a = &gBgAffineParams[0];
+    double pa = (s16)a->dxPerCol, pb = (s16)a->dxPerRow, pc = (s16)a->dyPerCol, pd = (s16)a->pd;
+    double rx = 64.0 * 256.0 - (double)(s32)a->x;
+    double ry = 64.0 * 256.0 - (double)(s32)a->y;
+    double det = pa * pd - pb * pc;
+    *outCentreX = (det != 0.0) ? (rx * pd - pb * ry) / det : 0.0;
+    *outDegrees = atan2(pb, pa) * 180.0 / M_PI;
+}
+
+enum {
+    CS_PHASE_WAIT_LEADER,
+    CS_PHASE_WAIT_PARTNER,
+    CS_PHASE_BACK,
+};
+
+static int RunHeadlessCharSelStep(int frame, u16 *outKeys)
+{
+    static int sPhase = CS_PHASE_WAIT_LEADER;
+    static int sPhaseFrames = 0;
+    static int sSteady = 0;
+    static u32 sLastDrawFrame = 0;
+    static s16 sLastX = 0;
+    static char sTrace[1024];
+    static char sNameTrace[2048];
+    static bool32 sNameSlidAway = FALSE;
+    static bool32 sNameCentred = FALSE;
+    static double sPrevNameDeg = 0.0;
+    s16 x = 0, y = 0;
+    u32 drawFrame = 0;
+    bool32 found;
+    bool32 drawnThisFrame;
+
+    *outKeys = 0;
+    if (frame == 0) {
+        bool ok = ModLuaScreens_Has("character_select") && ModLuaScreens_Has("character_select_mp") && ModChar_GetCount() >= 5;
+        if (!ok) {
+            printf(CS_TAG " FAIL: screens=%d/%d chars=%d\n", (int)ModLuaScreens_Has("character_select"),
+                   (int)ModLuaScreens_Has("character_select_mp"), ModChar_GetCount());
+            return 0;
+        }
+        TourLeave();
+        Game_ResetDisplayState();
+        gStageData.playMode = PLAY_MODE_SOLO;
+        gStageData.playerIndex = PLAYER_SLOT_A;
+        CharSelect_Create(CHARSEL_ENTRY_STORY_SOLO);
+        if (!ModLuaScreens_IsOpen("character_select")) {
+            printf(CS_TAG " FAIL: character_select did not open\n");
+            return 0;
+        }
+        sTrace[0] = '\0';
+        return -1;
+    }
+
+    found = ModLuaScreens_FindKeyedSprite("character_select", CS_LEADER_KEY, &x, &y, &drawFrame);
+    drawnThisFrame = found && drawFrame != sLastDrawFrame;
+    sLastDrawFrame = drawFrame;
+    sPhaseFrames++;
+    if (sPhase == CS_PHASE_WAIT_PARTNER) {
+        /* The first frame the static leader name is on, the spin name must already be frozen. */
+        static bool32 sStaticNameSeen = FALSE;
+        double nameX, nameDeg;
+        CharSelReadSpinName(&nameX, &nameDeg);
+        if (!sStaticNameSeen && (gDisplayControl & DISPCNT_BG1_ON)) {
+            sStaticNameSeen = TRUE;
+            if (fabs(nameDeg - sPrevNameDeg) > 0.25) {
+                printf(CS_TAG " FAIL: static leader name came on %d frame(s) after A while the spin name still turned "
+                       "(%.2f -> %.2f degrees)\n",
+                       sPhaseFrames, sPrevNameDeg, nameDeg);
+                return 0;
+            }
+        }
+        sPrevNameDeg = nameDeg;
+    } else if (sPhase == CS_PHASE_WAIT_LEADER) {
+        double nameX;
+        CharSelReadSpinName(&nameX, &sPrevNameDeg);
+    }
+    if (sPhaseFrames > CS_TIMEOUT_FRAMES) {
+        printf(CS_TAG " FAIL: timed out in phase %d (leader portrait found=%d x=%d)\n", sPhase, (int)found, (int)x);
+        return 0;
+    }
+
+    switch (sPhase) {
+        case CS_PHASE_WAIT_LEADER:
+            /* Fade-in done and the leader steady at the centre: pick it. */
+            sSteady = (drawnThisFrame && x == CS_LEADER_CENTRE_X) ? sSteady + 1 : 0;
+            if (sSteady >= 30) {
+                *outKeys = A_BUTTON;
+                sPhase = CS_PHASE_WAIT_PARTNER;
+                sPhaseFrames = 0;
+                sSteady = 0;
+            }
+            break;
+        case CS_PHASE_WAIT_PARTNER:
+            /* The leader has slid left to the split-screen spot: go back with B. */
+            sSteady = (drawnThisFrame && x == CS_LEADER_SPLIT_X) ? sSteady + 1 : 0;
+            if (sSteady >= 10) {
+                *outKeys = B_BUTTON;
+                sPhase = CS_PHASE_BACK;
+                sPhaseFrames = 0;
+                sSteady = 0;
+                sLastX = x;
+                snprintf(sTrace, sizeof(sTrace), "%d", (int)x);
+                sNameTrace[0] = '\0';
+                sNameSlidAway = FALSE;
+                sNameCentred = FALSE;
+            }
+            break;
+        case CS_PHASE_BACK: {
+            size_t used = strlen(sTrace);
+            if (used + 8 < sizeof(sTrace)) {
+                snprintf(sTrace + used, sizeof(sTrace) - used, drawnThisFrame ? " %d" : " (%d hidden)", (int)x);
+            }
+            if (!drawnThisFrame) {
+                printf(CS_TAG " FAIL: leader portrait not drawn %d frame(s) after B (x trace: %s)\n", sPhaseFrames, sTrace);
+                return 0;
+            }
+            if (x < sLastX || x > CS_LEADER_CENTRE_X) {
+                printf(CS_TAG " FAIL: leader portrait jumped from x=%d to x=%d %d frame(s) after B (x trace: %s)\n", (int)sLastX,
+                       (int)x, sPhaseFrames, sTrace);
+                return 0;
+            }
+            sLastX = x;
+            if (!sNameCentred) {
+                double nameX, nameDeg;
+                CharSelReadSpinName(&nameX, &nameDeg);
+                used = strlen(sNameTrace);
+                if (used + 24 < sizeof(sNameTrace)) {
+                    snprintf(sNameTrace + used, sizeof(sNameTrace) - used, " %.0f@%.0f", nameX, nameDeg);
+                }
+                if (nameX >= CS_NAME_AWAY_X) {
+                    sNameSlidAway = TRUE;
+                } else if (sNameSlidAway && fabs(nameX - CS_LEADER_CENTRE_X) <= CS_NAME_CENTRE_SLACK) {
+                    if (fabs(nameDeg) > CS_NAME_UPRIGHT_DEG) {
+                        printf(CS_TAG " FAIL: spin name came back to the centre turned %.0f degrees, not upright, %d frame(s) after B "
+                               "(name x@degrees trace:%s)\n",
+                               nameDeg, sPhaseFrames, sNameTrace);
+                        return 0;
+                    }
+                    sNameCentred = TRUE;
+                }
+            }
+            sSteady = (x == CS_LEADER_CENTRE_X) ? sSteady + 1 : 0;
+            if (sSteady >= 20) {
+                if (!sNameCentred) {
+                    printf(CS_TAG " FAIL: spin name did not slide away and come back to the centre after B (name x@degrees trace:%s)\n",
+                           sNameTrace);
+                    return 0;
+                }
+                printf(CS_TAG " PASS (screens, %d chars, leader steady on B back: x %s; spin name x@degrees:%s)\n", ModChar_GetCount(),
+                       sTrace, sNameTrace);
+                return 1;
+            }
+            break;
+        }
+    }
+    return -1;
+}
+
+/* ==========================================================================
  * HEADLESS_TEST_TEAMUPS=1 (check TEAMUPS, plan/spec/characters.md Step 3D):
  * Verifies 25-pair ability/team_type parity, custom char X+Sonic (both orders,
  * custom tag actions, pair animations, on_pair_init/update, custom tag sound,
@@ -16768,6 +16949,26 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
             return;
         }
         sTimer++;
+        if (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS)) {
+            /* Egg Pinball entry: from the walk in until the arena locks, the leader is only ever pushed along by
+             * the camera limits as the boss trigger pans (trigger_boss_and_goal_ring.c:270-275, boss_6.c:300-305),
+             * never teleported, so the rings just before the arena (x 1248..1296) stay collectable. */
+            static bool sBoss6HavePrevX = false;
+            static s32 sBoss6PrevLeaderX = 0;
+            bool watching = (sSub == 1) || (sSub == 2 && sTimer < 34);
+            s32 leaderX = I(gPlayers[0].qWorldX);
+            if (!watching || gStageData.stageState != STAGE_STATE_PLAYING) {
+                sBoss6HavePrevX = false;
+            } else {
+                if (sBoss6HavePrevX && abs(leaderX - sBoss6PrevLeaderX) > 16) {
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 entry teleported the leader from x=%ld to x=%ld (cam limits %ld..%ld)\n",
+                            (long)sBoss6PrevLeaderX, (long)leaderX, (long)gCameraState.limitLeft, (long)gCameraState.maxX);
+                    exit(1);
+                }
+                sBoss6PrevLeaderX = leaderX;
+                sBoss6HavePrevX = true;
+            }
+        }
         if (sSub == 1) {
             if (lvl == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE)) {
                 gStageData.extraZoneIntroShown = 1;
@@ -16899,6 +17100,76 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                     sTimer = 34;
                 }
             }
+            if (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS)) {
+                /* Egg Pinball entry at 16:9 1.00x: the leader drops into the shaft while the partner is held up on
+                 * the entry ledge left of it. The arena must not lock (camera top 184) until the partner has dropped
+                 * too (Boss6_TaskIntroWaitBothPlayers, boss_6.c:336), or the player bounds clamp pulls the partner
+                 * down into the solid wall block left of the shaft (x < 1344, y >= 144) for the whole fight. */
+                static bool sBoss6EntryChecked = false;
+                static int sBoss6EntryWait = 0;
+                if (sTimer == 1) {
+                    sBoss6EntryChecked = false;
+                    sBoss6EntryWait = 0;
+                }
+                if (!sBoss6EntryChecked) {
+                    const int holdFrames = 300;
+                    s32 partnerX = I(gPlayers[1].qWorldX);
+                    s32 partnerY = I(gPlayers[1].qWorldY);
+                    bool arenaLocked = (gCameraState.limitTop == 0xB8 && gCameraState.limitLeft == 1320);
+
+                    sBoss6EntryWait++;
+                    if (sBoss6EntryWait == 1) {
+                        VideoConfig_SetAspectRatio(ASPECT_16_9);
+                        VideoConfig_SetCameraZoom(1.00f);
+                        gCameraZoomCurrent = gCameraZoomTarget;
+                        VideoConfig_RecalculateViewport();
+                    }
+                    if (partnerX < 1344 && partnerY >= 150) {
+                        fprintf(stderr,
+                                "[BOSS_TEST] FAIL: Boss6 partner pushed into the left wall at (%ld,%ld) frame=%d cam=(%ld..%ld,%ld..%ld)\n",
+                                (long)partnerX, (long)partnerY, sBoss6EntryWait, (long)gCameraState.limitLeft,
+                                (long)gCameraState.maxX, (long)gCameraState.limitTop, (long)gCameraState.limitBottom);
+                        exit(1);
+                    }
+                    if (sBoss6EntryWait <= holdFrames) {
+                        if (arenaLocked) {
+                            fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 arena locked while the partner was still on the entry ledge\n");
+                            exit(1);
+                        }
+                        if (sBoss6EntryWait == holdFrames && I(gPlayers[0].qWorldY) <= 240) {
+                            fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 leader did not drop into the arena while the partner was held "
+                                            "(leader=(%ld,%ld))\n",
+                                    (long)I(gPlayers[0].qWorldX), (long)I(gPlayers[0].qWorldY));
+                            exit(1);
+                        }
+                        gPlayers[1].qWorldX = Q(1300);
+                        gPlayers[1].qWorldY = Q(129);
+                        gPlayers[1].qSpeedAirX = 0;
+                        gPlayers[1].qSpeedAirY = 0;
+                        gPlayers[1].qSpeedGround = 0;
+                    } else if (arenaLocked && partnerY > 240 && partnerX >= 1348 && partnerX <= 1628) {
+                        printf("[BOSS_TEST] Boss6 view %ux%u: arena locked only after the partner dropped in: partner=(%ld,%ld) "
+                               "cam=(%ld,%ld) frame=%d PASSED\n",
+                               (unsigned)gDisplayWidth, (unsigned)gDisplayHeight, (long)partnerX, (long)partnerY,
+                               (long)gCameraState.x, (long)gCameraState.y, sBoss6EntryWait);
+                        sBoss6EntryChecked = true;
+                        VideoConfig_SetCameraZoom(0.50f);
+                        gCameraZoomCurrent = gCameraZoomTarget;
+                        VideoConfig_RecalculateViewport();
+                        sTimer = 34;
+                    } else if (sBoss6EntryWait > holdFrames + 600) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 arena never locked after the partner was released (partner=(%ld,%ld))\n",
+                                (long)partnerX, (long)partnerY);
+                        exit(1);
+                    }
+                    if (!sBoss6EntryChecked) {
+                        if (sTimer >= 34) {
+                            sTimer = 33;
+                        }
+                        return;
+                    }
+                }
+            }
             if (lvl == LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BOSS)) {
                 static bool sBoss2CheckedWalls = false;
                 static int sBoss2Wait = 0;
@@ -16981,6 +17252,14 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 VideoConfig_SetCameraZoom(2.00f);
                 gCameraZoomCurrent = gCameraZoomTarget;
                 VideoConfig_RecalculateViewport();
+            } else if (sTimer == 75 && lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS)) {
+                /* Drop the leader just above Egg Pinball's right outer platform (1608, 293; top at y=281) so it is
+                 * standing there when the killing blow lands at sTimer == 105. */
+                gPlayers[0].qWorldX = Q(1608);
+                gPlayers[0].qWorldY = Q(261);
+                gPlayers[0].qSpeedAirX = 0;
+                gPlayers[0].qSpeedAirY = 0;
+                gPlayers[0].qSpeedGround = 0;
             } else if (sTimer == 85) {
                 if (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS) && gCameraState.limitBottom < 0x158) {
                     fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 2.00x gCamera.maxY=%ld < 344\n", (long)gCameraState.limitBottom);
@@ -16999,6 +17278,45 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                     VideoConfig_SetCameraZoom(1.00f);
                     gCameraZoomCurrent = gCameraZoomTarget;
                     VideoConfig_RecalculateViewport();
+                    if (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS)) {
+                        /* As in real play: stand on the right platform into the fight until it has sunk under the leader
+                         * (60f grace, then 6 px a frame, boss_6.c:990-1006), jump, and land the killing blow while the
+                         * leader is in the air above the platform. */
+                        static int sBoss6SinkWait = 0;
+                        static s32 sBoss6JumpFromY = 0;
+                        const s32 standingY = 267;
+                        s32 leaderX = I(gPlayers[0].qWorldX);
+                        s32 leaderY = I(gPlayers[0].qWorldY);
+                        bool leaderInAir = (gPlayers[0].moveState & MOVE_FLAG_IN_AIR) != 0;
+                        gPlayers[0].hurtGraceFrames = 10;
+                        if (++sBoss6SinkWait > 900) {
+                            fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 setup: leader did not sink with the right platform and jump "
+                                            "(leader=(%ld,%ld) moveState=0x%lx)\n",
+                                    (long)leaderX, (long)leaderY, (unsigned long)gPlayers[0].moveState);
+                            exit(1);
+                        }
+                        if (sBoss6JumpFromY == 0) {
+                            if (leaderY >= standingY + 40 && !leaderInAir) {
+                                sBoss6JumpFromY = leaderY;
+                                *outKeys = A_BUTTON;
+                            }
+                            sTimer = 104;
+                            return;
+                        }
+                        if (!leaderInAir || leaderY > sBoss6JumpFromY - 24) {
+                            *outKeys = A_BUTTON;
+                            sTimer = 104;
+                            return;
+                        }
+                        sBoss6SinkWait = 0;
+                        sBoss6JumpFromY = 0;
+                        if (leaderX < 1608 - 24 || leaderX > 1608 + 22) {
+                            fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 setup: leader not above the right platform at the killing "
+                                            "blow (leader=(%ld,%ld))\n",
+                                    (long)leaderX, (long)leaderY);
+                            exit(1);
+                        }
+                    }
                     if (!ModBosses_DefeatActiveForTest()) {
                         fprintf(stderr, "[BOSS_TEST] FAIL: level=%u could not trigger defeat sequence\n", (unsigned)lvl);
                         exit(1);
@@ -17020,6 +17338,28 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 fprintf(stderr, "[BOSS_TEST] FAIL: level=%u defeat/escape threw %d mod error(s)!\n", (unsigned)lvl,
                         ModConsole_ErrorCount());
                 exit(1);
+            }
+            if (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS) && sTimer <= 480) {
+                /* The outer platforms stay solid through the whole defeat (Boss6Platform_TaskUpdate, boss_6.c:960):
+                 * a player standing on one at the killing blow must not fall through into the pit. */
+                s32 leaderY = I(gPlayers[0].qWorldY);
+                if ((gPlayers[0].moveState & MOVE_FLAG_DEAD) || leaderY >= 344) {
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 leader fell through the right platform during the defeat "
+                                    "(frame=%d leader=(%ld,%ld) dead=%d)\n",
+                            sTimer, (long)I(gPlayers[0].qWorldX), (long)leaderY, (gPlayers[0].moveState & MOVE_FLAG_DEAD) ? 1 : 0);
+                    exit(1);
+                }
+                if (sTimer == 480) {
+                    if (leaderY > 267 + 2) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 right platform did not carry the leader back up after the "
+                                        "killing blow (leader=(%ld,%ld))\n",
+                                (long)I(gPlayers[0].qWorldX), (long)leaderY);
+                        exit(1);
+                    }
+                    printf("[BOSS_TEST] Boss6 leader jumped at the killing blow, landed back on the right platform and survived the defeat "
+                           "(leader=(%ld,%ld)) PASSED\n",
+                           (long)I(gPlayers[0].qWorldX), (long)leaderY);
+                }
             }
             bool bossCleared = (ModBosses_ActiveCount() == 0)
                                || (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS) && gCameraState.maxX > 1800
@@ -18582,6 +18922,12 @@ void VBlankIntrWait(void)
                                     if (strc->particles[ri].framesLeft != 0) {
                                         s32 rx = I(strc->particles[ri].qWorldX);
                                         s32 ry = I(strc->particles[ri].qWorldY);
+                                        /* Only judge Uutsubo #364's ring: other enemies the players happened to destroy
+                                         * earlier in this phase (e.g. Uutsubo near the respawn point at 1808,1704) can
+                                         * still have their own rings in flight, depending on timing. */
+                                        if (abs(rx - 608) > 200) {
+                                            continue;
+                                        }
                                         foundRing = 1;
                                         if (rx < 622 || ry < 2250) {
                                             fprintf(stderr,
@@ -18889,7 +19235,7 @@ void VBlankIntrWait(void)
                 }
             }
         }
-        if (sHeadlessTestChars || sHeadlessTestChars3c || sHeadlessTestCharLooks || sHeadlessTestCharBoxes || sHeadlessTestLimits || sHeadlessTestCharMoves || sHeadlessTestTeamups || sHeadlessTestRings || sHeadlessTestApi || sHeadlessTestAudioSfx || sHeadlessTestAudioStream
+        if (sHeadlessTestChars || sHeadlessTestChars3c || sHeadlessTestCharLooks || sHeadlessTestCharBoxes || sHeadlessTestLimits || sHeadlessTestCharMoves || sHeadlessTestTeamups || sHeadlessTestCharSel || sHeadlessTestRings || sHeadlessTestApi || sHeadlessTestAudioSfx || sHeadlessTestAudioStream
             || sHeadlessTestR8 || sHeadlessTestSave) {
             u16 charKeys = 0;
             int result = sHeadlessTestR8 ? RunHeadlessAudioR8Step(sHeadlessFrameCount, &charKeys)
@@ -18903,6 +19249,7 @@ void VBlankIntrWait(void)
                          : sHeadlessTestLimits ? RunHeadlessLimitsStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestCharMoves ? RunHeadlessCharMovesStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestTeamups ? RunHeadlessTeamupsStep(sHeadlessFrameCount, &charKeys)
+                         : sHeadlessTestCharSel ? RunHeadlessCharSelStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestRings ? RunHeadlessRingsStep(sHeadlessFrameCount, &charKeys)
                                               : RunHeadlessChar3CStep(sHeadlessFrameCount, &charKeys);
             REG_KEYINPUT = KEYS_MASK ^ charKeys ^ Platform_GetKeyInput();
@@ -19154,7 +19501,7 @@ void VBlankIntrWait(void)
             }
 
             while (accumulator >= dt) {
-                if (sHeadlessTestChars || sHeadlessTestChars3c || sHeadlessTestCharLooks || sHeadlessTestCharBoxes || sHeadlessTestLimits || sHeadlessTestCharMoves || sHeadlessTestTeamups || sHeadlessTestRings || sHeadlessTestApi || sHeadlessTestAudioSfx || sHeadlessTestAudioStream
+                if (sHeadlessTestChars || sHeadlessTestChars3c || sHeadlessTestCharLooks || sHeadlessTestCharBoxes || sHeadlessTestLimits || sHeadlessTestCharMoves || sHeadlessTestTeamups || sHeadlessTestCharSel || sHeadlessTestRings || sHeadlessTestApi || sHeadlessTestAudioSfx || sHeadlessTestAudioStream
             || sHeadlessTestR8 || sHeadlessTestSave) {
             u16 charKeys = 0;
             int result = sHeadlessTestR8 ? RunHeadlessAudioR8Step(sHeadlessFrameCount, &charKeys)
@@ -19168,6 +19515,7 @@ void VBlankIntrWait(void)
                          : sHeadlessTestLimits ? RunHeadlessLimitsStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestCharMoves ? RunHeadlessCharMovesStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestTeamups ? RunHeadlessTeamupsStep(sHeadlessFrameCount, &charKeys)
+                         : sHeadlessTestCharSel ? RunHeadlessCharSelStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestRings ? RunHeadlessRingsStep(sHeadlessFrameCount, &charKeys)
                                               : RunHeadlessChar3CStep(sHeadlessFrameCount, &charKeys);
             REG_KEYINPUT = KEYS_MASK ^ charKeys ^ Platform_GetKeyInput();

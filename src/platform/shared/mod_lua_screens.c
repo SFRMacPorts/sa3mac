@@ -1421,6 +1421,32 @@ void *ModLuaScreens_GetHostData(struct TaskNode *t)
     return h ? h->hostData : NULL;
 }
 
+bool32 ModLuaScreens_FindKeyedSprite(const char *id, const char *key, s16 *outX, s16 *outY, u32 *outFrame)
+{
+    if (id == NULL || key == NULL) {
+        return FALSE;
+    }
+    u32 keyHash = HashSpriteKey(key);
+    for (int i = 0; i < MAX_ACTIVE_SCREENS; i++) {
+        LuaScreenHost *h = sActiveScreens[i];
+        if (h == NULL || h->closing || !SCREEN_OK(h->screenIdx) || strcmp(SCREEN_AT(h->screenIdx)->id, id) != 0
+            || h->activeSlot < 0 || h->activeSlot >= MAX_ACTIVE_SCREENS) {
+            continue;
+        }
+        const ScreenSpriteCache *cache = &sScreenSpriteCaches[h->activeSlot];
+        for (int e = 0; e < SCREEN_SPRITE_CACHE_MAX; e++) {
+            const ScreenSpriteEntry *entry = &cache->entries[e];
+            if (entry->inUse && entry->keyHash == keyHash) {
+                if (outX != NULL) *outX = entry->spr.x;
+                if (outY != NULL) *outY = entry->spr.y;
+                if (outFrame != NULL) *outFrame = entry->lastFrame;
+                return TRUE;
+            }
+        }
+    }
+    return FALSE;
+}
+
 void ModLuaScreens_DrawAll(u16 *fb, int w, int h, bool *ioHas)
 {
     lua_State *L = ModLua_State();

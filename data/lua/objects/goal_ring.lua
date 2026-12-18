@@ -195,6 +195,7 @@ local function init_trigger_cam_origin(self)
     local cam = sa3.camera
     self.q_cam_x = I.shl(cam.x, 8)
     self.q_cam_y = I.shl(cam.y, 8)
+    self.q_left_limit_x = nil
     if (sa3.stage.act == ACT_SLOT_BOSS) and (sa3.stage.zone == ZONE_INDEX_4) then
         if self.world_x < 1600 then
             self.q_min_y = I.shl(1340, 8)
@@ -238,6 +239,26 @@ local function resolve_trigger_target_cam(min_x_i, max_x_i, min_y_i, max_y_i, vi
     end
 
     return cam_lo_x, cam_hi_x, cam_lo_y, cam_hi_y
+end
+
+-- When the arena is narrower than the view, the camera reaches its spot long before its left edge could reach
+-- the arena's left side, and snapping the left limit there would teleport any player still outside the arena
+-- (the engine keeps players 12 px inside it). On the GBA the left limit is the panning camera's left edge
+-- (trigger_boss_and_goal_ring.c:270-275), so it closes in at the pan speed and pushes players along instead.
+-- Move the limit the same way, from the camera's left edge to the arena's, and set the right limit so that the
+-- camera, which centres itself between the two limits, stays exactly where the pan left it.
+-- Returns true once the left limit has reached the arena.
+local function sweep_left_limit_into_arena(self, cam, arena_min_x, cam_x, view_w)
+    local q_arena_min_x = I.shl(arena_min_x, 8)
+    local q_limit = self.q_left_limit_x or I.shl(cam_x, 8)
+    if q_limit < q_arena_min_x then
+        q_limit = math.min(q_limit + self.unk2c, q_arena_min_x)
+    end
+    self.q_left_limit_x = q_limit
+    local limit_x = I.asr(q_limit, 8)
+    cam.min_x = limit_x
+    cam.max_x = 2 * cam_x + view_w - limit_x
+    return q_limit >= q_arena_min_x
 end
 
 local function can_activate_widescreen_trigger(self)
@@ -615,6 +636,9 @@ local function update_trigger_087(self)
     end
 
     local x_pan_done = (not narrow_x) or (self.q_cam_x == I.shl(cam_lo_x, 8))
+    if narrow_x and x_pan_done then
+        x_pan_done = sweep_left_limit_into_arena(self, cam, min_x_i, cam_lo_x, vw)
+    end
     local y_pan_done = (not short_y) or (self.q_cam_y == I.shl(cam_lo_y, 8))
     local x_ready = x_pan_done and ((cam.x >= cam_lo_x and cam.x <= cam_hi_x)
         or (level_max_x > 0 and vw > level_max_x and cam.x == 0 and self.q_cam_x <= self.q_min_x))
