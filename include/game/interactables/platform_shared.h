@@ -1,25 +1,25 @@
-#ifndef GUARD_SA3_PLATFORM_SHARED_H
-#define GUARD_SA3_PLATFORM_SHARED_H
+#ifndef INC_GAME_INTERACTABLES_PLATFORM_SHARED_H
+#define INC_GAME_INTERACTABLES_PLATFORM_SHARED_H
 
 #include "game/shared/stage/entity.h"
 
 typedef struct {
-    /* 0x00 */ SpriteBase base;
+    /* 0x00 */ EntitySpawnRef base;
     /* 0x0C */ s32 qWorldX;
     /* 0x10 */ s32 qWorldY;
-    /* 0x14 */ s32 qHalfHeight;
-    /* 0x18 */ s32 qHalfWidth;
-    /* 0x1C */ s32 qMiddleX;
-    /* 0x20 */ s32 qMiddleY;
-    /* 0x24 */ s16 somePosX;
-    /* 0x26 */ s16 somePosY;
-    /* 0x28 */ u16 unk28;
-    /* 0x2A */ u8 unk2A;
+    /* 0x14 */ s32 qExtentY;
+    /* 0x18 */ s32 qExtentX;
+    /* 0x1C */ s32 qCenterX;
+    /* 0x20 */ s32 qCenterY;
+    /* 0x24 */ s16 reserved24;
+    /* 0x26 */ s16 reserved26;
+    /* 0x28 */ u16 phase;
+    /* 0x2A */ u8 speedMultiplier;
     /* 0x2B */ u8 kind;
-} PlatformShared;
+} PlatformMover;
 
-extern u16 sub_804DC38(u8 kind, s32 worldX, s32 worldY, MapEntity *me);
-extern void sub_804DD68(PlatformShared *platform);
-extern void DrawPlatformShared(PlatformShared *platform, Sprite *);
+extern u16 PlatformShared_ComputePhase(u8 kind, s32 worldX, s32 worldY, EntityPlacement *me);
+extern void PlatformShared_UpdatePosition(PlatformMover *platform);
+extern void PlatformShared_Draw(PlatformMover *platform, SpriteInstance *);
 
-#endif // GUARD_SA3_PLATFORM_SHARED_H
+#endif // INC_GAME_INTERACTABLES_PLATFORM_SHARED_H

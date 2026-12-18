@@ -3,10 +3,18 @@
 
 local I = sa3.int
 
-local GAME_MODE_SINGLE_PLAYER = 0
-local GAME_MODE_MP_STORY_COOP = 5
-local MOVESTATE_10000000      = 0x10000000
-local DISMISS_KEYS            = 0x0001 -- A_BUTTON (matches stage_notifications.c)
+local PLAY_MODE_SOLO              = 0
+local GAME_MODE_MP_STORY_COOP     = 5
+local MOVE_FLAG_OBJECT_CONTROLLED = 0x10000000
+local DISPCNT_WIN0_ON             = 0x2000
+local DISPCNT_WIN1_ON             = 0x4000
+local BLDCNT_WHITE_FADE           = 0x00BF -- BLDCNT_EFFECT_LIGHTEN | BLDCNT_TGT1_ALL
+local BLDCNT_WIN1_LIGHTEN         = 0x3FAF -- BLDCNT_EFFECT_LIGHTEN | (BLDCNT_TGT1_ALL & ~BLDCNT_TGT1_OBJ) | BLDCNT_TGT2_ALL
+local WININ_CHAO_BOX              = 0x3F1F -- WININ_WIN1_ALL | (WININ_WIN0_BG_ALL | WININ_WIN0_OBJ)
+local WINOUT_CHAO_BOX             = 0x001F -- WINOUT_WIN01_BG_ALL | WINOUT_WIN01_OBJ
+
+-- Text IDs for Chao count 1..10 (gStageData -> chao.c:325)
+local CHAO_NOTIF_IDS = { 52, 53, 54, 55, 56, 57, 58, 59, 60, 51 }
 
 local CHAO_ANIMS = {
     [0] = "chao_neutral",
@@ -17,7 +25,7 @@ local CHAO_ANIMS = {
     [5] = "chao_walking",
 }
 
--- gUnknown_080D0410[zone 0..6][chao_idx 0..9] = { pose_idx, y_offset }
+-- kChaoPlaygroundPlacement[zone 0..6][chao_idx 0..9] = { pose_idx, y_offset }
 local PLAYGROUND_CHAO_DATA = {
     [0] = {
         [0] = { 3, 0  }, [1] = { 4, 0  }, [2] = { 5, 0  }, [3] = { 0, 16 }, [4] = { 1, 24 },
@@ -57,6 +65,13 @@ return {
 
     on_spawn = function(self, props)
         props = props or {}
+        self.state = "idle"
+        self.timer = 0
+        self.unk73 = 2
+        self.fade_q = 0
+        self.blend = 16
+        self.notif = nil
+        self.owns_win_blend = false
         local cfg = self.config or {}
         self.world_x = math.floor(self.x + 0.5)
         self.world_y = math.floor(self.y + 0.5)
@@ -65,19 +80,19 @@ return {
 
         local u4 = props.u4 or 0
         local chao_kind = props.chao_index or I.band(u4, 0xF)
-        local is_playground = (props.kind == "playground") or (props.entity_id == 143)
+        local is_playground = (props.kind == "playground") or (props.index == 143)
         self.is_playground = is_playground
         self.chao_kind = chao_kind
 
         local zone = sa3.stage and sa3.stage.zone or 0
-        local mode = sa3.stage and sa3.stage.game_mode or GAME_MODE_SINGLE_PLAYER
+        local mode = sa3.stage and sa3.stage.game_mode or PLAY_MODE_SOLO
         local chao_mask = (sa3.save and sa3.save.get_chao) and sa3.save:get_chao(zone) or 0
         local already_collected = (I.band(chao_mask, I.shl(1, chao_kind)) ~= 0)
 
         local pose
         if is_playground then
             if self.from_map_entity then
-                if (mode ~= GAME_MODE_SINGLE_PLAYER and mode ~= GAME_MODE_MP_STORY_COOP) or (not already_collected) then
+                if (mode ~= PLAY_MODE_SOLO and mode ~= GAME_MODE_MP_STORY_COOP) or (not already_collected) then
                     self:despawn(false)
                     return
                 end
@@ -88,7 +103,7 @@ return {
             self.world_y = self.world_y - entry[2]
         else
             if self.from_map_entity then
-                if mode ~= GAME_MODE_SINGLE_PLAYER or already_collected then
+                if mode ~= PLAY_MODE_SOLO or already_collected then
                     self:despawn(false)
                     return
                 end
@@ -108,55 +123,108 @@ return {
             auto_update = false,
             update_on_spawn = true,
         })
-        self.state = "idle"
-        self.timer = 0
-        self.blend = 16
+        self.s2 = self:add_sprite({
+            anim = "ui_prompt_button",
+            variant = 0,
+            priority = 0,
+            oam_order = 0,
+            world_space = false,
+            auto_update = false,
+            update_on_spawn = true,
+        })
+    end,
+
+    on_despawn = function(self)
+        if self.notif then
+            self.notif:destroy()
+            self.notif = nil
+        end
+        if self.owns_win_blend then
+            self.owns_win_blend = false
+            sa3.stage_fx.clear_win(DISPCNT_WIN1_ON)
+            sa3.stage_fx.clear_blend()
+        end
     end,
 
     on_update = function(self)
         local wx, wy = self.world_x, self.world_y
-        local p = sa3.player()
+        local p = sa3.players.get(sa3.stage.player_index)
+        local vw = sa3.camera.view_width or 240
+        local vh = sa3.camera.view_height or 160
+        local off_x = (vw - 240) // 2
+        if vw < 240 and off_x < -36 then off_x = -36 end
+        local off_y = (vh < 96) and math.max(-32, vh - 96) or 0
+        local win_x0 = (vw == 240) and 32 or math.max(4, 32 + off_x)
+        local win_x1 = (vw == 240) and 208 or math.min(vw - 4, math.max(win_x0 + 16, 208 + off_x))
 
-        -- Collection freeze & notification sequence (matches chao.c Task_804E1AC..Task_804E41C).
+        -- Collection freeze & notification sequence (matches chao.c Chao_TaskCollectFlash..Chao_TaskCloseMessageBox).
         if self.state ~= "idle" then
             if self.state == "flash_in" then
-                self.timer = self.timer - 1
-                if self.timer <= 0 then
-                    self.state = "flash_out"
-                    self.timer = 16
+                if self.spr then
+                    self.spr:update()
+                    self.spr:display(wx, wy)
+                end
+                if self.fade_q < 4096 then
+                    self.fade_q = math.min(4096, self.fade_q + 512)
+                    sa3.stage_fx.set_blend(BLDCNT_WHITE_FADE, 0, I.asr(self.fade_q, 8))
+                else
+                    sa3.stage_fx.set_blend(BLDCNT_WHITE_FADE, 0, 16)
+                    self.unk73 = self.unk73 - 1
+                    if self.unk73 <= 0 then
+                        sa3.objects.save_if_dirty()
+                        local zone = sa3.stage.zone
+                        local count = (sa3.save and sa3.save.get_chao_count) and sa3.save:get_chao_count(zone) or 1
+                        if count < 1 then count = 1 elseif count > 10 then count = 10 end
+                        local text_id = CHAO_NOTIF_IDS[count] or 52
+                        self.notif = sa3.objects.notif_new(self.s2, text_id)
+                        if p then
+                            if p.drown_timer < 6 then
+                                sa3.objects.pause_drowning_bgm()
+                            end
+                            sa3.objects.player_play_song(p, "se.pickup_omochao_2")
+                            if count >= 10 then
+                                sa3.objects.player_play_song(p, (self.config and self.config.sound_happy) or "se.chao_happy")
+                            else
+                                sa3.objects.player_play_song(p, "voice.chao.collected")
+                            end
+                        end
+                        self.fade_q = 0
+                        self.state = "flash_out"
+                    end
                 end
             elseif self.state == "flash_out" then
-                self.timer = self.timer - 1
-                if self.timer <= 0 then
-                    local zone = sa3.stage.zone
-                    if p then
-                        sa3.objects.player_play_song(p, "se.pickup_omochao_2")
-                        local count = (sa3.save and sa3.save.get_chao_count) and sa3.save:get_chao_count(zone) or 1
-                        if count >= 10 then
-                            sa3.objects.player_play_song(p, (self.config and self.config.sound_happy) or "se.chao_happy")
-                        else
-                            sa3.objects.player_play_song(p, "voice.chao.collected")
-                        end
-                    end
+                self.fade_q = math.min(4096, self.fade_q + 512)
+                local bld_y = math.max(0, 16 - I.asr(self.fade_q, 8))
+                sa3.stage_fx.set_blend(BLDCNT_WHITE_FADE, 0, bld_y)
+                if self.fade_q >= 4096 then
+                    sa3.stage_fx.clear_blend()
                     self.blend = 16
                     self.state = "box_open"
                 end
             elseif self.state == "box_open" then
                 self.blend = self.blend - 1
+                sa3.stage_fx.set_dispcnt_bits(DISPCNT_WIN1_ON, DISPCNT_WIN0_ON)
+                local y0 = math.max(0, self.blend * 2 + 24 + off_y)
+                local y1 = math.min(vh, math.max(y0, 88 - self.blend * 2 + off_y))
+                sa3.stage_fx.set_win(1, win_x0, win_x1, y0, y1, WININ_CHAO_BOX, WINOUT_CHAO_BOX)
+                sa3.stage_fx.set_blend(BLDCNT_WIN1_LIGHTEN, 0, 8 - (self.blend // 2))
                 if p then
                     p.cam_offset_y_q = (p.cam_offset_y_q or 0) - 64 -- -Q(0.25)
                 end
                 if self.blend <= 0 then
                     self.state = "box_wait"
-                    self.timer = 0
                 end
             elseif self.state == "box_wait" then
-                self.timer = self.timer + 1
+                sa3.stage_fx.set_win(1, win_x0, win_x1, math.max(0, 24 + off_y), math.min(vh, 88 + off_y))
+                sa3.stage_fx.set_blend(BLDCNT_WIN1_LIGHTEN, 0, 8)
                 if p then
                     p.cam_offset_y_q = -1024 -- -Q(4.0)
                 end
-                local dismissed = p and p.keys_pressed and (I.band(p.keys_pressed, DISMISS_KEYS) ~= 0)
-                if dismissed and self.timer >= 90 then
+                local done = self.notif and self.notif:step()
+                if self.notif then
+                    self.notif:draw()
+                end
+                if done then
                     self.blend = 16
                     self.state = "box_close"
                 end
@@ -165,17 +233,33 @@ return {
                 if p then
                     p.cam_offset_y_q = (p.cam_offset_y_q or 0) + 64 -- +Q(0.25)
                 end
-                if self.blend <= 0 then
+                if self.blend > 0 then
+                    local bld = (16 - self.blend) * 2
+                    local y0 = math.max(0, bld + 24 + off_y)
+                    local y1 = math.min(vh, math.max(y0, 88 - bld + off_y))
+                    sa3.stage_fx.set_win(1, win_x0, win_x1, y0, y1)
+                    sa3.stage_fx.set_blend(BLDCNT_WIN1_LIGHTEN, 0, self.blend // 2)
+                else
+                    self.owns_win_blend = false
+                    sa3.stage_fx.clear_win(DISPCNT_WIN1_ON)
+                    sa3.stage_fx.clear_blend()
+                    if self.notif then
+                        self.notif:destroy()
+                        self.notif = nil
+                    end
                     if p then
-                        p.move_state = I.band(p.move_state, I.bnot(MOVESTATE_10000000))
+                        p.move_state = I.band(p.move_state, I.bnot(MOVE_FLAG_OBJECT_CONTROLLED))
                         local partner = p.partner
                         if partner and partner.role == 2 then
-                            partner.move_state = I.band(partner.move_state, I.bnot(MOVESTATE_10000000))
+                            partner.move_state = I.band(partner.move_state, I.bnot(MOVE_FLAG_OBJECT_CONTROLLED))
                         end
                     end
                     sa3.objects.set_stage_field("unk4", 3)
                     sa3.objects.set_stage_field("unkb9", 0)
                     sa3.objects.set_stage_field("unk85", 0)
+                    if p and p.drown_timer < 6 then
+                        sa3.objects.resume_drowning_bgm()
+                    end
                     self:despawn(false)
                     return
                 end
@@ -195,17 +279,20 @@ return {
                 end
 
                 p.cam_offset_y_q = 0
+                self.owns_win_blend = true
+                sa3.stage_fx.set_blend(BLDCNT_WHITE_FADE, 0, 0)
                 sa3.objects.set_stage_field("unk4", 4)
                 sa3.objects.set_stage_field("unkb9", I.shl(1, sa3.stage.player_index or 0))
                 sa3.objects.set_stage_field("unk85", 1)
-                p.move_state = I.bor(p.move_state, MOVESTATE_10000000)
+                p.move_state = I.bor(p.move_state, MOVE_FLAG_OBJECT_CONTROLLED)
                 local partner = p.partner
                 if partner and partner.role == 2 then
-                    partner.move_state = I.bor(partner.move_state, MOVESTATE_10000000)
+                    partner.move_state = I.bor(partner.move_state, MOVE_FLAG_OBJECT_CONTROLLED)
                 end
 
                 self.state = "flash_in"
-                self.timer = 17
+                self.fade_q = 0
+                self.unk73 = 2
                 return
             end
         end

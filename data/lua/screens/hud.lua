@@ -1,456 +1,568 @@
--- Stage HUD screen (SP, Hub, Chao Playground, Co-op, and Multi-Pak MP).
--- Replaces the C drawing in src/game/sa3/stage/stage_ui.c with Lua content
--- on sa3.screens. Mods can tweak layout fields (such as ring_pos) with
--- sa3.screens.overwrite("hud", { ring_pos = { x = ..., y = ... } }).
+-- Stage HUD screen (Single Player, Hub, Chao Playground, Co-op, and Multi-Pak MP).
+-- Registered on `sa3.screens` as `"hud"`. Mods can customize layout fields with:
+--   sa3.screens.overwrite("hud", { ring_pos = { x = ..., y = ... } })
 
-local ANIM_856 = 856
-local ANIM_857 = 857
-local ANIM_ASCII = 1122
-local ANIM_UI_CHARACTER_TYPE = 1420
-local ANIM_UI_SPECIAL_KEY = 1422
-local ANIM_TIME_LABEL = 0x58D
-local ANIM_ZONEX_NAME = 1424
-local ANIM_MP_START = 1515
-local ANIM_MP_GOAL = 1514
+-- Sprite animation IDs
+local ANIMATION_CHAO_EMERALD      = 856
+local ANIMATION_CHAO_PROGRESS     = 857
+local ANIMATION_ASCII             = 1122
+local ANIMATION_UI_CHARACTER_TYPE = 1420
+local ANIMATION_UI_TIME_LABEL     = 1421
+local ANIMATION_UI_SPECIAL_KEY    = 1422
+local ANIMATION_LIFE_ICONS        = 1423
+local ANIMATION_ZONE_NAME         = 1424
+local ANIMATION_MP_INDICATOR      = 1425
+local ANIMATION_MP_GOAL_FLAG      = 1514
+local ANIMATION_MP_START_ICON     = 1515
 
-local SE_TIME_WARNING = 0x8B
+-- OAM ordering & sprite flags
+local OAM_ORDER_CHAO_HUD               = 3
+local OAM_ORDER_ICON_FRONT             = 5
+local OAM_ORDER_HUD_DEFAULT            = 6
+local FRAME_BIT_MASK_SKIP_PALETTE_LOAD = 0x40000
 
-local GAME_MODE_TIME_ATTACK = 3
-local GAME_MODE_BOSS_TIME_ATTACK = 4
-local GAME_MODE_MP_STORY_COOP = 5
-local GAME_MODE_MP_MULTI_PACK = 6
+-- Audio & stage constants
+local SFX_STAGE_TIMER_WARNING    = 0x8B
+local LEVEL_CHAO_PLAYGROUND      = 11 -- LEVEL_INDEX(ZONE_2, ACT_SPECIAL)
+local SLIDE_OFFSET_MAX           = 16
+local TIME_WARN_START_FRAMES     = 32400 -- 9'00"00
+local TIME_WARN_SFX_START_FRAMES = 34799 -- 9'40"00 (SP)
+local MP_TIME_WARN_SFX_START     = 34799 -- 0x87EF (MP)
+local WARN_BLINK_BIT             = 0x10
 
--- ASCII variants in ANIM_ASCII: '0'..'9' (16..25), '\'' (7), '"' (2)
+-- Game modes
+local PLAY_MODE_TIME_TRIAL      = 3
+local PLAY_MODE_BOSS_TIME_TRIAL = 4
+local GAME_MODE_MP_STORY_COOP   = 5
+local GAME_MODE_MP_MULTI_PACK   = 6
+
+-- ASCII glyph variants in ANIMATION_ASCII: '0'..'9' (16..25), '\'' (7), '"' (2)
+local GLYPH_APOSTROPHE = 10
+local GLYPH_QUOTE      = 11
+
 local ASCII_VARIANTS = {
     [0] = 16, [1] = 17, [2] = 18, [3] = 19, [4] = 20,
     [5] = 21, [6] = 22, [7] = 23, [8] = 24, [9] = 25,
-    [10] = 7, [11] = 2,
+    [GLYPH_APOSTROPHE] = 7,
+    [GLYPH_QUOTE]      = 2,
 }
 
-local WARN_OPTS = { colors = "hud.warning" }
+local WARN_COLOR_OPTS = { colors = "hud.warning" }
 
-local function resolve_team_size(params, hs)
-    if params and (params.team_size == 1 or params.team_size == 2) then
-        return params.team_size
+-- ---------------------------------------------------------------------------
+-- Helpers
+-- ---------------------------------------------------------------------------
+
+local function clamp(val, lo, hi)
+    if val < lo then
+        return lo
+    elseif val > hi then
+        return hi
     end
-    if hs and (hs.team_size == 1 or hs.team_size == 2) then
-        return hs.team_size
+    return val
+end
+
+local function is_valid_team_size(ts)
+    return ts == 1 or ts == 2
+end
+
+local function find_stage_team_size(stage_list, world_team_size, stage_id, level)
+    if type(stage_list) ~= "table" then
+        return nil
     end
-    if sa3.stage and (sa3.stage.team_size == 1 or sa3.stage.team_size == 2) then
-        return sa3.stage.team_size
+    for i = 1, #stage_list do
+        local entry = stage_list[i]
+        local matches_id = (stage_id ~= nil) and (entry.stage_id == stage_id)
+        local matches_level = (level ~= nil) and (entry.level_id == level or entry.level == level)
+        if matches_id or matches_level then
+            return entry.team_size or world_team_size
+        end
     end
-    if sa3.worlds and sa3.worlds.list and sa3.worlds.get then
-        local stage_id = sa3.stage and sa3.stage.stage_id or nil
-        local level = (hs and hs.level) or (sa3.stage and sa3.stage.level)
-        local wids = sa3.worlds.list()
-        for i = 1, #wids do
-            local w = sa3.worlds.get(wids[i])
-            if w then
-                local function check_list(list)
-                    if type(list) ~= "table" then return nil end
-                    for j = 1, #list do
-                        local a = list[j]
-                        if (stage_id and a.stage_id == stage_id) or (level and a.level == level) then
-                            return a.team_size or w.team_size
-                        end
-                    end
-                    return nil
+    return nil
+end
+
+local function resolve_world_team_size(hud_state)
+    if not (sa3.worlds and sa3.worlds.list and sa3.worlds.get) then
+        return nil
+    end
+    local stage_id = sa3.stage and sa3.stage.stage_id or nil
+    local level = (hud_state and hud_state.level) or (sa3.stage and sa3.stage.level)
+    local world_ids = sa3.worlds.list()
+
+    for i = 1, #world_ids do
+        local world = sa3.worlds.get(world_ids[i])
+        if world then
+            local ts = find_stage_team_size(world.acts, world.team_size, stage_id, level)
+                or find_stage_team_size(world.boss_stages, world.team_size, stage_id, level)
+                or find_stage_team_size(world.bonus_stages, world.team_size, stage_id, level)
+
+            if not ts then
+                local is_hub_id = (stage_id ~= nil) and (world.hub_stage == stage_id)
+                local is_hub_lvl = (level ~= nil) and (world.hub_level_id == level or world.hub_level == level)
+                if is_hub_id or is_hub_lvl then
+                    ts = world.team_size
                 end
-                local ts = check_list(w.acts) or check_list(w.boss_stages) or check_list(w.bonus_stages)
-                if not ts and ((stage_id and w.hub_stage == stage_id) or (level and w.hub_level == level)) then
-                    ts = w.team_size
-                end
-                if ts == 1 or ts == 2 then
-                    return ts
-                end
+            end
+
+            if is_valid_team_size(ts) then
+                return ts
             end
         end
     end
+    return nil
+end
+
+local function resolve_team_size(params, hud_state)
+    if params and is_valid_team_size(params.team_size) then
+        return params.team_size
+    end
+    if hud_state and is_valid_team_size(hud_state.team_size) then
+        return hud_state.team_size
+    end
+    if sa3.stage and is_valid_team_size(sa3.stage.team_size) then
+        return sa3.stage.team_size
+    end
+
+    local world_ts = resolve_world_team_size(hud_state)
+    if world_ts then
+        return world_ts
+    end
+
     if sa3.campaigns and sa3.campaigns.get_chapter then
-        local ok, ch = pcall(sa3.campaigns.get_chapter)
-        if ok and type(ch) == "table" and (ch.team_size == 1 or ch.team_size == 2) then
-            return ch.team_size
+        local ok, chapter = pcall(sa3.campaigns.get_chapter)
+        if ok and type(chapter) == "table" and is_valid_team_size(chapter.team_size) then
+            return chapter.team_size
         end
     end
+
     if sa3.characters and sa3.characters.list then
-        local ok, ids = pcall(sa3.characters.list)
-        if ok and type(ids) == "table" and #ids <= 1 then
+        local ok, char_ids = pcall(sa3.characters.list)
+        if ok and type(char_ids) == "table" and #char_ids <= 1 then
             return 1
         end
     end
+
     return 2
 end
 
-local function make_digits()
+local function create_ascii_sprites()
     local digits = {}
-    for i = 0, 11 do
-        digits[i] = sa3.ui.hud_sprite(ANIM_ASCII, ASCII_VARIANTS[i], { oam_order = 6 })
+    for glyph, variant in pairs(ASCII_VARIANTS) do
+        digits[glyph] = sa3.ui.hud_sprite(ANIMATION_ASCII, variant, { oam_order = OAM_ORDER_HUD_DEFAULT })
     end
     return digits
 end
 
-local function reset_stage_sprites(s)
-    for i = 0, 11 do
-        s.digits[i]:reset()
-    end
-    s.p1_life:reset()
-    if s.p2_life then
-        s.p2_life:reset()
-    end
-    if s.sp_key then
-        s.sp_key:reset()
-    end
-    if s.team_type then
-        s.team_type:reset()
-    end
-    s.time_label:reset()
-    if s.zone_name then
-        s.zone_name:reset()
+local function reset_sprite_if_present(spr)
+    if spr then
+        spr:reset()
     end
 end
 
-local function reset_mp_sprites(s)
-    for i = 0, 11 do
-        s.digits[i]:reset()
+local function reset_stage_sprites(state)
+    for i = 0, GLYPH_QUOTE do
+        state.digits[i]:reset()
+    end
+    state.p1_life:reset()
+    reset_sprite_if_present(state.p2_life)
+    reset_sprite_if_present(state.sp_key)
+    reset_sprite_if_present(state.team_type)
+    state.time_label:reset()
+    reset_sprite_if_present(state.zone_name)
+end
+
+local function reset_mp_sprites(state)
+    for i = 0, GLYPH_QUOTE do
+        state.digits[i]:reset()
     end
     for i = 1, 4 do
-        s.mp_life[i]:reset()
+        state.mp_life[i]:reset()
     end
-    s.mp_arrow_partner:reset()
-    s.mp_arrow_other:reset()
-    if s.team_type then
-        s.team_type:reset()
-    end
-    s.mp_start:reset()
-    s.mp_goal:reset()
+    state.mp_arrow_partner:reset()
+    state.mp_arrow_other:reset()
+    reset_sprite_if_present(state.team_type)
+    state.mp_start:reset()
+    state.mp_goal:reset()
 end
 
-local function get_ring_pos(ctx)
-    local rp = ctx.config and ctx.config.ring_pos
-    if type(rp) == "table" then
-        local x = rp.x or rp[1] or 48
-        local y = rp.y or rp[2] or 18
-        return x, y
+local function resolve_ring_counter_pos(ctx, view_w)
+    local custom_pos = ctx.config and ctx.config.ring_pos
+    if type(custom_pos) == "table" then
+        local rx = custom_pos.x or custom_pos[1] or 48
+        local ry = custom_pos.y or custom_pos[2] or 18
+        return rx, ry
     end
-    return 48, 18
+    local rx = (view_w < 184) and 26 or 48
+    return rx, 18
 end
 
-local function draw_digit(spr, x, y, warn)
-    if warn then
-        spr:draw(x, y, WARN_OPTS)
+local function draw_digit(spr, x, y, use_warning_palette)
+    if use_warning_palette then
+        spr:draw(x, y, WARN_COLOR_OPTS)
     else
         spr:draw(x, y)
     end
 end
 
-local function draw_stage_hud(ctx, s, hs)
-    sa3.ui.begin_hud_pass()
+local function is_gameplay_act(zone, act)
+    -- Zones 1..6: Acts 0..2 are Special/Hub/World Map; Acts 3+ are playable stages, bosses, or bonus games.
+    -- Zone 7 (Final) and Zone 8 (Extra) always use the gameplay timer/ring HUD.
+    return ((act > 2) and (zone <= 6)) or (zone == 7) or (zone == 8)
+end
 
-    local baseY = s.unk0
-    local sp4 = hs.flag_sp_key
-    local dw = hs.display_width
-    local dh = hs.display_height
-    local cx = dw // 2
-    local zone = hs.zone
-    local act = hs.act
-    local mode = hs.game_mode
-    local digits = s.digits
+-- ---------------------------------------------------------------------------
+-- Shared HUD Element Renderers
+-- ---------------------------------------------------------------------------
 
-    if ((act > 2) and (zone <= 6)) or (zone == 7) or (zone == 8) then
-        local warn = false
-        if hs.unk2 == 0 then
-            if (hs.level_timer >= 32400) and ((hs.timer & 0x10) ~= 0) then
-                warn = true
-            end
-            if (hs.level_timer > 34799) and (hs.timer_rem_frames == 0) then
-                sa3.ui.play_sfx_id(SE_TIME_WARNING)
-            end
-        end
+local function draw_timer_digits(digits, hud_state, center_x, slide_y, warn)
+    local digit_y = 18 - slide_y
+    local punct_y = 17 - slide_y
 
-        -- Timer layout: TIME M'SS"FF
-        draw_digit(digits[hs.timer_cs_tens], cx + 24, 18 - baseY, warn)
-        draw_digit(digits[hs.timer_cs_ones], cx + 32, 18 - baseY, warn)
-        digits[11]:draw(cx + 17, 17 - baseY)
-        draw_digit(digits[hs.timer_secs_tens], cx + 2, 18 - baseY, warn)
-        draw_digit(digits[hs.timer_secs_ones], cx + 10, 18 - baseY, warn)
-        digits[10]:draw(cx - 3, 17 - baseY)
-        draw_digit(digits[hs.timer_mins], cx - 10, 18 - baseY, warn)
-        s.time_label:draw(cx - 32, 7 - baseY)
+    draw_digit(digits[hud_state.timer_cs_tens],   center_x + 24, digit_y, warn)
+    draw_digit(digits[hud_state.timer_cs_ones],   center_x + 32, digit_y, warn)
+    digits[GLYPH_QUOTE]:draw(center_x + 17, punct_y)
+    draw_digit(digits[hud_state.timer_secs_tens], center_x + 2,  digit_y, warn)
+    draw_digit(digits[hud_state.timer_secs_ones], center_x + 10, digit_y, warn)
+    digits[GLYPH_APOSTROPHE]:draw(center_x - 3, punct_y)
+    draw_digit(digits[hud_state.timer_mins],      center_x - 10, digit_y, warn)
+end
 
-        -- Ring counter (overridable via ctx.config.ring_pos)
-        local rings = hs.rings
-        if rings < 0 then
-            rings = 0
-        elseif rings > 999 then
-            rings = 999
-        end
-        local r100 = rings // 100
-        local rem = rings - r100 * 100
-        local r10 = rem // 10
-        local r1 = rem - r10 * 10
-        local ringWarn = (hs.rings == 0) and ((hs.timer & 0x10) ~= 0)
-        local rx, ry = get_ring_pos(ctx)
+local function draw_ring_counter(ctx, digits, hud_state, view_w, slide_y)
+    local rings = clamp(hud_state.rings, 0, 999)
+    local hundreds = rings // 100
+    local tens     = (rings % 100) // 10
+    local ones     = rings % 10
 
-        draw_digit(digits[r100], rx - 8, ry - baseY, ringWarn)
-        draw_digit(digits[r10], rx, ry - baseY, ringWarn)
-        draw_digit(digits[r1], rx + 8, ry - baseY, ringWarn)
+    local warn = (hud_state.rings == 0) and ((hud_state.timer & WARN_BLINK_BIT) ~= 0)
+    local rx, ry = resolve_ring_counter_pos(ctx, view_w)
+    local draw_y = ry - slide_y
+
+    draw_digit(digits[hundreds], rx - 8, draw_y, warn)
+    draw_digit(digits[tens],     rx,     draw_y, warn)
+    draw_digit(digits[ones],     rx + 8, draw_y, warn)
+end
+
+local function draw_lives_counter(digits, lives_raw, y)
+    local lives = clamp(lives_raw, 0, 99)
+    if lives >= 10 then
+        local tens = lives // 10
+        local ones = lives % 10
+        digits[tens]:draw(36, y)
+        digits[ones]:draw(44, y)
     else
-        if mode ~= GAME_MODE_MP_STORY_COOP then
-            sp4 = 1
-            digits[hs.special_keys]:draw(36 - baseY * 2, 40)
-        else
-            sp4 = 0
-        end
+        digits[lives]:draw(36, y)
+    end
+end
 
-        if s.zone_name and (act < 3) and (zone < 7) then
-            s.zone_name:draw(dw - 128, baseY + dh - 16)
-        end
+local function draw_chao_playground_overlay(state, hud_state, view_w)
+    local offset_x = (view_w - 240) // 2
+    local zone_x    = (view_w == 240) and 160 or math.max(52, offset_x + 160)
+    local count_x   = (view_w == 240) and 180 or clamp(offset_x + 180, 60, view_w - 44)
+    local emerald_x = (view_w == 240) and 208 or math.min(view_w - 16, count_x + 28)
 
-        if s.is_chao_overview then
-            local chaoXOffset = (dw - 240) // 2
-            s.chao_zone:draw(chaoXOffset + 160, 40)
-            s.chao_count:draw(chaoXOffset + 180, 58)
-            if hs.emerald_collected then
-                s.chao_emerald:draw(chaoXOffset + 208, 58)
+    state.chao_zone:draw(zone_x, 40)
+    state.chao_count:draw(count_x, 58)
+    if hud_state.emerald_collected then
+        state.chao_emerald:draw(emerald_x, 58)
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Stage / Hub / Co-op HUD & Multi-Pak MP HUD
+-- ---------------------------------------------------------------------------
+
+local function draw_stage_hud(ctx, state, hud_state)
+    local slide_y = state.slide_offset
+    local view_w  = hud_state.display_width
+    local view_h  = hud_state.display_height
+    local zone    = hud_state.zone
+    local act     = hud_state.act
+    local mode    = hud_state.game_mode
+    local digits  = state.digits
+
+    local show_special_key = (hud_state.flag_sp_key ~= 0)
+
+    if is_gameplay_act(zone, act) then
+        local time_warn = false
+        if hud_state.unk2 == 0 then
+            if (hud_state.level_timer >= TIME_WARN_START_FRAMES) and ((hud_state.timer & WARN_BLINK_BIT) ~= 0) then
+                time_warn = true
             end
+            if (hud_state.level_timer > TIME_WARN_SFX_START_FRAMES) and (hud_state.timer_rem_frames == 0) then
+                sa3.ui.play_sfx_id(SFX_STAGE_TIMER_WARNING)
+            end
+        end
+
+        -- Shift timer right on narrow zoom viewports (< 184px) so it never collides with the ring counter
+        local timer_cx = (view_w < 184) and math.max(view_w // 2, 78) or (view_w // 2)
+        draw_timer_digits(digits, hud_state, timer_cx, slide_y, time_warn)
+        if view_w >= 140 then
+            state.time_label:draw(timer_cx - 32, 7 - slide_y)
+        end
+
+        draw_ring_counter(ctx, digits, hud_state, view_w, slide_y)
+    else
+        -- Hub / Chao Playground HUD
+        if mode ~= GAME_MODE_MP_STORY_COOP then
+            show_special_key = true
+            digits[hud_state.special_keys]:draw(36 - slide_y * 2, 40)
+        else
+            show_special_key = false
+        end
+
+        if state.zone_name and (act < 3) and (zone < 7) then
+            local zone_x = (view_w == 240) and 112 or math.max(48, view_w - 128)
+            state.zone_name:draw(zone_x, slide_y + view_h - 16)
+        end
+
+        if state.is_chao_overview then
+            draw_chao_playground_overlay(state, hud_state, view_w)
         end
     end
 
     -- Lives counter (hidden in Time Attack and Boss Time Attack)
-    if (mode ~= GAME_MODE_TIME_ATTACK) and (mode ~= GAME_MODE_BOSS_TIME_ATTACK) then
-        local lives = hs.lives
-        if lives < 0 then
-            lives = 0
-        elseif lives > 9 then
-            lives = 9
-        end
-        digits[lives]:draw(36, baseY + dh - 4)
+    if (mode ~= PLAY_MODE_TIME_TRIAL) and (mode ~= PLAY_MODE_BOSS_TIME_TRIAL) then
+        draw_lives_counter(digits, hud_state.lives, slide_y + view_h - 4)
     end
 
-    -- Player & partner life icons (partner icon & team badge hidden in solo team_size == 1)
-    s.p1_life:draw(5, baseY + dh - 19)
-    if (s.team_size or 2) >= 2 and s.p2_life then
-        s.p2_life:draw(15, baseY + dh - 19)
+    -- Player & partner life icons (partner icon & team badge hidden in solo mode)
+    local icon_y = slide_y + view_h - 19
+    local has_partner = (state.team_size or 2) >= 2
+    state.p1_life:draw(5, icon_y)
+    if has_partner and state.p2_life then
+        state.p2_life:draw(15, icon_y)
     end
 
-    -- Team type badge (hidden in solo mode)
-    if (s.team_size or 2) >= 2 and s.team_type then
-        s.team_type:draw(8 - baseY * 2, 0)
+    if has_partner and state.team_type then
+        state.team_type:draw(8 - slide_y * 2, 0)
     end
 
-    -- Special key icon
-    if (sp4 ~= 0) and s.sp_key then
-        s.sp_key:draw(11 - baseY * 2, 24)
+    if show_special_key and state.sp_key then
+        state.sp_key:draw(11 - slide_y * 2, 24)
     end
-
-    sa3.ui.end_hud_pass()
 end
 
-local function draw_mp_hud(ctx, s, hs)
-    sa3.ui.begin_hud_pass()
+local function draw_mp_hud(ctx, state, hud_state)
+    local slide_y = state.slide_offset
+    local view_w  = hud_state.display_width
+    local view_h  = hud_state.display_height
+    local digits  = state.digits
 
-    local baseY = s.unk0
-    local dw = hs.display_width
-    local dh = hs.display_height
-    local cx = dw // 2
-    local digits = s.digits
-    local yRow = 18 - baseY
-
-    local warn = (hs.level_timer > 32400) and ((hs.timer & 0x10) ~= 0)
-    if (hs.level_timer > 0x87EF) and (hs.timer_rem_frames == 0) then
-        sa3.ui.play_sfx_id(SE_TIME_WARNING)
+    local time_warn = (hud_state.level_timer > TIME_WARN_START_FRAMES) and ((hud_state.timer & WARN_BLINK_BIT) ~= 0)
+    if (hud_state.level_timer > MP_TIME_WARN_SFX_START) and (hud_state.timer_rem_frames == 0) then
+        sa3.ui.play_sfx_id(SFX_STAGE_TIMER_WARNING)
     end
 
-    draw_digit(digits[hs.timer_cs_tens], cx + 24, yRow, warn)
-    draw_digit(digits[hs.timer_cs_ones], cx + 32, yRow, warn)
-    digits[11]:draw(cx + 17, 17 - baseY)
-    draw_digit(digits[hs.timer_secs_tens], cx + 2, yRow, warn)
-    draw_digit(digits[hs.timer_secs_ones], cx + 10, yRow, warn)
-    digits[10]:draw(cx - 3, 17 - baseY)
-    draw_digit(digits[hs.timer_mins], cx - 10, yRow, warn)
+    local timer_cx = (view_w < 184) and math.max(view_w // 2, 78) or (view_w // 2)
+    draw_timer_digits(digits, hud_state, timer_cx, slide_y, time_warn)
+    draw_ring_counter(ctx, digits, hud_state, view_w, slide_y)
 
-    local rings = hs.rings
-    if rings < 0 then
-        rings = 0
-    elseif rings > 999 then
-        rings = 999
-    end
-    local r100 = rings // 100
-    local rem = rings - r100 * 100
-    local r10 = rem // 10
-    local r1 = rem - r10 * 10
-    local ringWarn = (hs.rings == 0) and ((hs.timer & 0x10) ~= 0)
-    local rx, ry = get_ring_pos(ctx)
-
-    draw_digit(digits[r100], rx - 8, ry - baseY, ringWarn)
-    draw_digit(digits[r10], rx, ry - baseY, ringWarn)
-    draw_digit(digits[r1], rx + 8, ry - baseY, ringWarn)
-
-    local mpPlayers = hs.mp_players
-    if mpPlayers then
+    local mp_players = hud_state.mp_players
+    if mp_players then
+        local bar_y = slide_y + view_h - 19
         for i = 1, 4 do
-            local mp = mpPlayers[i]
+            local mp = mp_players[i]
             if mp then
                 if mp.show_bar then
-                    s.mp_life[i]:draw(mp.bar_x, baseY + dh - 19)
+                    state.mp_life[i]:draw(mp.bar_x, bar_y)
                 end
                 if mp.show_arrow then
-                    local arrow = mp.is_partner and s.mp_arrow_partner or s.mp_arrow_other
-                    local wantVar = mp.is_partner and mp.indicator_variant or (mp.indicator_variant + 1)
-                    if s.mp_arrow_anim[mp.is_partner] ~= mp.indicator_anim
-                        or s.mp_arrow_var[mp.is_partner] ~= wantVar then
-                        arrow:set(mp.indicator_anim, wantVar)
-                        s.mp_arrow_anim[mp.is_partner] = mp.indicator_anim
-                        s.mp_arrow_var[mp.is_partner] = wantVar
+                    local is_partner = mp.is_partner
+                    local arrow = is_partner and state.mp_arrow_partner or state.mp_arrow_other
+                    local want_var = is_partner and mp.indicator_variant or (mp.indicator_variant + 1)
+
+                    if state.mp_arrow_anim[is_partner] ~= mp.indicator_anim
+                        or state.mp_arrow_var[is_partner] ~= want_var then
+                        arrow:set(mp.indicator_anim, want_var)
+                        state.mp_arrow_anim[is_partner] = mp.indicator_anim
+                        state.mp_arrow_var[is_partner] = want_var
                     end
+
                     arrow:draw(mp.arrow_x, mp.arrow_y, {
                         rotation = mp.arrow_rot,
-                        scale_x = 256,
-                        scale_y = 256,
-                        affine = true,
+                        scale_x  = 256,
+                        scale_y  = 256,
+                        affine   = true,
                     })
                 end
             end
         end
     end
 
-    if s.team_type then
-        s.team_type:draw(8 - baseY * 2, 0)
+    if state.team_type then
+        state.team_type:draw(8 - slide_y * 2, 0)
     end
-    s.mp_start:draw(8 - baseY * 2, dh - 6)
-    s.mp_goal:draw(baseY * 2 + (dw - 8), dh - 10)
-
-    sa3.ui.end_hud_pass()
+    state.mp_start:draw(8 - slide_y * 2, view_h - 6)
+    state.mp_goal:draw(slide_y * 2 + (view_w - 8), view_h - 10)
 end
+
+-- ---------------------------------------------------------------------------
+-- Initialization
+-- ---------------------------------------------------------------------------
+
+local function create_updated_hud_sprite(anim, variant, opts)
+    local spr = sa3.ui.hud_sprite(anim, variant, opts)
+    spr:update()
+    return spr
+end
+
+local function init_mp_hud_sprites(state, hud_state)
+    local mp_players = hud_state.mp_players
+    state.mp_life = {}
+
+    for i = 1, 4 do
+        local mp   = mp_players and mp_players[i]
+        local anim = (mp and mp.life_anim) or ANIMATION_LIFE_ICONS
+        local var  = (mp and mp.life_variant) or 0
+        state.mp_life[i] = create_updated_hud_sprite(anim, var, { oam_order = OAM_ORDER_ICON_FRONT })
+    end
+
+    local first_mp = mp_players and mp_players[1]
+    local ind_anim = (first_mp and first_mp.indicator_anim) or ANIMATION_MP_INDICATOR
+    local ind_var  = (first_mp and first_mp.indicator_variant) or 0
+
+    state.mp_arrow_partner = create_updated_hud_sprite(ind_anim, ind_var, {
+        oam_order   = OAM_ORDER_ICON_FRONT,
+        frame_flags = FRAME_BIT_MASK_SKIP_PALETTE_LOAD,
+    })
+    state.mp_arrow_other = create_updated_hud_sprite(ind_anim, ind_var + 1, {
+        oam_order   = OAM_ORDER_HUD_DEFAULT,
+        frame_flags = FRAME_BIT_MASK_SKIP_PALETTE_LOAD,
+    })
+    state.mp_arrow_anim = { [true] = ind_anim, [false] = ind_anim }
+    state.mp_arrow_var  = { [true] = ind_var,  [false] = ind_var + 1 }
+
+    if hud_state.team_type_variant >= 0 then
+        state.team_type = create_updated_hud_sprite(ANIMATION_UI_CHARACTER_TYPE, hud_state.team_type_variant, {
+            oam_order = OAM_ORDER_HUD_DEFAULT,
+        })
+    end
+
+    state.mp_start = create_updated_hud_sprite(ANIMATION_MP_START_ICON, 0, { oam_order = OAM_ORDER_HUD_DEFAULT })
+    state.mp_goal  = create_updated_hud_sprite(ANIMATION_MP_GOAL_FLAG, 0, { oam_order = OAM_ORDER_HUD_DEFAULT })
+end
+
+local function init_stage_hud_sprites(state, hud_state)
+    state.p1_life = create_updated_hud_sprite(hud_state.p1_life_anim, hud_state.p1_life_variant, {
+        oam_order = OAM_ORDER_ICON_FRONT,
+    })
+
+    if state.team_size >= 2 then
+        state.p2_life = create_updated_hud_sprite(hud_state.p2_life_anim, hud_state.p2_life_variant, {
+            oam_order = OAM_ORDER_HUD_DEFAULT,
+        })
+    end
+
+    if hud_state.game_mode ~= GAME_MODE_MP_STORY_COOP then
+        state.sp_key = create_updated_hud_sprite(ANIMATION_UI_SPECIAL_KEY, 0, { oam_order = OAM_ORDER_HUD_DEFAULT })
+    end
+
+    if state.team_size >= 2 and hud_state.team_type_variant >= 0 then
+        state.team_type = create_updated_hud_sprite(ANIMATION_UI_CHARACTER_TYPE, hud_state.team_type_variant, {
+            oam_order = OAM_ORDER_HUD_DEFAULT,
+        })
+    end
+
+    state.time_label = create_updated_hud_sprite(ANIMATION_UI_TIME_LABEL, 0, { oam_order = OAM_ORDER_HUD_DEFAULT })
+
+    if (hud_state.act < 3) and (hud_state.zone < 7) then
+        state.zone_name = create_updated_hud_sprite(ANIMATION_ZONE_NAME, hud_state.zone, {
+            oam_order = OAM_ORDER_HUD_DEFAULT,
+        })
+    end
+
+    state.is_chao_overview = (hud_state.level == LEVEL_CHAO_PLAYGROUND)
+    if state.is_chao_overview then
+        local zone = clamp(hud_state.zone, 0, 6)
+        state.chao_zone = create_updated_hud_sprite(ANIMATION_CHAO_PROGRESS, zone, {
+            oam_order = OAM_ORDER_CHAO_HUD,
+            x = 160,
+            y = 40,
+        })
+        state.chao_count = create_updated_hud_sprite(ANIMATION_CHAO_PROGRESS, 7 + hud_state.chao_count, {
+            oam_order = OAM_ORDER_CHAO_HUD,
+            x = 180,
+            y = 58,
+        })
+        state.chao_emerald = create_updated_hud_sprite(ANIMATION_CHAO_EMERALD, zone, {
+            oam_order = OAM_ORDER_CHAO_HUD,
+            x = 208,
+            y = 58,
+        })
+    end
+end
+
+local function draw_active_hud(ctx, state, hud_state)
+    if state.is_mp then
+        draw_mp_hud(ctx, state, hud_state)
+    else
+        draw_stage_hud(ctx, state, hud_state)
+    end
+end
+
+local function reset_active_hud_sprites(state)
+    if state.is_mp then
+        reset_mp_sprites(state)
+    else
+        reset_stage_sprites(state)
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Screen Definition
+-- ---------------------------------------------------------------------------
 
 return {
     -- Overridable layout fields (e.g. sa3.screens.overwrite("hud", { ring_pos = { x = 120, y = 40 } })).
     ring_pos = { x = 48, y = 18 },
 
     init = function(ctx, params)
-        local hs = sa3.stage.hud_state()
-        local s = ctx.state
-        s.unk0 = 16
-        s.phase = "enter"
-        s.is_mp = (params and params.mode == "mp") or (hs.game_mode == GAME_MODE_MP_MULTI_PACK)
-        s.team_size = resolve_team_size(params, hs)
-        s.digits = make_digits()
+        local hud_state = sa3.stage.hud_state()
+        local state = ctx.state
 
-        if s.is_mp then
-            s.mp_life = {}
-            local mpPlayers = hs.mp_players
-            for i = 1, 4 do
-                local mp = mpPlayers and mpPlayers[i]
-                local anim = mp and mp.life_anim or 1423
-                local var = mp and mp.life_variant or 0
-                local spr = sa3.ui.hud_sprite(anim, var, { oam_order = 5 })
-                spr:update()
-                s.mp_life[i] = spr
-            end
+        state.slide_offset = SLIDE_OFFSET_MAX
+        state.phase        = "enter"
+        state.is_mp        = (params and params.mode == "mp") or (hud_state.game_mode == GAME_MODE_MP_MULTI_PACK)
+        state.team_size    = resolve_team_size(params, hud_state)
+        state.digits       = create_ascii_sprites()
 
-            local indAnim = (mpPlayers and mpPlayers[1] and mpPlayers[1].indicator_anim) or 1425
-            local indVar = (mpPlayers and mpPlayers[1] and mpPlayers[1].indicator_variant) or 0
-            s.mp_arrow_partner = sa3.ui.hud_sprite(indAnim, indVar, { oam_order = 5, frame_flags = 0x40000 })
-            s.mp_arrow_partner:update()
-            s.mp_arrow_other = sa3.ui.hud_sprite(indAnim, indVar + 1, { oam_flags = 0x180, frame_flags = 0x40000 })
-            s.mp_arrow_other:update()
-            s.mp_arrow_anim = { [true] = indAnim, [false] = indAnim }
-            s.mp_arrow_var = { [true] = indVar, [false] = indVar + 1 }
-
-            if hs.team_type_variant >= 0 then
-                s.team_type = sa3.ui.hud_sprite(ANIM_UI_CHARACTER_TYPE, hs.team_type_variant, { oam_flags = 0x180 })
-                s.team_type:update()
-            end
-
-            s.mp_start = sa3.ui.hud_sprite(ANIM_MP_START, 0, { oam_flags = 0x180 })
-            s.mp_start:update()
-            s.mp_goal = sa3.ui.hud_sprite(ANIM_MP_GOAL, 0, { oam_flags = 0x180 })
-            s.mp_goal:update()
+        if state.is_mp then
+            init_mp_hud_sprites(state, hud_state)
         else
-            s.p1_life = sa3.ui.hud_sprite(hs.p1_life_anim, hs.p1_life_variant, { oam_order = 5 })
-            s.p1_life:update()
-
-            if s.team_size >= 2 then
-                s.p2_life = sa3.ui.hud_sprite(hs.p2_life_anim, hs.p2_life_variant, { oam_flags = 0x180 })
-                s.p2_life:update()
-            end
-
-            if hs.game_mode ~= GAME_MODE_MP_STORY_COOP then
-                s.sp_key = sa3.ui.hud_sprite(ANIM_UI_SPECIAL_KEY, 0, { oam_flags = 0x180 })
-                s.sp_key:update()
-            end
-
-            if s.team_size >= 2 and hs.team_type_variant >= 0 then
-                s.team_type = sa3.ui.hud_sprite(ANIM_UI_CHARACTER_TYPE, hs.team_type_variant, { oam_flags = 0x180 })
-                s.team_type:update()
-            end
-
-            s.time_label = sa3.ui.hud_sprite(ANIM_TIME_LABEL, 0, { oam_flags = 0x180 })
-            s.time_label:update()
-
-            if (hs.act < 3) and (hs.zone < 7) then
-                s.zone_name = sa3.ui.hud_sprite(ANIM_ZONEX_NAME, hs.zone, { oam_flags = 0x180 })
-                s.zone_name:update()
-            end
-
-            s.is_chao_overview = (hs.level == 11)
-            if s.is_chao_overview then
-                local zone = hs.zone
-                if zone < 0 then
-                    zone = 0
-                elseif zone > 6 then
-                    zone = 6
-                end
-                s.chao_zone = sa3.ui.hud_sprite(ANIM_857, zone, { oam_order = 3, x = 160, y = 40 })
-                s.chao_zone:update()
-                s.chao_count = sa3.ui.hud_sprite(ANIM_857, 7 + hs.chao_count, { oam_order = 3, x = 180, y = 58 })
-                s.chao_count:update()
-                s.chao_emerald = sa3.ui.hud_sprite(ANIM_856, zone, { oam_order = 3, x = 208, y = 58 })
-                s.chao_emerald:update()
-            end
+            init_stage_hud_sprites(state, hud_state)
         end
     end,
 
     update = function(ctx)
-        local s = ctx.state
-        local hs = sa3.stage.hud_state()
+        local state = ctx.state
+        sa3.ui.begin_hud_pass()
+        local hud_state = sa3.stage.hud_state()
+        local hide_requested = (hud_state.unk85 ~= 0)
 
-        if s.phase == "enter" then
-            s.unk0 = s.unk0 - 1
-            if s.unk0 == 0 then
-                s.phase = "idle"
+        if state.phase == "enter" then
+            state.slide_offset = state.slide_offset - 1
+            if state.slide_offset == 0 then
+                state.phase = "idle"
             end
-            if s.is_mp then
-                draw_mp_hud(ctx, s, hs)
-            else
-                draw_stage_hud(ctx, s, hs)
+            draw_active_hud(ctx, state, hud_state)
+
+        elseif state.phase == "idle" then
+            draw_active_hud(ctx, state, hud_state)
+            if hide_requested then
+                state.phase = "exit"
             end
-        elseif s.phase == "idle" then
-            if s.is_mp then
-                draw_mp_hud(ctx, s, hs)
-            else
-                draw_stage_hud(ctx, s, hs)
+
+        elseif state.phase == "exit" then
+            if state.slide_offset < SLIDE_OFFSET_MAX then
+                state.slide_offset = state.slide_offset + 1
+                draw_active_hud(ctx, state, hud_state)
             end
-            if hs.unk85 ~= 0 then
-                s.phase = "exit"
-            end
-        elseif s.phase == "exit" then
-            if s.unk0 < 16 then
-                s.unk0 = s.unk0 + 1
-                if s.is_mp then
-                    draw_mp_hud(ctx, s, hs)
-                else
-                    draw_stage_hud(ctx, s, hs)
-                end
-            end
-            if hs.unk85 == 0 then
-                if s.is_mp then
-                    reset_mp_sprites(s)
-                else
-                    reset_stage_sprites(s)
-                end
-                s.phase = "enter"
+            if not hide_requested then
+                reset_active_hud_sprites(state)
+                state.phase = "enter"
             end
         end
+
+        sa3.ui.end_hud_pass()
     end,
 }

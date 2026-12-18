@@ -1,7 +1,7 @@
 -- Waggle Coil (Interactable 093, Sunset Hill).
 -- 1:1 port of src/game/sa3/interactables/waggle_coil.c.
 
-local SE_WAGGLE_COIL = 0x250
+local SFX_WAGGLE_COIL = 0x250
 
 local function sp_players()
     local p0 = sa3.player()
@@ -77,7 +77,7 @@ return {
                     p.y_q = wy * 256
                     spr.variant = 1
 
-                    objs.play_se(SE_WAGGLE_COIL)
+                    objs.play_se(SFX_WAGGLE_COIL)
                     p:set_state("waggle_coil")
                 end
             end

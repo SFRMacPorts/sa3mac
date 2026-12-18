@@ -45,11 +45,14 @@ return {
                     sa3.stage.respawn_x = wx - 16
                     sa3.stage.respawn_y = wy - 12
                     sa3.objects.fire_checkpoint_event(p, wx, wy)
+                    if (sa3.stage.game_mode or 0) >= 5 and p.some_index == 1 then
+                        sa3.objects.mp_notify_checkpoint(self.checkpoint_id & 0x7, sa3.stage.respawn_x, sa3.stage.respawn_y)
+                    end
                 end
             end
         end
 
-        -- sub_8033C64
+        -- Checkpoint_RenderOrDespawn
         if not sa3.collision.is_world_pt_active(wx, wy) then
             self:despawn(true)
             return

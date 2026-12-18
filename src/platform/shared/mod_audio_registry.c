@@ -137,7 +137,7 @@ void ModAudioInt_ClearSampleLocked(int slot)
             }
         }
     }
-    if (MusManager_IsActive() && gMusicManagerState.song == (u16)ModAudioInt_CueId(slot)) {
+    if (MusManager_IsActive() && gMusManagerRequests.song == (u16)ModAudioInt_CueId(slot)) {
         MusManager_RestoreSong();
     }
     if (gModAudioMusicOwn == slot) {

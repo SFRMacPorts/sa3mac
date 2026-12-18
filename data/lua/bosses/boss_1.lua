@@ -29,7 +29,7 @@ local JOINT_COUNT = 7
 local INVULN_FRAMES = 122 -- 0x7A in boss_1.c
 
 -- Exact sprCockpit->hitboxes[0..4] & boss->unk14[0..4] (vanilla/sprites/boss_1_cockpit.lua + boss_1.c:190-194)
-local COCKPIT_HB0 = { -20, -20, 19, 20 } -- bottom = 20 during sub_8068E5C player check, 0 for Cheese
+local COCKPIT_HB0 = { -20, -20, 19, 20 } -- bottom = 20 during Boss1_CollidePlayerWithCockpit player check, 0 for Cheese
 local HAMMER_BOXES = {
     { -49, -9, -31, 8 },  -- hitbox 1
     { -50, 11, -32, 27 }, -- hitbox 2
@@ -44,7 +44,7 @@ local HAMMER_CENTERS = {
 }
 
 -- Build 256-entry palette lists for the 8-bit hammer_head sprite (row 8 = indices 128..143)
--- matching sub_8078DB0(ANIM_PALETTE_BOSS_1_HAMMER_HIT, 0, 0x7A, 1).
+-- matching BossPalAnim_Create(ANIMATION_PALETTE_BOSS_1_HAMMER_HIT, 0, 0x7A, 1).
 local function ensure_boss1_flash_palettes()
     if not (sa3 and sa3.colors and sa3.colors.get and sa3.colors.set) then
         return false
@@ -142,7 +142,7 @@ local function get_players_list()
     return {}
 end
 
--- Exact sub_80044CC(Player *p) in boss act (Zone 1 != Zone 3 -> qSpeedAirY = -Q(3))
+-- Exact Player_ReboundFromEnemyHit(Player *p) in boss act (Zone 1 != Zone 3 -> qSpeedAirY = -Q(3))
 local function bounce_player_gba(p)
     if not p then
         return
@@ -157,9 +157,9 @@ local function bounce_player_gba(p)
     end
 end
 
--- Exact UpdateGroundPlate + sub_8068D90(p) (boss_1.c:280-317, 470-502)
+-- Exact UpdateGroundPlate + Boss1_CollidePlayerWithGroundPlate(p) (boss_1.c:280-317, 470-502)
 -- Called AFTER self:check_player_hits() so Pass 2 has already snapped the player onto top_y
--- and cleared MOVESTATE_IN_AIR.
+-- and cleared MOVE_FLAG_IN_AIR.
 local function is_player_on_ground_plate(self, p)
     if not p or p.dead then
         return false
@@ -249,15 +249,15 @@ local function update_arm_and_head_parts(self)
         cockpit:set_rotation(rot_deg)
     end
     if hammer then
-        -- GBA BG2 affine pivot (64,64) sits at (hx,hy) while BG2 sprite tilemap aligns +36px local Y
+        -- GBA BG2 affine pivot (64,64) sits at (hx,hy) while BG2 sprite tilemap aligns +40px local Y (104 - 64)
         local hit_a = gba_angle_to_rad(rot_a)
-        local h_ox = hx - math.sin(hit_a) * 36.0
-        local h_oy = hy + math.cos(hit_a) * 36.0
+        local h_ox = hx - math.sin(hit_a) * 40.0
+        local h_oy = hy + math.cos(hit_a) * 40.0
         hammer:set_offset(h_ox, h_oy)
         hammer:set_rotation(rot_deg)
     end
 
-    -- 7 articulated joints along the GBA curved spline from base to head (sub_8069578)
+    -- 7 articulated joints along the GBA curved spline from base to head (Boss1_RenderArm)
     if not self.joints_detached then
         local sp0 = div(self.unk34 - ANGLE_UP_Q, 8)
         local var_r4 = div(self.unk34 + ANGLE_UP_Q, 2)
@@ -275,7 +275,7 @@ local function update_arm_and_head_parts(self)
             end
         end
     else
-        -- Detached joints flying outward with gravity during defeat (case 100 in sub_8069578)
+        -- Detached joints flying outward with gravity during defeat (case 100 in Boss1_RenderArm)
         for i = 1, JOINT_COUNT do
             local jt = self.joint_debris[i]
             if jt then
@@ -312,14 +312,12 @@ local function detach_joints(self)
     end
 end
 
--- Exact sub_8068E5C(Player *inPlayer) (boss_1.c:319-443)
+-- Exact Boss1_CollidePlayerWithCockpit(Player *inPlayer) (boss_1.c:319-443)
 local function check_combat_collision(self, players)
     local head_x = to_i(self.q_head_x)
     local head_y = to_i(self.q_head_y)
 
-    if sa3.objects and sa3.objects.cheese_register_target then
-        sa3.objects.cheese_register_target(head_x, head_y)
-    end
+    self:register_homing_target(head_x, head_y)
 
     local hit = false
     local hit_player = nil
@@ -466,15 +464,13 @@ local function tick_defeat(self)
     end
 
     if self.defeat_stage == "wait" then
-        if self.hurt_timer > 0 then
-            self.hurt_timer = self.hurt_timer - 1
-        else
+        if self.hurt_timer <= 0 then
             self.defeat_stage = "bounce"
             self.defeat_free_head = true
             self.defeat_bounces = 0
             self.defeat_vx_q = (self.q_head_x < self.q_origin_x) and q(1) or -q(1)
             self.defeat_vy_q = -q(6)
-            self:screen_shake(0x800, 0x20, 0x20)
+            self:screen_shake(0x800, 0x20, 0, -1, 0x91)
             detach_joints(self)
         end
     elseif self.defeat_stage == "bounce" then
@@ -507,7 +503,7 @@ local function tick_defeat(self)
             local r = rand32() % 48
             local ox_q = asr(r * gcos(ang), 6)
             local oy_q = asr(r * gsin(ang), 6)
-            spawn_explosion(self, to_i(self.q_head_x + ox_q), to_i(self.q_head_y + oy_q), 20)
+            escape.spawn_effect_particle(self, 6, to_i(self.q_head_x + ox_q), to_i(self.q_head_y + oy_q), 0x400, ang, 20, 0x80)
         end
         if (self.defeat_timer % 64) == 0 then
             self:play_sound("se.boss_explosion")
@@ -517,7 +513,7 @@ local function tick_defeat(self)
         local floor_q = self.q_origin_y - q(26)
         if self.q_head_y >= floor_q then
             self.q_head_y = floor_q
-            self:screen_shake(0x800, 0x20, 0x20)
+            self:screen_shake(0x800, 0x20, 0, -1, 0x91)
             self.defeat_bounces = self.defeat_bounces + 1
             local bounce_vels = { -q(4), -q(3), -q(2) }
             if self.defeat_bounces <= #bounce_vels then
@@ -525,18 +521,31 @@ local function tick_defeat(self)
             else
                 self.defeat_stage = "explode"
                 self.defeat_delay = 180 -- DELAY_STATE_O = 180 in boss_1.c
+                self.debris_idx = 0
             end
         end
     elseif self.defeat_stage == "explode" then
         self.defeat_delay = self.defeat_delay - 1
         if (self.defeat_timer % 4) == 0 then
+            local d_ang = rand32() % 1024
+            if d_ang < 0x200 then
+                d_ang = d_ang + 0x200
+            end
+            local d_r = rand32() % 32
+            local dx_q = asr(d_r * gcos(d_ang), 6)
+            local dy_q = asr(d_r * gsin(d_ang), 6)
+            local d_idx = self.debris_idx or 0
+            escape.spawn_effect_particle(self, d_idx * 2, to_i(self.q_head_x + dx_q), to_i(self.q_head_y + dy_q), 0x300, d_ang, 30, 0x20)
+            self.debris_idx = (d_idx + 1) % 3
+
             local ang = rand32() % 1024
             local r = rand32() % 80
             local ox_q = asr(r * gcos(ang), 6)
             local oy = asr(r * gsin(ang), 14)
             local cam_y = (sa3.camera and sa3.camera.y) or 0
-            local half_h = math.floor(((sa3.camera and sa3.camera.view_height) or 160) / 2)
-            spawn_explosion(self, to_i(self.q_head_x + ox_q), cam_y + half_h + oy, 30)
+            local vh = (sa3.camera and sa3.camera.view_height) or 160
+            local center_y = (vh == 160) and (cam_y + 80) or (((sa3.camera and sa3.camera.max_y) or 216) - 80)
+            escape.spawn_effect_particle(self, 6, to_i(self.q_head_x + ox_q), center_y + oy, 0x200, ang, 30, 0)
         end
         if self.defeat_delay > 60 and (self.defeat_timer % 64) == 0 then
             self:play_sound("se.boss_explosion")
@@ -559,8 +568,7 @@ local function tick_defeat(self)
             local hx = to_i(self.q_head_x)
             local hy = to_i(self.q_head_y)
             for i = 0, 7 do
-                local a = (i / 8.0) * TWO_PI
-                spawn_explosion(self, hx + math.cos(a) * 24.0, hy + math.sin(a) * 24.0, 30)
+                escape.spawn_effect_particle(self, 6, hx, hy, 0x200, i * 128, 30, 0)
             end
             self:hide_all_parts()
             self:play_sound("se.boss_explosion")
@@ -573,8 +581,7 @@ local function tick_defeat(self)
             local hx = to_i(self.q_head_x)
             local hy = to_i(self.q_head_y)
             for i = 0, 7 do
-                local a = (i / 8.0) * TWO_PI
-                spawn_explosion(self, hx + math.cos(a) * 24.0, hy + math.sin(a) * 24.0, 30)
+                escape.spawn_effect_particle(self, 6, hx, hy, 0x200, i * 128, 30, 0)
             end
             self.defeat_stage = "post_blink_2"
             self.defeat_delay = 10 -- DELAY_STATE_X = 10 in boss_1.c
@@ -589,8 +596,8 @@ local function tick_defeat(self)
             self.defeat_stage = "escape"
             escape.start_escape(self, {
                 zone = 1,
-                explode_frames = 20,
-                flee_frames = 90,
+                exact_c = true,
+                use_world_exit = true,
                 gemerl_ox = gemerl_x - self.x,
                 gemerl_oy = gemerl_y - self.y,
             })
@@ -736,7 +743,12 @@ local def = {
         -- === WAIT FOR TRIGGER PAN + PLAYERS IN [1553..1935] (UNK2C_STATE_D) ===
         if st == "wait_trigger" then
             in_combat = false
+            if not self.did_partner_respawn then
+                self.did_partner_respawn = true
+                escape.respawn_partner_if_offscreen()
+            end
             if (self.trigger_phase or 0) == 2 then
+                escape.respawn_partner_if_offscreen()
                 local all_in = (#players > 0)
                 for i = 1, #players do
                     local px = to_i(players[i].x_q)
@@ -885,7 +897,7 @@ local def = {
         elseif st == "swing_impact" then
             -- UNK2C_STATE_P (1 frame)
             self.delay = 120 -- DELAY_STATE_Q_0
-            self:screen_shake(0x800, 0x20, 0x20)
+            self:screen_shake(0x800, 0x20, 0, -1, 0x91)
             self:play_sound("se.boss_1.hammer")
             self.state = "swing_rest"
 
@@ -932,7 +944,7 @@ local def = {
                 self.q_exp = EXPANSION_MIN_Q
                 self.q_exp_vel = 0
                 self.delay = 120
-                self:screen_shake(0x800, 0x20, 0x20)
+                self:screen_shake(0x800, 0x20, 0, -1, 0x91)
                 self:play_sound("se.boss_1.hammer")
                 self.state = "vertical_rest"
             end
@@ -955,7 +967,7 @@ local def = {
         end
 
         update_arm_and_head_parts(self)
-        -- Exact sub_8068E5C cockpit + Cheese + rotated hammer spike checks (only after intro)
+        -- Exact Boss1_CollidePlayerWithCockpit cockpit + Cheese + rotated hammer spike checks (only after intro)
         if in_combat then
             check_combat_collision(self, players)
         end

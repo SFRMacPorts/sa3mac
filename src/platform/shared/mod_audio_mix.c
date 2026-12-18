@@ -5,7 +5,13 @@
 #include <string.h>
 #include "mod_audio_internal.h"
 
-static float sStretchHann[SOUND_STRETCH_WIN];
+#define MOD_WSOLA_WIN      960u /* 20 ms at 48 kHz (Hann COLA window) */
+#define MOD_WSOLA_HOP      480u /* 50% overlap (10 ms at 48 kHz) */
+#define MOD_WSOLA_SEARCH   480  /* +/-10 ms search (covers down to ~100 Hz period) */
+#define MOD_WSOLA_CORR_LEN 240  /* 5 ms normalized correlation window */
+#define MOD_WSOLA_SPAN     (MOD_WSOLA_SEARCH * 2 + MOD_WSOLA_CORR_LEN)
+
+static float sStretchHann[MOD_WSOLA_WIN];
 static bool8 sStretchHannReady;
 
 void ModAudioInt_EnsureStretchHann(void)
@@ -13,8 +19,8 @@ void ModAudioInt_EnsureStretchHann(void)
     if (sStretchHannReady) {
         return;
     }
-    for (u32 k = 0; k < SOUND_STRETCH_WIN; k++) {
-        sStretchHann[k] = 0.5f * (1.0f - cosf((float)(2.0 * 3.14159265358979323846 * (double)k / (double)SOUND_STRETCH_WIN)));
+    for (u32 k = 0; k < MOD_WSOLA_WIN; k++) {
+        sStretchHann[k] = 0.5f * (1.0f - cosf((float)(2.0 * 3.14159265358979323846 * (double)k / (double)MOD_WSOLA_WIN)));
     }
     sStretchHannReady = TRUE;
 }
@@ -50,10 +56,13 @@ static int SpeedCueOf(int slot)
 
 /* Loop-seam micro-crossfade (~0.67 ms at 48 kHz) blending the post-loopEnd tail into
  * [loopStart, loopStart + xfade) after each wrap for vanilla ROM cues (`ownerMod < 0`).
- * Bit 1 of cmd->loop signals an active post-wrap crossfade; bit 2 enables crossfading. */
+ * Bit 0 of cmd->loop is loop enable; bit 1 signals an active post-wrap crossfade;
+ * bit 2 enables crossfading; bit 3 preserves ZOH nearest-sample lookup for vanilla cues. */
 #define MOD_LOOP_XFADE_FRAMES     32u
+#define MOD_LOOP_BIT_FLAG         0x01u
 #define MOD_LOOP_XFADE_FLAG       0x02u
 #define MOD_LOOP_ALLOW_XFADE_FLAG 0x04u
+#define MOD_CMD_NEAREST_FLAG      0x08u
 
 static u32 LoopXfadeLen(bool8 allowXfade, u32 frames, u32 loopStart, u32 end)
 {
@@ -73,8 +82,30 @@ static u32 LoopXfadeLen(bool8 allowXfade, u32 frames, u32 loopStart, u32 end)
     return xfade;
 }
 
-static void ReadPcmLinear(const ModVoiceCmd *cmd, u32 at, u32 next, float frac, float out[2])
+static void ReadPcmSample(const ModVoiceCmd *cmd, u32 at, u32 next, float frac, bool8 nearest, float out[2])
 {
+    if (frac == 0.0f || nearest) {
+        u32 idx = (nearest && frac >= 0.5f) ? next : at;
+        if (cmd->pcm16 != NULL) {
+            if (cmd->channels == 2) {
+                out[0] = (float)cmd->pcm16[(size_t)idx * 2] * MOD_PCM16_INV_SCALE;
+                out[1] = (float)cmd->pcm16[(size_t)idx * 2 + 1] * MOD_PCM16_INV_SCALE;
+            } else {
+                out[0] = out[1] = (float)cmd->pcm16[idx] * MOD_PCM16_INV_SCALE;
+            }
+        } else if (cmd->pcm != NULL) {
+            if (cmd->channels == 2) {
+                out[0] = cmd->pcm[(size_t)idx * 2];
+                out[1] = cmd->pcm[(size_t)idx * 2 + 1];
+            } else {
+                out[0] = out[1] = cmd->pcm[idx];
+            }
+        } else {
+            out[0] = out[1] = 0.0f;
+        }
+        return;
+    }
+
     if (cmd->pcm16 != NULL) {
         if (cmd->channels == 2) {
             float a0 = (float)cmd->pcm16[(size_t)at * 2] * MOD_PCM16_INV_SCALE;
@@ -106,7 +137,7 @@ static void ReadPcmLinear(const ModVoiceCmd *cmd, u32 at, u32 next, float frac, 
     }
 }
 
-static void ReadLoopTailLinear(const ModVoiceCmd *cmd, double tailPos, float out[2])
+static void ReadLoopTailLinear(const ModVoiceCmd *cmd, double tailPos, bool8 nearest, float out[2])
 {
     u32 at, next;
     float frac;
@@ -126,17 +157,21 @@ static void ReadLoopTailLinear(const ModVoiceCmd *cmd, double tailPos, float out
     }
     next = (at + 1u < cmd->frames) ? (at + 1u) : at;
     if (cmd->pcm16 != NULL || cmd->pcm != NULL) {
-        ReadPcmLinear(cmd, at, next, frac, out);
+        ReadPcmSample(cmd, at, next, frac, nearest, out);
     } else {
         float a[2], b[2];
-        ModAudioInt_StreamSample(cmd->stream, at, a);
-        if (next == at) {
-            out[0] = a[0];
-            out[1] = a[1];
+        if (frac == 0.0f || nearest) {
+            ModAudioInt_StreamSample(cmd->stream, (nearest && frac >= 0.5f) ? next : at, out);
         } else {
-            ModAudioInt_StreamSample(cmd->stream, next, b);
-            out[0] = a[0] + (b[0] - a[0]) * frac;
-            out[1] = a[1] + (b[1] - a[1]) * frac;
+            ModAudioInt_StreamSample(cmd->stream, at, a);
+            if (next == at) {
+                out[0] = a[0];
+                out[1] = a[1];
+            } else {
+                ModAudioInt_StreamSample(cmd->stream, next, b);
+                out[0] = a[0] + (b[0] - a[0]) * frac;
+                out[1] = a[1] + (b[1] - a[1]) * frac;
+            }
         }
     }
 }
@@ -290,7 +325,18 @@ static void ModAudio_BuildFrameBlock(SoundFrameBlock *blk, int frames, bool32 si
             loopStart = 0;
         }
         {
+            bool8 isVanilla = (src->ownerMod < 0 && src->rate == MOD_AUDIO_OUTPUT_RATE) ? TRUE : FALSE;
             bool8 allowXfade = (v->loop && src->ownerMod < 0) ? TRUE : FALSE;
+            if (allowXfade && src->pcm16 != NULL && end < src->frames && end > loopStart) {
+                int ch = src->pcmChannels;
+                s32 d0 = abs((int)src->pcm16[(size_t)end * ch] - (int)src->pcm16[(size_t)loopStart * ch]);
+                s32 d1 = (ch == 2) ? abs((int)src->pcm16[(size_t)end * ch + 1] - (int)src->pcm16[(size_t)loopStart * ch + 1]) : 0;
+                s32 p0 = abs((int)src->pcm16[(size_t)(end - 1u) * ch] - (int)src->pcm16[(size_t)loopStart * ch]);
+                s32 p1 = (ch == 2) ? abs((int)src->pcm16[(size_t)(end - 1u) * ch + 1] - (int)src->pcm16[(size_t)loopStart * ch + 1]) : 0;
+                if (d0 <= 328 && d1 <= 328 && p0 <= 328 && p1 <= 328) {
+                    allowXfade = FALSE;
+                }
+            }
             xfade = LoopXfadeLen(allowXfade, src->frames, loopStart, end);
             if (xfade == 0u || v->pos < (double)loopStart || v->pos >= (double)(loopStart + xfade)) {
                 v->loopWrapped = FALSE;
@@ -305,7 +351,10 @@ static void ModAudio_BuildFrameBlock(SoundFrameBlock *blk, int frames, bool32 si
             cmd.loopStart = loopStart;
             cmd.loopEnd = end;
             cmd.channels = (src->pcm16 != NULL) ? src->pcmChannels : src->channels;
-            cmd.loop = v->loop ? (u8)(1u | (allowXfade ? MOD_LOOP_ALLOW_XFADE_FLAG : 0u) | (postWrapStart ? MOD_LOOP_XFADE_FLAG : 0u)) : 0u;
+            cmd.loop = (u8)((v->loop ? (MOD_LOOP_BIT_FLAG | (allowXfade ? MOD_LOOP_ALLOW_XFADE_FLAG : 0u)
+                                        | (postWrapStart ? MOD_LOOP_XFADE_FLAG : 0u))
+                                     : 0u)
+                            | (isVanilla ? MOD_CMD_NEAREST_FLAG : 0u));
         }
         cmd.endOnZeroFade = TRUE;
         cmd.ended = FALSE;
@@ -379,10 +428,6 @@ static void ModAudio_BuildFrameBlock(SoundFrameBlock *blk, int frames, bool32 si
     blk->silent = (blk->cmdCount == 0) ? TRUE : FALSE;
     ModAudioInt_AttachPendingRetired(blk);
 }
-
-#define SOUND_WSOLA_SEARCH   256
-#define SOUND_WSOLA_CORR_LEN 128
-#define SOUND_WSOLA_SPAN     (SOUND_WSOLA_SEARCH * 2 + SOUND_WSOLA_CORR_LEN)
 
 static u32 StretchWrapIndex(s64 idx, bool32 inLoopRegion, bool8 loop, u32 loopStart, u32 end)
 {
@@ -489,8 +534,9 @@ static float StretchReadFrameMono(const ModVoiceCmd *cmd, u32 idx)
     }
 }
 
-static void StretchReadSampleInterp(const ModVoiceCmd *cmd, double pos, u32 loopStart, u32 end, float *out)
+static void StretchReadSampleInterp(const ModVoiceCmd *cmd, double pos, u32 loopStart, u32 end, bool8 nearest, float *out)
 {
+    bool8 isLoop = ((cmd->loop & MOD_LOOP_BIT_FLAG) != 0) ? TRUE : FALSE;
     u32 at, next;
     float frac;
     if (end == 0 || pos < 0.0) {
@@ -498,7 +544,7 @@ static void StretchReadSampleInterp(const ModVoiceCmd *cmd, double pos, u32 loop
         return;
     }
     if (pos >= (double)end) {
-        if (!cmd->loop) {
+        if (!isLoop) {
             out[0] = out[1] = 0.0f;
             return;
         }
@@ -511,20 +557,24 @@ static void StretchReadSampleInterp(const ModVoiceCmd *cmd, double pos, u32 loop
     frac = (float)(pos - (double)at);
     next = at + 1u;
     if (next >= end) {
-        next = cmd->loop ? loopStart : at;
+        next = isLoop ? loopStart : at;
     }
     if (cmd->pcm16 != NULL || cmd->pcm != NULL) {
-        ReadPcmLinear(cmd, at, next, frac, out);
+        ReadPcmSample(cmd, at, next, frac, nearest, out);
     } else {
         float a[2], b[2];
-        ModAudioInt_StreamSample(cmd->stream, at, a);
-        if (next == at) {
-            out[0] = a[0];
-            out[1] = a[1];
+        if (frac == 0.0f || nearest) {
+            ModAudioInt_StreamSample(cmd->stream, (nearest && frac >= 0.5f) ? next : at, out);
         } else {
-            ModAudioInt_StreamSample(cmd->stream, next, b);
-            out[0] = a[0] + (b[0] - a[0]) * frac;
-            out[1] = a[1] + (b[1] - a[1]) * frac;
+            ModAudioInt_StreamSample(cmd->stream, at, a);
+            if (next == at) {
+                out[0] = a[0];
+                out[1] = a[1];
+            } else {
+                ModAudioInt_StreamSample(cmd->stream, next, b);
+                out[0] = a[0] + (b[0] - a[0]) * frac;
+                out[1] = a[1] + (b[1] - a[1]) * frac;
+            }
         }
     }
 }
@@ -532,64 +582,69 @@ static void StretchReadSampleInterp(const ModVoiceCmd *cmd, double pos, u32 loop
 /* Sound thread: WSOLA normalized cross-correlation search (strictly stack-only, zero heap allocs). */
 static int StretchFindDelta(const ModVoiceCmd *cmd, double targetPos, double refPos, u32 loopStart, u32 end)
 {
-    float ref[SOUND_WSOLA_CORR_LEN];
-    float cand[SOUND_WSOLA_SPAN];
-    bool32 refInLoop = (cmd->loop && refPos >= (double)loopStart && end > loopStart) ? TRUE : FALSE;
-    bool32 tgtInLoop = (cmd->loop && targetPos >= (double)loopStart && end > loopStart) ? TRUE : FALSE;
+    float ref[MOD_WSOLA_CORR_LEN];
+    float cand[MOD_WSOLA_SPAN];
+    bool8 isLoop = ((cmd->loop & MOD_LOOP_BIT_FLAG) != 0) ? TRUE : FALSE;
+    bool32 refInLoop = (isLoop && refPos >= (double)loopStart && end > loopStart) ? TRUE : FALSE;
+    bool32 tgtInLoop = (isLoop && targetPos >= (double)loopStart && end > loopStart) ? TRUE : FALSE;
     s64 refBase = (s64)floor(refPos);
-    s64 candBase = (s64)floor(targetPos) - SOUND_WSOLA_SEARCH;
-    float refEnergy = 0.0f;
+    s64 candBase = (s64)floor(targetPos) - MOD_WSOLA_SEARCH;
+    float refEnergyCoarse = 0.0f;
+    float refEnergyFine = 0.0f;
     float bestScore = -1e30f;
     int bestD = 0;
     int refineLo, refineHi;
 
-    for (int k = 0; k < SOUND_WSOLA_CORR_LEN; k++) {
-        u32 idx = StretchWrapIndex(refBase + k, refInLoop, cmd->loop, loopStart, end);
+    for (int k = 0; k < MOD_WSOLA_CORR_LEN; k++) {
+        u32 idx = StretchWrapIndex(refBase + k, refInLoop, isLoop, loopStart, end);
         float s = StretchReadFrameMono(cmd, idx);
         ref[k] = s;
+        if ((k & 3) == 0) {
+            refEnergyCoarse += s * s;
+        }
         if ((k & 1) == 0) {
-            refEnergy += s * s;
+            refEnergyFine += s * s;
         }
     }
-    if (refEnergy < 1e-8f) {
+    if (refEnergyFine < 1e-8f) {
         return 0;
     }
-    for (int i = 0; i < SOUND_WSOLA_SPAN; i++) {
-        u32 idx = StretchWrapIndex(candBase + i, tgtInLoop, cmd->loop, loopStart, end);
+    for (int i = 0; i < MOD_WSOLA_SPAN; i++) {
+        u32 idx = StretchWrapIndex(candBase + i, tgtInLoop, isLoop, loopStart, end);
         cand[i] = StretchReadFrameMono(cmd, idx);
     }
 
-    for (int d = -SOUND_WSOLA_SEARCH; d <= SOUND_WSOLA_SEARCH; d += 2) {
-        int off = d + SOUND_WSOLA_SEARCH;
+    for (int d = -MOD_WSOLA_SEARCH; d <= MOD_WSOLA_SEARCH; d += 4) {
+        int off = d + MOD_WSOLA_SEARCH;
         float dot = 0.0f, cEnergy = 0.0f, score;
-        for (int k = 0; k < SOUND_WSOLA_CORR_LEN; k += 4) {
+        for (int k = 0; k < MOD_WSOLA_CORR_LEN; k += 4) {
             float r = ref[k];
             float c = cand[off + k];
             dot += r * c;
             cEnergy += c * c;
         }
-        score = (dot > 0.0f) ? (dot * dot / (cEnergy + 1e-8f)) : (-dot * dot / (cEnergy + 1e-8f));
-        score *= (1.0f - 1e-4f * fabsf((float)d) / (float)SOUND_WSOLA_SEARCH);
+        score = (2.0f * dot) / (refEnergyCoarse + cEnergy + 1e-8f);
+        score -= 1e-3f * fabsf((float)d) / (float)MOD_WSOLA_SEARCH;
         if (score > bestScore) {
             bestScore = score;
             bestD = d;
         }
     }
 
-    refineLo = (bestD - 3 < -SOUND_WSOLA_SEARCH) ? -SOUND_WSOLA_SEARCH : bestD - 3;
-    refineHi = (bestD + 3 > SOUND_WSOLA_SEARCH) ? SOUND_WSOLA_SEARCH : bestD + 3;
+    refineLo = (bestD - 4 < -MOD_WSOLA_SEARCH) ? -MOD_WSOLA_SEARCH : bestD - 4;
+    refineHi = (bestD + 4 > MOD_WSOLA_SEARCH) ? MOD_WSOLA_SEARCH : bestD + 4;
     bestScore = -1e30f;
     for (int d = refineLo; d <= refineHi; d++) {
-        int off = d + SOUND_WSOLA_SEARCH;
+        int off = d + MOD_WSOLA_SEARCH;
         float dot = 0.0f, cEnergy = 0.0f, score;
-        for (int k = 0; k < SOUND_WSOLA_CORR_LEN; k += 2) {
+        for (int k = 0; k < MOD_WSOLA_CORR_LEN; k += 2) {
             float r = ref[k];
             float c = cand[off + k];
             dot += r * c;
             cEnergy += c * c;
         }
-        score = (dot > 0.0f) ? (dot * dot / (cEnergy + 1e-8f)) : (-dot * dot / (cEnergy + 1e-8f));
-        score *= (1.0f - 1e-4f * fabsf((float)d) / (float)SOUND_WSOLA_SEARCH);
+        score = (2.0f * dot) / (refEnergyFine + cEnergy + 1e-8f);
+        score -= 1e-3f * fabsf((float)d) / (float)MOD_WSOLA_SEARCH;
         if (score > bestScore) {
             bestScore = score;
             bestD = d;
@@ -620,8 +675,9 @@ void ModAudio_RenderBlock(SoundFrameBlock *blk, float *outLR, u32 outFrames, boo
         float gL, gR, stepL, stepR, fade, fadeStep;
         double pos, step, pitchStep;
         u32 loopStart, end, xfade;
-        bool8 isLoop = (cmd->loop != 0) ? TRUE : FALSE;
+        bool8 isLoop = ((cmd->loop & MOD_LOOP_BIT_FLAG) != 0) ? TRUE : FALSE;
         bool8 allowXfade = (isLoop && ((cmd->loop & MOD_LOOP_ALLOW_XFADE_FLAG) != 0)) ? TRUE : FALSE;
+        bool8 nearest = ((cmd->loop & MOD_CMD_NEAREST_FLAG) != 0) ? TRUE : FALSE;
         bool8 postWrap;
         bool8 ended = FALSE;
         ModStretchState *st = (cmd->stream != NULL) ? &cmd->stream->stretch : NULL;
@@ -689,7 +745,7 @@ void ModAudio_RenderBlock(SoundFrameBlock *blk, float *outLR, u32 outFrames, boo
 
             if (useStretch && st->active) {
                 u32 phaseA = st->phase;
-                u32 phaseB = (phaseA >= SOUND_STRETCH_HOP) ? (phaseA - SOUND_STRETCH_HOP) : (phaseA + SOUND_STRETCH_HOP);
+                u32 phaseB = (phaseA >= MOD_WSOLA_HOP) ? (phaseA - MOD_WSOLA_HOP) : (phaseA + MOD_WSOLA_HOP);
 
                 if (st->exitLock != 0) {
                     if (phaseA == 0) {
@@ -731,19 +787,19 @@ void ModAudio_RenderBlock(SoundFrameBlock *blk, float *outLR, u32 outFrames, boo
                     float gA[2] = { 0.0f, 0.0f };
                     float gB[2] = { 0.0f, 0.0f };
                     if (wA > 0.0f) {
-                        StretchReadSampleInterp(cmd, st->posA, loopStart, end, gA);
+                        StretchReadSampleInterp(cmd, st->posA, loopStart, end, nearest, gA);
                     }
                     if (wB > 0.0f) {
-                        StretchReadSampleInterp(cmd, st->posB, loopStart, end, gB);
+                        StretchReadSampleInterp(cmd, st->posB, loopStart, end, nearest, gB);
                     }
                     sL = wA * gA[0] + wB * gB[0];
                     sR = wA * gA[1] + wB * gB[1];
                     st->posA = StretchAdvancePos(st->posA, pitchStep, isLoop, loopStart, end);
                     st->posB = StretchAdvancePos(st->posB, pitchStep, isLoop, loopStart, end);
-                    st->phase = (phaseA + 1u < SOUND_STRETCH_WIN) ? (phaseA + 1u) : 0u;
+                    st->phase = (phaseA + 1u < MOD_WSOLA_WIN) ? (phaseA + 1u) : 0u;
                 } else {
                     float direct[2];
-                    StretchReadSampleInterp(cmd, pos, loopStart, end, direct);
+                    StretchReadSampleInterp(cmd, pos, loopStart, end, nearest, direct);
                     sL = direct[0];
                     sR = direct[1];
                 }
@@ -762,7 +818,7 @@ void ModAudio_RenderBlock(SoundFrameBlock *blk, float *outLR, u32 outFrames, boo
                         w = t * t * (3.0f - 2.0f * t);
                         /* Read post-loopEnd tail BEFORE seeking the stream decoder to loopStart
                          * so sequential reads across loopEnd remain seek-free. */
-                        ReadLoopTailLinear(cmd, (double)end + offset, tail);
+                        ReadLoopTailLinear(cmd, (double)end + offset, nearest, tail);
                         doBlend = TRUE;
                     } else {
                         postWrap = FALSE;
@@ -773,12 +829,18 @@ void ModAudio_RenderBlock(SoundFrameBlock *blk, float *outLR, u32 outFrames, boo
                     next = isLoop ? loopStart : at;
                 }
                 if (cmd->pcm16 != NULL || cmd->pcm != NULL) {
-                    ReadPcmLinear(cmd, at, next, frac, head);
+                    ReadPcmSample(cmd, at, next, frac, nearest, head);
                 } else {
                     const float *a, *b;
                     ModAudioInt_StreamFrames(cmd->stream, at, next, &a, &b);
-                    head[0] = a[0] + (b[0] - a[0]) * frac;
-                    head[1] = a[1] + (b[1] - a[1]) * frac;
+                    if (frac == 0.0f || nearest) {
+                        const float *s = (nearest && frac >= 0.5f) ? b : a;
+                        head[0] = s[0];
+                        head[1] = s[1];
+                    } else {
+                        head[0] = a[0] + (b[0] - a[0]) * frac;
+                        head[1] = a[1] + (b[1] - a[1]) * frac;
+                    }
                 }
                 if (doBlend) {
                     sL = tail[0] + (head[0] - tail[0]) * w;
@@ -826,9 +888,10 @@ void ModAudio_RenderBlock(SoundFrameBlock *blk, float *outLR, u32 outFrames, boo
         }
         /* Update in-place so a subsequent run-on call continues seamlessly without clicks. */
         cmd->posStart = pos;
-        if (isLoop) {
-            cmd->loop = (u8)(1u | (allowXfade ? MOD_LOOP_ALLOW_XFADE_FLAG : 0u) | (postWrap ? MOD_LOOP_XFADE_FLAG : 0u));
-        }
+        cmd->loop = (u8)((isLoop ? (MOD_LOOP_BIT_FLAG | (allowXfade ? MOD_LOOP_ALLOW_XFADE_FLAG : 0u)
+                                    | (postWrap ? MOD_LOOP_XFADE_FLAG : 0u))
+                                 : 0u)
+                         | (nearest ? MOD_CMD_NEAREST_FLAG : 0u));
         cmd->fadeStart = fade;
         cmd->fadeStep = fadeStep;
         cmd->ended = ended;

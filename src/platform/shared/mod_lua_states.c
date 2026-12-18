@@ -64,9 +64,19 @@ static bool8 sStatesReady;
 #define STATE(i) GROW_LIST_AT(&sStates, LuaPlayerState, (i))
 #define STATE_OK(slot) ((slot) >= 0 && (u32)(slot) < sStates.count && STATE(slot)->used)
 static u32 sStateGenCounter = 1;
-static int sActiveSlot[NUM_MULTI_PLAYER_CHARS] = { -1, -1, -1, -1 };
-static u32 sActiveGen[NUM_MULTI_PLAYER_CHARS] = { 0, 0, 0, 0 };
-static bool8 sExiting[NUM_MULTI_PLAYER_CHARS];
+static int sActiveSlot[MULTI_ROSTER_SIZE] = { -1, -1, -1, -1 };
+static u32 sActiveGen[MULTI_ROSTER_SIZE] = { 0, 0, 0, 0 };
+static bool8 sExiting[MULTI_ROSTER_SIZE];
+static bool8 sAirKeepActive[MULTI_ROSTER_SIZE];
+static bool8 sAirKeepNoBounce[MULTI_ROSTER_SIZE];
+static s8 sAirKeepBreakTier[MULTI_ROSTER_SIZE] = { 1, 1, 1, 1 };
+
+static bool32 IsAirKeepState(const char *id)
+{
+    return (id != NULL)
+           && (strcmp(id, "shared.airborne_keep_anim") == 0 || strcmp(id, "shared.airborne_update") == 0
+               || strcmp(id, "shared.airborne_update_no_tag_charge") == 0 || strcmp(id, "tag.jump_hold") == 0);
+}
 
 static const char *StateNameOf(void *ud, u32 i)
 {
@@ -104,9 +114,9 @@ static void FreeStateLists(LuaPlayerState *st)
     st->tunableCount = 0;
 }
 
-static int PlayerIdx(const Player *p)
+static int PlayerIdx(const PlayerActor *p)
 {
-    if (p == NULL || p < &gPlayers[0] || p >= &gPlayers[NUM_MULTI_PLAYER_CHARS]) {
+    if (p == NULL || p < &gPlayers[0] || p >= &gPlayers[MULTI_ROSTER_SIZE]) {
         return -1;
     }
     return (int)(p - &gPlayers[0]);
@@ -123,7 +133,7 @@ static int FindLuaState(const char *id)
     return STATE_OK(slot) ? slot : -1;
 }
 
-static void FallbackToSafeEngineState(Player *p)
+static void FallbackToSafeEngineState(PlayerActor *p)
 {
     int idx = PlayerIdx(p);
     int prevSlot = (idx >= 0) ? sActiveSlot[idx] : -1;
@@ -131,15 +141,15 @@ static void FallbackToSafeEngineState(Player *p)
         sActiveSlot[idx] = -1;
         sActiveGen[idx] = 0;
     }
-    const char *safeId = (p->moveState & MOVESTATE_IN_AIR) ? "shared.airborne_keep_anim" : "shared.ground";
+    const char *safeId = (p->moveState & MOVE_FLAG_IN_AIR) ? "shared.airborne_keep_anim" : "shared.ground";
     int safeSlot = FindLuaState(safeId);
     if (safeSlot >= 0 && safeSlot != prevSlot && ModPlayerState_Enter(p, safeId)) {
         return;
     }
-    p->callback = NULL;
+    p->stateFn = NULL;
 }
 
-static void InvokeLuaHook(int slot, int ref, Player *p, const char *ctx)
+static void InvokeLuaHook(int slot, int ref, PlayerActor *p, const char *ctx)
 {
     lua_State *L = ModLua_State();
     if (L == NULL || !STATE_OK(slot) || ref == LUA_NOREF) {
@@ -150,7 +160,7 @@ static void InvokeLuaHook(int slot, int ref, Player *p, const char *ctx)
     ModLua_PCall(STATE(slot)->ownerMod, 1, 0, ctx);
 }
 
-static void ExitActiveLuaState(int idx, Player *p)
+static void ExitActiveLuaState(int idx, PlayerActor *p)
 {
     int oldSlot = sActiveSlot[idx];
     u32 oldGen = sActiveGen[idx];
@@ -165,14 +175,14 @@ static void ExitActiveLuaState(int idx, Player *p)
         sExiting[idx] = FALSE;
     }
     if (STATE_OK(oldSlot) && STATE(oldSlot)->loopCue > 0) {
-        Player_StopSong(p, (u16)STATE(oldSlot)->loopCue);
+        PlayerSfx_Stop(p, (u16)STATE(oldSlot)->loopCue);
     }
     if (STATE_OK(oldSlot) && STATE(oldSlot)->exitCue > 0) {
-        Player_PlaySong(p, (u16)STATE(oldSlot)->exitCue);
+        PlayerSfx_Start(p, (u16)STATE(oldSlot)->exitCue);
     }
 }
 
-void Player_LuaStateTrampoline(Player *p)
+void Player_LuaStateTrampoline(PlayerActor *p)
 {
     int idx = PlayerIdx(p);
     if (idx < 0) {
@@ -184,17 +194,17 @@ void Player_LuaStateTrampoline(Player *p)
         return;
     }
     if (STATE(slot)->loopCue > 0) {
-        Player_PlayOrContinueSong(p, (u16)STATE(slot)->loopCue);
+        PlayerSfx_StartOrKeep(p, (u16)STATE(slot)->loopCue);
     }
     if (STATE(slot)->onUpdateRef != LUA_NOREF) {
         InvokeLuaHook(slot, STATE(slot)->onUpdateRef, p, "player_state on_update");
     }
 }
 
-static int ActiveLuaSlot(const Player *p)
+static int ActiveLuaSlot(const PlayerActor *p)
 {
     int idx = PlayerIdx(p);
-    if (idx < 0 || p->callback != Player_LuaStateTrampoline) {
+    if (idx < 0 || p->stateFn != Player_LuaStateTrampoline) {
         return -1;
     }
     int slot = sActiveSlot[idx];
@@ -204,13 +214,13 @@ static int ActiveLuaSlot(const Player *p)
     return slot;
 }
 
-const ModSoundTable *ModPlayerState_ActiveSounds(const Player *p)
+const ModSoundTable *ModPlayerState_ActiveSounds(const PlayerActor *p)
 {
     int slot = ActiveLuaSlot(p);
     return (slot >= 0) ? &STATE(slot)->sounds : NULL;
 }
 
-s32 ModPlayerState_NamedSound(const Player *p, const char *name)
+s32 ModPlayerState_NamedSound(const PlayerActor *p, const char *name)
 {
     int slot = ActiveLuaSlot(p);
     if (slot < 0 || name == NULL) {
@@ -234,23 +244,26 @@ s32 ModPlayerState_NamedSound(const Player *p, const char *name)
     return MOD_SOUND_ABSENT;
 }
 
-void ModPlayerState_OnCallbackChanged(Player *p, void (*newCb)(Player *))
+void ModPlayerState_OnCallbackChanged(PlayerActor *p, void (*newCb)(PlayerActor *))
 {
     int idx = PlayerIdx(p);
     if (idx < 0) {
         return;
     }
     if (sActiveSlot[idx] >= 0 && newCb != Player_LuaStateTrampoline) {
+        sAirKeepActive[idx] = FALSE;
+        sAirKeepNoBounce[idx] = FALSE;
+        sAirKeepBreakTier[idx] = 1;
         ExitActiveLuaState(idx, p);
     }
 }
 
-const char *ModPlayerState_ActiveName(const Player *p)
+const char *ModPlayerState_ActiveName(const PlayerActor *p)
 {
-    if (p == NULL || p->callback == NULL) {
+    if (p == NULL || p->stateFn == NULL) {
         return NULL;
     }
-    if (p->callback == Player_LuaStateTrampoline) {
+    if (p->stateFn == Player_LuaStateTrampoline) {
         int idx = PlayerIdx(p);
         if (idx >= 0) {
             int slot = sActiveSlot[idx];
@@ -260,21 +273,21 @@ const char *ModPlayerState_ActiveName(const Player *p)
         }
         return "lua_state";
     }
-    const ModPlayerState *st = ModPlayerState_Of(p->callback);
+    const ModPlayerState *st = ModPlayerState_Of(p->stateFn);
     const char *name = ModPlayerState_Name(st);
     return (name != NULL) ? name : "unknown";
 }
 
-bool32 ModPlayerState_IsActive(const Player *p, const char *id)
+bool32 ModPlayerState_IsActive(const PlayerActor *p, const char *id)
 {
-    if (p == NULL || p->callback == NULL || id == NULL || id[0] == '\0') {
+    if (p == NULL || p->stateFn == NULL || id == NULL || id[0] == '\0') {
         return FALSE;
     }
-    if (p->callback == Player_LuaStateTrampoline) {
+    if (p->stateFn == Player_LuaStateTrampoline) {
         int slot = ActiveLuaSlot(p);
         return (slot >= 0 && strcmp(STATE(slot)->id, id) == 0);
     }
-    const ModPlayerState *st = ModPlayerState_Of(p->callback);
+    const ModPlayerState *st = ModPlayerState_Of(p->stateFn);
     if (st != NULL) {
         if (st->alias != NULL && strcmp(st->alias, id) == 0) {
             return TRUE;
@@ -299,7 +312,7 @@ static const ModTunable *FindStateTunable(const LuaPlayerState *st, const char *
     return NULL;
 }
 
-const ModTunable *ModPlayerState_GetTunable(const Player *p, const char *path)
+const ModTunable *ModPlayerState_GetTunable(const PlayerActor *p, const char *path)
 {
     const ModCharDef *c;
     const ModTunable *t;
@@ -371,7 +384,7 @@ const ModTunable *ModPlayerState_GetTunable(const Player *p, const char *path)
     return NULL;
 }
 
-bool32 ModPlayerState_PushTunable(lua_State *L, const Player *p, const char *path)
+bool32 ModPlayerState_PushTunable(lua_State *L, const PlayerActor *p, const char *path)
 {
     const ModTunable *t = ModPlayerState_GetTunable(p, path);
     if (L == NULL || t == NULL) {
@@ -392,70 +405,100 @@ bool32 ModPlayerState_PushTunable(lua_State *L, const Player *p, const char *pat
     }
 }
 
-bool32 ModPlayerState_NoItemBoxBounce(const Player *p)
+bool32 ModPlayerState_NoItemBoxBounce(const PlayerActor *p)
 {
     int slot;
     if (p == NULL) {
         return FALSE;
     }
-    slot = ActiveLuaSlot(p);
-    if (slot >= 0) {
-        return STATE(slot)->noItemBoxBounce;
+    if (p->identityBits.inputSource != 3) {
+        slot = ActiveLuaSlot(p);
+        if (slot >= 0) {
+            const LuaPlayerState *st = STATE(slot);
+            int idx = PlayerIdx(p);
+            if (strcmp(st->id, "shared.tag_attack") == 0 || strcmp(st->id, "shared.tag_attack_update") == 0) {
+                int ch = ModChar_GetPlayerChar(p);
+                if (ch == CHARACTER_SONIC || ch == CHARACTER_KNUCKLES || ch == CHARACTER_AMY) {
+                    return TRUE;
+                }
+                if (p->bodyDraw != NULL) {
+                    const SpriteInstanceHb2 *s = &p->bodyDraw->s;
+                    if ((s->animId == 42 || s->animId == 531 || s->animId == 689) && s->variant == 0) {
+                        return TRUE;
+                    }
+                }
+                return FALSE;
+            }
+            if (strcmp(st->id, "tails.attack_fly_update") == 0
+                && ModChar_StateSlot(p->identityBits.animState) == MOD_SLOT_FLY_EXHAUSTED) {
+                return FALSE;
+            }
+            if (idx >= 0 && sAirKeepActive[idx] && IsAirKeepState(st->id)) {
+                return (st->noItemBoxBounce || sAirKeepNoBounce[idx]) ? TRUE : FALSE;
+            }
+            return st->noItemBoxBounce;
+        }
     }
-    /* C-state fallback until Wave 3 converts these moves to Lua (preserves vanilla GBA parity). */
-    if (p->spriteInfoBody != NULL) {
-        const Sprite2 *s = &p->spriteInfoBody->s;
-        if ((s->anim == 570 && s->variant == 1) || (s->anim == 363 && s->variant == 0)
-            || (s->anim == 38 && s->variant == 0) || (s->anim == 37 && s->variant == 0)
-            || (s->anim == 42 && s->variant == 0) || (s->anim == 531 && s->variant == 0)
-            || (s->anim == 689 && s->variant == 0)) {
+    /* Remote MP / C-state fallback (preserves vanilla GBA parity). */
+    if (p->bodyDraw != NULL) {
+        const SpriteInstanceHb2 *s = &p->bodyDraw->s;
+        if ((s->animId == 570 && s->variant == 1) || (s->animId == 363 && s->variant == 0)
+            || (s->animId == 38 && s->variant == 0) || (s->animId == 37 && s->variant == 0)
+            || (s->animId == 42 && s->variant == 0) || (s->animId == 531 && s->variant == 0)
+            || (s->animId == 689 && s->variant == 0)) {
             return TRUE;
         }
     }
-    if (p->charFlags.anim0 == 257 || p->charFlags.anim0 == 0xE3 || p->charFlags.anim0 == 0xD5) {
+    if (p->identityBits.animState == PAS_AMY_SLIDE_ATTACK || p->identityBits.animState == PAS_KNUCKLES_UPPERCUT || p->identityBits.animState == PAS_TAILS_ATTACK_FLY) {
         return TRUE;
     }
     return FALSE;
 }
 
-s16 ModPlayerState_BreakTier(const Player *p)
+s16 ModPlayerState_BreakTier(const PlayerActor *p)
 {
     int slot;
     if (p == NULL) {
         return 1;
     }
-    slot = ActiveLuaSlot(p);
-    if (slot >= 0) {
-        const LuaPlayerState *st = STATE(slot);
-        if (st->breakTier > 1) {
-            return (s16)st->breakTier;
-        }
-        /* sonic.skid_attack_strong shares update/slide states with sonic.somersault; distinguish by slot */
-        if ((strcmp(st->id, "sonic.skid_attack_update") == 0 || strcmp(st->id, "sonic.skid_attack_slide") == 0)
-            && ModChar_StateSlot(p->charFlags.anim0) == MOD_SLOT_ATK_NEUTRAL_B) {
-            return 2;
-        }
-        return (st->breakTier > 0) ? (s16)st->breakTier : 1;
-    }
-    /* C-state / linked-player fallback until Wave 3 converts moves to Lua (preserves vanilla GBA parity). */
-    if (p->charFlags.someIndex != 3) {
-        switch ((u32)p->charFlags.anim0) {
-            case 166:
-            case 168:
-            case 184:
-            case 204:
-            case 230:
-            case 254:
-            case 259:
+    if (p->identityBits.inputSource != 3) {
+        slot = ActiveLuaSlot(p);
+        if (slot >= 0) {
+            const LuaPlayerState *st = STATE(slot);
+            int idx = PlayerIdx(p);
+            if (st->breakTier > 1) {
+                return (s16)st->breakTier;
+            }
+            /* sonic.skid_attack_strong shares update/slide states with sonic.somersault; distinguish by slot */
+            if ((strcmp(st->id, "sonic.skid_attack_update") == 0 || strcmp(st->id, "sonic.skid_attack_slide") == 0)
+                && ModChar_StateSlot(p->identityBits.animState) == MOD_SLOT_ATK_NEUTRAL_B) {
                 return 2;
-            case 226:
-            case 227:
-            case 229:
-            case 255:
+            }
+            if (idx >= 0 && sAirKeepActive[idx] && IsAirKeepState(st->id) && sAirKeepBreakTier[idx] > 1) {
+                return (s16)sAirKeepBreakTier[idx];
+            }
+            return (st->breakTier > 0) ? (s16)st->breakTier : 1;
+        }
+    }
+    /* Remote MP / C-state fallback (preserves vanilla GBA parity). */
+    if (p->identityBits.inputSource != 3) {
+        switch ((u32)p->identityBits.animState) {
+            case PAS_SONIC_SOMERSAULT_FAST:
+            case PAS_SONIC_HAMMER_ATTACK:
+            case PAS_CREAM_HAMMER_ATTACK:
+            case PAS_TAILS_HAMMER_ATTACK:
+            case PAS_KNUCKLES_HAMMER_ATTACK:
+            case PAS_AMY_HAMMER_ATTACK:
+            case PAS_AMY_AIR_HAMMER_SWING:
+                return 2;
+            case PAS_KNUCKLES_PUNCH:
+            case PAS_KNUCKLES_UPPERCUT:
+            case PAS_KNUCKLES_DRILL_CLAW:
+            case PAS_AMY_BIG_HAMMER_ATTACK:
                 return 3;
         }
     } else {
-        switch ((u32)p->charFlags.anim2) {
+        switch ((u32)p->identityBits.animIndex) {
             case 526:
             case 527:
             case 570:
@@ -469,13 +512,13 @@ s16 ModPlayerState_BreakTier(const Player *p)
             case 695:
                 return 2;
             case 38:
-                if (p->charFlags.state1 != 2) {
+                if (p->identityBits.animPattern != 2) {
                     return 2;
                 }
                 break;
         }
     }
-    if (p->charFlags.anim0 == 213 && p->charFlags.state1 == 1) {
+    if (p->identityBits.animState == PAS_TAILS_ATTACK_FLY && p->identityBits.animPattern == 1) {
         return 2;
     }
     return 1;
@@ -492,7 +535,7 @@ bool32 ModPlayerState_CanResolve(const char *nameOrMoveId)
     return ModPlayerState_Find(nameOrMoveId) != NULL;
 }
 
-bool32 ModPlayerState_Enter(Player *p, const char *nameOrMoveId)
+bool32 ModPlayerState_Enter(PlayerActor *p, const char *nameOrMoveId)
 {
     if (p == NULL || nameOrMoveId == NULL || nameOrMoveId[0] == '\0' || Content_IsDisabled(&gContentMoves, nameOrMoveId)) {
         return FALSE;
@@ -504,17 +547,36 @@ bool32 ModPlayerState_Enter(Player *p, const char *nameOrMoveId)
         if (idx < 0) {
             return FALSE;
         }
+        if (strcmp(nameOrMoveId, "shared.airborne_keep_anim") == 0) {
+            if (ActiveLuaSlot(p) >= 0) {
+                sAirKeepNoBounce[idx] = ModPlayerState_NoItemBoxBounce(p) ? TRUE : FALSE;
+                sAirKeepBreakTier[idx] = (s8)ModPlayerState_BreakTier(p);
+                sAirKeepActive[idx] = TRUE;
+            } else {
+                sAirKeepActive[idx] = FALSE;
+                sAirKeepNoBounce[idx] = FALSE;
+                sAirKeepBreakTier[idx] = 1;
+            }
+        } else if (sAirKeepActive[idx] && IsAirKeepState(nameOrMoveId)
+                   && (sActiveSlot[idx] >= 0 && STATE_OK(sActiveSlot[idx])
+                       && IsAirKeepState(STATE(sActiveSlot[idx])->id))) {
+            /* Preserve captured attack flags across shared.airborne_keep_anim -> airborne_update/tag.jump_hold. */
+        } else {
+            sAirKeepActive[idx] = FALSE;
+            sAirKeepNoBounce[idx] = FALSE;
+            sAirKeepBreakTier[idx] = 1;
+        }
         if (sActiveSlot[idx] >= 0) {
             ExitActiveLuaState(idx, p);
         }
         sActiveSlot[idx] = slot;
         sActiveGen[idx] = STATE(slot)->gen;
-        p->callback = Player_LuaStateTrampoline;
+        p->stateFn = Player_LuaStateTrampoline;
         if (STATE(slot)->enterCue > 0) {
-            Player_PlaySong(p, (u16)STATE(slot)->enterCue);
+            PlayerSfx_Start(p, (u16)STATE(slot)->enterCue);
         }
         if (STATE(slot)->loopCue > 0) {
-            Player_PlayOrContinueSong(p, (u16)STATE(slot)->loopCue);
+            PlayerSfx_StartOrKeep(p, (u16)STATE(slot)->loopCue);
         }
         InvokeLuaHook(slot, STATE(slot)->onEnterRef, p, "player_state on_enter");
         return TRUE;
@@ -522,7 +584,7 @@ bool32 ModPlayerState_Enter(Player *p, const char *nameOrMoveId)
 
     const ModPlayerState *st = ModPlayerState_Find(nameOrMoveId);
     if (st != NULL && st->fn != NULL) {
-        SetPlayerCallback(p, st->fn);
+        PlayerState_AssignHandler(p, st->fn);
         return TRUE;
     }
 
@@ -532,7 +594,7 @@ bool32 ModPlayerState_Enter(Player *p, const char *nameOrMoveId)
 static void FreeLuaStateSlot(lua_State *L, int slot)
 {
     LuaPlayerState *st = STATE(slot);
-    for (int i = 0; i < NUM_MULTI_PLAYER_CHARS; i++) {
+    for (int i = 0; i < MULTI_ROSTER_SIZE; i++) {
         if (sActiveSlot[i] == slot && sActiveGen[i] == st->gen) {
             FallbackToSafeEngineState(&gPlayers[i]);
         }
@@ -562,13 +624,16 @@ static void ClearStates(void)
 
 void ModPlayerState_Reset(void)
 {
-    for (int i = 0; i < NUM_MULTI_PLAYER_CHARS; i++) {
-        if (sActiveSlot[i] >= 0 || gPlayers[i].callback == Player_LuaStateTrampoline) {
-            gPlayers[i].callback = NULL;
+    for (int i = 0; i < MULTI_ROSTER_SIZE; i++) {
+        if (sActiveSlot[i] >= 0 || gPlayers[i].stateFn == Player_LuaStateTrampoline) {
+            gPlayers[i].stateFn = NULL;
         }
         sActiveSlot[i] = -1;
         sActiveGen[i] = 0;
         sExiting[i] = FALSE;
+        sAirKeepActive[i] = FALSE;
+        sAirKeepNoBounce[i] = FALSE;
+        sAirKeepBreakTier[i] = 1;
     }
     ClearStates();
 }
@@ -1008,10 +1073,13 @@ static int PlayerStates_ReadOnlyErr(lua_State *L)
 void ModLuaStates_Install(lua_State *L)
 {
     ClearStates();
-    for (int i = 0; i < NUM_MULTI_PLAYER_CHARS; i++) {
+    for (int i = 0; i < MULTI_ROSTER_SIZE; i++) {
         sActiveSlot[i] = -1;
         sActiveGen[i] = 0;
         sExiting[i] = FALSE;
+        sAirKeepActive[i] = FALSE;
+        sAirKeepNoBounce[i] = FALSE;
+        sAirKeepBreakTier[i] = 1;
     }
 
     static const luaL_Reg kFuncs[] = {

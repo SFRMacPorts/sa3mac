@@ -4,17 +4,18 @@
 
 local function detect_target(self)
     local players = sa3.players.list(true)
+    local wide = ((sa3.camera and sa3.camera.view_width) or 240) > 240 or ((sa3.camera and sa3.camera.view_height) or 160) > 160
     for i = 1, #players do
         local p = players[i]
         local pqx, pqy = p.x_q, p.y_q
         if self.orient <= 1 then
-            if math.abs(pqy - self.qy) <= 0x500 then
+            if math.abs(pqy - self.qy) <= 0x500 and (not wide or math.abs(pqx - self.qx) <= (368 * 256)) then
                 if ((not self.flip_x) and pqx <= self.qx) or (self.flip_x and pqx >= self.qx) then
                     return pqx, pqy
                 end
             end
         else
-            if math.abs(pqx - self.qx) <= 0x500 then
+            if math.abs(pqx - self.qx) <= 0x500 and (not wide or math.abs(pqy - self.qy) <= (288 * 256)) then
                 if (self.orient == 2 and pqy <= self.qy) or (self.orient == 3 and pqy >= self.qy) then
                     return pqx, pqy
                 end
@@ -35,6 +36,7 @@ local function draw_body(self)
             rot_slot = rot_slot,
             update_anim = false,
             check_players = (i == 2 or i == 3),
+            bounce_only = true,
         })
     end
     self:sub_draw(1, self.qspawn_x, self.qspawn_y, {
@@ -42,7 +44,36 @@ local function draw_body(self)
         rotation = rot_opt,
         rot_slot = rot_slot,
         update_anim = false,
+        check_players = false,
     })
+end
+
+local function clamp_defeat_ring_outside_wall(self)
+    -- Uutsubo's anchor (qspawn_x, qspawn_y) sits 16 px inside solid wall/floor/ceiling tiles.
+    -- If defeated while still inside its burrow (e.g. by Tails' tail swipe or Cream's Cheese reaching into the wall),
+    -- nudge the enemy-defeat poof & ring spawn coordinate just outside the burrow mouth so the dropped ring
+    -- pops out and bounces on the floor instead of tunneling upward forever through the foreground wall.
+    if self.orient == 0 then
+        local max_qx = self.qspawn_x - (12 * 256)
+        if self.qx > max_qx then
+            self.qx = max_qx
+        end
+    elseif self.orient == 1 then
+        local min_qx = self.qspawn_x + (16 * 256)
+        if self.qx < min_qx then
+            self.qx = min_qx
+        end
+    elseif self.orient == 2 then
+        local max_qy = self.qspawn_y - (12 * 256)
+        if self.qy > max_qy then
+            self.qy = max_qy
+        end
+    elseif self.orient == 3 then
+        local min_qy = self.qspawn_y + (16 * 256)
+        if self.qy < min_qy then
+            self.qy = min_qy
+        end
+    end
 end
 
 local function wave_update(self)
@@ -59,14 +90,13 @@ local function wave_update(self)
         self.qy = self.qy - sa3.int.cos24_8(((self.wave_phase * 8) & 0xFF) * 4)
     end
 
-    local prev_x = { self.qx, self.body_qx[1], self.body_qx[2], self.body_qx[3], self.body_qx[4] }
-    local prev_y = { self.qy, self.body_qy[1], self.body_qy[2], self.body_qy[3], self.body_qy[4] }
-
     for i = 1, 4 do
+        local prev_x = (i == 1) and self.qx or self.body_qx[i - 1]
+        local prev_y = (i == 1) and self.qy or self.body_qy[i - 1]
         local min_gap = (i == 1) and (7 * 256) or (5 * 256)
         local dist = (not self.rot_scale)
-            and math.abs(prev_x[i] - prev_x[i + 1])
-            or math.abs(prev_y[i] - prev_y[i + 1])
+            and math.abs(prev_x - self.body_qx[i])
+            or math.abs(prev_y - self.body_qy[i])
         if dist >= min_gap then
             if self.seg_wave[i] < 0x100 then
                 self.seg_wave[i] = self.seg_wave[i] + 2
@@ -93,6 +123,11 @@ return {
     hp = 1,
     score = 100,
 
+    on_defeat = function(self)
+        clamp_defeat_ring_outside_wall(self)
+        return true
+    end,
+
     on_spawn = function(self, data)
         local kind = 0
         if data then
@@ -109,11 +144,15 @@ return {
             self.rot_scale_slot = 10
             self.rot_scale_double = true
             self.rotation = 0x100
+            self.despawn_offset_x = 20
+            self.despawn_offset_y = 22
         elseif kind == 3 then
             self.rot_scale = true
             self.rot_scale_slot = 11
             self.rot_scale_double = true
             self.rotation = 0x300
+            self.despawn_offset_x = 10
+            self.despawn_offset_y = 50
         end
         self.target_qx = self.qspawn_x
         self.target_qy = self.qspawn_y
@@ -152,11 +191,11 @@ return {
                 or ((not self.rot_scale) and math.abs(self.qx - self.qspawn_x) > 0x39FF)
                 or (self.rot_scale and math.abs(self.qy - self.qspawn_y) > 0x39FF)
 
-            local px = { self.qx, self.body_qx[1], self.body_qx[2], self.body_qx[3], self.body_qx[4] }
-            local py = { self.qy, self.body_qy[1], self.body_qy[2], self.body_qy[3], self.body_qy[4] }
             for i = 1, 4 do
+                local prev_x = (i == 1) and self.qx or self.body_qx[i - 1]
+                local prev_y = (i == 1) and self.qy or self.body_qy[i - 1]
                 local gap = (i == 1) and (14 * 256) or (10 * 256)
-                local d = (not self.rot_scale) and math.abs(px[i] - px[i + 1]) or math.abs(py[i] - py[i + 1])
+                local d = (not self.rot_scale) and math.abs(prev_x - self.body_qx[i]) or math.abs(prev_y - self.body_qy[i])
                 if d >= gap then
                     local si = self.lunge_steps[i + 1] >> 6
                     self.body_qy[i] = self.qspawn_y + sa3.int.asr(self.target_qy - self.qspawn_y, 6) * si

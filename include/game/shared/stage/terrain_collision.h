@@ -1,26 +1,26 @@
-#ifndef GUARD_STAGE_COLLISION_H
-#define GUARD_STAGE_COLLISION_H
+#ifndef INC_GAME_SHARED_STAGE_TERRAIN_COLLISION_H
+#define INC_GAME_SHARED_STAGE_TERRAIN_COLLISION_H
 
 #include "global.h"
 #include "core.h"
 
-typedef s32 (*Func801F100)(s32, s32, s32);
-s32 SA2_LABEL(sub_801EB44)(s32, s32, s32);
-s32 SA2_LABEL(sub_801EC3C)(s32, s32, s32);
+typedef s32 (*TerrainTileProbeFn)(s32, s32, s32);
+s32 Terrain_ProbeTileAlongX(s32, s32, s32);
+s32 Terrain_ProbeTileAlongY(s32, s32, s32);
 
-typedef s32 (*Func801F07C)(s32, s32, s32, u8 *);
-s32 SA2_LABEL(sub_801ED24)(s32, s32, s32, u8 *);
-s32 SA2_LABEL(sub_801EE64)(s32, s32, s32, u8 *);
-s32 SA2_LABEL(sub_801F07C)(s32, s32, s32, s32, u8 *, Func801F07C);
+typedef s32 (*TerrainTileAngleProbeFn)(s32, s32, s32, u8 *);
+s32 Terrain_ProbeTileAngleAlongX(s32, s32, s32, u8 *);
+s32 Terrain_ProbeTileAngleAlongY(s32, s32, s32, u8 *);
+s32 Terrain_MeasureTileDistanceAngle(s32, s32, s32, s32, u8 *, TerrainTileAngleProbeFn);
 
 // ground collision clamp functions
-s32 SA2_LABEL(sub_801E4E4)(s32, s32, s32, s32, u8 *, Func801F07C);
-s32 SA2_LABEL(sub_801E6D4)(s32, s32, s32, s32, u8 *, Func801F07C);
+s32 Terrain_ScanSurfaceDistance(s32, s32, s32, s32, u8 *, TerrainTileAngleProbeFn);
+s32 Terrain_ScanSurfaceDistanceFar(s32, s32, s32, s32, u8 *, TerrainTileAngleProbeFn);
 
-void SA2_LABEL(sub_801F044)(void);
-s32 SA2_LABEL(sub_801F100)(s32, s32, s32, s32, Func801F100);
+void Terrain_ResetTileCaches(void);
+s32 Terrain_MeasureTileDistance(s32, s32, s32, s32, TerrainTileProbeFn);
 
-extern const Collision *gRefCollision;
-extern const Collision *const gCollisionTable[];
+extern const TerrainCollisionData *gTerrainActiveCollision;
+extern const TerrainCollisionData *const kTerrainCollisionByLevel[];
 
-#endif // GUARD_STAGE_COLLISION_H
+#endif // INC_GAME_SHARED_STAGE_TERRAIN_COLLISION_H

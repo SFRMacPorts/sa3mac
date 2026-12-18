@@ -1,10 +1,11 @@
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "global.h"
 #include "core.h"
-#include "code_0_1.h"
+#include "stage_entry.h"
 #include "flags.h"
 #include "multi_sio.h"
 #include "sprite.h"
@@ -23,24 +24,26 @@
 #include "platform/shared/mod_content.h"
 #include "platform/shared/mod_lua.h"
 #include "platform/shared/mod_lua_screens.h"
+#include "platform/shared/mod_rules_api.h"
 #include "platform/shared/mod_save.h"
 #include "platform/shared/sprite_store.h"
 #include "platform/shared/tilemap_store.h"
+#include "platform/shared/ui_draw.h"
 #include "platform/shared/video_config.h"
 
 #include "lauxlib.h"
 
 /* External screen transition entry points. */
-extern void CreateNewGamesaveOpening(void);
-extern void CreateTimeRecordScreen(u8 param0);
-extern void LaunchOptionsMenu(u16 arg0);
-extern void LaunchGameIntro(void);
-extern void CreateMultiPakConnectionCheck(u8 param0);
-extern void sub_8000340(u16 arg0);
-extern void sub_80BE46C(Sprite *s);
-extern void WarpToMap(s16 level, s16 warpId);
-extern void sub_808ADF0(u8 param0);
-extern void sub_8051140(void);
+extern void NewGameOpening_Create(void);
+extern void TimeRecord_Create(u8 param0);
+extern void Game_StartOptions(u16 entryMode);
+extern void Game_StartOpening(void);
+extern void LinkLobby_CreateConnectionCheck(u8 param0);
+extern void Game_LaunchSinglePakTransfer(u16 ignoredArg);
+extern void BgLayer_QueueSprite(SpriteInstance *s);
+extern void StageEntry_WarpToLevel(s16 level, s16 warpId);
+extern void TitleScreen_Relaunch(u8 param0);
+extern void Camera_DestroyScrollTasks(void);
 /* Step 3F HUD & Results screen primitives (defined in mod_lua_screens_3f.c). */
 extern void ModLuaScreens3f_Install(lua_State *L);
 extern void ModLuaScreens3f_Reset(void);
@@ -70,7 +73,7 @@ typedef struct {
     int stateRef;
     int paramsRef;
     void *hostData;
-    struct Task *task;
+    struct TaskNode *task;
     int activeSlot;
     bool8 closing;
 } LuaScreenHost;
@@ -102,8 +105,8 @@ static void RestorePriorTeam(void)
     }
     u8 playerIndex = (u8)(gStageData.playerIndex & 1);
     u8 partnerIndex = (u8)((playerIndex + 1) & 1);
-    gPlayers[playerIndex].charFlags.character = (u16)sSavedPriorTeam[0];
-    gPlayers[partnerIndex].charFlags.character = (u16)sSavedPriorTeam[1];
+    gPlayers[playerIndex].identityBits.character = (u16)sSavedPriorTeam[0];
+    gPlayers[partnerIndex].identityBits.character = (u16)sSavedPriorTeam[1];
     ModChar_SetPlayerChar(playerIndex, sSavedPriorTeam[0]);
     ModChar_SetPlayerChar(partnerIndex, sSavedPriorTeam[1]);
 }
@@ -113,9 +116,10 @@ typedef struct {
     bool8 inUse;
     u32 lastFrame;
     u32 keyHash;
-    AnimId anim;
+    AnimIndex anim;
     u8 variant;
-    Sprite spr;
+    SpriteInstance spr;
+    HitboxSlot extraHitboxes[15];
 } ScreenSpriteEntry;
 
 typedef struct {
@@ -304,104 +308,104 @@ static int Ctx_Close(lua_State *L)
     }
     if (strcmp(transition, "factory_cancel") == 0) {
         RestorePriorTeam();
-        SetDefaultDisplaySettings();
-        WarpToMap(LEVEL_INDEX(ZONE_1, ACT_SONIC_FACTORY), 0);
+        Game_ResetDisplayState();
+        StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_FACTORY), 0);
     } else if (strcmp(transition, "time_attack_cancel") == 0) {
         RestorePriorTeam();
-        MultiSioStop();
-        MultiSioInit(0);
-        gMultiSioEnabled = 0;
-        SetDefaultDisplaySettings();
-        CreateMainMenu((CURRENT_GAME_MODE == GAME_MODE_BOSS_TIME_ATTACK) ? 1 : 0, 5);
+        LinkSio_Shutdown();
+        LinkSio_Setup(0);
+        gLinkSioActive = 0;
+        Game_ResetDisplayState();
+        MainMenu_Create((ACTIVE_PLAY_MODE == PLAY_MODE_BOSS_TIME_TRIAL) ? 1 : 0, 5);
     } else if (strcmp(transition, "coop_cancel") == 0) {
         RestorePriorTeam();
-        MultiSioStop();
-        MultiSioInit(0);
-        gMultiSioEnabled = 0;
-        SetDefaultDisplaySettings();
-        CreateMainMenu(1, 4);
+        LinkSio_Shutdown();
+        LinkSio_Setup(0);
+        gLinkSioActive = 0;
+        Game_ResetDisplayState();
+        MainMenu_Create(1, 4);
     } else if (strcmp(transition, "story_cancel") == 0) {
         RestorePriorTeam();
-        MultiSioStop();
-        MultiSioInit(0);
-        gMultiSioEnabled = 0;
-        SetDefaultDisplaySettings();
-        if (CURRENT_GAME_MODE == GAME_MODE_TIME_ATTACK) {
-            CreateMainMenu(0, 5);
-        } else if (CURRENT_GAME_MODE == GAME_MODE_BOSS_TIME_ATTACK) {
-            CreateMainMenu(1, 5);
+        LinkSio_Shutdown();
+        LinkSio_Setup(0);
+        gLinkSioActive = 0;
+        Game_ResetDisplayState();
+        if (ACTIVE_PLAY_MODE == PLAY_MODE_TIME_TRIAL) {
+            MainMenu_Create(0, 5);
+        } else if (ACTIVE_PLAY_MODE == PLAY_MODE_BOSS_TIME_TRIAL) {
+            MainMenu_Create(1, 5);
         } else {
-            CreateMainMenu(0, 0);
+            MainMenu_Create(0, 0);
         }
     } else if (strcmp(transition, "title") == 0) {
         u8 titleArg = (u8)luaL_optinteger(L, 3, 1);
-        SetDefaultDisplaySettings();
-        sub_808ADF0(titleArg);
+        Game_ResetDisplayState();
+        TitleScreen_Relaunch(titleArg);
     } else if (strcmp(transition, "main_menu") == 0) {
         s16 arg0 = (s16)luaL_optinteger(L, 3, 0);
         u8 arg1 = (u8)luaL_optinteger(L, 4, 0);
-        SetDefaultDisplaySettings();
-        CreateMainMenu(arg0, arg1);
+        Game_ResetDisplayState();
+        MainMenu_Create(arg0, arg1);
     } else if (strcmp(transition, "hub_warp") == 0) {
-        s16 zone = (s16)luaL_optinteger(L, 3, LOADED_SAVE->continueZone);
+        s16 zone = (s16)luaL_optinteger(L, 3, ACTIVE_SAVE_PTR->resumeZone);
         s16 warpId = (s16)luaL_optinteger(L, 4, 4);
         bool32 act10SpecialExit = FALSE;
         if (gInGameplayStage) {
-            if (gStageData.act == 10 && gStageData.unkD == 1) {
+            if (gStageData.act == 10 && gStageData.specialStageFromMenu == 1) {
                 act10SpecialExit = TRUE;
             } else if (gStageData.act != 10) {
                 u8 pid = (u8)gStageData.playerIndex;
-                u8 partnerId = gPlayers[pid].charFlags.partnerIndex;
-                if (gPlayers[pid].unkC4[0] != NULL && gPlayers[pid].unkC4[1] != NULL && gPlayers[pid].unkC4[2] != NULL) {
-                    sub_8004CC8((s16)pid);
+                u8 partnerId = gPlayers[pid].identityBits.partnerIndex;
+                if (gPlayers[pid].coreTasks[0] != NULL && gPlayers[pid].coreTasks[1] != NULL && gPlayers[pid].coreTasks[2] != NULL) {
+                    Player_DestroyTasks((s16)pid);
                 }
-                if (partnerId < NUM_MULTI_PLAYER_CHARS && gPlayers[partnerId].unkC4[0] != NULL
-                    && gPlayers[partnerId].unkC4[1] != NULL && gPlayers[partnerId].unkC4[2] != NULL) {
-                    sub_8004CC8((s16)partnerId);
+                if (partnerId < MULTI_ROSTER_SIZE && gPlayers[partnerId].coreTasks[0] != NULL
+                    && gPlayers[partnerId].coreTasks[1] != NULL && gPlayers[partnerId].coreTasks[2] != NULL) {
+                    Player_DestroyTasks((s16)partnerId);
                 }
-                DestroyStageEntitiesManager();
-                sub_8051140();
+                EntitiesManager_Teardown();
+                Camera_DestroyScrollTasks();
             }
-            sub_8001E58();
+            SaveGame_WriteIfChanged();
         }
-        TasksDestroyAll();
-        PAUSE_BACKGROUNDS_QUEUE();
-        gBgSpritesCount = 0;
-        PAUSE_GRAPHICS_QUEUE();
-        SetDefaultDisplaySettings();
+        TASKS_DESTROY_EVERY();
+        BG_UPDATE_QUEUE_STALL();
+        gBgSpriteListCount = 0;
+        VRAM_COPY_QUEUE_STALL();
+        Game_ResetDisplayState();
         if (act10SpecialExit) {
-            sub_808ADF0(1);
+            TitleScreen_Relaunch(1);
         } else {
-            WarpToMap(LEVEL_INDEX(zone, ACT_HUB), warpId);
+            StageEntry_WarpToLevel(LEVEL_ID_OF(zone, ACT_SLOT_HUB_AREA), warpId);
         }
     } else if (strcmp(transition, "options") == 0) {
         u16 arg0 = (u16)luaL_optinteger(L, 3, 0);
-        LaunchOptionsMenu(arg0);
+        Game_StartOptions(arg0);
     } else if (strcmp(transition, "game_intro") == 0) {
-        LaunchGameIntro();
+        Game_StartOpening();
     } else if (strcmp(transition, "time_attack_stage") == 0) {
         s16 zone = (s16)luaL_checkinteger(L, 3);
         s16 act = (s16)luaL_checkinteger(L, 4);
         bool32 isBoss = lua_toboolean(L, 5) ? TRUE : FALSE;
-        CURRENT_GAME_MODE = isBoss ? GAME_MODE_BOSS_TIME_ATTACK : GAME_MODE_TIME_ATTACK;
-        WarpToMap(isBoss ? LEVEL_INDEX(zone, 7) : (LEVEL_INDEX(zone, act) + 3), 0);
+        ACTIVE_PLAY_MODE = isBoss ? PLAY_MODE_BOSS_TIME_TRIAL : PLAY_MODE_TIME_TRIAL;
+        StageEntry_WarpToLevel(isBoss ? LEVEL_ID_OF(zone, 7) : (LEVEL_ID_OF(zone, act) + 3), 0);
         gStageData.difficulty = 0;
     } else if (strcmp(transition, "character_select") == 0) {
-        ECharSelectCreateIndex createIdx = (ECharSelectCreateIndex)luaL_optinteger(L, 3, CSCI_STORY_SINGLE);
+        CharSelectEntryKind createIdx = (CharSelectEntryKind)luaL_optinteger(L, 3, CHARSEL_ENTRY_STORY_SOLO);
         if (!lua_isnoneornil(L, 4)) {
-            CURRENT_GAME_MODE = (u8)luaL_checkinteger(L, 4);
+            ACTIVE_PLAY_MODE = (u8)luaL_checkinteger(L, 4);
         }
-        gStageData.playerIndex = PLAYER_1;
-        SetDefaultDisplaySettings();
-        CreateCharacterSelect(createIdx);
+        gStageData.playerIndex = PLAYER_SLOT_A;
+        Game_ResetDisplayState();
+        CharSelect_Create(createIdx);
     } else if (strcmp(transition, "mp_multipak") == 0) {
-        CURRENT_GAME_MODE = GAME_MODE_MP_MULTI_PACK;
-        SetDefaultDisplaySettings();
-        CreateMultiPakConnectionCheck(0);
+        ACTIVE_PLAY_MODE = GAME_MODE_MP_MULTI_PACK;
+        Game_ResetDisplayState();
+        LinkLobby_CreateConnectionCheck(0);
     } else if (strcmp(transition, "mp_singlepak") == 0) {
-        CURRENT_GAME_MODE = GAME_MODE_MP_SINGLE_PACK;
-        SetDefaultDisplaySettings();
-        sub_8000340(0);
+        ACTIVE_PLAY_MODE = PLAY_MODE_MP_ONE_CART;
+        Game_ResetDisplayState();
+        Game_LaunchSinglePakTransfer(0);
     }
     return 0;
 }
@@ -427,6 +431,25 @@ static int Ctx_SetWin(lua_State *L)
     if (winIdx != 0 && winIdx != 1) {
         return luaL_error(L, "ctx:set_win: win_idx must be 0 or 1");
     }
+    if (gHudOamTaggingActive && gBaseDisplayWidth > 0 && gBaseDisplayHeight > 0) {
+        f32 zoom = gCameraZoomCurrent;
+        if (zoom < 0.50f) zoom = 0.50f;
+        if (zoom > 2.00f) zoom = 2.00f;
+        s32 worldW = (s32)lroundf((f32)gBaseDisplayWidth / zoom) & ~1;
+        s32 worldH = (s32)lroundf((f32)gBaseDisplayHeight / zoom) & ~1;
+        if (worldW < 120) worldW = 120;
+        if (worldW > MAX_DISPLAY_WIDTH) worldW = MAX_DISPLAY_WIDTH;
+        if (worldH < 80) worldH = 80;
+        if (worldH > MAX_DISPLAY_HEIGHT) worldH = MAX_DISPLAY_HEIGHT;
+        if (worldW != (s32)gBaseDisplayWidth) {
+            x0 = (x0 * worldW + (gBaseDisplayWidth / 2)) / (s32)gBaseDisplayWidth;
+            x1 = (x1 * worldW + (gBaseDisplayWidth / 2)) / (s32)gBaseDisplayWidth;
+        }
+        if (worldH != (s32)gBaseDisplayHeight) {
+            y0 = (y0 * worldH + (gBaseDisplayHeight / 2)) / (s32)gBaseDisplayHeight;
+            y1 = (y1 * worldH + (gBaseDisplayHeight / 2)) / (s32)gBaseDisplayHeight;
+        }
+    }
     if (x0 < 0) x0 = 0;
     if (x0 > 0xFFFF) x0 = 0xFFFF;
     if (x1 < 0) x1 = 0;
@@ -436,17 +459,17 @@ static int Ctx_SetWin(lua_State *L)
     if (y1 < 0) y1 = 0;
     if (y1 > 0xFFFF) y1 = 0xFFFF;
     if (winIdx == 0) {
-        gWinRegs[WINREG_WIN0H] = WIN_RANGE((u16)x0, (u16)x1);
-        gWinRegs[WINREG_WIN0V] = WIN_RANGE((u16)y0, (u16)y1);
+        gWindowRegs[WINREG_WIN0H] = WIN_RANGE((u16)x0, (u16)x1);
+        gWindowRegs[WINREG_WIN0V] = WIN_RANGE((u16)y0, (u16)y1);
     } else {
-        gWinRegs[WINREG_WIN1H] = WIN_RANGE((u16)x0, (u16)x1);
-        gWinRegs[WINREG_WIN1V] = WIN_RANGE((u16)y0, (u16)y1);
+        gWindowRegs[WINREG_WIN1H] = WIN_RANGE((u16)x0, (u16)x1);
+        gWindowRegs[WINREG_WIN1V] = WIN_RANGE((u16)y0, (u16)y1);
     }
     if (!lua_isnoneornil(L, 7)) {
-        gWinRegs[WINREG_WININ] = (winreg_t)luaL_checkinteger(L, 7);
+        gWindowRegs[WINREG_WININ] = (winreg_t)luaL_checkinteger(L, 7);
     }
     if (!lua_isnoneornil(L, 8)) {
-        gWinRegs[WINREG_WINOUT] = (winreg_t)luaL_checkinteger(L, 8);
+        gWindowRegs[WINREG_WINOUT] = (winreg_t)luaL_checkinteger(L, 8);
     }
     return 0;
 }
@@ -461,8 +484,8 @@ static int Ctx_StopAllAudio(lua_State *L)
 static int Ctx_TeamChars(lua_State *L)
 {
     (void)CheckScreenCtx(L, 1);
-    int slot0 = ModChar_GetPlayerChar(&gPlayers[PLAYER_1]);
-    int slot1 = ModChar_GetPlayerChar(&gPlayers[PLAYER_2]);
+    int slot0 = ModChar_GetPlayerChar(&gPlayers[PLAYER_SLOT_A]);
+    int slot1 = ModChar_GetPlayerChar(&gPlayers[PLAYER_SLOT_B]);
     const ModCharDef *c0 = ModChar_Get(slot0);
     const ModCharDef *c1 = ModChar_Get(slot1);
     const char *id0 = "sonic";
@@ -487,14 +510,14 @@ static int Ctx_TeamChars(lua_State *L)
 static int Ctx_SetDispCnt(lua_State *L)
 {
     (void)CheckScreenCtx(L, 1);
-    gDispCnt = (u16)luaL_checkinteger(L, 2);
+    gDisplayControl = (u16)luaL_checkinteger(L, 2);
     return 0;
 }
 
 static int Ctx_GetDispCnt(lua_State *L)
 {
     (void)CheckScreenCtx(L, 1);
-    lua_pushinteger(L, (lua_Integer)gDispCnt);
+    lua_pushinteger(L, (lua_Integer)gDisplayControl);
     return 1;
 }
 
@@ -502,10 +525,10 @@ static int Ctx_SetBgCnt(lua_State *L)
 {
     (void)CheckScreenCtx(L, 1);
     int bg = (int)luaL_checkinteger(L, 2);
-    if (bg < 0 || bg >= NUM_BACKGROUNDS) {
+    if (bg < 0 || bg >= BG_SLOT_COUNT) {
         return luaL_error(L, "ctx:set_bgcnt: bg must be 0..3");
     }
-    gBgCntRegs[bg] = (u16)luaL_checkinteger(L, 3);
+    gBgControlRegs[bg] = (u16)luaL_checkinteger(L, 3);
     return 0;
 }
 
@@ -513,11 +536,11 @@ static int Ctx_BgScroll(lua_State *L)
 {
     (void)CheckScreenCtx(L, 1);
     int bg = (int)luaL_checkinteger(L, 2);
-    if (bg < 0 || bg >= NUM_BACKGROUNDS) {
+    if (bg < 0 || bg >= BG_SLOT_COUNT) {
         return luaL_error(L, "ctx:bg_scroll: bg must be 0..3");
     }
-    gBgScrollRegs[bg][0] = (s16)luaL_checkinteger(L, 3);
-    gBgScrollRegs[bg][1] = (s16)luaL_checkinteger(L, 4);
+    gBgScrollShadow[bg][0] = (s16)luaL_checkinteger(L, 3);
+    gBgScrollShadow[bg][1] = (s16)luaL_checkinteger(L, 4);
     return 0;
 }
 
@@ -529,12 +552,12 @@ static int Ctx_BgSetAffine(lua_State *L)
         return luaL_error(L, "ctx:bg_set_affine: bg must be 2 or 3");
     }
     int slot = bg - 2;
-    gBgAffineRegs[slot].pa = (s16)luaL_checkinteger(L, 3);
-    gBgAffineRegs[slot].pb = (s16)luaL_checkinteger(L, 4);
-    gBgAffineRegs[slot].pc = (s16)luaL_checkinteger(L, 5);
-    gBgAffineRegs[slot].pd = (s16)luaL_checkinteger(L, 6);
-    gBgAffineRegs[slot].x = (s32)luaL_checkinteger(L, 7);
-    gBgAffineRegs[slot].y = (s32)luaL_checkinteger(L, 8);
+    gBgAffineParams[slot].dxPerCol = (s16)luaL_checkinteger(L, 3);
+    gBgAffineParams[slot].dxPerRow = (s16)luaL_checkinteger(L, 4);
+    gBgAffineParams[slot].dyPerCol = (s16)luaL_checkinteger(L, 5);
+    gBgAffineParams[slot].pd = (s16)luaL_checkinteger(L, 6);
+    gBgAffineParams[slot].x = (s32)luaL_checkinteger(L, 7);
+    gBgAffineParams[slot].y = (s32)luaL_checkinteger(L, 8);
     return 0;
 }
 
@@ -552,7 +575,7 @@ static int Ctx_BgSetAffineGba(lua_State *L)
     s16 cy = (s16)luaL_checkinteger(L, 7);
     s16 sx = (s16)luaL_checkinteger(L, 8);
     s16 sy = (s16)luaL_checkinteger(L, 9);
-    SA2_LABEL(sub_8003EE4)(angle, scaleX, scaleY, cx, cy, sx, sy, &gBgAffineRegs[bg - 2]);
+    BgLayer_ComputeAffineReg(angle, scaleX, scaleY, cx, cy, sx, sy, &gBgAffineParams[bg - 2]);
     return 0;
 }
 
@@ -566,26 +589,26 @@ static int Ctx_BgLoadTilemap(lua_State *L)
     u16 flags = (u16)luaL_optinteger(L, 6, 0);
     u16 targetTilesX = (u16)luaL_optinteger(L, 7, 0x20);
     u16 targetTilesY = (u16)luaL_optinteger(L, 8, 0x20);
-    if (bg < 0 || bg >= NUM_BACKGROUNDS) {
+    if (bg < 0 || bg >= BG_SLOT_COUNT) {
         return luaL_error(L, "ctx:bg_load_tilemap: bg must be 0..3");
     }
-    static Background sLuaScreenBgPool[16];
+    static BgLayerState sLuaScreenBgPool[16];
     static u32 sLuaScreenBgCursor = 0;
-    Background *b = &sLuaScreenBgPool[sLuaScreenBgCursor++ & 15u];
+    BgLayerState *b = &sLuaScreenBgPool[sLuaScreenBgCursor++ & 15u];
     memset(b, 0, sizeof(*b));
-    b->graphics.dest = (void *)(BG_VRAM + tilesOff);
-    b->layoutVram = (u16 *)(BG_VRAM + mapOff);
-    b->tilemapId = tilemapId;
-    b->flags = (u16)((flags & ~BACKGROUND_FLAGS_MASK_BG_ID) | ((u16)bg & BACKGROUND_FLAGS_MASK_BG_ID));
-    b->unk18 = 0;
-    b->unk1A = 0;
-    b->unk1E = 0;
-    b->unk20 = 0;
-    b->unk22 = 0;
-    b->unk24 = 0;
-    b->targetTilesX = targetTilesX;
-    b->targetTilesY = targetTilesY;
-    DrawBackground(b);
+    b->tileGfx.dstAddr = (void *)(BG_VRAM + tilesOff);
+    b->vramMap = (u16 *)(BG_VRAM + mapOff);
+    b->mapAssetId = tilemapId;
+    b->flags = (u16)((flags & ~BGLAYER_FLAGS_SLOT_MASK) | ((u16)bg & BGLAYER_FLAGS_SLOT_MASK));
+    b->reserved18 = 0;
+    b->reserved1A = 0;
+    b->srcTileX = 0;
+    b->srcTileY = 0;
+    b->destTileX = 0;
+    b->destTileY = 0;
+    b->viewTilesX = targetTilesX;
+    b->viewTilesY = targetTilesY;
+    BgLayer_RenderTilemap(b);
     return 0;
 }
 
@@ -593,17 +616,17 @@ static int Ctx_BgClearTilemap(lua_State *L)
 {
     (void)CheckScreenCtx(L, 1);
     int bg = (int)luaL_checkinteger(L, 2);
-    if (bg < 0 || bg >= NUM_BACKGROUNDS) {
+    if (bg < 0 || bg >= BG_SLOT_COUNT) {
         return luaL_error(L, "ctx:bg_clear_tilemap: bg must be 0..3");
     }
     u8 fillTile = (u8)luaL_optinteger(L, 3, 0);
-    u8 defaultRows = ((gBgCntRegs[bg] & BGCNT_TXT256x512) != 0) ? 0x40 : 0x20;
+    u8 defaultRows = ((gBgControlRegs[bg] & BGCNT_TXT256x512) != 0) ? 0x40 : 0x20;
     u8 rows = (u8)luaL_optinteger(L, 4, defaultRows);
-    gBgSprites_Unknown1[bg] = fillTile;
-    gBgSprites_Unknown2[bg][0] = 0;
-    gBgSprites_Unknown2[bg][1] = 0;
-    gBgSprites_Unknown2[bg][2] = 0xFF;
-    gBgSprites_Unknown2[bg][3] = rows;
+    gBgFillTiles[bg] = fillTile;
+    gBgFillRects[bg][0] = 0;
+    gBgFillRects[bg][1] = 0;
+    gBgFillRects[bg][2] = 0xFF;
+    gBgFillRects[bg][3] = rows;
     return 0;
 }
 
@@ -621,7 +644,7 @@ static int Ctx_SetPaletteRow(lua_State *L)
     if (cl == NULL) {
         return luaL_error(L, "ctx:set_palette_row: unknown colour list '%s'", colorName);
     }
-    u16 *dst = isObj ? ((u16 *)OBJ_PLTT + row * 16) : &gBgPalette[row * 16];
+    u16 *dst = isObj ? ((u16 *)OBJ_PLTT + row * 16) : &gBgPaletteShadow[row * 16];
     int n = cl->count < 16 ? cl->count : 16;
     for (int i = 0; i < n; i++) {
         dst[i] = cl->c555[i];
@@ -629,7 +652,7 @@ static int Ctx_SetPaletteRow(lua_State *L)
     if (isObj) {
         Colors_FillRows("screen_obj", cl->c555, row * 16, n);
     }
-    gFlags |= isObj ? FLAGS_UPDATE_SPRITE_PALETTES : FLAGS_UPDATE_BACKGROUND_PALETTES;
+    gCoreFlags |= isObj ? SYS_FLAG_OBJ_PAL_DIRTY : SYS_FLAG_BG_PAL_DIRTY;
     return 0;
 }
 
@@ -641,17 +664,17 @@ static int Ctx_SetBgColor(lua_State *L)
     if (idx < 0 || idx >= 256) {
         return luaL_error(L, "ctx:set_bg_color: index must be 0..255");
     }
-    gBgPalette[idx] = c555;
-    gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+    gBgPaletteShadow[idx] = c555;
+    gCoreFlags |= SYS_FLAG_BG_PAL_DIRTY;
     return 0;
 }
 
 static int Ctx_SetBlend(lua_State *L)
 {
     (void)CheckScreenCtx(L, 1);
-    gBldRegs.bldCnt = (u16)luaL_checkinteger(L, 2);
-    gBldRegs.bldAlpha = (u16)luaL_optinteger(L, 3, gBldRegs.bldAlpha);
-    gBldRegs.bldY = (u16)luaL_optinteger(L, 4, gBldRegs.bldY);
+    gBlendRegs.ctrlBits = (u16)luaL_checkinteger(L, 2);
+    gBlendRegs.alphaWeights = (u16)luaL_optinteger(L, 3, gBlendRegs.alphaWeights);
+    gBlendRegs.fadeAmount = (u16)luaL_optinteger(L, 4, gBlendRegs.fadeAmount);
     return 0;
 }
 
@@ -675,24 +698,47 @@ static int Ctx_SetHBlankCopy(lua_State *L)
         return luaL_error(L, "ctx:set_hblank_copy: unknown target '%s'", target);
     }
     if (strcmp(target, "win0h") == 0) {
-        winreg_t *dst = (winreg_t *)gBgOffsetsHBlankPrimary;
+        if (gHBlankScrollFront == NULL) {
+            return 0;
+        }
+        winreg_t *dst = (winreg_t *)gHBlankScrollFront;
         winreg_t lastVal = 0;
         int len = (int)lua_rawlen(L, 3);
-        for (int i = 0; i < DISPLAY_HEIGHT; i++) {
+        int limit = (DISPLAY_HEIGHT < MAX_DISPLAY_HEIGHT) ? DISPLAY_HEIGHT : MAX_DISPLAY_HEIGHT;
+        for (int i = 0; i < limit; i++) {
             if (i < len) {
                 lua_rawgeti(L, 3, i + 1);
-                u16 raw = (u16)lua_tointeger(L, -1);
-                lastVal = WIN_RANGE((u16)((raw >> 8) & 0xFFu), (u16)(raw & 0xFFu));
+                if (lua_istable(L, -1)) {
+                    lua_rawgeti(L, -1, 1);
+                    lua_Integer left = lua_tointeger(L, -1);
+                    lua_pop(L, 1);
+                    lua_rawgeti(L, -1, 2);
+                    lua_Integer right = lua_tointeger(L, -1);
+                    lua_pop(L, 1);
+                    if (left < 0) left = 0;
+                    if (left > 0xFFFF) left = 0xFFFF;
+                    if (right < 0) right = 0;
+                    if (right > 0xFFFF) right = 0xFFFF;
+                    lastVal = WIN_RANGE((u16)left, (u16)right);
+                } else {
+                    lua_Integer raw = lua_tointeger(L, -1);
+                    if ((u64)raw > 0xFFFFu) {
+                        lastVal = (winreg_t)(u32)raw;
+                    } else {
+                        u16 raw16 = (u16)(raw & 0xFFFF);
+                        lastVal = WIN_RANGE((u16)((raw16 >> 8) & 0xFFu), (u16)(raw16 & 0xFFu));
+                    }
+                }
                 lua_pop(L, 1);
             }
             dst[i] = lastVal;
         }
-        gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-        gHBlankCopyTarget = (void *)&REG_WIN0H;
-        gHBlankCopySize = sizeof(winreg_t);
+        gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+        gHBlankDmaDest = (void *)&REG_WIN0H;
+        gHBlankDmaBytes = sizeof(winreg_t);
         return 0;
     }
-    u16 *dst = gBgOffsetsHBlankPrimary;
+    u16 *dst = gHBlankScrollFront;
     u16 lastVal = 0;
     int len = (int)lua_rawlen(L, 3);
     for (int i = 0; i < DISPLAY_HEIGHT; i++) {
@@ -703,18 +749,18 @@ static int Ctx_SetHBlankCopy(lua_State *L)
         }
         dst[i] = lastVal;
     }
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = regTarget;
-    gHBlankCopySize = sizeof(u16);
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+    gHBlankDmaDest = regTarget;
+    gHBlankDmaBytes = sizeof(u16);
     return 0;
 }
 
 static int Ctx_ClearHBlankCopy(lua_State *L)
 {
     (void)CheckScreenCtx(L, 1);
-    gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = NULL;
-    gHBlankCopySize = 0;
+    gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
+    gHBlankDmaDest = NULL;
+    gHBlankDmaBytes = 0;
     return 0;
 }
 
@@ -738,25 +784,30 @@ static int Ctx_DrawBgSprite(lua_State *L)
     u32 vramOff = (u32)luaL_optinteger(L, 7, 0x4000);
     u32 frameFlags = (u32)luaL_optinteger(L, 8, 0x8000);
 
-    static Sprite sLuaBgSprites[16];
+    typedef struct {
+        SpriteInstance spr;
+        HitboxSlot extraHitboxes[15];
+    } BgFullSprite;
+    static BgFullSprite sLuaBgSprites[16];
     static u32 sLuaBgSpriteCursor = 0;
-    Sprite *s = &sLuaBgSprites[sLuaBgSpriteCursor++ & 15u];
-    memset(s, 0, sizeof(*s));
+    BgFullSprite *slot = &sLuaBgSprites[sLuaBgSpriteCursor++ & 15u];
+    SpriteInstance *s = &slot->spr;
+    memset(slot, 0, sizeof(*slot));
     Sprite_SetBgTarget(s, (u8 *)(BG_VRAM + vramOff), (u8)bg);
-    s->anim = (AnimId)animId;
+    s->animId = (AnimIndex)animId;
     s->variant = (u8)variant;
-    s->prevVariant = -1;
-    s->prevAnim = -1;
+    s->lastVariantId = -1;
+    s->lastAnimId = -1;
     s->x = x;
     s->y = y;
-    s->oamFlags = 0;
-    s->animCursor = 0;
-    s->qAnimDelay = 0;
-    s->animSpeed = 0x10;
+    s->oamOrderBits = 0;
+    s->scriptPos = 0;
+    s->qFrameTimer = 0;
+    s->playbackRate = 0x10;
     s->frameFlags = frameFlags;
-    s->hitboxes[0].index = -1;
-    UpdateSpriteAnimation_BG(s);
-    sub_80BE46C(s);
+    s->hitboxSlots[0].index = -1;
+    BgAnim_StepSprite(s);
+    BgLayer_QueueSprite(s);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -788,8 +839,11 @@ static int Ctx_DrawGbaSprite(lua_State *L)
         lua_pop(L, 1);
     }
 
-    Sprite fallback;
-    Sprite *s = &fallback;
+    struct {
+        SpriteInstance spr;
+        HitboxSlot extraHitboxes[15];
+    } fallback;
+    SpriteInstance *s = &fallback.spr;
     bool32 reused = FALSE;
     if (HostValid(ud) && ud->host->activeSlot >= 0 && ud->host->activeSlot < MAX_ACTIVE_SCREENS) {
         ScreenSpriteCache *cache = &sScreenSpriteCaches[ud->host->activeSlot];
@@ -814,7 +868,7 @@ static int Ctx_DrawGbaSprite(lua_State *L)
                         matchIdx = i;
                         break;
                     }
-                } else if (e->keyHash == 0 && e->anim == (AnimId)animId && e->variant == (u8)variant) {
+                } else if (e->keyHash == 0 && e->anim == (AnimIndex)animId && e->variant == (u8)variant) {
                     matchIdx = i;
                     break;
                 }
@@ -822,31 +876,31 @@ static int Ctx_DrawGbaSprite(lua_State *L)
         }
         int slotIdx = (matchIdx >= 0) ? matchIdx : ((freeIdx >= 0) ? freeIdx : oldestIdx);
         ScreenSpriteEntry *e = &cache->entries[slotIdx];
-        reused = (matchIdx >= 0) && e->inUse && (e->anim == (AnimId)animId) && (e->variant == (u8)variant);
+        reused = (matchIdx >= 0) && e->inUse && (e->anim == (AnimIndex)animId) && (e->variant == (u8)variant);
         e->inUse = TRUE;
         e->lastFrame = curFrame;
         e->keyHash = explicitKey;
-        e->anim = (AnimId)animId;
+        e->anim = (AnimIndex)animId;
         e->variant = (u8)variant;
         s = &e->spr;
     }
 
     if (!reused) {
         memset(s, 0, sizeof(*s));
-        s->anim = (AnimId)animId;
+        s->animId = (AnimIndex)animId;
         s->variant = (u8)variant;
-        s->prevVariant = -1;
-        s->prevAnim = -1;
-        s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-        s->hitboxes[0].index = -1;
+        s->lastVariantId = -1;
+        s->lastAnimId = -1;
+        s->playbackRate = SPRITE_PLAYBACK_RATE(1.0);
+        s->hitboxSlots[0].index = -1;
         s->look = LOOK_NONE;
         s->colors = COLORS_NONE;
         s->animColors = COLORS_NONE;
     }
     s->x = x;
     s->y = y;
-    s->oamFlags = SPRITE_OAM_ORDER(8);
-    u32 preservedFlags = reused ? (s->frameFlags & (SPRITE_FLAG_MASK_ANIM_OVER | SPRITE_FLAG_MASK_26)) : 0;
+    s->oamOrderBits = SPRITE_OAM_ORDER_BITS(8);
+    u32 preservedFlags = reused ? (s->frameFlags & (FRAME_BIT_MASK_ANIM_OVER | FRAME_BIT_MASK_FRAME_TILES_PENDING)) : 0;
     s->frameFlags = preservedFlags;
     u16 overrideColors = COLORS_NONE;
     bool32 clearColors = FALSE;
@@ -855,21 +909,21 @@ static int Ctx_DrawGbaSprite(lua_State *L)
     bool32 staticFrame = FALSE;
     if (lua_istable(L, 6)) {
         lua_getfield(L, 6, "oam_flags");
-        if (lua_isinteger(L, -1)) s->oamFlags = (u16)lua_tointeger(L, -1);
+        if (lua_isinteger(L, -1)) s->oamOrderBits = (u16)lua_tointeger(L, -1);
         lua_pop(L, 1);
         lua_getfield(L, 6, "frame_flags");
         if (lua_isinteger(L, -1)) s->frameFlags = preservedFlags | (u32)lua_tointeger(L, -1);
         lua_pop(L, 1);
         lua_getfield(L, 6, "flip_h");
-        if (lua_toboolean(L, -1)) s->frameFlags |= SPRITE_FLAG_MASK_X_FLIP;
+        if (lua_toboolean(L, -1)) s->frameFlags |= FRAME_BIT_MASK_X_FLIP;
         lua_pop(L, 1);
         lua_getfield(L, 6, "flip_v");
-        if (lua_toboolean(L, -1)) s->frameFlags |= SPRITE_FLAG_MASK_Y_FLIP;
+        if (lua_toboolean(L, -1)) s->frameFlags |= FRAME_BIT_MASK_Y_FLIP;
         lua_pop(L, 1);
         lua_getfield(L, 6, "priority");
         if (lua_isinteger(L, -1)) {
-            s->frameFlags = (s->frameFlags & ~SPRITE_FLAG_MASK_PRIORITY)
-                            | SPRITE_FLAG(PRIORITY, (u32)lua_tointeger(L, -1) & 3u);
+            s->frameFlags = (s->frameFlags & ~FRAME_BIT_MASK_PRIORITY)
+                            | FRAME_BIT_FIELD(PRIORITY, (u32)lua_tointeger(L, -1) & 3u);
         }
         lua_pop(L, 1);
         lua_getfield(L, 6, "colors");
@@ -891,7 +945,7 @@ static int Ctx_DrawGbaSprite(lua_State *L)
         }
         lua_pop(L, 1);
         lua_getfield(L, 6, "anim_speed");
-        if (lua_isinteger(L, -1)) s->animSpeed = (u8)lua_tointeger(L, -1);
+        if (lua_isinteger(L, -1)) s->playbackRate = (u8)lua_tointeger(L, -1);
         lua_pop(L, 1);
         lua_getfield(L, 6, "static_frame");
         if (lua_toboolean(L, -1)) staticFrame = TRUE;
@@ -901,11 +955,11 @@ static int Ctx_DrawGbaSprite(lua_State *L)
         s->look = LOOK_NONE;
     }
     if (!staticFrame || !reused) {
-        UpdateSpriteAnimation(s);
+        SpriteAnim_Step(s);
     }
     if (useLockedGrey) {
-        extern u8 gUnknown_080D9448[32];
-        Colors_FillRows("code_2", (const u16 *)gUnknown_080D9448, 0x50U, 0x10U);
+        extern u8 kCharPortraitLockedPalette[32];
+        Colors_FillRows("code_2", (const u16 *)kCharPortraitLockedPalette, 0x50U, 0x10U);
         s->colors = Colors_Row("code_2", 5);
     } else if (overrideColors != COLORS_NONE) {
         s->colors = overrideColors;
@@ -917,11 +971,11 @@ static int Ctx_DrawGbaSprite(lua_State *L)
                              && (strcmp(SCREEN_AT(ud->host->screenIdx)->id, "pause") == 0
                                  || strcmp(SCREEN_AT(ud->host->screenIdx)->id, "game_over") == 0);
         bool32 hudPass = (!gHudOamTaggingActive && VideoConfig_IsHudOverlayActive()
-                          && ((gFlags & FLAGS_PAUSE_GAME) != 0 || isHudScreen));
+                          && ((gCoreFlags & SYS_FLAG_GAME_PAUSED) != 0 || isHudScreen));
         if (hudPass) {
             Platform_BeginHudPass();
         }
-        DisplaySprite(s);
+        SpriteDraw_Emit(s);
         if (hudPass) {
             Platform_EndHudPass();
         }
@@ -950,134 +1004,134 @@ static int Ctx_ConfirmTeam(lua_State *L)
     bool32 isTimeRecords = (strcmp(transition, "time_records") == 0);
 
     if (isMpOnly) {
-        gPlayers[PLAYER_1].charFlags.character = (u16)leaderId;
-        gPlayers[PLAYER_2].charFlags.character = (u16)partnerId;
-        ModChar_SetPlayerChar(PLAYER_1, leaderId);
-        ModChar_SetPlayerChar(PLAYER_2, partnerId);
+        gPlayers[PLAYER_SLOT_A].identityBits.character = (u16)leaderId;
+        gPlayers[PLAYER_SLOT_B].identityBits.character = (u16)partnerId;
+        ModChar_SetPlayerChar(PLAYER_SLOT_A, leaderId);
+        ModChar_SetPlayerChar(PLAYER_SLOT_B, partnerId);
         ModSave_SetLastTeam(leaderStr, partnerStr);
         return 0;
     }
 
     if (isFactory) {
-        if (CURRENT_GAME_MODE == GAME_MODE_MP_STORY_COOP) {
+        if (ACTIVE_PLAY_MODE == GAME_MODE_MP_STORY_COOP) {
             u8 playerIndex = (u8)(gStageData.playerIndex & 1);
             u8 partnerIndex = (u8)((playerIndex + 1) & 1);
-            int charPlayer = (playerIndex == PLAYER_1) ? leaderId : partnerId;
-            int charPartner = (playerIndex == PLAYER_1) ? partnerId : leaderId;
-            gPlayers[playerIndex].callback = NULL;
-            gPlayers[playerIndex].charFlags.partnerIndex = partnerIndex;
-            gPlayers[playerIndex].charFlags.character = (u16)charPlayer;
-            gPlayers[playerIndex].charFlags.someIndex = 1;
-            gPlayers[partnerIndex].callback = NULL;
-            gPlayers[partnerIndex].charFlags.someIndex = 3;
-            gPlayers[partnerIndex].charFlags.playerIndex = partnerIndex;
-            gPlayers[partnerIndex].charFlags.partnerIndex = playerIndex;
-            gPlayers[partnerIndex].charFlags.character = (u16)charPartner;
-            gPlayers[PLAYER_3].callback = NULL;
-            gPlayers[PLAYER_3].charFlags.someIndex = 0;
-            gPlayers[PLAYER_4].callback = NULL;
-            gPlayers[PLAYER_4].charFlags.someIndex = 0;
+            int charPlayer = (playerIndex == PLAYER_SLOT_A) ? leaderId : partnerId;
+            int charPartner = (playerIndex == PLAYER_SLOT_A) ? partnerId : leaderId;
+            gPlayers[playerIndex].stateFn = NULL;
+            gPlayers[playerIndex].identityBits.partnerIndex = partnerIndex;
+            gPlayers[playerIndex].identityBits.character = (u16)charPlayer;
+            gPlayers[playerIndex].identityBits.inputSource = 1;
+            gPlayers[partnerIndex].stateFn = NULL;
+            gPlayers[partnerIndex].identityBits.inputSource = 3;
+            gPlayers[partnerIndex].identityBits.playerIndex = partnerIndex;
+            gPlayers[partnerIndex].identityBits.partnerIndex = playerIndex;
+            gPlayers[partnerIndex].identityBits.character = (u16)charPartner;
+            gPlayers[PLAYER_SLOT_C].stateFn = NULL;
+            gPlayers[PLAYER_SLOT_C].identityBits.inputSource = 0;
+            gPlayers[PLAYER_SLOT_D].stateFn = NULL;
+            gPlayers[PLAYER_SLOT_D].identityBits.inputSource = 0;
             ModChar_SetPlayerChar(playerIndex, charPlayer);
             ModChar_SetPlayerChar(partnerIndex, charPartner);
         } else {
-            gStageData.playerIndex = PLAYER_1;
-            gPlayers[PLAYER_1].callback = NULL;
-            gPlayers[PLAYER_1].charFlags.character = (u16)leaderId;
-            gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
-            gPlayers[PLAYER_1].charFlags.someIndex = 1;
-            gPlayers[PLAYER_2].callback = NULL;
-            gPlayers[PLAYER_2].charFlags.character = (u16)partnerId;
-            gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;
-            gPlayers[PLAYER_2].charFlags.someIndex = 2;
-            gPlayers[PLAYER_3].callback = NULL;
-            gPlayers[PLAYER_3].charFlags.someIndex = 0;
-            gPlayers[PLAYER_4].callback = NULL;
-            gPlayers[PLAYER_4].charFlags.someIndex = 0;
-            ModChar_SetPlayerChar(PLAYER_1, leaderId);
-            ModChar_SetPlayerChar(PLAYER_2, partnerId);
+            gStageData.playerIndex = PLAYER_SLOT_A;
+            gPlayers[PLAYER_SLOT_A].stateFn = NULL;
+            gPlayers[PLAYER_SLOT_A].identityBits.character = (u16)leaderId;
+            gPlayers[PLAYER_SLOT_A].identityBits.partnerIndex = PLAYER_SLOT_B;
+            gPlayers[PLAYER_SLOT_A].identityBits.inputSource = 1;
+            gPlayers[PLAYER_SLOT_B].stateFn = NULL;
+            gPlayers[PLAYER_SLOT_B].identityBits.character = (u16)partnerId;
+            gPlayers[PLAYER_SLOT_B].identityBits.partnerIndex = PLAYER_SLOT_A;
+            gPlayers[PLAYER_SLOT_B].identityBits.inputSource = 2;
+            gPlayers[PLAYER_SLOT_C].stateFn = NULL;
+            gPlayers[PLAYER_SLOT_C].identityBits.inputSource = 0;
+            gPlayers[PLAYER_SLOT_D].stateFn = NULL;
+            gPlayers[PLAYER_SLOT_D].identityBits.inputSource = 0;
+            ModChar_SetPlayerChar(PLAYER_SLOT_A, leaderId);
+            ModChar_SetPlayerChar(PLAYER_SLOT_B, partnerId);
         }
         ModSave_SetLastTeam(leaderStr, partnerStr);
         if (HostValid(ud) && ud->host->task != NULL) {
             ModLuaScreens_CloseTask(ud->host->task);
         }
-        SetDefaultDisplaySettings();
-        WarpToMap(LEVEL_INDEX(ZONE_1, ACT_SONIC_FACTORY), 0);
+        Game_ResetDisplayState();
+        StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_FACTORY), 0);
         return 0;
     }
 
     if (isCoopMap) {
         u8 playerIndex = (u8)(gStageData.playerIndex & 1);
         u8 partnerIndex = (u8)((playerIndex + 1) & 1);
-        int charPlayer = (playerIndex == PLAYER_1) ? leaderId : partnerId;
-        int charPartner = (playerIndex == PLAYER_1) ? partnerId : leaderId;
-        sub_800214C();
-        gStageData.difficulty = LOADED_SAVE->difficulty;
-        gPlayers[playerIndex].callback = NULL;
-        gPlayers[playerIndex].charFlags.partnerIndex = partnerIndex;
-        gPlayers[playerIndex].charFlags.character = (u16)charPlayer;
-        gPlayers[playerIndex].charFlags.someIndex = 1;
-        gPlayers[partnerIndex].callback = NULL;
-        gPlayers[partnerIndex].charFlags.someIndex = 3;
-        gPlayers[partnerIndex].charFlags.playerIndex = partnerIndex;
-        gPlayers[partnerIndex].charFlags.partnerIndex = playerIndex;
-        gPlayers[partnerIndex].charFlags.character = (u16)charPartner;
-        gPlayers[PLAYER_3].callback = NULL;
-        gPlayers[PLAYER_3].charFlags.someIndex = 0;
-        gPlayers[PLAYER_4].callback = NULL;
-        gPlayers[PLAYER_4].charFlags.someIndex = 0;
+        int charPlayer = (playerIndex == PLAYER_SLOT_A) ? leaderId : partnerId;
+        int charPartner = (playerIndex == PLAYER_SLOT_A) ? partnerId : leaderId;
+        StageEntry_InitSessionState();
+        gStageData.difficulty = ACTIVE_SAVE_PTR->difficulty;
+        gPlayers[playerIndex].stateFn = NULL;
+        gPlayers[playerIndex].identityBits.partnerIndex = partnerIndex;
+        gPlayers[playerIndex].identityBits.character = (u16)charPlayer;
+        gPlayers[playerIndex].identityBits.inputSource = 1;
+        gPlayers[partnerIndex].stateFn = NULL;
+        gPlayers[partnerIndex].identityBits.inputSource = 3;
+        gPlayers[partnerIndex].identityBits.playerIndex = partnerIndex;
+        gPlayers[partnerIndex].identityBits.partnerIndex = playerIndex;
+        gPlayers[partnerIndex].identityBits.character = (u16)charPartner;
+        gPlayers[PLAYER_SLOT_C].stateFn = NULL;
+        gPlayers[PLAYER_SLOT_C].identityBits.inputSource = 0;
+        gPlayers[PLAYER_SLOT_D].stateFn = NULL;
+        gPlayers[PLAYER_SLOT_D].identityBits.inputSource = 0;
         ModChar_SetPlayerChar(playerIndex, charPlayer);
         ModChar_SetPlayerChar(partnerIndex, charPartner);
         ModSave_SetLastTeam(leaderStr, partnerStr);
         if (HostValid(ud) && ud->host->task != NULL) {
             ModLuaScreens_CloseTask(ud->host->task);
         }
-        SetDefaultDisplaySettings();
-        WarpToMap(LEVEL_INDEX(ZONE_1, ACT_HUB), 0);
+        Game_ResetDisplayState();
+        StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_HUB_AREA), 0);
         return 0;
     }
 
-    gStageData.playerIndex = PLAYER_1;
-    if (!(isTimeRecords && CURRENT_GAME_MODE == GAME_MODE_BOSS_TIME_ATTACK)) {
-        sub_800214C();
+    gStageData.playerIndex = PLAYER_SLOT_A;
+    if (!(isTimeRecords && ACTIVE_PLAY_MODE == PLAY_MODE_BOSS_TIME_TRIAL)) {
+        StageEntry_InitSessionState();
     }
     if (!isTimeRecords) {
-        gStageData.difficulty = LOADED_SAVE->difficulty;
+        gStageData.difficulty = ACTIVE_SAVE_PTR->difficulty;
     }
 
-    gPlayers[PLAYER_1].callback = NULL;
-    gPlayers[PLAYER_1].charFlags.character = (u16)leaderId;
-    gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
-    gPlayers[PLAYER_1].charFlags.someIndex = 1;
-    gPlayers[PLAYER_2].callback = NULL;
-    gPlayers[PLAYER_2].charFlags.character = (u16)partnerId;
-    gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;
-    gPlayers[PLAYER_2].charFlags.someIndex = 2;
-    gPlayers[PLAYER_3].callback = NULL;
-    gPlayers[PLAYER_3].charFlags.someIndex = 0;
-    gPlayers[PLAYER_4].callback = NULL;
-    gPlayers[PLAYER_4].charFlags.someIndex = 0;
-    ModChar_SetPlayerChar(PLAYER_1, leaderId);
-    ModChar_SetPlayerChar(PLAYER_2, partnerId);
+    gPlayers[PLAYER_SLOT_A].stateFn = NULL;
+    gPlayers[PLAYER_SLOT_A].identityBits.character = (u16)leaderId;
+    gPlayers[PLAYER_SLOT_A].identityBits.partnerIndex = PLAYER_SLOT_B;
+    gPlayers[PLAYER_SLOT_A].identityBits.inputSource = 1;
+    gPlayers[PLAYER_SLOT_B].stateFn = NULL;
+    gPlayers[PLAYER_SLOT_B].identityBits.character = (u16)partnerId;
+    gPlayers[PLAYER_SLOT_B].identityBits.partnerIndex = PLAYER_SLOT_A;
+    gPlayers[PLAYER_SLOT_B].identityBits.inputSource = 2;
+    gPlayers[PLAYER_SLOT_C].stateFn = NULL;
+    gPlayers[PLAYER_SLOT_C].identityBits.inputSource = 0;
+    gPlayers[PLAYER_SLOT_D].stateFn = NULL;
+    gPlayers[PLAYER_SLOT_D].identityBits.inputSource = 0;
+    ModChar_SetPlayerChar(PLAYER_SLOT_A, leaderId);
+    ModChar_SetPlayerChar(PLAYER_SLOT_B, partnerId);
     ModSave_SetLastTeam(leaderStr, partnerStr);
 
     if (HostValid(ud) && ud->host->task != NULL && strcmp(transition, "none") != 0) {
         ModLuaScreens_CloseTask(ud->host->task);
     }
     if (strcmp(transition, "none") != 0) {
-        SetDefaultDisplaySettings();
+        Game_ResetDisplayState();
     }
     if (strcmp(transition, "opening") == 0) {
-        if (LOADED_SAVE->unk34 & 1) {
-            WarpToMap(LEVEL_INDEX(LOADED_SAVE->continueZone, ACT_HUB), 0);
+        if (ACTIVE_SAVE_PTR->progressFlags & 1) {
+            StageEntry_WarpToLevel(LEVEL_ID_OF(ACTIVE_SAVE_PTR->resumeZone, ACT_SLOT_HUB_AREA), 0);
         } else {
-            CreateNewGamesaveOpening();
+            NewGameOpening_Create();
         }
     } else if (isTimeRecords) {
-        CreateTimeRecordScreen((CURRENT_GAME_MODE == GAME_MODE_BOSS_TIME_ATTACK) ? 2 : 1);
+        TimeRecord_Create((ACTIVE_PLAY_MODE == PLAY_MODE_BOSS_TIME_TRIAL) ? 2 : 1);
     } else if (strcmp(transition, "main_menu") == 0) {
-        CreateMainMenu(0, 0);
+        MainMenu_Create(0, 0);
     } else if (strcmp(transition, "map") == 0) {
-        WarpToMap(LEVEL_INDEX(LOADED_SAVE->continueZone, ACT_HUB), 0);
+        StageEntry_WarpToLevel(LEVEL_ID_OF(ACTIVE_SAVE_PTR->resumeZone, ACT_SLOT_HUB_AREA), 0);
     }
     return 0;
 }
@@ -1131,6 +1185,10 @@ static int Ctx_Index(lua_State *L)
         }
         return 1;
     }
+    if (strcmp(k, "menu_pillarbox") == 0) {
+        lua_pushboolean(L, gMenuPillarbox ? 1 : 0);
+        return 1;
+    }
     return luaL_error(L, "sa3.ScreenCtx has no field '%s'", k);
 }
 
@@ -1160,11 +1218,11 @@ static int Ctx_NewIndex(lua_State *L)
 
 static void Task_LuaScreenHost(void)
 {
-    LuaScreenHost *h = TASK_DATA(gCurTask);
+    LuaScreenHost *h = TASK_PAYLOAD(gRunningTask);
     lua_State *L = ModLua_State();
     if (h == NULL || h->closing || L == NULL || !SCREEN_OK(h->screenIdx)
         || SCREEN_AT(h->screenIdx)->gen != h->screenGen || SCREEN_AT(h->screenIdx)->disabled) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
     if (h->activeSlot >= 0 && h->activeSlot < MAX_ACTIVE_SCREENS) {
@@ -1178,9 +1236,9 @@ static void Task_LuaScreenHost(void)
     }
 }
 
-static void TaskDestructor_LuaScreenHost(struct Task *t)
+static void TaskDestructor_LuaScreenHost(struct TaskNode *t)
 {
-    LuaScreenHost *h = TASK_DATA(t);
+    LuaScreenHost *h = TASK_PAYLOAD(t);
     lua_State *L = ModLua_State();
     if (h == NULL) {
         return;
@@ -1237,7 +1295,7 @@ bool32 ModLuaScreens_IsModOverridden(const char *id)
     return (Content_AddedBy(&gContentScreens, id) > 0 || Content_ReplacedBy(&gContentScreens, id) > 0) ? TRUE : FALSE;
 }
 
-struct Task *ModLuaScreens_Open(const char *id, int paramsRef, u16 priority, void *hostData)
+struct TaskNode *ModLuaScreens_Open(const char *id, int paramsRef, u16 priority, void *hostData)
 {
     lua_State *L = ModLua_State();
     int idx = FindScreen(id);
@@ -1260,8 +1318,8 @@ struct Task *ModLuaScreens_Open(const char *id, int paramsRef, u16 priority, voi
         }
         return NULL;
     }
-    u8 taskFlags = (strcmp(id, "pause") == 0 || (gFlags & FLAGS_PAUSE_GAME) != 0) ? TASK_x0004 : 0U;
-    struct Task *t = TaskCreate(Task_LuaScreenHost, sizeof(LuaScreenHost), priority ? priority : 0x1000U, taskFlags,
+    u8 taskFlags = (strcmp(id, "pause") == 0 || (gCoreFlags & SYS_FLAG_GAME_PAUSED) != 0) ? TASK_RUNS_WHILE_PAUSED : 0U;
+    struct TaskNode *t = Tasks_Spawn(Task_LuaScreenHost, sizeof(LuaScreenHost), priority ? priority : 0x1000U, taskFlags,
                                 TaskDestructor_LuaScreenHost);
     if (t == NULL) {
         if (paramsRef != LUA_NOREF) {
@@ -1269,7 +1327,7 @@ struct Task *ModLuaScreens_Open(const char *id, int paramsRef, u16 priority, voi
         }
         return NULL;
     }
-    LuaScreenHost *h = TASK_DATA(t);
+    LuaScreenHost *h = TASK_PAYLOAD(t);
     memset(h, 0, sizeof(*h));
     h->screenIdx = idx;
     h->screenGen = SCREEN_AT(idx)->gen;
@@ -1298,7 +1356,7 @@ struct Task *ModLuaScreens_Open(const char *id, int paramsRef, u16 priority, voi
     return t;
 }
 
-struct Task *ModLuaScreens_OpenSimple(const char *id, const char *modeName, int modeInt, u16 priority, void *hostData)
+struct TaskNode *ModLuaScreens_OpenSimple(const char *id, const char *modeName, int modeInt, u16 priority, void *hostData)
 {
     lua_State *L = ModLua_State();
     int paramsRef = LUA_NOREF;
@@ -1315,16 +1373,16 @@ struct Task *ModLuaScreens_OpenSimple(const char *id, const char *modeName, int 
     return ModLuaScreens_Open(id, paramsRef, priority, hostData);
 }
 
-void ModLuaScreens_CloseTask(struct Task *t)
+void ModLuaScreens_CloseTask(struct TaskNode *t)
 {
     if (t == NULL) {
         return;
     }
-    LuaScreenHost *h = TASK_DATA(t);
+    LuaScreenHost *h = TASK_PAYLOAD(t);
     if (h != NULL) {
         h->closing = TRUE;
     }
-    TaskDestroy(t);
+    Tasks_Kill(t);
 }
 
 void ModLuaScreens_Close(const char *id)
@@ -1354,12 +1412,12 @@ bool32 ModLuaScreens_IsOpen(const char *id)
     return FALSE;
 }
 
-void *ModLuaScreens_GetHostData(struct Task *t)
+void *ModLuaScreens_GetHostData(struct TaskNode *t)
 {
     if (t == NULL) {
         return NULL;
     }
-    LuaScreenHost *h = TASK_DATA(t);
+    LuaScreenHost *h = TASK_PAYLOAD(t);
     return h ? h->hostData : NULL;
 }
 
@@ -1403,6 +1461,34 @@ void ModLuaScreens_DrawAll(u16 *fb, int w, int h, bool *ioHas)
         lua_pop(L, 1);
         ModLuaApi_EndHudScope();
     }
+
+    {
+        const char *notif = ModRulesApi_ActiveNotification();
+        if (notif != NULL && notif[0] != '\0') {
+            if (ioHas != NULL && !*ioHas) {
+                memset(fb, 0, (size_t)w * (size_t)h * sizeof(u16));
+            }
+            int textW = UiDraw_MeasureText(notif);
+            int boxW = textW + 16;
+            if (boxW > w - 16) {
+                boxW = w - 16;
+            }
+            if (boxW < 40) {
+                boxW = 40;
+            }
+            int boxH = UI_DRAW_FONT_HEIGHT + 8;
+            int boxX = (w - boxW) / 2;
+            int boxY = 6;
+            UiDraw_FillRectAlpha(fb, w, h, boxX, boxY, boxW, boxH, UI_DRAW_RGB(16, 24, 48), 208);
+            UiDraw_Rect(fb, w, h, boxX, boxY, boxW, boxH, UI_DRAW_RGB(128, 192, 255), UI_DRAW_OPAQUE);
+            UiDraw_Text(fb, w, h, boxX + 8, boxY + 4, boxX + boxW - 6, notif, UI_DRAW_RGB(255, 255, 255),
+                        UI_DRAW_RGB(224, 240, 255), UI_DRAW_RGB(0, 0, 0), TRUE, UI_DRAW_OPAQUE);
+            if (ioHas != NULL) {
+                *ioHas = true;
+            }
+            ModRulesApi_TickNotifications();
+        }
+    }
 }
 
 void ModLuaScreens_Reset(void)
@@ -1427,7 +1513,7 @@ static int Screens_OpenL(lua_State *L)
         paramsRef = luaL_ref(L, LUA_REGISTRYINDEX);
     }
     u16 prio = (u16)luaL_optinteger(L, 3, 0x1000);
-    struct Task *t = ModLuaScreens_Open(id, paramsRef, prio, NULL);
+    struct TaskNode *t = ModLuaScreens_Open(id, paramsRef, prio, NULL);
     lua_pushboolean(L, t != NULL ? 1 : 0);
     return 1;
 }

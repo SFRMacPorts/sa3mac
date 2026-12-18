@@ -1,22 +1,22 @@
-#ifndef GUARD_PLAYER_CONTROLS_H
-#define GUARD_PLAYER_CONTROLS_H
+#ifndef INC_GAME_PLAYER_CONTROLS_H
+#define INC_GAME_PLAYER_CONTROLS_H
 
 #include "game/shared/stage/entity.h"
 
 typedef struct {
-    u16 jump;
+    u16 keyJump;
     u16 attack;
-    u16 trick;
-} ButtonConfig;
+    u16 keyTrick;
+} PadBindings;
 
 typedef struct {
-    u8 jump;
+    u8 keyJump;
     u8 attack;
-    u8 trick;
-} ButtonConfigPacked;
+    u8 keyTrick;
+} PadBindingsPacked;
 
-extern ButtonConfig gPlayerControls;
+extern PadBindings gPlayerControls;
 
 void SetPlayerControls(u16 jump, u16 attack, u16 trick);
 
-#endif // GUARD_PLAYER_CONTROLS_H
+#endif // INC_GAME_PLAYER_CONTROLS_H

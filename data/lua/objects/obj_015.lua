@@ -45,11 +45,11 @@ return {
             if not is_single_pak or i == 1 then
                 local p = targets[i]
                 if p and col.is_player_valid_role(p) and col.is_player_active(p)
-                    and (p.move_state & 0x4) ~= 0 then -- MOVESTATE_IN_AIR
+                    and (p.move_state & 0x4) ~= 0 then -- MOVE_FLAG_IN_AIR
                     local px = I.i(p.x_q)
                     local py = I.i(p.y_q)
                     if wx <= px and right >= px and wy <= py and bottom >= py then
-                        p.move_state = p.move_state | 0x00080000 -- MOVESTATE_80000
+                        p.move_state = p.move_state | 0x00080000 -- MOVE_FLAG_NO_WALL_COLLISION
                         p.sub_high_bit = self.unk_c & 0x1
                         p.state0_other = self.unk_d & 0x3
                     end

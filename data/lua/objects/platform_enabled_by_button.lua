@@ -16,7 +16,7 @@ local BTN_PLATFORM_ANIMS = {
     [6] = "platform_with_switch_w07",
 }
 
--- Exact port of sub_804DC38 (platform_shared.c) for sine-path initial phase offset unk3C.
+-- Exact port of PlatformShared_ComputePhase (platform_shared.c) for sine-path initial phase offset unk3C.
 local function compute_shared_unk3c(kind, world_x, world_y, s0, s1, u2, u3)
     if u2 == 0 and u3 == 0 then
         return 0

@@ -90,7 +90,7 @@ return {
     score = 100,
     swing_radius = 32,
     throw_cooldown = 120,
-    projectile_anim = "unnamed.1172", -- ANIM_APE_PROJ
+    projectile_anim = "unnamed.1172", -- ANIMATION_APE_PROJ
 
     on_spawn = function(self, data)
         local is_alt = data and (data.variant == 1 or data.map_id == 8)

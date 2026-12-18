@@ -8,7 +8,7 @@
 --   - Secret Special Stage Select input code (UP, R, DOWN, L, RIGHT, LEFT) & Options-Left Credits Hint shortcut
 --   - Preserves mod extensibility (`extra_entries`, `entries`, `back_screen`, SFX overrides)
 
--- GBA register / tilemap constants matching src/game/sa3/main_menu.c (sub_8087A48)
+-- GBA register / tilemap constants matching src/game/sa3/main_menu.c (MainMenu_InitBackgrounds)
 local DISPCNT_MM   = 0x3741 -- MODE_1 | BG0_ON | BG1_ON | BG2_ON | OBJ_ON | OBJ_1D_MAP | WIN0_ON
 local BGCNT_BG0    = 0x4E07 -- SCREENBASE(14) | CHARBASE(1) | PRIORITY(3) | 16COLOR | TXT512x256
 local BGCNT_BG1    = 0x0601 -- SCREENBASE(6)  | CHARBASE(0) | PRIORITY(1) | 16COLOR | TXT256x256
@@ -16,10 +16,10 @@ local BGCNT_BG2    = 0x188A -- SCREENBASE(24) | CHARBASE(2) | PRIORITY(2) | 256C
 
 local TM_MM_BG0 = 343
 local TM_MM_BG1 = 344
--- gUnknown_080D66C4[4]: BG2 affine backdrop tilemaps per category (0..3)
+-- kMainMenuButtonBgTilemaps[4]: BG2 affine backdrop tilemaps per category (0..3)
 local TM_MM_BG2 = { [0] = 345, [1] = 346, [2] = 347, [3] = 348 }
 
--- Language -> button sprite anim ID (gUnknown_080D6114..080D65F4)
+-- Language -> button sprite anim ID (kMainMenuStoryButtonAnims..080D65F4)
 local MM_ANIM_BY_LANG = {
     [0] = 1014, -- JP
     [1] = 1018, -- EN
@@ -29,13 +29,13 @@ local MM_ANIM_BY_LANG = {
     [5] = 1022, -- IT
 }
 
--- gUnknown_080D6694[4]: Emblem variants on anim 1015 (index 0..3 -> var 3, 2, 1, 0)
-local ANIM_CHAO       = 1015
-local EMBLEM_VAR      = { [0] = 3, [1] = 2, [2] = 1, [3] = 0 }
-local CHAO_MAIN_VAR   = 4 -- sAnimsMenuChao[0]
-local CHAO_MINI_VAR   = 5 -- sAnimsMenuChao[1]
+-- kMainMenuChaoPoseAnims[4]: Emblem variants on anim 1015 (index 0..3 -> var 3, 2, 1, 0)
+local ANIMATION_CHAO = 1015
+local EMBLEM_VAR     = { [0] = 3, [1] = 2, [2] = 1, [3] = 0 }
+local CHAO_MAIN_VAR  = 4 -- sAnimsMenuChao[0]
+local CHAO_MINI_VAR  = 5 -- sAnimsMenuChao[1]
 
--- gUnknown_080D6770[4][2]: Mini-Chao offset from main Chao per unkB (0..3)
+-- kMainMenuChaoAccessoryOffsets[4][2]: Mini-Chao offset from main Chao per unkB (0..3)
 local CHAO_MINI_OFF = {
     [0] = {  24, -46 },
     [1] = {   7, -49 },
@@ -43,23 +43,23 @@ local CHAO_MINI_OFF = {
     [3] = { -18, -44 },
 }
 
--- Speech bubble sprites (gUnknown_080D6780, gUnknown_080D6798..080D6828)
-local ANIM_MSG_BOX  = 1016 -- var 0 = MP box quadrant, var 1 = TA box quadrant, var 2 = tail
-local ANIM_MSG_TEXT = 1017
-local MSG_MP_VAR_0  = { [0] = 0, [1] = 4, [2] =  8, [3] = 12, [4] = 16, [5] = 20 } -- gUnknown_080D67F8
-local MSG_MP_VAR_1  = { [0] = 1, [1] = 5, [2] =  9, [3] = 13, [4] = 17, [5] = 21 } -- gUnknown_080D6828
-local MSG_TA_VAR_0  = { [0] = 2, [1] = 6, [2] = 11, [3] = 14, [4] = 18, [5] = 22 } -- gUnknown_080D6798
-local MSG_TA_VAR_1  = { [0] = 3, [1] = 7, [2] = 10, [3] = 15, [4] = 19, [5] = 23 } -- gUnknown_080D67C8
+-- Speech bubble sprites (kMainMenuChaoMessageSprites, kMainMenuTimeAttackMessageAnims..080D6828)
+local ANIMATION_MSG_BOX  = 1016 -- var 0 = MP box quadrant, var 1 = TA box quadrant, var 2 = tail
+local ANIMATION_MSG_TEXT = 1017
+local MSG_MP_VAR_0       = { [0] = 0, [1] = 4, [2] =  8, [3] = 12, [4] = 16, [5] = 20 } -- kMainMenuMultiplayerMessageAnims
+local MSG_MP_VAR_1       = { [0] = 1, [1] = 5, [2] =  9, [3] = 13, [4] = 17, [5] = 21 } -- kMainMenuMultiplayerMessageAltAnims
+local MSG_TA_VAR_0       = { [0] = 2, [1] = 6, [2] = 11, [3] = 14, [4] = 18, [5] = 22 } -- kMainMenuTimeAttackMessageAnims
+local MSG_TA_VAR_1       = { [0] = 3, [1] = 7, [2] = 10, [3] = 15, [4] = 19, [5] = 23 } -- kMainMenuTimeAttackMessageAltAnims
 
--- gUnknown_080D66CC[6]: Secret Special Stage Select button sequence
+-- kMainMenuSecretCodeKeys[6]: Secret Special Stage Select button sequence
 local SECRET_KEYS = { "up", "r", "down", "l", "right", "left" }
 
-local MUS_MAIN_MENU_ID     = 0x02
-local MUS_TIME_ATTACK_2_ID = 0x48
-local SE_105_ID            = 0x69
-local SE_SELECT_ID         = 0x6A
-local SE_ABORT_ID          = 0x6B
-local SE_DPAD_SELECT_ID    = 0x6C
+local BGM_MAIN_MENU_ID               = 0x02
+local BGM_TIME_ATTACK_2_ID           = 0x48
+local SFX_MAIN_MENU_LOCKED_BUTTON_ID = 0x69
+local SFX_SELECT_ID                  = 0x6A
+local SFX_ABORT_ID                   = 0x6B
+local SFX_DPAD_SELECT_ID             = 0x6C
 
 local function sin_24_8(idx)
     local rad = ((idx & 0x3FF) / 1024.0) * (2.0 * math.pi)
@@ -110,7 +110,7 @@ end
 
 local function play_bgm(is_ta_results)
     if sa3.ui and sa3.ui.play_sfx_id then
-        sa3.ui.play_sfx_id(is_ta_results and MUS_TIME_ATTACK_2_ID or MUS_MAIN_MENU_ID)
+        sa3.ui.play_sfx_id(is_ta_results and BGM_TIME_ATTACK_2_ID or BGM_MAIN_MENU_ID)
     elseif sa3.audio and sa3.audio.music and sa3.audio.music.play then
         pcall(sa3.audio.music.play, is_ta_results and "mus.time_attack_2" or "mus.main_menu", { restart = true })
     end
@@ -204,19 +204,19 @@ end
 
 local function init_chao_sprites(st)
     if not (sa3.ui and sa3.ui.hud_sprite) then return end
-    st.spr_chao = sa3.ui.hud_sprite(ANIM_CHAO, CHAO_MAIN_VAR, { oam_flags = 0x140, frame_flags = 0, speed = 0x10 })
+    st.spr_chao = sa3.ui.hud_sprite(ANIMATION_CHAO, CHAO_MAIN_VAR, { oam_flags = 0x140, frame_flags = 0, speed = 0x10 })
     st.spr_chao:update()
-    st.spr_mini = sa3.ui.hud_sprite(ANIM_CHAO, CHAO_MINI_VAR, { oam_flags = 0x140, frame_flags = 0, speed = 0x10 })
+    st.spr_mini = sa3.ui.hud_sprite(ANIMATION_CHAO, CHAO_MINI_VAR, { oam_flags = 0x140, frame_flags = 0, speed = 0x10 })
     st.spr_mini:update()
-    st.spr_emblem = sa3.ui.hud_sprite(ANIM_CHAO, EMBLEM_VAR[0], { oam_flags = 0x100, frame_flags = 0, speed = 0x10 })
+    st.spr_emblem = sa3.ui.hud_sprite(ANIMATION_CHAO, EMBLEM_VAR[0], { oam_flags = 0x100, frame_flags = 0, speed = 0x10 })
     st.spr_emblem:update()
-    st.spr_msg_box = sa3.ui.hud_sprite(ANIM_MSG_BOX, 0, { oam_flags = 0x40, frame_flags = 0, speed = 0x10 })
-    st.spr_msg_tail = sa3.ui.hud_sprite(ANIM_MSG_BOX, 2, { oam_flags = 0x00, frame_flags = 0, speed = 0x10 })
+    st.spr_msg_box = sa3.ui.hud_sprite(ANIMATION_MSG_BOX, 0, { oam_flags = 0x40, frame_flags = 0, speed = 0x10 })
+    st.spr_msg_tail = sa3.ui.hud_sprite(ANIMATION_MSG_BOX, 2, { oam_flags = 0x00, frame_flags = 0, speed = 0x10 })
     st.spr_msg_tail:update()
-    st.spr_msg_text = sa3.ui.hud_sprite(ANIM_MSG_TEXT, 0, { oam_flags = 0x40, frame_flags = 0, speed = 0x10 })
+    st.spr_msg_text = sa3.ui.hud_sprite(ANIMATION_MSG_TEXT, 0, { oam_flags = 0x40, frame_flags = 0, speed = 0x10 })
 end
 
--- sub_8088FD4: BG2 rotation angle & zoom-in
+-- MainMenu_UpdateBgSpin: BG2 rotation angle & zoom-in
 local function step_bg2_spin(st)
     if st.unk3 == 0 then
         st.unk72 = (st.unk72 - 0x400) & 0xFFFF
@@ -233,7 +233,7 @@ local function step_bg2_spin(st)
     end
 end
 
--- sub_8089EF8 / sub_8089F40: BG1 vertical scroll
+-- MainMenu_ScrollBackground / MainMenu_ApplyBgScroll: BG1 vertical scroll
 local function step_bg1_scroll(st)
     st.unk50 = 0
     st.unk54 = st.unk54 + 0x100
@@ -243,12 +243,12 @@ local function apply_bg1_scroll(ctx, st)
     ctx:bg_scroll(1, asr8(st.unk50), asr8(st.unk54))
 end
 
--- sub_8089F08: BG2 affine transform
+-- MainMenu_UpdateBgAffine: BG2 affine transform
 local function apply_bg2_affine(ctx, st)
     ctx:bg_set_affine_gba(2, st.unk72 >> 6, st.unk74, st.unk74, 0x40, 0x40, 0x48, 0x50)
 end
 
--- sub_8089028: BG0 alternating 8px HBlank horizontal stripes
+-- MainMenu_UpdateScanlineWipe: BG0 alternating 8px HBlank horizontal stripes
 local function step_bg0_stripes(st)
     if type(st.params._set_bg0_stripes) == "function" then
         st.params._set_bg0_stripes(st.unk12 & 0xFFFF)
@@ -269,7 +269,7 @@ local function step_bg0_stripes(st)
     end
 end
 
--- sub_80890F8: Selected button 3D spin-flip scale
+-- MainMenu_UpdateButtonPulse: Selected button 3D spin-flip scale
 local function step_pulse_scale(st)
     st.unk4 = (st.unk4 + 2) & 0xFF
     local s = sin_24_8(st.unk4 * 4)
@@ -281,7 +281,7 @@ local function step_pulse_scale(st)
     st.unk6A = 0x180
 end
 
--- sub_8089150: Main Chao flight & bob
+-- MainMenu_UpdateChaoPosition: Main Chao flight & bob
 local function step_chao1(st)
     st.unk5 = (st.unk5 + 3) & 0xFF
     if st.unk58 <= 0x5000 and st.unk6 == 0 then
@@ -301,7 +301,7 @@ local function step_chao1(st)
     st.unk5C = (cos_24_8(st.unk5 * 4) * 4) + (86 << 8)
 end
 
--- sub_80891E4: Mini-Chao orbit/follow
+-- MainMenu_UpdateChaoAccessory: Mini-Chao orbit/follow
 local function step_chao2(st)
     st.unk5 = (st.unk5 + 3) & 0xFF
     if st.unk6 == 0 then
@@ -318,7 +318,7 @@ local function step_chao2(st)
     st.unk64 = st.unk64 + (sin_24_8(st.unk5 * 4) * 2)
 end
 
--- sub_8089704: Draw Chao, mini-Chao, and category emblem
+-- MainMenu_DisplayChao: Draw Chao, mini-Chao, and category emblem
 local function draw_chao(st)
     if st.spr_chao == nil then return end
     local flip = (st.unk6 == 1 or st.unk6 == 3) and 0x400 or 0
@@ -332,12 +332,12 @@ local function draw_chao(st)
     st.spr_mini:draw(asr8(st.unk60), asr8(st.unk64), { update = false })
 
     local evar = EMBLEM_VAR[st.unkB] or 3
-    st.spr_emblem:set(ANIM_CHAO, evar)
+    st.spr_emblem:set(ANIMATION_CHAO, evar)
     st.spr_emblem:set_frame_flags(flip)
     st.spr_emblem:draw(cx, cy, { update = true })
 end
 
--- sub_8089C48: Draw MP / TA Chao speech bubble (MMChaoMessage)
+-- MainMenuChaoMessage_Display: Draw MP / TA Chao speech bubble (MMChaoMessage)
 local function draw_chao_message(st)
     if st.msg_type == nil or st.unkD == 0x0B then
         return
@@ -349,7 +349,7 @@ local function draw_chao_message(st)
     local box_var = (st.msg_type == 1) and 1 or 0
     local flags_quads = { 0, 0x400, 0x800, 0xC00 }
     for q = 1, 4 do
-        st.spr_msg_box:set(ANIM_MSG_BOX, box_var)
+        st.spr_msg_box:set(ANIMATION_MSG_BOX, box_var)
         st.spr_msg_box:set_frame_flags(flags_quads[q])
         st.spr_msg_box:draw(mx, my, { update = true })
     end
@@ -371,13 +371,13 @@ local function draw_chao_message(st)
     else
         tvar = (st.unkD == 0) and (MSG_TA_VAR_0[st.lang] or 6) or (MSG_TA_VAR_1[st.lang] or 7)
     end
-    st.spr_msg_text:set(ANIM_MSG_TEXT, tvar)
+    st.spr_msg_text:set(ANIMATION_MSG_TEXT, tvar)
     st.spr_msg_text:set_frame_flags(0)
     st.spr_msg_text:draw(mx, my, { update = true })
 end
 
 local function draw_main_buttons(st)
-    -- Order matches main_menu.c: 1, 3, 0, 2 (sub_8089398, 4BC, 308, 428)
+    -- Order matches main_menu.c: 1, 3, 0, 2 (MainMenu_DisplayMultiplayerButton, 4BC, 308, 428)
     local order = { 1, 3, 0, 2 }
     for _, idx in ipairs(order) do
         draw_btn_pair(
@@ -392,12 +392,12 @@ local function draw_main_buttons(st)
 end
 
 local function draw_sub_buttons(st)
-    -- Order matches main_menu.c: 1, 0 (sub_80895E0, 550)
+    -- Order matches main_menu.c: 1, 0 (MainMenu_DisplaySubButtonSecond, 550)
     draw_btn_pair(st.sub_btns[1], asr8(st.sub_x[1]), asr8(st.sub_y[1]), st.unkC == 1, st.unk68, st.unk6A)
     draw_btn_pair(st.sub_btns[0], asr8(st.sub_x[0]), asr8(st.sub_y[0]), st.unkC == 0, st.unk68, st.unk6A)
 end
 
--- sub_8089DA0 / sub_8089DF4 / sub_8089E50 / sub_8089EA0
+-- MainMenu_SlideButtonsIn / MainMenu_SlideButtonsOut / MainMenu_SlideSubButtonsIn / MainMenu_SlideSubButtonsOut
 local function slide_main_in(st)
     local done = 0
     for i = 0, 3 do
@@ -450,7 +450,7 @@ local function slide_sub_out(st)
     return done
 end
 
--- sub_808927C: Secret Special Stage Select unlock sequence
+-- MainMenu_UpdateSecretCode: Secret Special Stage Select unlock sequence
 local function check_secret_unlock(st)
     local can_unlock = false
     if type(st.params._can_special_unlock) == "function" then
@@ -472,7 +472,7 @@ local function check_secret_unlock(st)
     if next_key and inp.pressed(next_key) then
         st.unk14 = st.unk14 + 1
         if st.unk14 == 5 then
-            play_sfx(SE_DPAD_SELECT_ID)
+            play_sfx(SFX_DPAD_SELECT_ID)
             st.unk14 = 10
             return true
         end
@@ -619,7 +619,7 @@ return {
             params = p,
         }
 
-        -- Load authentic GBA Main Menu backgrounds (sub_8087A48)
+        -- Load authentic GBA Main Menu backgrounds (MainMenu_InitBackgrounds)
         ctx:set_dispcnt(DISPCNT_MM)
         ctx:set_bgcnt(0, BGCNT_BG0)
         ctx:bg_scroll(0, 0, 0)
@@ -652,7 +652,7 @@ return {
         local inp = sa3.input
 
         if st.phase == "init_tick" then
-            -- Matches 1-frame Task_3F0_MainMenuInit -> gUnknown_080D6758[init_arg1]
+            -- Matches 1-frame Task_3F0_MainMenuInit -> kMainMenuEntryTasks[init_arg1]
             if st.init_arg1 == 0 then
                 st.phase = "enter_sub_1p_direct"
             elseif st.init_arg1 == 4 then
@@ -666,7 +666,7 @@ return {
         end
 
         if st.phase == "main_fade_in" then
-            -- Task_3F0_8087B80 (main_menu.c:567)
+            -- MainMenu_TaskFadeIn (main_menu.c:567)
             if st.unk6E ~= 0 then
                 ctx:set_dispcnt(ctx:get_dispcnt() | 0x2000)
                 st.winin = st.winin | 0x3F
@@ -697,7 +697,7 @@ return {
             end
 
         elseif st.phase == "main_slide_in" then
-            -- Task_3F0_8089FCC (main_menu.c:2271)
+            -- MainMenu_TaskSlideInButtons (main_menu.c:2271)
             step_bg0_stripes(st)
             step_pulse_scale(st)
             step_bg2_spin(st)
@@ -715,7 +715,7 @@ return {
             end
 
         elseif st.phase == "main_slide_in_return" then
-            -- Task_3F0_808A060 (main_menu.c:2294)
+            -- MainMenu_TaskSlideInButtonsReturn (main_menu.c:2294)
             step_pulse_scale(st)
             step_bg2_spin(st)
             step_bg1_scroll(st)
@@ -730,7 +730,7 @@ return {
             end
 
         elseif st.phase == "main_active" then
-            -- Task_3F0_808819C (main_menu.c:815)
+            -- MainMenu_TaskMainSelect (main_menu.c:815)
             step_bg2_spin(st)
             step_bg1_scroll(st)
             step_chao1(st)
@@ -744,7 +744,7 @@ return {
             if not st.is_ta_results and inp ~= nil
                 and st.unk14 ~= 4 and inp.pressed("left")
                 and (get_unlock_flags() & 4) ~= 0 and st.highlit == 3 then
-                play_sfx(SE_DPAD_SELECT_ID)
+                play_sfx(SFX_DPAD_SELECT_ID)
                 st.highlit = 11
                 st.unk6E = 1
                 st.phase = "fade_out"
@@ -761,14 +761,14 @@ return {
                         st.unk14 = 11
                     elseif inp ~= nil then
                         if inp.pressed("left") and st.highlit == 0 then
-                            play_sfx(SE_DPAD_SELECT_ID)
+                            play_sfx(SFX_DPAD_SELECT_ID)
                             st.highlit = 10
                             st.unk4 = 0
                             st.unk68 = 0x100
                             st.unk6A = 0x100
                         end
                         if inp.pressed("right") and st.highlit == 10 then
-                            play_sfx(SE_DPAD_SELECT_ID)
+                            play_sfx(SFX_DPAD_SELECT_ID)
                             st.highlit = 0
                             st.unk4 = 0
                             st.unk68 = 0x100
@@ -777,7 +777,7 @@ return {
                     end
                 end
                 if inp ~= nil and inp.pressed("b") then
-                    play_sfx(SE_ABORT_ID, cfg.cancel_sfx)
+                    play_sfx(SFX_ABORT_ID, cfg.cancel_sfx)
                     st.unk12 = 0
                     st.unk6E = 1
                     st.highlit = 4
@@ -789,7 +789,7 @@ return {
             end
 
             if inp ~= nil and inp.pressed("a") then
-                play_sfx(SE_SELECT_ID, cfg.confirm_sfx)
+                play_sfx(SFX_SELECT_ID, cfg.confirm_sfx)
                 st.unk6E = 1
                 st.phase = "main_slide_out"
                 return
@@ -798,7 +798,7 @@ return {
             -- Optional mod extra_entries shortcut via SELECT/R when a mod supplies extra_entries
             local extras = cfg.extra_entries
             if type(extras) == "table" and #extras > 0 and inp ~= nil and inp.pressed("select") then
-                play_sfx(SE_SELECT_ID, cfg.confirm_sfx)
+                play_sfx(SFX_SELECT_ID, cfg.confirm_sfx)
                 st.mod_extra_idx = 1
                 st.unk6E = 1
                 st.phase = "fade_out"
@@ -806,7 +806,7 @@ return {
             end
 
             if st.highlit <= 9 and inp ~= nil and (inp.repeated("up") or inp.repeated("down")) then
-                play_sfx(SE_DPAD_SELECT_ID, cfg.cursor_sfx)
+                play_sfx(SFX_DPAD_SELECT_ID, cfg.cursor_sfx)
                 if inp.repeated("up") then
                     st.highlit = (st.highlit <= 0) and 3 or (st.highlit - 1)
                 else
@@ -825,7 +825,7 @@ return {
             st.unkB = (st.highlit <= 9) and st.highlit or 0
 
         elseif st.phase == "main_slide_out" then
-            -- Task_3F0_8088088 (main_menu.c:770)
+            -- MainMenu_TaskSlideOutButtons (main_menu.c:770)
             step_bg0_stripes(st)
             step_pulse_scale(st)
             step_bg2_spin(st)
@@ -860,7 +860,7 @@ return {
             end
 
         elseif st.phase == "enter_sub_1p_direct" then
-            -- Task_3F0_8088770 (main_menu.c:1063)
+            -- MainMenu_TaskEntryStorySubmenu (main_menu.c:1063)
             st.sub_x[0] = 0xAA00
             st.sub_x[1] = 0xAA00
             st.unk58 = 0x5000
@@ -877,7 +877,7 @@ return {
             st.phase = "sub_fade_in"
 
         elseif st.phase == "enter_sub_mp_direct" then
-            -- Task_3F0_8088440 (main_menu.c:926)
+            -- MainMenu_TaskEntryMultiplayerSubmenu (main_menu.c:926)
             st.sub_x[0] = 0xAA00
             st.sub_x[1] = 0xAA00
             st.unk58 = 0x5000
@@ -898,7 +898,7 @@ return {
             st.phase = "sub_fade_in"
 
         elseif st.phase == "enter_sub_ta_direct" then
-            -- Task_3F0_80885CC (main_menu.c:991)
+            -- MainMenu_TaskEntryTimeAttackSubmenu (main_menu.c:991)
             st.sub_x[0] = 0xAA00
             st.sub_x[1] = 0xAA00
             st.unk58 = 0x5000
@@ -919,7 +919,7 @@ return {
             st.phase = "sub_fade_in"
 
         elseif st.phase == "enter_sub_1p" then
-            -- Task_3F0_8088E74 (main_menu.c:1351)
+            -- MainMenu_TaskBuildStorySubmenu (main_menu.c:1351)
             st.sub_y[0] = st.btn_y[0] + 0x1A00
             st.sub_y[1] = st.btn_y[2] + 0x600
             step_bg2_spin(st)
@@ -934,7 +934,7 @@ return {
             st.phase = "sub_slide_in"
 
         elseif st.phase == "enter_sub_mp" then
-            -- Task_3F0_80897BC (main_menu.c:1875)
+            -- MainMenu_TaskBuildMultiplayerSubmenu (main_menu.c:1875)
             st.sub_y[0] = 0x6400
             st.sub_y[1] = 0x8200
             st.unkD = 0
@@ -953,7 +953,7 @@ return {
             st.phase = "sub_slide_in"
 
         elseif st.phase == "enter_sub_ta" then
-            -- Task_3F0_8089970 (main_menu.c:1936)
+            -- MainMenu_TaskBuildTimeAttackSubmenu (main_menu.c:1936)
             st.sub_y[0] = 0x6400
             st.sub_y[1] = 0x8200
             st.unkD = 0
@@ -972,7 +972,7 @@ return {
             st.phase = "sub_slide_in"
 
         elseif st.phase == "sub_fade_in" then
-            -- Task_3F0_80888E8 (main_menu.c:1125)
+            -- MainMenu_TaskSubmenuFadeIn (main_menu.c:1125)
             if st.unk6E ~= 0 then
                 ctx:set_dispcnt(ctx:get_dispcnt() | 0x2000)
                 st.winin = st.winin | 0x3F
@@ -1003,7 +1003,7 @@ return {
             st.phase = "sub_active"
 
         elseif st.phase == "sub_slide_in" then
-            -- Task_3F0_808A0D8 (main_menu.c:2314)
+            -- MainMenu_TaskSlideInSubmenuButtons (main_menu.c:2314)
             step_pulse_scale(st)
             step_bg2_spin(st)
             step_bg1_scroll(st)
@@ -1019,7 +1019,7 @@ return {
             end
 
         elseif st.phase == "sub_active" then
-            -- Task_3F0_80889CC (main_menu.c:1158)
+            -- MainMenu_TaskSubmenuSelect (main_menu.c:1158)
             step_bg2_spin(st)
             step_bg1_scroll(st)
             step_chao1(st)
@@ -1031,7 +1031,7 @@ return {
             draw_chao_message(st)
 
             if inp ~= nil and inp.pressed("b") then
-                play_sfx(SE_ABORT_ID, cfg.cancel_sfx)
+                play_sfx(SFX_ABORT_ID, cfg.cancel_sfx)
                 st.unk12 = 0
                 st.unk6E = 1
                 st.unk6 = 2
@@ -1043,7 +1043,7 @@ return {
             end
 
             if inp ~= nil and (inp.repeated("up") or inp.repeated("down")) then
-                play_sfx(SE_DPAD_SELECT_ID, cfg.cursor_sfx)
+                play_sfx(SFX_DPAD_SELECT_ID, cfg.cursor_sfx)
                 st.unkC = (st.unkC == 1) and 0 or 1
                 if st.highlit == 0 then
                     st.unkB = st.unkC + 1
@@ -1065,16 +1065,16 @@ return {
             step_pulse_scale(st)
             if inp ~= nil and inp.pressed("a") then
                 if st.highlit == 2 and (get_unlock_flags() & 2) == 0 and st.unkC == 1 then
-                    play_sfx(SE_105_ID)
+                    play_sfx(SFX_MAIN_MENU_LOCKED_BUTTON_ID)
                     return
                 end
-                play_sfx(SE_SELECT_ID, cfg.confirm_sfx)
+                play_sfx(SFX_SELECT_ID, cfg.confirm_sfx)
                 st.unk6E = 1
                 st.phase = "sub_slide_out_go"
             end
 
         elseif st.phase == "sub_slide_out_back" then
-            -- Task_3F0_8088B48 (main_menu.c:1232)
+            -- MainMenu_TaskSubmenuSlideOut (main_menu.c:1232)
             step_pulse_scale(st)
             step_bg2_spin(st)
             step_bg1_scroll(st)
@@ -1092,7 +1092,7 @@ return {
             end
 
         elseif st.phase == "reinit_main" then
-            -- Task_3F0_8088BD0 (main_menu.c:1253)
+            -- MainMenu_TaskRestoreMainButtons (main_menu.c:1253)
             step_bg2_spin(st)
             step_bg1_scroll(st)
             step_chao1(st)
@@ -1104,7 +1104,7 @@ return {
             st.phase = "main_slide_in_return"
 
         elseif st.phase == "sub_slide_out_go" then
-            -- Task_3F0_808A144 (main_menu.c:2333)
+            -- MainMenu_TaskSlideOutSubmenuButtons (main_menu.c:2333)
             step_bg2_spin(st)
             step_bg1_scroll(st)
             step_chao1(st)
@@ -1119,7 +1119,7 @@ return {
             end
 
         elseif st.phase == "fade_out" then
-            -- Task_3F0_8087C74 (main_menu.c:603)
+            -- MainMenu_TaskFadeOutToMode (main_menu.c:603)
             if st.unk6E ~= 0 then
                 ctx:set_dispcnt(ctx:get_dispcnt() | 0x2000)
                 st.winin = st.winin | 0x3F
@@ -1167,7 +1167,7 @@ return {
             return
 
         elseif st.phase == "ta_fade_out" then
-            -- Task_3F0_8087F18 (main_menu.c:707)
+            -- MainMenu_TaskFadeOutResultsMenu (main_menu.c:707)
             if st.unk6E ~= 0 then
                 ctx:set_dispcnt(ctx:get_dispcnt() | 0x2000)
                 st.winin = st.winin | 0x3F

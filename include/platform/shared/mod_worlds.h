@@ -6,8 +6,8 @@
  * per-act medal times, seamless transitions (`seamless_next`), per-world/per-stage
  * `team_size` & `is_hub`, and Lua `boss_unlock` predicates.
  *
- * Replaces hard-coded `LEVEL_INDEX(zone, act) = zone * 10 + act`, `zone < 7`,
- * `gMedalTimes`, and `currentLevel == 1 || currentLevel == 11` hub checks.
+ * Replaces hard-coded `LEVEL_ID_OF(zone, act) = zone * 10 + act`, `zone < 7`,
+ * `kGameMedalTimeThresholds`, and `currentLevel == 1 || currentLevel == 11` hub checks.
  * Strictly OS-agnostic C99 (Rule W7); zero fixed world/act count caps (Rule 14).
  */
 

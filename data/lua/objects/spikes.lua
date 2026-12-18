@@ -115,7 +115,7 @@ return {
         if self.is_hiding then
             local timer = (sa3.stage and sa3.stage.timer or 0) % 128
 
-            -- sub_8030F70: cull + hiding animation update/display
+            -- Spikes_UpdateHidingSprite: cull + hiding animation update/display
             if not sa3.collision.is_world_pt_active(wx, wy) then
                 self:despawn(true)
                 return
@@ -279,7 +279,7 @@ return {
             end
         end
 
-        -- sub_8030DEC
+        -- Spikes_DisplayOrDestroy
         if not sa3.collision.is_world_pt_active(wx, wy) then
             if p0 then spr:detach_player(p0) end
             if p1 then spr:detach_player(p1) end

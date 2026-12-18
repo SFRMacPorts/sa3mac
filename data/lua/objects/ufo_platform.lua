@@ -5,7 +5,7 @@ local I = sa3.int
 local OBJ = sa3.objects
 local COL = sa3.collision
 
-local MOVESTATE_40 = 0x40
+local MOVE_FLAG_PUSHING = 0x40
 local DPAD_RIGHT = 0x10
 local DPAD_LEFT = 0x20
 
@@ -79,12 +79,12 @@ return {
                         if (res & 0x80000) ~= 0 then
                             if (p.keys & DPAD_RIGHT) ~= 0 then
                                 p.x_q = p.x_q + 256
-                                p.move_state = p.move_state | MOVESTATE_40
+                                p.move_state = p.move_state | MOVE_FLAG_PUSHING
                             end
                         else
                             if (p.keys & DPAD_LEFT) ~= 0 then
                                 p.x_q = p.x_q - 256
-                                p.move_state = p.move_state | MOVESTATE_40
+                                p.move_state = p.move_state | MOVE_FLAG_PUSHING
                             end
                         end
                         p.ground_speed_q = 0

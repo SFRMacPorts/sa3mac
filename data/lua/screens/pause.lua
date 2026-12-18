@@ -1,12 +1,12 @@
 -- In-Stage Pause Screen (`pause`).
 -- Registered in sa3.screens as "pause" (auto-loaded from screens/pause.lua).
--- Matches GBA src/game/sa3/game_over.c (sub_800341C / Task_38_8003620 / Task_800368C) 1:1,
+-- Matches GBA src/game/sa3/game_over.c (PauseMenu_Create / PauseMenu_TaskInit / PauseMenu_TaskUpdate) 1:1,
 -- including the exact palette-swap highlight ("pause.second_choice": colors 9-11 <-> 12-14),
 -- A/B release-edge confirmation, SELECT -> native engine settings overlay, and mod replace/overwrite support.
 
-local ANIM_PAUSE_MENU      = 1425 -- variants 2..7 = full pause menu per language; 0/1 = minimal
-local ANIM_PAUSE_MENU_CONT = 1426 -- variants 0..5 = Time Attack / Continue menu per language
-local ANIM_CURSOR_ARROW    = 1027 -- Used only when a mod adds >2 custom entries
+local ANIMATION_PAUSE_MENU      = 1425 -- variants 2..7 = full pause menu per language; 0/1 = minimal
+local ANIMATION_PAUSE_MENU_CONT = 1426 -- variants 0..5 = Time Attack / Continue menu per language
+local ANIMATION_CURSOR_ARROW    = 1027 -- Used only when a mod adds >2 custom entries
 
 local PAUSE_VARIANT_BY_LANG = {
     [0] = 2, -- JP
@@ -57,13 +57,13 @@ local function draw_pause_panel(ctx, st)
     end
     local _, _, cx, cy = ctx:viewport()
     local lang = get_language()
-    local pause_anim = ANIM_PAUSE_MENU
+    local pause_anim = ANIMATION_PAUSE_MENU
     local pause_var = PAUSE_VARIANT_BY_LANG[lang] or 3
     if st.mode == "time_attack" then
-        pause_anim = ANIM_PAUSE_MENU_CONT
+        pause_anim = ANIMATION_PAUSE_MENU_CONT
         pause_var = lang
     elseif st.mode == "minimal" then
-        pause_anim = ANIM_PAUSE_MENU
+        pause_anim = ANIMATION_PAUSE_MENU
         pause_var = (lang >= 4) and 1 or 0
     end
 
@@ -84,7 +84,7 @@ local function draw_pause_panel(ctx, st)
     if #st.entries > 2 then
         local bob = math.floor((st.frame % 24) / 6)
         local cursor_y = (cy - 12) + (st.cursor - 1) * 16
-        ctx:draw_gba_sprite(ANIM_CURSOR_ARROW, 0, cx - 48 - bob, cursor_y, {
+        ctx:draw_gba_sprite(ANIMATION_CURSOR_ARROW, 0, cx - 48 - bob, cursor_y, {
             oam_flags = 0,
             key = "pause_cursor",
         })
@@ -98,7 +98,7 @@ end
 return {
     cursor_sfx = nil,         -- GBA vanilla pause menu toggles silently
     confirm_sfx = "se.select",
-    cancel_sfx = nil,         -- GBA vanilla unpause stops SE_PAUSE and resumes music silently
+    cancel_sfx = nil,         -- GBA vanilla unpause stops SFX_PAUSE and resumes music silently
     pause_sfx = "se.pause",
     entries = {
         { id = "resume", label = "CONTINUE" },
@@ -159,7 +159,7 @@ return {
             return
         end
 
-        -- Frame 1 corresponds to Task_38_8003620 on GBA (pauses game, plays SE_PAUSE, no input processing yet)
+        -- Frame 1 corresponds to PauseMenu_TaskInit on GBA (pauses game, plays SFX_PAUSE, no input processing yet)
         if st.frame > 1 and inp ~= nil then
             -- SELECT opens native engine settings overlay in single-player (game_over.c:1137)
             if not st.is_multiplayer and (inp.pressed("select") or inp.action_pressed("select")) then

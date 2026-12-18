@@ -1,7 +1,9 @@
 #include "mod_lua_moves_internal.h"
+#include "mp_link_sync.h"
+#include "platform/shared/color_store.h"
 
 /*
- * Step 3D — Companion (Cheese) Registry & Bridge (`sa3.companions`).
+ * Step 3D — Companion (CheeseFollower) Registry & Bridge (`sa3.companions`).
  */
 
 #define MT_COMPANION "sa3.Companion"
@@ -172,13 +174,13 @@ static const char *CompanionCmdName(s16 cmd)
     }
 }
 
-static Cheese *CheckCompanionData(lua_State *L, int idx)
+static CheeseFollower *CheckCompanionData(lua_State *L, int idx)
 {
     (void)luaL_checkudata(L, idx, MT_COMPANION);
-    if (gStageData.taskCheese == NULL) {
+    if (gStageData.cheeseTask == NULL) {
         luaL_error(L, "companion task is no longer active");
     }
-    return (Cheese *)TASK_DATA(gStageData.taskCheese);
+    return (CheeseFollower *)TASK_PAYLOAD(gStageData.cheeseTask);
 }
 
 static void EnsureCompanionStateTable(lua_State *L)
@@ -192,29 +194,29 @@ static void EnsureCompanionStateTable(lua_State *L)
 static int Companion_SetAnim(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "companion:set_anim");
-    Cheese *c = CheckCompanionData(L, 1);
+    CheeseFollower *c = CheckCompanionData(L, 1);
     const char *animName = luaL_checkstring(L, 2);
     u16 variant = (u16)luaL_optinteger(L, 3, 0);
     s16 animId = (s16)SpriteStore_FindAnim(animName);
     if (animId < 0) {
         return luaL_error(L, "companion:set_anim: unknown animation '%s'", animName);
     }
-    Sprite2 *s = &c->s;
-    s->anim = (AnimId)animId;
+    SpriteInstanceHb2 *s = &c->s;
+    s->animId = (AnimIndex)animId;
     s->variant = variant;
-    s->qAnimDelay = 0;
-    s->prevAnim = -1;
-    s->prevVariant = -1;
-    s->hitboxes[0].index = -1;
-    s->hitboxes[1].index = -1;
+    s->qFrameTimer = 0;
+    s->lastAnimId = -1;
+    s->lastVariantId = -1;
+    s->hitboxSlots[0].index = -1;
+    s->hitboxSlots[1].index = -1;
     return 0;
 }
 
 static int Companion_UpdateSprite(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "companion:update_sprite");
-    Cheese *c = CheckCompanionData(L, 1);
-    UpdateSpriteAnimation((Sprite *)&c->s);
+    CheeseFollower *c = CheckCompanionData(L, 1);
+    SpriteAnim_Step((SpriteInstance *)&c->s);
     lua_pushboolean(L, (c->s.frameFlags & 0x4000) != 0);
     return 1;
 }
@@ -222,11 +224,11 @@ static int Companion_UpdateSprite(lua_State *L)
 static int Companion_DrawSprite(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "companion:draw_sprite");
-    Cheese *c = CheckCompanionData(L, 1);
-    if (!(c->moveState & CMS_INVISIBLE)) {
-        c->s.x = (s16)(I(c->qWorldX) - gCamera.x + c->unk10);
-        c->s.y = (s16)(I(c->qWorldY) - gCamera.y + c->unk12);
-        DisplaySprite((Sprite *)&c->s);
+    CheeseFollower *c = CheckCompanionData(L, 1);
+    if (!(c->moveState & CHEESE_MOVE_HIDDEN)) {
+        c->s.x = (s16)(I(c->qWorldX) - gCameraState.x + c->spriteOffsetX);
+        c->s.y = (s16)(I(c->qWorldY) - gCameraState.y + c->spriteOffsetY);
+        SpriteDraw_Emit((SpriteInstance *)&c->s);
     }
     return 0;
 }
@@ -234,38 +236,48 @@ static int Companion_DrawSprite(lua_State *L)
 static int Companion_UpdateAndDraw(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "companion:update_and_draw");
-    Cheese *c = CheckCompanionData(L, 1);
-    Player *player = c->player;
-    Sprite2 *s = &c->s;
-    if (player == NULL || player->charFlags.someIndex == 5) {
+    CheeseFollower *c = CheckCompanionData(L, 1);
+    PlayerActor *player = c->player;
+    SpriteInstanceHb2 *s = &c->s;
+    if (player == NULL || player->identityBits.inputSource == 5) {
         lua_pushboolean(L, 0);
         return 1;
     }
-    s->x = (s16)(I(c->qWorldX) - gCamera.x + c->unk10);
-    s->y = (s16)(I(c->qWorldY) - gCamera.y + c->unk12);
-    if (player->spriteInfoBody != NULL) {
-        s->oamFlags = (u16)(player->spriteInfoBody->s.oamFlags + SPRITE_OAM_ORDER(1));
+    s->x = (s16)(I(c->qWorldX) - gCameraState.x + c->spriteOffsetX);
+    s->y = (s16)(I(c->qWorldY) - gCameraState.y + c->spriteOffsetY);
+    if (player->bodyDraw != NULL) {
+        s->oamOrderBits = (u16)(player->bodyDraw->s.oamOrderBits + SPRITE_OAM_ORDER_BITS(1));
         s->frameFlags &= ~0x3000u;
-        s->frameFlags |= (player->spriteInfoBody->s.frameFlags & 0x3000u);
+        s->frameFlags |= (player->bodyDraw->s.frameFlags & 0x3000u);
     }
-    if (c->unk19 > 0xCu) {
-        s->frameFlags |= MOVESTATE_40000;
+    if (c->animIndex > 0xCu) {
+        if (player->bodyDraw != NULL) {
+            s->colors = player->bodyDraw->s.colors;
+            s->look = player->bodyDraw->s.look;
+            s->underwaterColors = player->bodyDraw->s.underwaterColors;
+            s->underwaterLook = player->bodyDraw->s.underwaterLook;
+        }
+        s->frameFlags |= MOVE_FLAG_SPECIAL_LOCOMOTION;
     } else {
-        s->frameFlags &= ~MOVESTATE_40000;
+        s->colors = COLORS_NONE;
+        s->look = LOOK_NONE;
+        s->underwaterColors = COLORS_NONE;
+        s->underwaterLook = LOOK_NONE;
+        s->frameFlags &= ~MOVE_FLAG_SPECIAL_LOCOMOTION;
     }
-    if (c->moveState & CMS_FACING_LEFT) {
-        SPRITE_FLAG_CLEAR(s, X_FLIP);
+    if (c->moveState & CHEESE_MOVE_MIRRORED) {
+        FRAME_BIT_LOWER(s, X_FLIP);
     } else {
-        SPRITE_FLAG_SET(s, X_FLIP);
+        FRAME_BIT_RAISE(s, X_FLIP);
     }
-    if (player->moveState & MOVESTATE_GRAVITY_SWITCHED) {
-        SPRITE_FLAG_SET(s, Y_FLIP);
+    if (player->moveState & MOVE_FLAG_GRAVITY_FLIPPED) {
+        FRAME_BIT_RAISE(s, Y_FLIP);
     } else {
-        SPRITE_FLAG_CLEAR(s, Y_FLIP);
+        FRAME_BIT_LOWER(s, Y_FLIP);
     }
-    UpdateSpriteAnimation((Sprite *)s);
-    if (!(c->moveState & CMS_INVISIBLE)) {
-        DisplaySprite((Sprite *)s);
+    SpriteAnim_Step((SpriteInstance *)s);
+    if (!(c->moveState & CHEESE_MOVE_HIDDEN)) {
+        SpriteDraw_Emit((SpriteInstance *)s);
     }
     lua_pushboolean(L, (s->frameFlags & 0x4000) != 0);
     return 1;
@@ -274,9 +286,9 @@ static int Companion_UpdateAndDraw(lua_State *L)
 static int Companion_HitboxesClear(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "companion:hitboxes_clear");
-    Cheese *c = CheckCompanionData(L, 1);
-    c->s.hitboxes[0].index = -1;
-    c->s.hitboxes[1].index = -1;
+    CheeseFollower *c = CheckCompanionData(L, 1);
+    c->s.hitboxSlots[0].index = -1;
+    c->s.hitboxSlots[1].index = -1;
     return 0;
 }
 
@@ -284,9 +296,23 @@ static int Companion_Destroy(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "companion:destroy");
     (void)luaL_checkudata(L, 1, MT_COMPANION);
-    if (gStageData.taskCheese != NULL) {
-        TaskDestroy(gStageData.taskCheese);
-        gStageData.taskCheese = NULL;
+    if (gStageData.cheeseTask != NULL) {
+        Tasks_Kill(gStageData.cheeseTask);
+        gStageData.cheeseTask = NULL;
+    }
+    return 0;
+}
+
+static int Companion_SendMpOwner(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "companion:send_mp_owner");
+    CheckCompanionData(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 2);
+    if (PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE)) {
+        int idx = (int)(p - &gPlayers[0]);
+        if (idx >= 0 && idx < 4 && idx == gStageData.playerIndex) {
+            MpSync_QueueOpponentChoiceEvent((u8)idx);
+        }
     }
     return 0;
 }
@@ -296,7 +322,7 @@ static int Companion_Index(lua_State *L)
     CompanionProxy *cp = (CompanionProxy *)luaL_checkudata(L, 1, MT_COMPANION);
     const char *k = luaL_checkstring(L, 2);
     if (strcmp(k, "valid") == 0) {
-        lua_pushboolean(L, gStageData.taskCheese != NULL);
+        lua_pushboolean(L, gStageData.cheeseTask != NULL);
         return 1;
     }
     if (strcmp(k, "state") == 0) {
@@ -316,41 +342,41 @@ static int Companion_Index(lua_State *L)
         }
         return 1;
     }
-    Cheese *c = CheckCompanionData(L, 1);
+    CheeseFollower *c = CheckCompanionData(L, 1);
     if (strcmp(k, "x_q") == 0) {
         lua_pushinteger(L, (lua_Integer)c->qWorldX);
     } else if (strcmp(k, "y_q") == 0) {
         lua_pushinteger(L, (lua_Integer)c->qWorldY);
     } else if (strcmp(k, "target_x_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->qWorldX2);
+        lua_pushinteger(L, (lua_Integer)c->qTargetX);
     } else if (strcmp(k, "target_y_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->qWorldY2);
+        lua_pushinteger(L, (lua_Integer)c->qTargetY);
     } else if (strcmp(k, "offset_x") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->unk10);
+        lua_pushinteger(L, (lua_Integer)c->spriteOffsetX);
     } else if (strcmp(k, "offset_y") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->unk12);
+        lua_pushinteger(L, (lua_Integer)c->spriteOffsetY);
     } else if (strcmp(k, "speed_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->unk14);
+        lua_pushinteger(L, (lua_Integer)c->qMoveSpeed);
     } else if (strcmp(k, "move_state") == 0) {
         lua_pushinteger(L, (lua_Integer)c->moveState);
     } else if (strcmp(k, "facing_left") == 0) {
-        lua_pushboolean(L, (c->moveState & CMS_FACING_LEFT) != 0);
+        lua_pushboolean(L, (c->moveState & CHEESE_MOVE_MIRRORED) != 0);
     } else if (strcmp(k, "attacking") == 0) {
-        lua_pushboolean(L, (c->moveState & CMS_2) != 0);
+        lua_pushboolean(L, (c->moveState & CMS_ATTACKING) != 0);
     } else if (strcmp(k, "invisible") == 0) {
-        lua_pushboolean(L, (c->moveState & CMS_INVISIBLE) != 0);
+        lua_pushboolean(L, (c->moveState & CHEESE_MOVE_HIDDEN) != 0);
     } else if (strcmp(k, "cmd") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->unk18);
+        lua_pushinteger(L, (lua_Integer)c->action);
     } else if (strcmp(k, "anim_idx") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->unk19);
+        lua_pushinteger(L, (lua_Integer)c->animIndex);
     } else if (strcmp(k, "timer") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->unk1A);
+        lua_pushinteger(L, (lua_Integer)c->stateTimer);
     } else if (strcmp(k, "phase") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->unk1B);
+        lua_pushinteger(L, (lua_Integer)c->orbitPhase);
     } else if (strcmp(k, "owner_facing") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->unk1C);
+        lua_pushinteger(L, (lua_Integer)c->holderFacingLeft);
     } else if (strcmp(k, "owner_angle") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->unk1D);
+        lua_pushinteger(L, (lua_Integer)c->holderRotation);
     } else if (strcmp(k, "owner") == 0) {
         if (c->player != NULL) {
             ModLuaApi_PushPlayer(L, c->player);
@@ -358,8 +384,8 @@ static int Companion_Index(lua_State *L)
             lua_pushnil(L);
         }
     } else if (strcmp(k, "lent_from") == 0) {
-        if (c->unk54 != NULL) {
-            ModLuaApi_PushPlayer(L, c->unk54);
+        if (c->lenderPlayer != NULL) {
+            ModLuaApi_PushPlayer(L, c->lenderPlayer);
         } else {
             lua_pushnil(L);
         }
@@ -368,11 +394,11 @@ static int Companion_Index(lua_State *L)
     } else if (strcmp(k, "frame_flags") == 0) {
         lua_pushinteger(L, (lua_Integer)c->s.frameFlags);
     } else if (strcmp(k, "oam_flags") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->s.oamFlags);
+        lua_pushinteger(L, (lua_Integer)c->s.oamOrderBits);
     } else if (strcmp(k, "anim_speed") == 0) {
-        lua_pushinteger(L, (lua_Integer)c->s.animSpeed);
+        lua_pushinteger(L, (lua_Integer)c->s.playbackRate);
     } else if (strcmp(k, "sprite_anim") == 0) {
-        lua_pushstring(L, SpriteStore_AnimName(c->s.anim));
+        lua_pushstring(L, SpriteStore_AnimName(c->s.animId));
     } else if (strcmp(k, "sprite_variant") == 0) {
         lua_pushinteger(L, (lua_Integer)c->s.variant);
     } else if (strcmp(k, "set_anim") == 0) {
@@ -387,6 +413,8 @@ static int Companion_Index(lua_State *L)
         lua_pushcfunction(L, Companion_HitboxesClear);
     } else if (strcmp(k, "destroy") == 0) {
         lua_pushcfunction(L, Companion_Destroy);
+    } else if (strcmp(k, "send_mp_owner") == 0) {
+        lua_pushcfunction(L, Companion_SendMpOwner);
     } else {
         lua_pushnil(L);
     }
@@ -396,58 +424,58 @@ static int Companion_Index(lua_State *L)
 static int Companion_NewIndex(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "a write to companion");
-    Cheese *c = CheckCompanionData(L, 1);
+    CheeseFollower *c = CheckCompanionData(L, 1);
     const char *k = luaL_checkstring(L, 2);
     if (strcmp(k, "x_q") == 0) {
         c->qWorldX = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "y_q") == 0) {
         c->qWorldY = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "target_x_q") == 0) {
-        c->qWorldX2 = (s32)(u32)luaL_checkinteger(L, 3);
+        c->qTargetX = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "target_y_q") == 0) {
-        c->qWorldY2 = (s32)(u32)luaL_checkinteger(L, 3);
+        c->qTargetY = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "offset_x") == 0) {
-        c->unk10 = (s16)(u32)luaL_checkinteger(L, 3);
+        c->spriteOffsetX = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "offset_y") == 0) {
-        c->unk12 = (s16)(u32)luaL_checkinteger(L, 3);
+        c->spriteOffsetY = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "speed_q") == 0) {
-        c->unk14 = (s16)(u32)luaL_checkinteger(L, 3);
+        c->qMoveSpeed = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move_state") == 0) {
         c->moveState = (u16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "facing_left") == 0) {
         if (lua_toboolean(L, 3)) {
-            c->moveState |= CMS_FACING_LEFT;
+            c->moveState |= CHEESE_MOVE_MIRRORED;
         } else {
-            c->moveState &= (u16)~CMS_FACING_LEFT;
+            c->moveState &= (u16)~CHEESE_MOVE_MIRRORED;
         }
     } else if (strcmp(k, "attacking") == 0) {
         if (lua_toboolean(L, 3)) {
-            c->moveState |= CMS_2;
+            c->moveState |= CMS_ATTACKING;
         } else {
-            c->moveState &= (u16)~CMS_2;
+            c->moveState &= (u16)~CMS_ATTACKING;
         }
     } else if (strcmp(k, "invisible") == 0) {
         if (lua_toboolean(L, 3)) {
-            c->moveState |= CMS_INVISIBLE;
+            c->moveState |= CHEESE_MOVE_HIDDEN;
         } else {
-            c->moveState &= (u16)~CMS_INVISIBLE;
+            c->moveState &= (u16)~CHEESE_MOVE_HIDDEN;
         }
     } else if (strcmp(k, "cmd") == 0) {
-        c->unk18 = (u8)(u32)luaL_checkinteger(L, 3);
+        c->action = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "anim_idx") == 0) {
-        c->unk19 = (u8)(u32)luaL_checkinteger(L, 3);
+        c->animIndex = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "timer") == 0) {
-        c->unk1A = (u8)(u32)luaL_checkinteger(L, 3);
+        c->stateTimer = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "phase") == 0) {
-        c->unk1B = (u8)(u32)luaL_checkinteger(L, 3);
+        c->orbitPhase = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "owner_facing") == 0) {
-        c->unk1C = (u8)(u32)luaL_checkinteger(L, 3);
+        c->holderFacingLeft = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "owner_angle") == 0) {
-        c->unk1D = (u8)(u32)luaL_checkinteger(L, 3);
+        c->holderRotation = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "owner") == 0) {
         c->player = lua_isnil(L, 3) ? NULL : ModLuaApi_CheckPlayer(L, 3);
     } else if (strcmp(k, "lent_from") == 0) {
-        c->unk54 = lua_isnil(L, 3) ? NULL : ModLuaApi_CheckPlayer(L, 3);
+        c->lenderPlayer = lua_isnil(L, 3) ? NULL : ModLuaApi_CheckPlayer(L, 3);
     } else if (strcmp(k, "anim_done") == 0) {
         if (lua_toboolean(L, 3)) {
             c->s.frameFlags |= 0x4000u;
@@ -457,9 +485,9 @@ static int Companion_NewIndex(lua_State *L)
     } else if (strcmp(k, "frame_flags") == 0) {
         c->s.frameFlags = (u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "oam_flags") == 0) {
-        c->s.oamFlags = (u16)(u32)luaL_checkinteger(L, 3);
+        c->s.oamOrderBits = (u16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "anim_speed") == 0) {
-        c->s.animSpeed = (u8)(u32)luaL_checkinteger(L, 3);
+        c->s.playbackRate = (u8)(u32)luaL_checkinteger(L, 3);
     } else {
         return luaL_error(L, "companion field '%s' is read-only or unknown", k);
     }
@@ -491,7 +519,7 @@ bool32 ModCompanion_HasLua(const char *id)
     return (id != NULL && id[0] != '\0' && !Content_IsDisabled(&gContentCompanions, id) && FindCompanion(id) >= 0);
 }
 
-bool32 ModCompanion_DispatchInit(const char *id, struct Player *owner)
+bool32 ModCompanion_DispatchInit(const char *id, struct PlayerActor *owner)
 {
     lua_State *L = ModLua_State();
     if (L == NULL || id == NULL || !ModCompanion_HasLua(id)) {
@@ -547,7 +575,7 @@ bool32 ModCompanion_DispatchUpdate(const char *id)
     return TRUE;
 }
 
-bool32 ModCompanion_DispatchCommand(const char *id, s16 cmd, struct Player *p)
+bool32 ModCompanion_DispatchCommand(const char *id, s16 cmd, struct PlayerActor *p)
 {
     lua_State *L = ModLua_State();
     const char *useId = (id != NULL && id[0] != '\0') ? id : sActiveCompanionId;

@@ -76,7 +76,7 @@ struct PlttData
 //       since they're relatively unrelated and affine values are
 //       usually generated during runtime, anyway.
 //       That's what this variation of 'OamData' is for,
-//       as well using this to determine the size for some DMAs to gOamBuffer.
+//       as well using this to determine the size for some DMAs to gOamShadow.
 // TODO: Somehow this does not work by #include-ing main.h and using PACKED();
 // TODO: EXTENDED_OAM is not yet functional
 #if !EXTENDED_OAM

@@ -79,6 +79,7 @@ return {
         breathe = "sonic.breathe", -- breathing an air bubble
         piggy_back = "sonic.piggy_back", -- riding piggyback on a flying partner (Tails' tag action)
         hanging = "sonic.hanging", -- hanging from a carrying partner
+        hanging_turn = "sonic.hanging_turn", -- hanging while the carrying partner turns
         command_cheese = "sonic.command_cheese", -- lent Cheese, standing (Cream's tag action) (shared.cheese_lent_ground)
         command_cheese_air = "sonic.command_cheese_air", -- lent Cheese, running (shared.cheese_lent_ground)
         command_cheese_air_2 = "sonic.command_cheese_air_2", -- lent Cheese, in the air (shared.cheese_lent_air)

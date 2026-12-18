@@ -1081,7 +1081,7 @@ static bool32 ExtractTilemap(const u8 *rom, size_t romSize, const char *vanillaD
     return TRUE;
 }
 
-/* ---------- 4. GB Player Map Extractor (gUnknown_082B9544) ---------- */
+/* ---------- 4. GB Player Map Extractor (kGbPlayerLogoTilemap) ---------- */
 
 static bool32 ExtractGbPlayerMap(const u8 *rom, size_t romSize, const char *vanillaDir)
 {

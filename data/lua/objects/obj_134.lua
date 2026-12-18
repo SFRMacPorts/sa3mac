@@ -1,7 +1,7 @@
 -- Interactable 134 (horizontal spinning barrel hang trigger).
 -- 1:1 port of src/game/sa3/interactables/134.c.
 
-local SE_607 = 0x25F
+local SFX_BAR_SLIDE = 0x25F
 
 local function sp_players()
     local p0 = sa3.player()
@@ -52,7 +52,7 @@ return {
             local p = targets[i]
             if p and col.is_player_valid_role(p) then
                 if not col.is_player_active(p) then
-                    objs.player_stop_song(p, SE_607)
+                    objs.player_stop_song(p, SFX_BAR_SLIDE)
                 elseif not objs.player_is_state(p, "mp_warp_item_wait")
                     and not objs.player_is_state(p, "mp_teleport_wait") then
                     local px = I.i(p.x_q)

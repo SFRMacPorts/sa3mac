@@ -12,16 +12,16 @@
 #include "platform/shared/mod_lua_screens.h"
 #include "platform/shared/video_config.h"
 
-void Options_SoundTest(s16 highlitButton, s16 *arg2, u8 *arg3)
+void SoundTest_Open(s16 highlitButton, s16 *selectionPtr, u8 *activeFlag)
 {
     VideoConfig_SetInGameplayStage(FALSE);
-    gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
-    SetDefaultDisplaySettings();
+    gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
+    Game_ResetDisplayState();
     ModLuaScreens_OpenSimple("sound_test", "standalone", (int)highlitButton, 0x100U, NULL);
-    if (arg2 != NULL) {
-        *arg2 = 0x7B;
+    if (selectionPtr != NULL) {
+        *selectionPtr = 0x7B;
     }
-    if (arg3 != NULL) {
-        *arg3 = 0;
+    if (activeFlag != NULL) {
+        *activeFlag = 0;
     }
 }

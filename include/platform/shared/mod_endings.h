@@ -4,8 +4,8 @@
 /*
  * Endings & Credits Registries (Phase 6B; sa3.endings, sa3.credits).
  *
- * Replaces the hard-coded emerald/character ending checks in code_1_3.c and the
- * fixed credits tables/character fallbacks in credits_related.c.
+ * Replaces the hard-coded emerald/character ending checks in stage_clear_results.c and the
+ * fixed credits tables/character fallbacks in credits_sequence.c.
  *
  * Both registries expose all 7 Rule 13 verbs (`add`, `overwrite`, `replace`,
  * `disable`, `get`, `list`, `info`) plus runtime evaluation & triggering:

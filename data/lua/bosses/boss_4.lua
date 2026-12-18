@@ -2,7 +2,7 @@
 -- True 1:1 GBA C-to-Lua port of src/game/sa3/bosses/boss_4.c.
 -- Win condition: push the boss off the arena right cliff edge (`hp = nil`).
 --
--- GBA C sprites (CreateEggCube / sub_806FA0C / sub_8070370 / sub_8070450):
+-- GBA C sprites (CreateEggCube / Boss4_Draw / Boss4_DrawCockpit / Boss4Arm_InitSprites):
 --   - box / box_r:          boss_4_box (1225, var 0/1/2, normal + X_FLIP), OAM order 9, prio 1
 --   - lid / lid_r:          boss_4_lid (1226, var 0/1/2, normal + X_FLIP, oy=0), OAM order 9, prio 1
 --   - cockpit:              boss_4_cockpit (1227, var 0/1/2, ox=-24, oy=-28), OAM order 10, prio 1
@@ -27,18 +27,17 @@ local MACE_FLOOR_Y_Q = 0xAE00    -- Q(174)
 
 local INVULN_FRAMES = 64         -- 0x40 in boss_4.c:2135
 local GUARD_INIT_TIMER = 300     -- 0x12C in boss_4.c:212
-local GUARD_REFILL_TIMERS = { 630, 540, 360, 225 } -- gUnknown_080D5880 in boss_4.c:155-160
+local GUARD_REFILL_TIMERS = { 630, 540, 360, 225 } -- kBoss4GuardSpawnIntervals in boss_4.c:155-160
 local GUARD_GRAVITY_Q = 24       -- 0x18 in boss_4.c:1051
 local GUARD_INIT_VY_Q = -1024    -- (s16)0xFC00 in boss_4.c:987
 local GUARD_POOF_FRAMES = 24     -- 0x18 in boss_4.c:1004
-local GUARD_MAX_ACTIVE = 12
 
-local MOVESTATE_IN_AIR           = 0x00000004
-local MOVESTATE_COLLIDING_ENT    = 0x00000020
-local MOVESTATE_40               = 0x00000040
-local MOVESTATE_DEAD             = 0x00000100
-local MOVESTATE_GRAVITY_SWITCHED = 0x00010000
-local MOVESTATE_IGNORE_INPUT     = 0x08000000
+local MOVE_FLAG_IN_AIR          = 0x00000004
+local MOVE_FLAG_ON_ENTITY       = 0x00000020
+local MOVE_FLAG_PUSHING         = 0x00000040
+local MOVE_FLAG_DEAD            = 0x00000100
+local MOVE_FLAG_GRAVITY_FLIPPED = 0x00010000
+local MOVE_FLAG_IGNORE_INPUT    = 0x08000000
 
 local DPAD_RIGHT = 0x10
 local DPAD_LEFT  = 0x20
@@ -74,10 +73,9 @@ local function is_easy_mode()
 end
 
 local function get_floor_y()
-    if sa3 and sa3.stage and sa3.stage.game_mode == 7 then
-        return (sa3.camera and sa3.camera.max_y) or 224
-    end
-    return (sa3 and sa3.camera and (sa3.camera.max_level_y or sa3.camera.max_y)) or 224
+    -- Match GBA boss_4.c:640,674,1048,1603: gCamera.maxY is locked to the boss trigger's bottom (224),
+    -- NOT gCameraMaxCoords[ZONE_4_BOSS][1] (288).
+    return (sa3 and sa3.camera and sa3.camera.max_y and sa3.camera.max_y > 0 and sa3.camera.max_y) or 224
 end
 
 local function get_players()
@@ -90,7 +88,7 @@ local function sync_world_xy(self)
     self.y = self.qy / 256.0
 end
 
--- Exact sub_8078DB0(ANIM_PALETTE_BOSS_4_A, 0, 0x40, 0) hit flash (palette_boss_4_a.lua)
+-- Exact BossPalAnim_Create(ANIMATION_PALETTE_BOSS_4_A, 0, 0x40, 0) hit flash (palette_boss_4_a.lua)
 local function apply_hit_flash(self, step_flash)
     local active = (self.hurt_flash_timer or 0) > 0
     local show_a = true
@@ -125,7 +123,7 @@ local function apply_hit_flash(self, step_flash)
     end
 end
 
--- sub_806FAFC(boss, param1)
+-- Boss4_SetPlatformVariant(boss, param1)
 local function set_box_lid_variant(self, v)
     if self.unk30 == v then
         return
@@ -141,7 +139,7 @@ local function set_box_lid_variant(self, v)
     end
 end
 
--- sub_8071968(boss, param1)
+-- Boss4_SetCockpitAnim(boss, param1)
 local function set_cockpit_variant(self, v)
     local cp = self:get_part("cockpit")
     if not cp then
@@ -154,7 +152,7 @@ local function set_cockpit_variant(self, v)
     end
 end
 
--- sub_8071904 / sub_8071904_inline
+-- Boss4_SetMoveMode / Boss4_SetMoveModeInline
 local function set_move_mode(self, arg1)
     if self.unk10 ~= arg1 then
         self.unk10 = arg1
@@ -243,11 +241,22 @@ local function set_missile_visible(self, vis)
     end
 end
 
--- Exact sub_806FE98 + Task_26C_806FFCC (24 confetti particles, 150f, flicker last 30f, grav 7 or 8)
+-- Exact Boss4Confetti_Spawn + Boss4Confetti_TaskUpdate (24 confetti particles, 150f, flicker last 30f, grav 7 or 8)
+local function clear_confetti(self)
+    for i = 1, 24 do
+        self:remove_part("confetti_" .. i)
+    end
+    self.confetti = nil
+    self.confetti_timer = 0
+end
+
 local function spawn_confetti_burst(self)
+    clear_confetti(self)
     self.confetti_timer = 0x96 -- 150
     local sp4 = self.qx + I.q(20)
     local sp8 = self.qy - I.q(40)
+    local wx = I.asr(sp4, 8)
+    local wy = I.asr(sp8, 8)
     local list = {}
     for i = 0, 23 do
         local vx = (i - 16) * 16
@@ -262,7 +271,8 @@ local function spawn_confetti_burst(self)
         local grav = (i >= 8 and i < 16) and 8 or 7
         local idx = i % 8
         local var = (idx >= 6) and (idx - 6) or idx
-        list[i + 1] = {
+        local slot = i + 1
+        list[slot] = {
             x_q = sp4,
             y_q = sp8,
             vx_q = vx,
@@ -270,6 +280,14 @@ local function spawn_confetti_burst(self)
             grav_q = grav,
             var = var,
         }
+        self:add_part("confetti_" .. slot, {
+            anim = "boss_4_confetti",
+            variant = var,
+            x = wx,
+            y = wy,
+            oam_order = 0,
+            priority = 1,
+        })
     end
     self.confetti = list
 end
@@ -281,10 +299,14 @@ local function update_confetti(self)
     end
     self.confetti_timer = self.confetti_timer - 1
     if self.confetti_timer == 0 then
-        self.confetti = nil
+        clear_confetti(self)
         return
     end
     if self.confetti_timer < 30 and I.band(self.confetti_timer, 2) ~= 0 then
+        for i = 1, 24 do
+            local cp = self:get_part("confetti_" .. i)
+            if cp then cp:set_visible(false) end
+        end
         return
     end
     for i = 1, 24 do
@@ -292,26 +314,18 @@ local function update_confetti(self)
         c.x_q = c.x_q + c.vx_q
         c.vy_q = c.vy_q + c.grav_q
         c.y_q = c.y_q + c.vy_q
-        -- Spawn 1-frame visual projectile at exact Q24.8 pixel coords
-        self:spawn_projectile({
-            x = I.asr(c.x_q, 8),
-            y = I.asr(c.y_q, 8),
-            vx = 0,
-            vy = 0,
-            gravity = 0,
-            radius = 0,
-            life = 2,
-            damage = false,
-            anim = "boss_4_confetti",
-            variant = c.var,
-        })
+        local cp = self:get_part("confetti_" .. i)
+        if cp then
+            cp:set_visible(true)
+            cp:set_pos(I.asr(c.x_q, 8), I.asr(c.y_q, 8))
+        end
     end
 end
 
 -- Forward declaration for mutual references
 local start_attack
 
--- sub_8070450 + sub_8071720 / sub_8071764 / sub_80717A8
+-- Boss4Arm_InitSprites + Boss4Arm_SpawnMace / Boss4Arm_SpawnClown / Boss4Arm_SpawnMissile
 local function init_attack_state(self, index)
     local s14 = {
         unk4 = 1,
@@ -408,7 +422,7 @@ local function init_attack_state(self, index)
     end
 end
 
--- sub_806F2B8(boss)
+-- Boss4_ChooseAttack(boss)
 start_attack = function(self)
     local qx = self.qx
     local band_idx
@@ -463,7 +477,7 @@ start_attack = function(self)
     self.unk13 = 1
 end
 
--- sub_8070B08: Attack 0 (Gemerl Mace)
+-- Boss4Arm_UpdateMace: Attack 0 (Gemerl Mace)
 local function tick_mace_logic(self, s14)
     local st = s14.unk6
     if st == 0 then
@@ -492,8 +506,8 @@ local function tick_mace_logic(self, s14)
             self.unkAC = MACE_FLOOR_Y_Q
             self.unkB0 = -0x100
             self.unkB4 = -0x300
-            self:play_sound("se.boss_4.slam") -- SE_556
-            self:screen_shake(0x800, 0x40, 0, 0x91)
+            self:play_sound("se.boss_4.slam") -- SFX_BOSS4_MACE_SWING
+            self:screen_shake(0x800, 0x40, 0, -1, 0x91)
             s14.unk6 = 0xD2
         end
         local rot = I.u16(self.unk28)
@@ -511,8 +525,8 @@ local function tick_mace_logic(self, s14)
         self.unkAC = MACE_FLOOR_Y_Q
         self.unkB0 = -0x100
         self.unkB4 = -0x200
-        self:play_sound("se.boss_4.slam") -- SE_556
-        self:screen_shake(0x800, 0x40, 0, 0x91)
+        self:play_sound("se.boss_4.slam") -- SFX_BOSS4_MACE_SWING
+        self:screen_shake(0x800, 0x40, 0, -1, 0x91)
         s14.unk6 = 0xDC
     elseif st == 0xDC then
         self.unkA8 = self.unkA8 + self.unkB0
@@ -522,8 +536,8 @@ local function tick_mace_logic(self, s14)
             self.unkAC = MACE_FLOOR_Y_Q
             self.unkB0 = 0
             self.unkB4 = 0
-            self:play_sound("se.boss_4.slam") -- SE_556
-            self:screen_shake(0x800, 0x80, 0, 0x91)
+            self:play_sound("se.boss_4.slam") -- SFX_BOSS4_MACE_SWING
+            self:screen_shake(0x800, 0x80, 0, -1, 0x91)
             s14.unk8 = 0x3C
             s14.unk6 = 0xE6
         end
@@ -539,7 +553,7 @@ local function tick_mace_logic(self, s14)
             else
                 s14.unk6 = 0x15E
             end
-            self:play_sound("se.boss_4.laser") -- SE_557
+            self:play_sound("se.boss_4.laser") -- SFX_BOSS4_MACE_IMPACT
         end
     elseif st == 0x12C then
         self.unkB0 = I.div(I.sin(s14.unkA), 64)
@@ -564,7 +578,7 @@ local function tick_mace_logic(self, s14)
                 s14.unk8 = 0x3C
                 s14.unk6 = 0x190
             else
-                self:play_sound("se.boss_4.laser") -- SE_557
+                self:play_sound("se.boss_4.laser") -- SFX_BOSS4_MACE_IMPACT
             end
         end
         if I.band(s14.unkA, 0x7F) == 0 then
@@ -604,7 +618,7 @@ local function tick_mace_logic(self, s14)
                 s14.unk8 = 0x3C
                 s14.unk6 = 0x190
             else
-                self:play_sound("se.boss_4.laser") -- SE_557
+                self:play_sound("se.boss_4.laser") -- SFX_BOSS4_MACE_IMPACT
             end
         end
         if I.band(s14.unkA, 0x7F) == 0 then
@@ -667,7 +681,7 @@ local function tick_mace_logic(self, s14)
     end
 end
 
--- sub_8071034: Attack 1 (Jack-in-the-Box Clown)
+-- Boss4Arm_UpdateClown: Attack 1 (Jack-in-the-Box Clown)
 local function tick_clown_logic(self, s14)
     local var_r6 = 0
     local st = s14.unk6
@@ -726,7 +740,7 @@ local function tick_clown_logic(self, s14)
     self.unkAC = self.qy + s14.unkC + var_r6
 end
 
--- sub_80707A0: Attack 2 (Gemerl Missile Dive)
+-- Boss4Arm_UpdateMissile: Attack 2 (Gemerl Missile Dive)
 local function tick_missile_logic(self, s14, plist)
     local r9 = false
     local st = s14.unk6
@@ -745,7 +759,7 @@ local function tick_missile_logic(self, s14, plist)
             self.unkB0 = 0
             self.unkB4 = -I.q(4)
             s14.unk6 = 0x64
-            self:play_sound("se.boss_4.attack_1") -- SE_554
+            self:play_sound("se.boss_4.attack_1") -- SFX_BOSS4_MISSILE_LAUNCH
         end
     elseif st == 0x64 then
         self.unkAC = self.unkAC + self.unkB4
@@ -797,8 +811,8 @@ local function tick_missile_logic(self, s14, plist)
                 ms:set_priority(1)
                 ms:set_flip(true, false)
             end
-            self:screen_shake(0x800, 0x40, 0, 0x91)
-            self:play_sound("se.boss_4.attack_2") -- SE_555
+            self:screen_shake(0x800, 0x40, 0, -1, 0x91)
+            self:play_sound("se.boss_4.attack_2") -- SFX_BOSS4_MISSILE_FLY
             s14.unk8 = 0x22
             s14.unk6 = 0x190
         end
@@ -841,7 +855,7 @@ local function tick_missile_logic(self, s14, plist)
             self.unkAC = self.unkBC
             s14.unkA = 0
             s14.unk6 = 0x1F4
-            self:play_sound("se.jump") -- SE_JUMP
+            self:play_sound("se.jump") -- SFX_JUMP
         end
     elseif st == 0x1F4 then
         local arc_y = I.div(I.sin(s14.unkA) * 0x60, 64)
@@ -871,7 +885,7 @@ local function tick_missile_logic(self, s14, plist)
     end
 end
 
--- sub_80711C8: sync active attack sprites
+-- Boss4Arm_Draw: sync active attack sprites
 local function sync_attack_sprites(self)
     if not self.strc14 or self.strc14.unk4 == 0 or self.unk1C == 0 then
         return
@@ -944,7 +958,7 @@ local function sync_attack_sprites(self)
     end
 end
 
--- Task_14_80717EC / Task_14_80703D4 / Task_14_8071864 + TaskDestructor_EggCube14
+-- Boss4Arm_TaskMace / Boss4Arm_TaskClown / Boss4Arm_TaskMissile + Boss4Arm_OnDestroy
 local function tick_active_attack(self, plist)
     local s14 = self.strc14
     if not s14 then
@@ -955,7 +969,7 @@ local function tick_active_attack(self, plist)
         set_mace_visible(self, false)
         set_clown_visible(self, false, false)
         set_missile_visible(self, false)
-        -- TaskDestructor_EggCube14 (boss_4.c:2402-2413)
+        -- Boss4Arm_OnDestroy (boss_4.c:2402-2413)
         if self.unk12 ~= 0 then
             self.unk24 = 0
         else
@@ -988,7 +1002,7 @@ local function tick_active_attack(self, plist)
     sync_attack_sprites(self)
 end
 
--- sub_8070208(boss): Cockpit emergence / hurt / tuck-in state machine
+-- Boss4_UpdateCockpit(boss): Cockpit emergence / hurt / tuck-in state machine
 local function update_cockpit_state(self)
     local st = self.unk24
     if st == 100 then
@@ -1051,7 +1065,7 @@ local function update_cockpit_state(self)
     self.unk9C = self.qy + self.unkA4
 end
 
--- sub_8070370 + sub_806FA0C: Sync cockpit transform & optional player arena clamp (unk32)
+-- Boss4_DrawCockpit + Boss4_Draw: Sync cockpit transform & optional player arena clamp (unk32)
 local function sync_boss_visuals_and_clamp(self, plist)
     local cp = self:get_part("cockpit")
     if cp then
@@ -1085,15 +1099,15 @@ local function sync_boss_visuals_and_clamp(self, plist)
     end
 end
 
--- Exact GBA sub_8020950 / sub_8020A58 solid box resolver for spr70 (box) and sprD0 (cockpit when unk12 != 0)
+-- Exact GBA Player_CollideSolidSprite / Player_CalcHitboxContact solid box resolver for spr70 (box) and sprD0 (cockpit when unk12 != 0)
 local function resolve_solid_box(self, stand_table, pi, p, b_left, b_top, b_right, b_bottom, wx, wy, param4)
     if not p or p.dead then
         return 0
     end
     local ms = p.move_state or 0
-    local was_standing = (I.band(ms, MOVESTATE_COLLIDING_ENT) ~= 0) and (stand_table[pi] == true)
+    local was_standing = (I.band(ms, MOVE_FLAG_ON_ENTITY) ~= 0) and (stand_table[pi] == true)
     if was_standing then
-        ms = I.bor(I.band(ms, I.bnot(MOVESTATE_COLLIDING_ENT)), MOVESTATE_IN_AIR)
+        ms = I.bor(I.band(ms, I.bnot(MOVE_FLAG_ON_ENTITY)), MOVE_FLAG_IN_AIR)
         p.move_state = ms
     end
 
@@ -1133,7 +1147,7 @@ local function resolve_solid_box(self, stand_table, pi, p, b_left, b_top, b_righ
             res = I.bor(res, 0x80000)
         end
 
-        local grav = (I.band(p.move_state or 0, MOVESTATE_GRAVITY_SWITCHED) ~= 0)
+        local grav = (I.band(p.move_state or 0, MOVE_FLAG_GRAVITY_FLIPPED) ~= 0)
         if mid_y > py then
             mid_y = (wy + b_top) - (py + p_bottom)
             if grav then
@@ -1162,7 +1176,7 @@ local function resolve_solid_box(self, stand_table, pi, p, b_left, b_top, b_righ
                 if (p.speed_y_q or 0) < 0 and param4 == 0 then
                     return 0
                 end
-                if (I.band(p.move_state or 0, MOVESTATE_IN_AIR) == 0) and (I.band((p.angle or 0) + 0x20, 0x40) ~= 0) then
+                if (I.band(p.move_state or 0, MOVE_FLAG_IN_AIR) == 0) and (I.band((p.angle or 0) + 0x20, 0x40) ~= 0) then
                     p.ground_speed_q = 0
                 end
             end
@@ -1183,14 +1197,14 @@ local function resolve_solid_box(self, stand_table, pi, p, b_left, b_top, b_righ
 
     if res ~= 0 then
         if I.band(res, 0x10000) ~= 0 then
-            p.move_state = I.band(I.bor(p.move_state or 0, MOVESTATE_COLLIDING_ENT), I.bnot(MOVESTATE_IN_AIR))
+            p.move_state = I.band(I.bor(p.move_state or 0, MOVE_FLAG_ON_ENTITY), I.bnot(MOVE_FLAG_IN_AIR))
             stand_table[pi] = true
         else
             stand_table[pi] = false
         end
     elseif was_standing then
-        if I.band(p.move_state or 0, MOVESTATE_COLLIDING_ENT) == 0 then
-            p.move_state = I.bor(I.band(p.move_state or 0, I.bnot(MOVESTATE_40)), MOVESTATE_IN_AIR)
+        if I.band(p.move_state or 0, MOVE_FLAG_ON_ENTITY) == 0 then
+            p.move_state = I.bor(I.band(p.move_state or 0, I.bnot(MOVE_FLAG_PUSHING)), MOVE_FLAG_IN_AIR)
         end
         stand_table[pi] = false
     else
@@ -1209,7 +1223,7 @@ local function apply_solid_push_response(res, p)
         p.ground_speed_q = 0
         if I.band(p.keys or 0, DPAD_LEFT) ~= 0 then
             p.x_q = p.x_q - 256
-            p.move_state = I.bor(p.move_state or 0, MOVESTATE_40)
+            p.move_state = I.bor(p.move_state or 0, MOVE_FLAG_PUSHING)
         end
     end
     if I.band(res, 0x80000) ~= 0 then
@@ -1220,12 +1234,12 @@ local function apply_solid_push_response(res, p)
         p.ground_speed_q = 0
         if I.band(p.keys or 0, DPAD_RIGHT) ~= 0 then
             p.x_q = p.x_q + 256
-            p.move_state = I.bor(p.move_state or 0, MOVESTATE_40)
+            p.move_state = I.bor(p.move_state or 0, MOVE_FLAG_PUSHING)
         end
     end
 end
 
--- sub_806F5F0(Player *p): Box & cockpit solid collision + Cheese target + open-lid top bounce/hurt
+-- Boss4_CollidePlayer(Player *p): Box & cockpit solid collision + Cheese target + open-lid top bounce/hurt
 local function handle_player_box_collision(self, plist)
     local bx = I.asr(self.qx, 8)
     local by = I.asr(self.qy, 8)
@@ -1236,18 +1250,16 @@ local function handle_player_box_collision(self, plist)
         local p = plist[pi]
         if p and p.interactive then
             if self.state == "active" and self.unk22 == 0 and self.unk19 == 0 then
-                if sa3.objects and sa3.objects.cheese_register_target then
-                    sa3.objects.cheese_register_target(cx, cy)
-                end
+                self:register_homing_target(cx, cy)
             end
 
             -- spr70 solid box: {-30, -53, +30, 0} (boss_4.c:767-772)
-            local was_standing = (I.band(p.move_state or 0, MOVESTATE_COLLIDING_ENT) ~= 0) and (self.standing_box[pi] == true)
+            local was_standing = (I.band(p.move_state or 0, MOVE_FLAG_ON_ENTITY) ~= 0) and (self.standing_box[pi] == true)
             local res = resolve_solid_box(self, self.standing_box, pi, p, -30, -53, 30, 0, bx, by, 0)
             if I.band(res, 0x10000) ~= 0 then
                 if self.unk30 == 1 and self.unk12 == 0 then
                     -- boss_4.c:775-781: open box top
-                    if was_standing or (I.band(p.move_state or 0, MOVESTATE_COLLIDING_ENT) ~= 0) then
+                    if was_standing or (I.band(p.move_state or 0, MOVE_FLAG_ON_ENTITY) ~= 0) then
                         self:hurt_player(p)
                         self.standing_box[pi] = false
                         p.standing_on_object = false
@@ -1261,6 +1273,7 @@ local function handle_player_box_collision(self, plist)
                     local q_snap = I.s16(I.shl(I.band(res, 0xFF) + 1, 8))
                     p.y_q = I.band(p.y_q + q_snap, I.bnot(0xFF)) - 1
                     p.speed_y_q = 0
+                    self:clear_player_attack_hitbox(p)
                 end
             else
                 apply_solid_push_response(res, p)
@@ -1273,6 +1286,7 @@ local function handle_player_box_collision(self, plist)
                     local q_snap = I.s16(I.shl(I.band(cp_res, 0xFF) + 1, 8))
                     p.y_q = I.band(p.y_q + q_snap, I.bnot(0xFF)) - 1
                     p.speed_y_q = 0
+                    self:clear_player_attack_hitbox(p)
                 else
                     apply_solid_push_response(cp_res, p)
                 end
@@ -1303,12 +1317,6 @@ end
 local function spawn_guard_enemy(self, idx, p1)
     if not self.guards then
         self.guards = {}
-    end
-    if #self.guards >= GUARD_MAX_ACTIVE then
-        local oldest = table.remove(self.guards, 1)
-        if oldest and oldest.part_name then
-            self:remove_part(oldest.part_name)
-        end
     end
 
     local vx_q = -256 - idx * 192
@@ -1401,9 +1409,7 @@ local function update_guards(self, boss_dead)
                     end
                 end
 
-                if sa3 and sa3.objects and sa3.objects.cheese_register_target then
-                    sa3.objects.cheese_register_target(gx, gy)
-                end
+                self:register_homing_target(gx, gy)
 
                 local atk_p, via_cheese = self:check_attack_overlap(
                     gx + g.hb_x1, gy + g.hb_y1, gx + g.hb_x2, gy + g.hb_y2
@@ -1424,7 +1430,7 @@ local function update_guards(self, boss_dead)
     end
 end
 
--- sub_806EFE8(boss): Boss horizontal movement, dust, pinch music, left-wall dash, player carry
+-- Boss4_UpdateMovement(boss): Boss horizontal movement, dust, pinch music, left-wall dash, player carry
 local function update_box_movement(self, plist)
     if (self.unk10 == 2 or self.unk10 == 3) and I.band(I.asr(self.unkC, 8), 3) == 0 then
         self:spawn_projectile({
@@ -1502,7 +1508,7 @@ local function update_box_movement(self, plist)
             start_attack(self)
             self.unk12 = 0
             set_box_lid_variant(self, 1)
-            self:play_sound("se.boss_4.push") -- SE_558
+            self:play_sound("se.boss_4.push") -- SFX_BOSS4_ATTACK_B
         end
     end
 
@@ -1510,7 +1516,7 @@ local function update_box_movement(self, plist)
     if dx_q ~= 0 then
         for pi = 1, #plist do
             local p = plist[pi]
-            if p and self.standing_box[pi] and I.band(p.move_state or 0, MOVESTATE_COLLIDING_ENT) ~= 0 then
+            if p and self.standing_box[pi] and I.band(p.move_state or 0, MOVE_FLAG_ON_ENTITY) ~= 0 then
                 p.x_q = p.x_q + dx_q
             end
         end
@@ -1518,7 +1524,7 @@ local function update_box_movement(self, plist)
     sync_world_xy(self)
 end
 
--- sub_8071410(boss): Triggered when Eggman takes a hit
+-- Boss4_TakeHit(boss): Triggered when Eggman takes a hit
 local function apply_boss_hit(self)
     if self.unk19 ~= 0 then
         return
@@ -1543,13 +1549,13 @@ local function apply_boss_hit(self)
     sync_cockpit_boxes(self)
 end
 
--- sub_80719C8(boss): Freeze players and begin pit fall
+-- Boss4_BeginDefeat(boss): Freeze players and begin pit fall
 local function start_cliff_fall(self, plist)
     self.unk1C = 0
     for i = 1, #plist do
         local p = plist[i]
         if p then
-            p.move_state = I.band(I.bor(p.move_state or 0, MOVESTATE_IGNORE_INPUT), I.bnot(MOVESTATE_COLLIDING_ENT))
+            p.move_state = I.band(I.bor(p.move_state or 0, MOVE_FLAG_IGNORE_INPUT), I.bnot(MOVE_FLAG_ON_ENTITY))
             p.ground_speed_q = 0
             p.speed_x_q = 0
         end
@@ -1595,7 +1601,7 @@ local def = {
         self.unk10 = nil
         set_move_mode(self, 0)
 
-        -- Cockpit init (sub_8070138)
+        -- Cockpit init (Boss4_InitCockpit)
         self.unk22 = 0
         self.unk24 = 0
         self.unk26 = 1
@@ -1786,7 +1792,7 @@ local def = {
             end
         end
 
-        -- Wait for pan + both players inside [1296..1711] (Task_EggCube_806ED00)
+        -- Wait for pan + both players inside [1296..1711] (Boss4_TaskAwaitPlayers)
         if self.state == "wait_trigger" then
             handle_player_box_collision(self, plist)
             update_cockpit_state(self)
@@ -1813,14 +1819,14 @@ local def = {
             return
         end
 
-        -- Intro sequence (Task_EggCube_806EDE8: 400 frames)
+        -- Intro sequence (Boss4_TaskIntro: 400 frames)
         if self.state == "intro" then
             self.unk2C = self.unk2C + 1
             handle_player_box_collision(self, plist)
 
             if self.unk2C == 60 then
                 set_cockpit_variant(self, 1)
-                self:play_sound("se.boss_4.push") -- SE_558
+                self:play_sound("se.boss_4.push") -- SFX_BOSS4_ATTACK_B
                 set_box_lid_variant(self, 1)
                 self.unk18 = 1
                 start_attack(self)
@@ -1845,7 +1851,7 @@ local def = {
             return
         end
 
-        -- Cliff fall + pit explosions + eggman_escape (Task_EggCube_806F3A0 + sub_806F56C)
+        -- Cliff fall + pit explosions + eggman_escape (Boss4_TaskDefeatedFall + Boss4_TaskDefeatedExit)
         if self.state == "fall_defeat" then
             local c = self.unk2C
             if c == 0 then
@@ -1862,8 +1868,8 @@ local def = {
                 end
             elseif c == 100 then
                 self.unk1C = 0
-                self:play_sound("se.boss_hit") -- SE_545
-                self:screen_shake(0x800, 8, 0, 0x91)
+                self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
+                self:screen_shake(0x800, 8, 0, -1, 0x91)
                 self.unk20 = 0xB4
                 self.unk2C = 200
             elseif c == 200 then
@@ -1876,7 +1882,7 @@ local def = {
                         ex = (ex - 32) + I.band(timer, 0x1F) * 2
                     end
                     local floor_y = get_floor_y()
-                    -- sub_8079758(6, ex, floorY+16, 0x500, 0x300, 0x14, -0xA)
+                    -- BossParticle_Create(6, ex, floorY+16, 0x500, 0x300, 0x14, -0xA)
                     self:spawn_projectile({
                         x = ex,
                         y = floor_y + 16,
@@ -1891,7 +1897,7 @@ local def = {
                     })
                 end
                 if I.band(timer, 0x3F) == 0 then
-                    self:play_sound("se.boss_hit") -- SE_545
+                    self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
                 end
                 self.unk20 = self.unk20 - 1
                 if self.unk20 == 0 then
@@ -1912,7 +1918,7 @@ local def = {
             for i = 1, #plist do
                 local p = plist[i]
                 if p then
-                    p.move_state = I.bor(p.move_state or 0, MOVESTATE_IGNORE_INPUT)
+                    p.move_state = I.bor(p.move_state or 0, MOVE_FLAG_IGNORE_INPUT)
                 end
             end
             update_cockpit_state(self)
@@ -1922,7 +1928,7 @@ local def = {
             return
         end
 
-        -- Active combat (Task_EggCube_806EEB8)
+        -- Active combat (Boss4_TaskFight)
         self.unk2C = self.unk2C + 1
         if I.asr(self.qx, 8) > CLIFF_MAX_X then
             start_cliff_fall(self, plist)
@@ -1982,7 +1988,7 @@ local def = {
     end,
 
     on_hit = function(self, player, part)
-        -- Restore exact GBA sub_806F5F0:851-885 bounce when hit directly by a player (not Cheese)
+        -- Restore exact GBA Boss4_CollidePlayer:851-885 bounce when hit directly by a player (not Cheese)
         if player and self.pre_hit_snap then
             for i = 1, #self.pre_hit_snap do
                 local snap = self.pre_hit_snap[i]
@@ -2011,7 +2017,7 @@ local def = {
                             player.x_q = player.x_q + gv
                         end
                         if snap.anim == 0xD4 then
-                            player:set_state("airborne_spin_ball") -- Player_800DB30
+                            player:set_state("airborne_spin_ball") -- Player_EnterSpinFall
                         end
                     end
                     break
@@ -2035,6 +2041,7 @@ local def = {
         end
         escape.start_escape(self, {
             zone = 4,
+            exact_c = true,
             explode_frames = 150,
             rise_frames = 140,
             flee_vx = 1.0,
@@ -2063,7 +2070,7 @@ local def = {
         for i = 1, #plist do
             local p = plist[i]
             if p and (self.standing_box and self.standing_box[i] or self.standing_cp and self.standing_cp[i]) then
-                p.move_state = I.band(p.move_state or 0, I.bnot(MOVESTATE_COLLIDING_ENT))
+                p.move_state = I.band(p.move_state or 0, I.bnot(MOVE_FLAG_ON_ENTITY))
             end
         end
     end,

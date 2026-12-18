@@ -11,16 +11,16 @@
  * Reads portable per-stage entity/ring placement files and the 73-slot level
  * table from vanilla/ (and mod overrides) into RAM, populating the engine
  * symbols:
- *   - const Collision *gCollisionTable[73]
- *   - const void *gSpritePosData_interactables[73]
- *   - const void *gSpritePosData_itemboxes[73]
- *   - const void *gSpritePosData_enemies[73]
- *   - const u8 *gSpritePosData_rings[73]
- *   - const Vec2_u16 *gRespawnPositions[73]
- *   - const void *gUnknown_080D191C[73]       (Strc_80D1874 goal progress endpoints)
- *   - const void *gUnk_singlepak_rl_data      (single-pak MP interactables buffer)
- *   - const void *gUnknown_080D1C00[3]
- *   - const void *gUnknown_080D1C0C[9]
+ *   - const TerrainCollisionData *kTerrainCollisionByLevel[73]
+ *   - const void *kEntitiesInteractablePlacementsByLevel[73]
+ *   - const void *kEntitiesItemBoxPlacementsByLevel[73]
+ *   - const void *kEntitiesEnemyPlacementsByLevel[73]
+ *   - const u8 *kRingsLayoutByLevel[73]
+ *   - const PointU16 *kStageRespawnPointsByLevel[73]
+ *   - const void *kStageUiCourseGoalByLevel[73]       (Strc_80D1874 goal progress endpoints)
+ *   - const void *kEntitiesManagerSinglePakLayout      (single-pak MP interactables buffer)
+ *   - const void *kSinglePakVsLevelResourceSet[3]
+ *   - const void *kSinglePakVsLobbyTilemaps[9]
  *
  * Every entity/ring buffer in RAM uses the uncompressed region-indexed layout
  * prefixed by a 4-byte size word `(payloadBytes << 8)`, so callers copy

@@ -7,7 +7,7 @@
  *
  * Strictly OS-agnostic C99 (no OS/SDL headers, no lua.h pulled into engine C).
  * Stages are identified by string IDs at the Lua boundary and numbered
- * dynamically at load time with no fixed NUM_LEVEL_IDS = 73 cap.
+ * dynamically at load time with no fixed LEVEL_ID_COUNT = 73 cap.
  */
 
 #include <stddef.h>
@@ -41,7 +41,8 @@ typedef struct {
     int levelId;                         /* numeric runtime ID assigned in load order (0..N-1) */
     s16 zone;                            /* logical zone index (-1 if custom/unassigned) */
     u8 act;                              /* logical act index */
-    bool8 isHub;                         /* TRUE for hub stages (Sonic Factory, Chao Playground, Zone Hubs) */
+    s8 teamSize;                         /* 0 = unset (inherit world/chapter), 1 = solo, 2 = duo */
+    bool8 isHub;                         /* TRUE for hub stages (Sonic Factory, Chao Playground, ZONE_LOOP_VAR Hubs) */
     bool8 disableTimeLimit;              /* TRUE if stage has no 10-minute timer */
     bool8 hasRings;                      /* TRUE if stage has ring placement */
     bool8 hasGoalProgress;               /* TRUE if goalProgress is valid */
@@ -73,13 +74,13 @@ const char *ModLevels_GetId(int levelId);
 bool32 ModLevels_IsValid(int levelId);
 bool32 ModLevels_IsDisabled(int levelId);
 
-/* ---- ModLevel_Resolve* & ModStage_GetMeta (replaces NUM_LEVEL_IDS = 73 fixed caps) ---- */
+/* ---- ModLevel_Resolve* & ModStage_GetMeta (replaces LEVEL_ID_COUNT = 73 fixed caps) ---- */
 const ModStageMeta *ModStage_GetMeta(int levelId);
-const Collision *ModLevel_ResolveCollision(int levelId);
-const struct MapHeader *ModLevel_ResolveFg0(int levelId);
-const struct MapHeader *ModLevel_ResolveFg1(int levelId);
-const Tilemap *ModLevel_ResolveBg0(int levelId);
-const Tilemap *ModLevel_ResolveBg1(int levelId);
+const TerrainCollisionData *ModLevel_ResolveCollision(int levelId);
+const struct StageMapHeader *ModLevel_ResolveFg0(int levelId);
+const struct StageMapHeader *ModLevel_ResolveFg1(int levelId);
+const TilemapAsset *ModLevel_ResolveBg0(int levelId);
+const TilemapAsset *ModLevel_ResolveBg1(int levelId);
 const BgPicture *ModLevel_ResolveBg0Picture(int levelId);
 const BgPicture *ModLevel_ResolveBg1Picture(int levelId);
 void ModLevel_ResolveCameraMax(int levelId, u16 *outMaxX, u16 *outMaxY);
@@ -87,7 +88,7 @@ const void *ModLevel_ResolveInteractables(int levelId);
 const void *ModLevel_ResolveEnemies(int levelId);
 const void *ModLevel_ResolveItemboxes(int levelId);
 const u8 *ModLevel_ResolveRings(int levelId);
-const Vec2_u16 *ModLevel_ResolveRespawn(int levelId, int *outCount);
+const PointU16 *ModLevel_ResolveRespawn(int levelId, int *outCount);
 const void *ModLevel_ResolveGoalProgress(int levelId);
 const char *ModLevel_ResolveMusic(int levelId);
 const char *ModLevel_ResolveBossMusic(int levelId);
@@ -104,12 +105,12 @@ const char *ModLevels_CurrentStageId(void);
 
 /* ---- Stage Content Store dynamic accessors (defined in stage_content_store.c) ---- */
 int StageContentStore_LevelCount(void);
-const Collision *StageContentStore_GetCollision(int levelId);
+const TerrainCollisionData *StageContentStore_GetCollision(int levelId);
 const void *StageContentStore_GetInteractables(int levelId);
 const void *StageContentStore_GetItemboxes(int levelId);
 const void *StageContentStore_GetEnemies(int levelId);
 const u8 *StageContentStore_GetRings(int levelId);
-const Vec2_u16 *StageContentStore_GetRespawn(int levelId, int *outCount);
+const PointU16 *StageContentStore_GetRespawn(int levelId, int *outCount);
 const void *StageContentStore_GetGoalProgress(int levelId);
 const char *StageContentStore_GetStageName(int levelId);
 bool32 StageContentStore_HasRings(int levelId);

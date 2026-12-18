@@ -1,5 +1,5 @@
 /*
- * The Game Boy Player screen's 8-bit tiles (gb_player_gfx/gUnknown_082B5544.png), read from the
+ * The Game Boy Player screen's 8-bit tiles (gb_player_gfx/kGbPlayerLogoTiles.png), read from the
  * game's files at start through the stores' reader layer (asset_files.h) into the buffer the
  * screen copies to VRAM. The sprite sheets are the sprite store's (sprite_store.h).
  */
@@ -10,7 +10,7 @@
 #include "platform/shared/asset_files.h"
 #include "platform/shared/runtime_assets.h"
 
-u8 gUnknown_082B5544[RUNTIME_GB_PLAYER_GFX_SIZE] __attribute__((aligned(4)));
+u8 kGbPlayerLogoTiles[RUNTIME_GB_PLAYER_GFX_SIZE] __attribute__((aligned(4)));
 
 bool32 RuntimeAssets_Init(void)
 {
@@ -25,7 +25,7 @@ bool32 RuntimeAssets_Init(void)
         AssetFiles_FreeTiles(&sheet);
         return FALSE;
     }
-    memcpy(gUnknown_082B5544, sheet.tiles, RUNTIME_GB_PLAYER_GFX_SIZE);
+    memcpy(kGbPlayerLogoTiles, sheet.tiles, RUNTIME_GB_PLAYER_GFX_SIZE);
     AssetFiles_FreeTiles(&sheet);
     return TRUE;
 }

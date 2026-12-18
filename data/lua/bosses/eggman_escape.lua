@@ -1,15 +1,15 @@
 -- Shared Eggman Escape & Boss Defeat Helpers
--- 1:1 GBA port of src/game/sa3/bosses/eggman_escape.c (sub_8078E34 / Task_C8_807990C..EDC).
+-- 1:1 GBA port of src/game/sa3/bosses/eggman_escape.c (EggmanEscape_Create / EggmanEscape_TaskWaitThenFlee..EDC).
 -- Usable both as a helper module via `require("bosses/eggman_escape")` and as a
 -- registered boss sequence (`sa3.bosses.add("eggman_escape", ...)`).
 --
--- GBA C sprites (sub_8078E34):
---   - eggman:     ANIM_EGGMAN_SIDE (1272, "eggman_side") var 4 -> var 8 on flee, OAM 19 (11 in Z5/Z6)
---   - egg_mobile: ANIM_NEO_EGGMOBILE (1271, "neo_eggmobile") var 0, OAM 20 (12 in Z5/Z6)
---   - gemerl:     ANIM_GEMERL_IDLE (1286, "gemerl_idle") var 0
---                 -> ANIM_GEMERL_HOVER_AWAY (1290) or ANIM_GEMERL_HANGING (1303, Zone 4), OAM 18 (10 in Z5/Z6)
---   - explosions: ANIM_EXPLOSION_1273 (1273, "explosion_1273")
---   - debris:     ANIM_BOSS_DEBRIS_A/B/C (1274..1276, "boss_debris_a"/"b"/"c")
+-- GBA C sprites (EggmanEscape_Create):
+--   - eggman:     ANIMATION_EGGMAN_SIDE (1272, "eggman_side") var 4 -> var 8 on flee, OAM 19 (11 in Z5/Z6)
+--   - egg_mobile: ANIMATION_NEO_EGGMOBILE (1271, "neo_eggmobile") var 0, OAM 20 (12 in Z5/Z6)
+--   - gemerl:     ANIMATION_GEMERL_IDLE (1286, "gemerl_idle") var 0
+--                 -> ANIMATION_GEMERL_HOVER_AWAY (1290) or ANIMATION_GEMERL_HANGING (1303, Zone 4), OAM 18 (10 in Z5/Z6)
+--   - explosions: ANIMATION_BOSS_EXPLOSION (1273, "explosion_1273")
+--   - debris:     ANIMATION_BOSS_DEBRIS_A/B/C (1274..1276, "boss_debris_a"/"b"/"c")
 
 local M = {}
 
@@ -25,7 +25,7 @@ local DEBRIS_ANIMS = {
     "boss_debris_c",
 }
 
--- gUnknown_080D5A6C[0..9]: particle table for sub_8079758 (stateIndex 0..9)
+-- kBossParticleKinds[0..9]: particle table for BossParticle_Create (stateIndex 0..9)
 local EFFECT_PARTICLES = {
     [0] = { anim = "boss_debris_a", variant = 0 },
     [1] = { anim = "boss_debris_a", variant = 0 },
@@ -40,23 +40,23 @@ local EFFECT_PARTICLES = {
 }
 
 -- MOVESTATE_* bitmasks (include/constants/move_states.h)
-local MOVESTATE_DEAD = 0x00000100
-local MOVESTATE_TAG_ACTION_CHARGED = 0x00800000
-local MOVESTATE_1000000 = 0x01000000
+local MOVE_FLAG_DEAD = 0x00000100
+local MOVE_FLAG_TAG_ACTION_CHARGED = 0x00800000
+local MOVE_FLAG_TAG_SUMMONED = 0x01000000
 
--- Zone-specific rise thresholds matching Task_C8_8079AB4/B8C/C60/D40/DFC (++unk0 > threshold)
+-- Zone-specific rise thresholds matching EggmanEscape_TaskRiseDefault/B8C/C60/D40/DFC (++unk0 > threshold)
 local ZONE_RISE_FRAMES = {
-    [1] = 50,  -- Task_C8_8079AB4 (> 0x32 -> 51 frames)
-    [2] = 100, -- Task_C8_8079C60 (> 100 -> 101 frames)
-    [3] = 50,  -- Task_C8_8079AB4 (> 0x32 -> 51 frames)
-    [4] = 140, -- Task_C8_8079B8C (> 140 -> 141 frames)
-    [5] = 180, -- Task_C8_8079DFC (> 0xB4 -> 181 frames)
-    [6] = 400, -- Task_C8_8079D40 (> 0x190 -> 401 frames, voice at 160, exits directly)
-    [7] = 50,  -- Task_C8_8079AB4 (> 0x32 -> 51 frames)
+    [1] = 50,  -- EggmanEscape_TaskRiseDefault (> 0x32 -> 51 frames)
+    [2] = 100, -- EggmanEscape_TaskRiseHovering (> 100 -> 101 frames)
+    [3] = 50,  -- EggmanEscape_TaskRiseDefault (> 0x32 -> 51 frames)
+    [4] = 140, -- EggmanEscape_TaskRiseHanging (> 140 -> 141 frames)
+    [5] = 180, -- EggmanEscape_TaskRiseLong (> 0xB4 -> 181 frames)
+    [6] = 400, -- EggmanEscape_TaskRiseThenFinish (> 0x190 -> 401 frames, voice at 160, exits directly)
+    [7] = 50,  -- EggmanEscape_TaskRiseDefault (> 0x32 -> 51 frames)
     [8] = 50,
 }
 
--- gUnknown_080D5AE8[0..6]: world X exit thresholds for Task_C8_8079EDC (1-indexed by zone)
+-- kEggmanEscapeExitX[0..6]: world X exit thresholds for EggmanEscape_TaskFlyAway (1-indexed by zone)
 local ZONE_EXIT_X = {
     [1] = 1984,
     [2] = 1592,
@@ -67,8 +67,8 @@ local ZONE_EXIT_X = {
     [7] = 1280,
 }
 
--- Helper: sub_8079758(stateIndex, x, y, speed_q, angle, life, gravity_q)
--- Uses exact GBA Q2.14 trig (COS/SIN >> 14) and gUnknown_080D5A6C anim/variant.
+-- Helper: BossParticle_Create(stateIndex, x, y, speed_q, angle, life, gravity_q)
+-- Uses exact GBA Q2.14 trig (COS/SIN >> 14) and kBossParticleKinds anim/variant.
 function M.spawn_effect_particle(boss, state_index, wx, wy, speed_q, angle, life, gravity_q)
     local I = sa3 and sa3.int
     local entry = EFFECT_PARTICLES[state_index] or EFFECT_PARTICLES[6]
@@ -99,7 +99,7 @@ function M.spawn_effect_particle(boss, state_index, wx, wy, speed_q, angle, life
     })
 end
 
--- Exact GBA sub_807A2AC(): respawns partner onto player 1 if dead or outside [8..W-8, 8..H-8].
+-- Exact GBA BossCommon_RecallPartner(): respawns partner onto player 1 if dead or outside [8..W-8, 8..H-8].
 function M.respawn_partner_if_offscreen()
     if not (sa3 and sa3.player and sa3.camera and sa3.stage and sa3.int) then
         return false
@@ -116,7 +116,7 @@ function M.respawn_partner_if_offscreen()
     local I = sa3.int
     local ms1 = p1.move_state or 0
     local ms2 = p2.move_state or 0
-    if I.band(ms1, MOVESTATE_TAG_ACTION_CHARGED) ~= 0 or I.band(ms2, MOVESTATE_1000000) ~= 0 then
+    if I.band(ms1, MOVE_FLAG_TAG_ACTION_CHARGED) ~= 0 or I.band(ms2, MOVE_FLAG_TAG_SUMMONED) ~= 0 then
         return false
     end
     local view_w = (sa3.camera and sa3.camera.view_width) or 240
@@ -125,13 +125,34 @@ function M.respawn_partner_if_offscreen()
     local cy = sa3.camera.y or 0
     local px2 = p2.x or 0
     local py2 = p2.y or 0
-    local offscreen = I.band(ms2, MOVESTATE_DEAD) ~= 0
-        or (cx + 8 > px2)
-        or (cx + view_w - 8 < px2)
-        or (cy + 8 > py2)
-        or (cy + view_h - 8 < py2)
+    local left_x = cx + 8
+    local right_x = cx + view_w - 8
+    local top_y = cy + 8
+    local bot_y = cy + view_h - 8
+    if view_w < 240 then
+        local mid_x = cx + math.floor(view_w / 2)
+        left_x = mid_x - 112
+        right_x = mid_x + 112
+    elseif view_w > 240 and sa3.camera then
+        local cmin_x = sa3.camera.min_x or 0
+        local cmax_x = sa3.camera.max_x or 0
+        if cmax_x > cmin_x then
+            left_x = math.max(left_x, cmin_x + 8)
+            right_x = math.min(right_x, cmax_x - 8)
+        end
+    end
+    if view_h < 160 then
+        local mid_y = cy + math.floor(view_h / 2)
+        top_y = mid_y - 72
+        bot_y = mid_y + 72
+    end
+    local offscreen = I.band(ms2, MOVE_FLAG_DEAD) ~= 0
+        or (left_x > px2)
+        or (right_x < px2)
+        or (top_y > py2)
+        or (bot_y < py2)
     if offscreen then
-        p2:set_flag(MOVESTATE_DEAD, false)
+        p2:set_flag(MOVE_FLAG_DEAD, false)
         p2:set_state("shared.ground")
         p2.x_q = p1.x_q
         p2.y_q = p1.y_q
@@ -217,7 +238,7 @@ function M.start_escape(boss, opts)
         gemerl_stay_on_rise = (zone == 1 or zone == 3 or zone == 7),
         use_world_exit = opts.use_world_exit or false,
         no_explode_fx = opts.no_explode_fx or exact_c,
-        no_clear_music = opts.no_clear_music or false,
+        no_clear_music = (opts.no_clear_music ~= nil) and opts.no_clear_music or exact_c,
         unlock_add_x = opts.unlock_add_x,
         unlock_max_y = opts.unlock_max_y,
         unlock_min_y = opts.unlock_min_y,
@@ -232,7 +253,7 @@ function M.start_escape(boss, opts)
     if boss.hide_all_parts then
         boss:hide_all_parts()
     end
-    -- Spawn the 3 canonical GBA escape sprites (sub_8078E34: Eggman 19, Neo Eggmobile 20, Gemerl 18)
+    -- Spawn the 3 canonical GBA escape sprites (EggmanEscape_Create: Eggman 19, Neo Eggmobile 20, Gemerl 18)
     boss:add_part("egg_mobile", {
         anim = "neo_eggmobile",
         variant = 0,
@@ -261,7 +282,7 @@ function M.start_escape(boss, opts)
         priority = 2,
     })
     if not boss.escape.no_explode_fx then
-        boss:screen_shake(0x600, 0x10, 0x40)
+        boss:screen_shake(0x600, 0x10, 0, -1, 0x91)
         boss:play_sound("se.boss_explosion")
         M.spawn_explosion(boss, 0, 0)
         M.spawn_debris(boss, 6)
@@ -275,7 +296,7 @@ local function update_escape_parts(boss, stage, esc)
 
     if stage == "rise" then
         if esc.zone == 5 or esc.zone == 6 then
-            -- Task_C8_807990C: bring all 3 sprites to priority 0 / OAM 11, 12, 10
+            -- EggmanEscape_TaskWaitThenFlee: bring all 3 sprites to priority 0 / OAM 11, 12, 10
             if eg then eg:set_priority(0); eg:set_oam_order(11) end
             if em then em:set_priority(0); em:set_oam_order(12) end
             if gm then gm:set_priority(0); gm:set_oam_order(10) end
@@ -323,8 +344,8 @@ local function all_parts_past_exit(boss, esc, cam_x, view_w)
         gm and (boss.x + (gm.ox or 0)) or (boss.x + esc.gemerl_ox),
     }
     if esc.zone == 2 then
-        -- Task_C8_8079EDC: if (gStageData.zone == 1) checks s->x < DISPLAY_WIDTH + 80
-        local thr = cam_x + view_w + 80
+        -- EggmanEscape_TaskFlyAway: if (gStageData.zone == 1) checks s->x < DISPLAY_WIDTH + 80
+        local thr = (view_w == 240) and (cam_x + 320) or math.min(cam_x + view_w + 32, 1720)
         return xs[1] >= thr and xs[2] >= thr and xs[3] >= thr
     end
     local exit_x = ZONE_EXIT_X[esc.zone] or (cam_x + view_w + 80)
@@ -344,7 +365,7 @@ function M.tick_escape(boss)
                 local ex = math.sin(esc.timer * 1.7) * 26
                 local ey = math.cos(esc.timer * 2.3) * 22
                 boss:play_sound("se.boss_explosion")
-                boss:screen_shake(0x400, 0x10, 0x10)
+                boss:screen_shake(0x400, 0x10, 0, -1, 0x91)
                 M.spawn_explosion(boss, ex, ey)
             end
             if esc.timer % 30 == 0 then
@@ -363,10 +384,10 @@ function M.tick_escape(boss)
         return false
 
     elseif esc.stage == "rise" then
-        -- Task_C8_8079AB4/B8C/C60/D40/DFC: ascend 1 px/frame before horizontal retreat
+        -- EggmanEscape_TaskRiseDefault/B8C/C60/D40/DFC: ascend 1 px/frame before horizontal retreat
         boss.y = boss.y - 1.0
         if esc.gemerl_stay_on_rise then
-            -- Task_C8_8079AB4: in Zones 1/3/7 Gemerl holds his Y while Eggman rises
+            -- EggmanEscape_TaskRiseDefault: in Zones 1/3/7 Gemerl holds his Y while Eggman rises
             esc.gemerl_oy = esc.gemerl_oy + 1.0
             local gm = boss:get_part("gemerl")
             if gm then
@@ -380,7 +401,7 @@ function M.tick_escape(boss)
         local done_rise = esc.exact_c and (esc.timer > esc.rise_frames) or (esc.timer >= esc.rise_frames)
         if done_rise then
             if esc.zone == 6 and esc.use_world_exit then
-                -- Task_C8_8079D40: Zone 6 exits directly after rising 401 frames
+                -- EggmanEscape_TaskRiseThenFinish: Zone 6 exits directly after rising 401 frames
                 return finish_escape(boss, esc)
             end
             esc.stage = "flee"
@@ -394,7 +415,7 @@ function M.tick_escape(boss)
         return false
 
     elseif esc.stage == "flee" then
-        -- Task_C8_8079EDC: Eggman & Gemerl flee right off-screen
+        -- EggmanEscape_TaskFlyAway: Eggman & Gemerl flee right off-screen
         boss.x = boss.x + esc.flee_vx
         boss.y = boss.y + esc.flee_vy
         if esc.use_world_exit then

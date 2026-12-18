@@ -1,10 +1,11 @@
+#include <string.h>
 #include "global.h"
 #include "core.h"
 #include "color.h"
 #include "flags.h"
 #include "malloc_ewram.h"
-#include "code_0_1.h"
-#include "multi_sio_stuff.h"
+#include "stage_entry.h"
+#include "mp_link_sync.h"
 #include "game/notification_text.h"
 #include "game/screen_fade.h"
 #include "game/shared/stage/player.h"
@@ -16,121 +17,121 @@
 #include "platform/shared/mod_characters.h"
 #include "platform/shared/sprite_store.h"
 
-#define ACT_EMBLEM_INIT_X (DISPLAY_WIDTH - 40)
-#define ACT_EMBLEM_INIT_Y (DISPLAY_HEIGHT - 10)
+#define ACT_BADGE_START_X (DISPLAY_WIDTH - 40)
+#define ACT_BADGE_START_Y (DISPLAY_HEIGHT - 10)
 
-extern ColorRaw Palette_unknown_354[]; // Pal of Tilemap 354
-
-typedef struct {
-    /* 0x00 */ u8 unk0;
-    /* 0x01 */ int_vcount unk1;
-    /* 0x02 */ int_vcount unk2;
-    /* 0x03 */ u8 unk3;
-    /* 0x04 */ u16 unk4;
-    /* 0x08 */ Background bg;
-    /* 0x48 */ Sprite s;
-} StageIntro_70; /* 0x70 */
+extern ColorBits kIntroTilemapPalette[]; // Pal of TilemapAsset 354
 
 typedef struct {
-    /* 0x00 */ u8 unk0;
-    /* 0x01 */ int_vcount unk1;
-    /* 0x02 */ s16 unk2;
-    /* 0x04 */ u16 unk4;
-    /* 0x06 */ s16 unk6;
+    /* 0x00 */ u8 reserved00;
+    /* 0x01 */ int_vcount bandTop;
+    /* 0x02 */ int_vcount bandBottom;
+    /* 0x03 */ u8 fadeLevel;
+    /* 0x04 */ u16 holdFrames;
+    /* 0x08 */ BgLayerState bg;
+    /* 0x48 */ SpriteInstance s;
+} StageIntroBannerCard; /* 0x70 */
+
+typedef struct {
+    /* 0x00 */ u8 reserved00;
+    /* 0x01 */ int_vcount reserved01;
+    /* 0x02 */ s16 qFadeLevel;
+    /* 0x04 */ u16 fadeToggle;
+    /* 0x06 */ s16 reserved06;
     /* 0x08 */ s16 zone;
-    /* 0x0A */ s16 unkA;
-    /* 0x0C */ s32 unkC;
-    /* 0x10 */ s32 unk10;
-    /* 0x14 */ s32 unk14;
-    /* 0x18 */ s32 unk18;
-    /* 0x1C */ Sprite s;
-    /* 0x44 */ Background bg;
-} StageIntro_84; /* 0x84 */
+    /* 0x0A */ s16 holdFrames;
+    /* 0x0C */ s32 bandTop;
+    /* 0x10 */ s32 bandBottom;
+    /* 0x14 */ s32 qNameX;
+    /* 0x18 */ s32 qNameY;
+    /* 0x1C */ SpriteInstance s;
+    /* 0x44 */ BgLayerState bg;
+} StageIntroWarpCard; /* 0x84 */
 
 typedef struct {
-    /* 0x000 */ u8 unk0;
-    /* 0x001 */ u8 unk1;
-    /* 0x002 */ u8 unk2;
-    /* 0x003 */ EAnimPatternSA3 pattPlayer;
-    /* 0x004 */ EAnimPatternSA3 pattPartner;
-    /* 0x005 */ int_vcount unk5;
-    u16 unk6;
-    /* 0x007 */ u8 unk7[3];
-    /* 0x00A */ u16 unkA;
-    /* 0x00C */ u16 unkC;
-    /* 0x010 */ s32 unk10;
-    /* 0x014 */ s32 unk14;
-    /* 0x018 */ s32 unk18;
-    /* 0x01C */ s32 unk1C;
-    /* 0x020 */ Sprite sprites20[3];
-    /* 0x098 */ Sprite sprite98;
-    /* 0x0C0 */ Sprite sprMedals[3];
-    /* 0x138 */ Sprite sprActEmblem;
-    /* 0x160 */ SpriteTransform tf;
-    /* 0x16C */ NotificationText *notifText;
+    /* 0x000 */ u8 nameMaxXRow;
+    /* 0x001 */ u8 zone;
+    /* 0x002 */ u8 actEmblemVariant;
+    /* 0x003 */ AnimPatternId playerNameAnim;
+    /* 0x004 */ AnimPatternId partnerNameAnim;
+    /* 0x005 */ int_vcount bandCenterY;
+    u16 bandHalfHeight;
+    /* 0x007 */ u8 hasMedal[3];
+    /* 0x00A */ u16 phaseFrame;
+    /* 0x00C */ u16 qDarkness;
+    /* 0x010 */ s32 qNamesX;
+    /* 0x014 */ s32 qNamesY;
+    /* 0x018 */ s32 qNamesVelX;
+    /* 0x01C */ s32 qNamesVelY;
+    /* 0x020 */ SpriteInstance sprNames[3];
+    /* 0x098 */ SpriteInstance sprAmpersand;
+    /* 0x0C0 */ SpriteInstance medalSprites[3];
+    /* 0x138 */ SpriteInstance actEmblemSprite;
+    /* 0x160 */ SpriteAffineParams tf;
+    /* 0x16C */ NotifTextState *notifText;
     s16 animPlayer; /* the name pictures: each character's ui.intro_name (pattPlayer/Partner: their variants) */
     s16 animPartner;
     s16 widthPlayerLeft;
     s16 widthPlayerRight;
     s16 widthPartnerLeft;
     s16 widthPartnerRight;
-} StageIntro_170;
+} StageIntroTitleCard;
 
-void Task_170_80577D4(void);
-void Task_70_8057054(void);
-void Task_70_805722C(void);
-void Task_70_80572CC(void);
-void Task_170_80575F0(void);
-void Task_StageIntroScreenFade(void);
-void Task_170_80573AC(void);
-void sub_8057848(void);
-void Task_84_8057B70(void);
-void Task_84_8057C84(void);
-void Task_70_8057F7C(void);
-void Task_170_8057FE8(void);
-void Task_84_8057DEC(void);
-void Task_805818C(void);
-void Task_84_80580F0(void);
-void Task_C_8057F0C(void);
-void Task_170_8058038(void);
-void Task_170_8058094(void);
-void Task_170_805732C(void);
-void TaskDestructor_84_80580EC(struct Task *t);
-void TaskDestructor_StageIntro(struct Task *t);
-void sub_80578EC(s32, s32);
-u32 sub_80C4C0C(u16 color);
+void StageIntro_TaskExtraZoneNotice(void);
+void StageIntroBanner_TaskNarrowWindow(void);
+void StageIntroBanner_TaskCloseWindow(void);
+void StageIntroBanner_TaskFadeIn(void);
+void StageIntro_TaskSlideOut(void);
+void StageIntroFade_TaskFromBlack(void);
+void StageIntro_TaskShowActInfo(void);
+void StageIntro_ApplyBandWindow(void);
+void StageIntroWarp_TaskInit(void);
+void StageIntroWarp_TaskFadeFromWhite(void);
+void StageIntroBanner_TaskHold(void);
+void StageIntro_TaskNarrowBand(void);
+void StageIntroWarp_TaskNarrowWindow(void);
+void StageIntroWarp_TaskWarp(void);
+void StageIntroWarp_TaskHold(void);
+void StageIntroFade_TaskFromWhite(void);
+void StageIntro_TaskSlideInName(void);
+void StageIntro_TaskHoldName(void);
+void StageIntro_TaskLowerBand(void);
+void StageIntroWarp_OnDestroy(struct TaskNode *t);
+void StageIntro_OnDestroy(struct TaskNode *t);
+void StageIntro_SetPlayerVisibility(s32, s32);
+u32 PaletteFilter_MapColor(u16 color);
 
-const s16 gUnknown_080D1D58[] = {
+const s16 kStageIntroZoneNameMaxX[] = {
     180, 180, 180, 180, 180, 180, 180, 180, 180, 180, 180, 180, 180, 180, 180, 180, 180, 180,
 };
 
 /* The name picture of a character on the stage intro: the animation, variant, and half-widths its
  * file names in ui.intro_name (anim/wLeft/wRight get the animation and spacing; variant is returned). */
-static EAnimPatternSA3 StageIntro_Name(int character, s16 *anim, s16 *wLeft, s16 *wRight)
+static AnimPatternId StageIntro_Name(int character, s16 *anim, s16 *wLeft, s16 *wRight)
 {
     s16 a;
     u16 variant;
     *wLeft = 0;
     *wRight = 0;
     if (!ModChar_IntroName(character, &a, &variant)) {
-        return (EAnimPatternSA3)0;
+        return (AnimPatternId)0;
     }
     *anim = a;
     ModChar_IntroNameWidths(character, wLeft, wRight);
-    return (EAnimPatternSA3)variant;
+    return (AnimPatternId)variant;
 }
 
 /* Auto-measure a name sprite's left/right spacing from its current frame when ui.intro_name omits widths. */
-static void StageIntro_ResolveNameWidths(const Sprite *s, s16 *wLeft, s16 *wRight)
+static void StageIntro_ResolveNameWidths(const SpriteInstance *s, s16 *wLeft, s16 *wRight)
 {
-    const SpriteTables *t;
+    const SpriteAssetSet *t;
     if (*wLeft > 0 && *wRight > 0) {
         return;
     }
-    t = gRefSpriteTables;
-    if (t != NULL && s->anim < SpriteStore_Count() && t->frames[s->anim] != NULL
-        && s->frameNum < t->frameCounts[s->anim]) {
-        const SpriteFrame *f = &t->frames[s->anim][s->frameNum];
+    t = gSpriteTableBase;
+    if (t != NULL && s->animId < SpriteStore_Count() && t->frames[s->animId] != NULL
+        && s->frameIdx < t->frameCounts[s->animId]) {
+        const SpriteFrame *f = &t->frames[s->animId][s->frameIdx];
         if (*wLeft <= 0) {
             *wLeft = (f->originX > 0) ? f->originX : (s16)(f->width / 2);
         }
@@ -141,655 +142,665 @@ static void StageIntro_ResolveNameWidths(const Sprite *s, s16 *wLeft, s16 *wRigh
     }
 }
 
-static const TileInfo2 sTileInfoActNames[] = {
-    { ANIM_ACT_NAMES_JP, 0, 18 },  { ANIM_ACT_NAMES_JP, 1, 26 },  { ANIM_ACT_NAMES_JP, 2, 28 },
-    { ANIM_ACT_NAMES_JP, 3, 24 },  { ANIM_ACT_NAMES_JP, 4, 28 },  { ANIM_ACT_NAMES_JP, 5, 28 },
-    { ANIM_ACT_NAMES_JP, 6, 28 },  { ANIM_ACT_NAMES_JP, 7, 28 },  { ANIM_ACT_NAMES_JP, 8, 28 }, //
-    { ANIM_ACT_NAMES_ENG, 0, 24 }, { ANIM_ACT_NAMES_ENG, 1, 28 }, { ANIM_ACT_NAMES_ENG, 2, 28 },
-    { ANIM_ACT_NAMES_ENG, 3, 28 }, { ANIM_ACT_NAMES_ENG, 4, 28 }, { ANIM_ACT_NAMES_ENG, 5, 28 },
-    { ANIM_ACT_NAMES_ENG, 6, 28 }, { ANIM_ACT_NAMES_ENG, 7, 28 }, { ANIM_ACT_NAMES_ENG, 8, 28 },
+static const TileLoadEntryAnimFirst kZoneNameCardTiles[] = {
+    { ANIMATION_ACT_NAMES_JP, 0, 18 },  { ANIMATION_ACT_NAMES_JP, 1, 26 },  { ANIMATION_ACT_NAMES_JP, 2, 28 },
+    { ANIMATION_ACT_NAMES_JP, 3, 24 },  { ANIMATION_ACT_NAMES_JP, 4, 28 },  { ANIMATION_ACT_NAMES_JP, 5, 28 },
+    { ANIMATION_ACT_NAMES_JP, 6, 28 },  { ANIMATION_ACT_NAMES_JP, 7, 28 },  { ANIMATION_ACT_NAMES_JP, 8, 28 }, //
+    { ANIMATION_ACT_NAMES_ENG, 0, 24 }, { ANIMATION_ACT_NAMES_ENG, 1, 28 }, { ANIMATION_ACT_NAMES_ENG, 2, 28 },
+    { ANIMATION_ACT_NAMES_ENG, 3, 28 }, { ANIMATION_ACT_NAMES_ENG, 4, 28 }, { ANIMATION_ACT_NAMES_ENG, 5, 28 },
+    { ANIMATION_ACT_NAMES_ENG, 6, 28 }, { ANIMATION_ACT_NAMES_ENG, 7, 28 }, { ANIMATION_ACT_NAMES_ENG, 8, 28 },
 };
 
-void CreateStageIntroScreenFade(void)
+void StageIntroFade_CreateFromBlack(void)
 {
-    ScreenFade *fade = TASK_DATA(TaskCreate(Task_StageIntroScreenFade, sizeof(ScreenFade), 0x2100U, 0U, NULL));
-    fade->window = 0;
+    ScreenFadeState *fade = TASK_PAYLOAD(Tasks_Spawn(StageIntroFade_TaskFromBlack, sizeof(ScreenFadeState), 0x2100U, 0U, NULL));
+    fade->windowId = 0;
     fade->flags = 2;
-    fade->brightness = 0;
+    fade->level = 0;
     fade->speed = 0x80;
-    fade->bldCnt = 0xFF;
-    fade->bldAlpha = 0;
-    ScreenFadeUpdateValues(fade);
-    gStageData.unk4 = 3;
+    fade->blendCtrlValue = 0xFF;
+    fade->blendAlphaValue = 0;
+    ScreenFade_ApplyRegisters(fade);
+    gStageData.stageState = STAGE_STATE_PLAYING;
 }
 
-void sub_8056AFC(u8 param0)
+void StageIntroBanner_Create(u8 zone)
 {
-    struct Task *t = TaskCreate(Task_70_8057054, sizeof(StageIntro_70), 0x2100, 0, NULL);
-    StageIntro_70 *strc70 = TASK_DATA(t);
+    struct TaskNode *t = Tasks_Spawn(StageIntroBanner_TaskNarrowWindow, sizeof(StageIntroBannerCard), 0x2100, 0, NULL);
+    StageIntroBannerCard *strc70 = TASK_PAYLOAD(t);
 
-    strc70->unk0 = param0;
-    strc70->unk4 = 0;
-    strc70->unk1 = 0;
-    strc70->unk2 = DISPLAY_HEIGHT;
-    strc70->unk3 = 16;
+    strc70->reserved00 = zone;
+    strc70->holdFrames = 0;
+    strc70->bandTop = 0;
+    strc70->bandBottom = DISPLAY_HEIGHT;
+    strc70->fadeLevel = 16;
 
-    gDispCnt |= DISPCNT_WIN1_ON;
-    gDispCnt &= ~DISPCNT_WIN0_ON;
+    gDisplayControl |= DISPCNT_WIN1_ON;
+    gDisplayControl &= ~DISPCNT_WIN0_ON;
 
-    gWinRegs[WINREG_WIN1H] = WIN_RANGE(0, DISPLAY_WIDTH);
-    gWinRegs[WINREG_WIN1V] = WIN_RANGE(0, DISPLAY_HEIGHT);
-    gWinRegs[WINREG_WININ] = 0x3F00;
-    gWinRegs[WINREG_WINOUT] = 0;
-    gBldRegs.bldCnt = 0xBF;
-    gBldRegs.bldAlpha = 0;
-    gBldRegs.bldY = 0x10;
+    gWindowRegs[WINREG_WIN1H] = WIN_RANGE(0, DISPLAY_WIDTH);
+    gWindowRegs[WINREG_WIN1V] = WIN_RANGE(0, DISPLAY_HEIGHT);
+    gWindowRegs[WINREG_WININ] = 0x3F00;
+    gWindowRegs[WINREG_WINOUT] = 0;
+    gBlendRegs.ctrlBits = 0xBF;
+    gBlendRegs.alphaWeights = 0;
+    gBlendRegs.fadeAmount = 0x10;
 }
 
-void CreateStageIntro(void)
+void StageIntro_Create(void)
 {
-    Player *temp_r1;
-    Sprite *s;
-    StageData *var_ip;
-    s32 var_r1;
-    s32 var_r3;
-    StageIntro_170 *strc;
-    u8 *temp_r2_2;
-    u8 *temp_r2_3;
-    u8 *temp_r2_4;
-    u8 *var_r0;
-    u8 *var_r0_2;
-    u8 temp_r0;
-    u8 temp_r1_4;
-    u8 var_r0_3;
-    EAnimPatternSA3 pattPlayer;
-    EAnimPatternSA3 pattPartner;
-    s16 animPlayer = ANIM_CHARACTER_NAMES;
-    s16 animPartner = ANIM_CHARACTER_NAMES;
+    PlayerActor *unusedPlayer;
+    SpriteInstance *s;
+    StageSession *unusedStageData;
+    s32 unusedIndex;
+    s32 langOffset;
+    StageIntroTitleCard *card;
+    u8 *unusedTilesA;
+    u8 *unusedTilesB;
+    u8 *unusedTilesC;
+    u8 *unusedTilesD;
+    u8 *unusedTilesE;
+    u8 unusedByteA;
+    u8 unusedByteB;
+    u8 unusedByteC;
+    AnimPatternId pattPlayer;
+    AnimPatternId pattPartner;
+    s16 animPlayer = ANIMATION_CHARACTER_NAMES;
+    s16 animPartner = ANIMATION_CHARACTER_NAMES;
     s16 wPlayerLeft = 0, wPlayerRight = 0;
     s16 wPartnerLeft = 0, wPartnerRight = 0;
-    u8 var_r4_2;
-    u8 var_r4_3;
+    u8 unusedByteD;
+    u8 unusedByteE;
     u8 act;
     u8 zone;
-    SpriteTransform *temp_r1_5;
+    SpriteAffineParams *emblemTf;
     u8 playerIndex;
     u8 medalId;
 
     playerIndex = gStageData.playerIndex;
-    if (gStageData.zone == ZONE_FINAL) {
-        u8 gameMode = CURRENT_GAME_MODE;
-        if (gameMode != GAME_MODE_SINGLE_PLAYER) {
+    if (gStageData.zone == ZONE_INDEX_FINALE) {
+        u8 gameMode = ACTIVE_PLAY_MODE;
+        if (gameMode != PLAY_MODE_SOLO) {
             if (gameMode == GAME_MODE_MP_STORY_COOP) {
-                pattPlayer = StageIntro_Name(gPlayers[PLAYER_1].charFlags.character, &animPlayer, &wPlayerLeft, &wPlayerRight);
-                pattPartner = StageIntro_Name(gPlayers[PLAYER_2].charFlags.character, &animPartner, &wPartnerLeft, &wPartnerRight);
+                pattPlayer = StageIntro_Name(gPlayers[PLAYER_SLOT_A].identityBits.character, &animPlayer, &wPlayerLeft, &wPlayerRight);
+                pattPartner = StageIntro_Name(gPlayers[PLAYER_SLOT_B].identityBits.character, &animPartner, &wPartnerLeft, &wPartnerRight);
             } else {
-                pattPlayer = StageIntro_Name(gPlayers[playerIndex].charFlags.character, &animPlayer, &wPlayerLeft, &wPlayerRight);
-                pattPartner = StageIntro_Name(gPlayers[gPlayers[playerIndex].charFlags.partnerIndex].charFlags.character, &animPartner, &wPartnerLeft, &wPartnerRight);
+                pattPlayer = StageIntro_Name(gPlayers[playerIndex].identityBits.character, &animPlayer, &wPlayerLeft, &wPlayerRight);
+                pattPartner = StageIntro_Name(gPlayers[gPlayers[playerIndex].identityBits.partnerIndex].identityBits.character, &animPartner, &wPartnerLeft, &wPartnerRight);
             }
         } else {
-            pattPlayer = StageIntro_Name(gPlayers[playerIndex].charFlags.character, &animPlayer, &wPlayerLeft, &wPlayerRight);
-            pattPartner = StageIntro_Name(gPlayers[gPlayers[playerIndex].charFlags.partnerIndex].charFlags.character, &animPartner, &wPartnerLeft, &wPartnerRight);
+            pattPlayer = StageIntro_Name(gPlayers[playerIndex].identityBits.character, &animPlayer, &wPlayerLeft, &wPlayerRight);
+            pattPartner = StageIntro_Name(gPlayers[gPlayers[playerIndex].identityBits.partnerIndex].identityBits.character, &animPartner, &wPartnerLeft, &wPartnerRight);
         }
-        zone = ZONE_FINAL;
-        act = ACT_BOSS; // NOTE: We're only *pretending* to be a "Boss" Act! Actual stage ID is not! (71)
-    } else if (gStageData.zone == ZONE_EXTRA) {
-        pattPlayer = StageIntro_Name(SONIC, &animPlayer, &wPlayerLeft, &wPlayerRight);
+        zone = ZONE_INDEX_FINALE;
+        act = ACT_SLOT_BOSS; // NOTE: We're only *pretending* to be a "Boss" ACT_LOOP_VAR! Actual stage ID is not! (71)
+    } else if (gStageData.zone == ZONE_INDEX_EXTRA) {
+        pattPlayer = StageIntro_Name(CHARACTER_SONIC, &animPlayer, &wPlayerLeft, &wPlayerRight);
         if (wPlayerLeft <= 0) {
             wPlayerLeft = 18;
         }
         if (wPlayerRight <= 0) {
             wPlayerRight = 18;
         }
-        pattPartner = ANIM__PATTERN(SA3, CHARACTER_NAMES, DR_EGGMAN);
+        pattPartner = ANIM_SINGLE_PATTERN(SA3, CHARACTER_NAMES, DR_EGGMAN);
         wPartnerLeft = 26;
         wPartnerRight = 26;
-        zone = ZONE_EXTRA;
-        act = ACT_BOSS; // NOTE: We're only *pretending* to be a "Boss" Act! Actual stage ID is not! (72)
+        zone = ZONE_INDEX_EXTRA;
+        act = ACT_SLOT_BOSS; // NOTE: We're only *pretending* to be a "Boss" ACT_LOOP_VAR! Actual stage ID is not! (72)
 
-        if (gStageData.unkBA == 0) {
-            gCamera.SA2_LABEL(unk50) |= 1;
+        if (gStageData.extraZoneIntroShown == 0) {
+            gCameraState.targetLockFlags |= 1;
         }
     } else {
         if (gStageData.act == 0 || gStageData.act == 1 || gStageData.act == 2 || gStageData.act >= 8) {
             return;
         }
-        if (CURRENT_GAME_MODE == GAME_MODE_SINGLE_PLAYER) {
-            pattPlayer = StageIntro_Name(gPlayers[playerIndex].charFlags.character, &animPlayer, &wPlayerLeft, &wPlayerRight);
-            pattPartner = StageIntro_Name(gPlayers[gPlayers[gStageData.playerIndex].charFlags.partnerIndex].charFlags.character, &animPartner, &wPartnerLeft, &wPartnerRight);
-        } else if (CURRENT_GAME_MODE == GAME_MODE_MP_STORY_COOP) {
-            pattPlayer = StageIntro_Name(gPlayers[PLAYER_1].charFlags.character, &animPlayer, &wPlayerLeft, &wPlayerRight);
-            pattPartner = StageIntro_Name(gPlayers[PLAYER_2].charFlags.character, &animPartner, &wPartnerLeft, &wPartnerRight);
-        } else if (CURRENT_GAME_MODE == GAME_MODE_MP_MULTI_PACK) {
-            if ((playerIndex == PLAYER_1) || (playerIndex == PLAYER_3)) {
-                pattPlayer = StageIntro_Name(gUnknown_03001060.unk4C[0], &animPlayer, &wPlayerLeft, &wPlayerRight);
-                pattPartner = StageIntro_Name(gUnknown_03001060.unk4C[2], &animPartner, &wPartnerLeft, &wPartnerRight);
+        if (ACTIVE_PLAY_MODE == PLAY_MODE_SOLO) {
+            pattPlayer = StageIntro_Name(gPlayers[playerIndex].identityBits.character, &animPlayer, &wPlayerLeft, &wPlayerRight);
+            pattPartner = StageIntro_Name(gPlayers[gPlayers[gStageData.playerIndex].identityBits.partnerIndex].identityBits.character, &animPartner, &wPartnerLeft, &wPartnerRight);
+        } else if (ACTIVE_PLAY_MODE == GAME_MODE_MP_STORY_COOP) {
+            pattPlayer = StageIntro_Name(gPlayers[PLAYER_SLOT_A].identityBits.character, &animPlayer, &wPlayerLeft, &wPlayerRight);
+            pattPartner = StageIntro_Name(gPlayers[PLAYER_SLOT_B].identityBits.character, &animPartner, &wPartnerLeft, &wPartnerRight);
+        } else if (ACTIVE_PLAY_MODE == GAME_MODE_MP_MULTI_PACK) {
+            if ((playerIndex == PLAYER_SLOT_A) || (playerIndex == PLAYER_SLOT_C)) {
+                pattPlayer = StageIntro_Name(gMpLinkSyncSession.slotCharacters[0], &animPlayer, &wPlayerLeft, &wPlayerRight);
+                pattPartner = StageIntro_Name(gMpLinkSyncSession.slotCharacters[2], &animPartner, &wPartnerLeft, &wPartnerRight);
             } else {
-                pattPlayer = StageIntro_Name(gUnknown_03001060.unk4C[1], &animPlayer, &wPlayerLeft, &wPlayerRight);
-                pattPartner = StageIntro_Name(gUnknown_03001060.unk4C[3], &animPartner, &wPartnerLeft, &wPartnerRight);
+                pattPlayer = StageIntro_Name(gMpLinkSyncSession.slotCharacters[1], &animPlayer, &wPlayerLeft, &wPlayerRight);
+                pattPartner = StageIntro_Name(gMpLinkSyncSession.slotCharacters[3], &animPartner, &wPartnerLeft, &wPartnerRight);
             }
         } else {
-            pattPlayer = StageIntro_Name(gPlayers[gStageData.playerIndex].charFlags.character, &animPlayer, &wPlayerLeft, &wPlayerRight);
-            pattPartner = StageIntro_Name(gPlayers[gPlayers[gStageData.playerIndex].charFlags.partnerIndex].charFlags.character, &animPartner, &wPartnerLeft, &wPartnerRight);
+            pattPlayer = StageIntro_Name(gPlayers[gStageData.playerIndex].identityBits.character, &animPlayer, &wPlayerLeft, &wPlayerRight);
+            pattPartner = StageIntro_Name(gPlayers[gPlayers[gStageData.playerIndex].identityBits.partnerIndex].identityBits.character, &animPartner, &wPartnerLeft, &wPartnerRight);
         }
         zone = gStageData.zone;
         act = gStageData.act;
     }
 
-    strc = TASK_DATA(TaskCreate(Task_170_8057FE8, sizeof(StageIntro_170), 0x2100U, 0U, TaskDestructor_StageIntro));
-    strc->unk0 = 0;
-    strc->unk1 = zone;
-    strc->unk2 = (u8)(act - 3);
-    strc->unk5 = DISPLAY_CENTER_Y;
-    strc->unk6 = DISPLAY_CENTER_Y;
-    strc->unkA = 0;
-    strc->unkC = 0x100;
-    strc->unk10 = Q(DISPLAY_WIDTH + 100);
-    strc->unk14 = Q(DISPLAY_HEIGHT - 60);
-    strc->unk18 = -Q(3);
-    strc->unk1C = -Q(2);
-    strc->pattPlayer = pattPlayer;
-    strc->pattPartner = pattPartner;
-    strc->animPlayer = animPlayer;
-    strc->animPartner = animPartner;
-    strc->widthPlayerLeft = wPlayerLeft;
-    strc->widthPlayerRight = wPlayerRight;
-    strc->widthPartnerLeft = wPartnerLeft;
-    strc->widthPartnerRight = wPartnerRight;
-    strc->notifText = 0;
+    card = TASK_PAYLOAD(Tasks_Spawn(StageIntro_TaskNarrowBand, sizeof(StageIntroTitleCard), 0x2100U, 0U, StageIntro_OnDestroy));
+    card->nameMaxXRow = 0;
+    card->zone = zone;
+    card->actEmblemVariant = (u8)(act - 3);
+    card->bandCenterY = DISPLAY_CENTER_Y;
+    card->bandHalfHeight = DISPLAY_CENTER_Y;
+    card->phaseFrame = 0;
+    card->qDarkness = 0x100;
+    card->qNamesX = Q(DISPLAY_WIDTH + 100);
+    card->qNamesY = Q(DISPLAY_HEIGHT - 60);
+    card->qNamesVelX = -Q(3);
+    card->qNamesVelY = -Q(2);
+    card->playerNameAnim = pattPlayer;
+    card->partnerNameAnim = pattPartner;
+    card->animPlayer = animPlayer;
+    card->animPartner = animPartner;
+    card->widthPlayerLeft = wPlayerLeft;
+    card->widthPlayerRight = wPlayerRight;
+    card->widthPartnerLeft = wPartnerLeft;
+    card->widthPartnerRight = wPartnerRight;
+    card->notifText = 0;
 
-    sub_80578EC(1, 1);
+    StageIntro_SetPlayerVisibility(1, 1);
 
     switch (act) {
-        case ACT_1:
-        case ACT_2:
-        case ACT_3:
+        case ACT_SLOT_STAGE_1:
+        case ACT_SLOT_STAGE_2:
+        case ACT_SLOT_STAGE_3:
             act = gStageData.act - 3;
             break;
-        case ACT_BOSS:
-            act = ACT_1;
+        case ACT_SLOT_BOSS:
+            act = ACT_SLOT_STAGE_1;
             break;
         default:
             act = 0;
             break;
     }
 
-    var_ip = &gStageData;
+    unusedStageData = &gStageData;
 
     {
-        u8 medals = LOADED_SAVE->collectedMedals[zone][act];
-        for (medalId = 0; medalId < ARRAY_COUNT(strc->unk7); medalId++) {
-            strc->unk7[medalId] = GetBit(medals, 2 - medalId);
+        u8 medals = ACTIVE_SAVE_PTR->medalBits[zone][act];
+        for (medalId = 0; medalId < ARRAY_COUNT(card->hasMedal); medalId++) {
+            card->hasMedal[medalId] = BIT_EXTRACT(medals, 2 - medalId);
         }
     }
 
-    if (CURRENT_GAME_MODE == GAME_MODE_DEMO) {
-        strc->unk7[0] = 1;
-        strc->unk7[1] = 1;
-        strc->unk7[2] = 1;
+    if (ACTIVE_PLAY_MODE == PLAY_MODE_ATTRACT_DEMO) {
+        card->hasMedal[0] = 1;
+        card->hasMedal[1] = 1;
+        card->hasMedal[2] = 1;
     }
-    gDispCnt |= DISPCNT_WIN0_ON | DISPCNT_WIN1_ON;
-    gWinRegs[WINREG_WIN0H] = WIN_RANGE(0, DISPLAY_WIDTH);
-    gWinRegs[WINREG_WIN0V] = WIN_RANGE(0, DISPLAY_HEIGHT);
-    gWinRegs[WINREG_WIN1H] = WIN_RANGE(0, DISPLAY_WIDTH);
-    gWinRegs[WINREG_WIN1V] = WIN_RANGE(0, DISPLAY_HEIGHT);
-    gBgPalette[0] = sub_80C4C0C(0x7FFF);
-    gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
-    gWinRegs[WINREG_WININ] = 0x3F10;
-    gWinRegs[WINREG_WINOUT] = 0x3F;
-    gBldRegs.bldCnt = 0x3FEF;
-    gBldRegs.bldY = 0x10;
+    gDisplayControl |= DISPCNT_WIN0_ON | DISPCNT_WIN1_ON;
+    gWindowRegs[WINREG_WIN0H] = WIN_RANGE(0, DISPLAY_WIDTH);
+    gWindowRegs[WINREG_WIN0V] = WIN_RANGE(0, DISPLAY_HEIGHT);
+    gWindowRegs[WINREG_WIN1H] = WIN_RANGE(0, DISPLAY_WIDTH);
+    gWindowRegs[WINREG_WIN1V] = WIN_RANGE(0, DISPLAY_HEIGHT);
+    gBgPaletteShadow[0] = PaletteFilter_MapColor(0x7FFF);
+    gCoreFlags |= SYS_FLAG_BG_PAL_DIRTY;
+    gWindowRegs[WINREG_WININ] = 0x3F10;
+    gWindowRegs[WINREG_WINOUT] = 0x3F;
+    gBlendRegs.ctrlBits = 0x3FEF;
+    gBlendRegs.fadeAmount = 0x10;
 
-    s = &strc->sprites20[0];
+    s = &card->sprNames[0];
 
-    if (LOADED_SAVE->language != JAPANESE) {
-        var_r3 = 9;
+    if (ACTIVE_SAVE_PTR->language != LANG_JA) {
+        langOffset = 9;
     } else {
-        var_r3 = 0;
+        langOffset = 0;
     }
 
-    s = &strc->sprites20[0];
-    s->oamFlags = 0;
-    s->anim = sTileInfoActNames[strc->unk1 + var_r3].anim;
-    s->variant = sTileInfoActNames[strc->unk1 + var_r3].variant;
-    s->qAnimDelay = 0;
-    s->prevVariant = -1;
-    s->animSpeed = 0x10;
+    s = &card->sprNames[0];
+    s->oamOrderBits = 0;
+    s->animId = kZoneNameCardTiles[card->zone + langOffset].animId;
+    s->variant = kZoneNameCardTiles[card->zone + langOffset].variant;
+    s->qFrameTimer = 0;
+    s->lastVariantId = -1;
+    s->playbackRate = 0x10;
     s->x = 0;
     s->y = 0;
     s->frameFlags = 0x3000;
-    UpdateSpriteAnimation(s);
+    SpriteAnim_Step(s);
 
-    for (medalId = 0; medalId < ARRAY_COUNT(strc->sprMedals); medalId++) {
-        s = &strc->sprMedals[medalId];
-        s->oamFlags = 0;
-        s->anim = ANIM_ACT_MEDALS;
+    for (medalId = 0; medalId < ARRAY_COUNT(card->medalSprites); medalId++) {
+        s = &card->medalSprites[medalId];
+        s->oamOrderBits = 0;
+        s->animId = ANIMATION_ACT_MEDALS;
         s->variant = medalId;
-        s->qAnimDelay = 0;
-        s->prevVariant = -1;
-        s->animSpeed = 0x10;
+        s->qFrameTimer = 0;
+        s->lastVariantId = -1;
+        s->playbackRate = 0x10;
         s->x = 0;
         s->y = 0;
         s->frameFlags = 0x3000;
-        UpdateSpriteAnimation(s);
+        SpriteAnim_Step(s);
     }
 
-    s = &strc->sprites20[1];
-    s->oamFlags = 0;
-    s->anim = strc->animPlayer;
-    s->variant = ANIM__PATTERN(SA3, CHARACTER_NAMES, SONIC) + strc->pattPlayer;
-    s->qAnimDelay = 0;
-    s->prevVariant = -1;
-    s->animSpeed = 0x10;
+    s = &card->sprNames[1];
+    s->oamOrderBits = 0;
+    s->animId = card->animPlayer;
+    s->variant = ANIM_SINGLE_PATTERN(SA3, CHARACTER_NAMES, CHARACTER_SONIC) + card->playerNameAnim;
+    s->qFrameTimer = 0;
+    s->lastVariantId = -1;
+    s->playbackRate = 0x10;
     s->x = 0;
     s->y = 0;
     s->frameFlags = 0;
-    UpdateSpriteAnimation(s);
-    StageIntro_ResolveNameWidths(s, &strc->widthPlayerLeft, &strc->widthPlayerRight);
+    SpriteAnim_Step(s);
+    StageIntro_ResolveNameWidths(s, &card->widthPlayerLeft, &card->widthPlayerRight);
 
-    s = &strc->sprites20[2];
-    s->oamFlags = 0;
-    s->anim = strc->animPartner;
-    s->variant = ANIM__PATTERN(SA3, CHARACTER_NAMES, SONIC) + strc->pattPartner;
-    s->qAnimDelay = 0;
-    s->prevVariant |= ~0;
-    s->animSpeed = 0x10;
+    s = &card->sprNames[2];
+    s->oamOrderBits = 0;
+    s->animId = card->animPartner;
+    s->variant = ANIM_SINGLE_PATTERN(SA3, CHARACTER_NAMES, CHARACTER_SONIC) + card->partnerNameAnim;
+    s->qFrameTimer = 0;
+    s->lastVariantId |= ~0;
+    s->playbackRate = 0x10;
     s->x = 0;
     s->y = 0;
     s->frameFlags = 0;
-    UpdateSpriteAnimation(s);
-    StageIntro_ResolveNameWidths(s, &strc->widthPartnerLeft, &strc->widthPartnerRight);
+    SpriteAnim_Step(s);
+    StageIntro_ResolveNameWidths(s, &card->widthPartnerLeft, &card->widthPartnerRight);
 
-    s = &strc->sprite98;
-    s->oamFlags = 0;
-    s->anim = ANIM_CHARACTER_NAMES;
-    s->variant = ANIM__PATTERN(SA3, CHARACTER_NAMES, AND);
-    s->qAnimDelay = 0;
-    s->prevVariant |= ~0;
-    s->animSpeed = 0x10;
+    s = &card->sprAmpersand;
+    s->oamOrderBits = 0;
+    s->animId = ANIMATION_CHARACTER_NAMES;
+    s->variant = ANIM_SINGLE_PATTERN(SA3, CHARACTER_NAMES, AND);
+    s->qFrameTimer = 0;
+    s->lastVariantId |= ~0;
+    s->playbackRate = 0x10;
     s->x = 0;
     s->y = 0;
     s->frameFlags = 0;
-    UpdateSpriteAnimation(s);
+    SpriteAnim_Step(s);
 
-    s = &strc->sprActEmblem;
-    s->oamFlags = 0;
-    s->anim = ANIM_ACT_EMBLEM;
-    s->variant = strc->unk2;
-    s->qAnimDelay = 0;
-    s->prevVariant |= ~0;
-    s->animSpeed = 0x10;
-    s->x = ACT_EMBLEM_INIT_X;
-    s->y = ACT_EMBLEM_INIT_Y;
-    s->frameFlags = (gNextFreeAffineIndex++ | 0x60);
-    UpdateSpriteAnimation(s);
+    s = &card->actEmblemSprite;
+    s->oamOrderBits = 0;
+    s->animId = ANIMATION_ACT_EMBLEM;
+    s->variant = card->actEmblemVariant;
+    s->qFrameTimer = 0;
+    s->lastVariantId |= ~0;
+    s->playbackRate = 0x10;
+    s->x = ACT_BADGE_START_X;
+    s->y = ACT_BADGE_START_Y;
+    s->frameFlags = (gAffineSlotNext++ | 0x60);
+    SpriteAnim_Step(s);
 
-    temp_r1_5 = &strc->tf;
-    temp_r1_5->x = s->x;
-    temp_r1_5->y = s->y;
-    temp_r1_5->rotation = 0;
+    emblemTf = &card->tf;
+    emblemTf->x = s->x;
+    emblemTf->y = s->y;
+    emblemTf->rotation = 0;
 }
 
-void Task_70_8057054(void)
+void StageIntroBanner_TaskNarrowWindow(void)
 {
-    s32 var_r1;
+    s32 langOffset;
     s16 zone;
-    StageIntro_70 *strc70 = TASK_DATA(gCurTask);
-    Background *bg;
-    Sprite *s;
+    StageIntroBannerCard *banner = TASK_PAYLOAD(gRunningTask);
+    BgLayerState *bg;
+    SpriteInstance *s;
 
-    strc70->unk1 += 8;
-    strc70->unk2 -= 8;
-    if (strc70->unk1 < (s32)DISPLAY_CENTER_Y - 12) {
-        gWinRegs[WINREG_WIN1V] = WIN_RANGE(strc70->unk1, strc70->unk2);
+    banner->bandTop += 8;
+    banner->bandBottom -= 8;
+    if (banner->bandTop < (s32)DISPLAY_CENTER_Y - 12) {
+        gWindowRegs[WINREG_WIN1V] = WIN_RANGE(banner->bandTop, banner->bandBottom);
         return;
     }
-    strc70->unk1 = DISPLAY_CENTER_Y - 12;
-    strc70->unk2 = DISPLAY_CENTER_Y + 12;
-    gWinRegs[WINREG_WIN1V] = WIN_RANGE(strc70->unk1, strc70->unk2);
+    banner->bandTop = DISPLAY_CENTER_Y - 12;
+    banner->bandBottom = DISPLAY_CENTER_Y + 12;
+    gWindowRegs[WINREG_WIN1V] = WIN_RANGE(banner->bandTop, banner->bandBottom);
     zone = gStageData.zone;
-    bg = &strc70->bg;
-    bg->graphics.dest = BG_CHAR_ADDR(2);
-    bg->graphics.anim = 0;
-    bg->layoutVram = BG_SCREEN_ADDR(20);
-    bg->unk18 = 0;
-    bg->unk1A = 0;
-    bg->tilemapId = 354;
-    bg->unk1E = 0;
-    bg->unk20 = 0;
-    bg->unk22 = 0;
-    bg->unk24 = 0;
-    bg->targetTilesX = 32;
-    bg->targetTilesY = 21;
+    bg = &banner->bg;
+    bg->tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    bg->tileGfx.animId = 0;
+    bg->vramMap = BG_SCREEN_ADDR(20);
+    bg->reserved18 = 0;
+    bg->reserved1A = 0;
+    bg->mapAssetId = 354;
+    bg->srcTileX = 0;
+    bg->srcTileY = 0;
+    bg->destTileX = 0;
+    bg->destTileY = 0;
+    bg->viewTilesX = 32;
+    bg->viewTilesY = 21;
     bg->paletteOffset = 0;
-    bg->animFrameCounter = 0;
-    bg->animDelayCounter = 0;
+    bg->animFrameIdx = 0;
+    bg->animTicksLeft = 0;
     bg->flags = 0x10;
     bg->scrollX = 0;
     bg->scrollY = 0;
-    DrawBackground(bg);
+    BgLayer_RenderTilemap(bg);
 
-    gDispCnt |= DISPCNT_BG0_ON;
-    gBgCntRegs[0] = BGCNT_SCREENBASE(20) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(0);
-    gBgScrollRegs[0][0] = 120 - (s16)DISPLAY_CENTER_X;
-    gBgScrollRegs[0][1] = (zone * 24) - (DISPLAY_CENTER_Y - 12);
-    DmaCopy16(3, &Palette_unknown_354[7 * PALETTE_LEN_4BPP], &gBgPalette[7 * PALETTE_LEN_4BPP],
-              ((9 * PALETTE_LEN_4BPP) * sizeof(ColorRaw)));
-    gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+    gDisplayControl |= DISPCNT_BG0_ON;
+    gBgControlRegs[0] = BGCNT_SCREENBASE(20) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(0);
+    gBgScrollShadow[0][0] = 120 - (s16)DISPLAY_CENTER_X;
+    gBgScrollShadow[0][1] = (zone * 24) - (DISPLAY_CENTER_Y - 12);
+    DmaCopy16(3, &kIntroTilemapPalette[7 * PAL_BANK_COLORS], &gBgPaletteShadow[7 * PAL_BANK_COLORS],
+              ((9 * PAL_BANK_COLORS) * sizeof(ColorBits)));
+    gCoreFlags |= SYS_FLAG_BG_PAL_DIRTY;
 
-    var_r1 = (LOADED_SAVE->language != JAPANESE) ? 9 : 0;
+    langOffset = (ACTIVE_SAVE_PTR->language != LANG_JA) ? 9 : 0;
 
-    s = &strc70->s;
-    s->anim = sTileInfoActNames[zone + var_r1].anim;
-    s->variant = sTileInfoActNames[zone + var_r1].variant;
-    s->oamFlags = 0x480;
-    s->animCursor = 0;
-    s->qAnimDelay = 0;
-    s->prevVariant = -1;
-    s->animSpeed = 0x10;
+    s = &banner->s;
+    s->animId = kZoneNameCardTiles[zone + langOffset].animId;
+    s->variant = kZoneNameCardTiles[zone + langOffset].variant;
+    s->oamOrderBits = 0x480;
+    s->scriptPos = 0;
+    s->qFrameTimer = 0;
+    s->lastVariantId = -1;
+    s->playbackRate = 0x10;
     s->frameFlags = 0;
     s->x = DISPLAY_CENTER_X + 48;
     s->y = DISPLAY_CENTER_Y;
-    s->hitboxes[0].index = -1;
-    UpdateSpriteAnimation(s);
-    strc70->unk4 = 0x3C;
-    gWinRegs[WINREG_WININ] = 0x3F00;
-    gBldRegs.bldCnt = 0xAE;
-    gBldRegs.bldAlpha = 0;
-    gBldRegs.bldY = 0x10;
-    gCurTask->main = Task_70_8057F7C;
+    s->hitboxSlots[0].index = -1;
+    SpriteAnim_Step(s);
+    banner->holdFrames = 0x3C;
+    gWindowRegs[WINREG_WININ] = 0x3F00;
+    gBlendRegs.ctrlBits = 0xAE;
+    gBlendRegs.alphaWeights = 0;
+    gBlendRegs.fadeAmount = 0x10;
+    gRunningTask->entryFn = StageIntroBanner_TaskHold;
 }
 
-void Task_70_805722C()
+void StageIntroBanner_TaskCloseWindow()
 {
-    StageIntro_70 *strc70 = TASK_DATA(gCurTask);
+    StageIntroBannerCard *banner = TASK_PAYLOAD(gRunningTask);
 
-    strc70->unk1 += 4;
-    strc70->unk2 -= 4;
-    if (strc70->unk1 < strc70->unk2) {
-        DisplaySprite(&strc70->s);
-        gWinRegs[WINREG_WIN1V] = WIN_RANGE(strc70->unk1, strc70->unk2);
+    banner->bandTop += 4;
+    banner->bandBottom -= 4;
+    if (banner->bandTop < banner->bandBottom) {
+        SpriteDraw_Emit(&banner->s);
+        gWindowRegs[WINREG_WIN1V] = WIN_RANGE(banner->bandTop, banner->bandBottom);
         return;
     }
-    gDispCnt = (0xBEFF & gDispCnt) | 0x2000;
-    gWinRegs[WINREG_WIN0H] = WIN_RANGE(0, DISPLAY_WIDTH);
-    gWinRegs[WINREG_WIN0V] = WIN_RANGE(0, DISPLAY_HEIGHT);
-    gWinRegs[WINREG_WININ] = 0x3F;
-    gWinRegs[WINREG_WINOUT] = 0;
-    gBldRegs.bldCnt = 0xFF;
-    gBldRegs.bldAlpha = 0;
-    gBldRegs.bldY = 0x10;
-    strc70->unk3 = 0x10;
-    gCurTask->main = Task_70_80572CC;
+    gDisplayControl = (0xBEFF & gDisplayControl) | 0x2000;
+    gWindowRegs[WINREG_WIN0H] = WIN_RANGE(0, DISPLAY_WIDTH);
+    gWindowRegs[WINREG_WIN0V] = WIN_RANGE(0, DISPLAY_HEIGHT);
+    gWindowRegs[WINREG_WININ] = 0x3F;
+    gWindowRegs[WINREG_WINOUT] = 0;
+    gBlendRegs.ctrlBits = 0xFF;
+    gBlendRegs.alphaWeights = 0;
+    gBlendRegs.fadeAmount = 0x10;
+    banner->fadeLevel = 0x10;
+    gRunningTask->entryFn = StageIntroBanner_TaskFadeIn;
 }
 
-void Task_70_80572CC()
+void StageIntroBanner_TaskFadeIn()
 {
-    StageIntro_70 *strc70 = TASK_DATA(gCurTask);
+    StageIntroBannerCard *banner = TASK_PAYLOAD(gRunningTask);
 
-    strc70->unk3 -= 1;
-    gBldRegs.bldY = strc70->unk3;
-    if (strc70->unk3 == 0) {
-        if ((GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) && (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK)) {
-            gStageData.unk4 = 2;
+    banner->fadeLevel -= 1;
+    gBlendRegs.fadeAmount = banner->fadeLevel;
+    if (banner->fadeLevel == 0) {
+        if ((PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE)) && (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART)) {
+            gStageData.stageState = STAGE_STATE_WAIT_START;
         } else {
-            gStageData.unk4 = 3;
+            gStageData.stageState = STAGE_STATE_PLAYING;
         }
 
-        gDispCnt &= 0xDFFF;
-        TaskDestroy(gCurTask);
+        gDisplayControl &= 0xDFFF;
+        Tasks_Kill(gRunningTask);
     }
 }
 
-void Task_170_805732C()
+void StageIntro_TaskLowerBand()
 {
-    Sprite *s;
-    s16 temp_r1;
-    u16 temp_r0;
-    StageIntro_170 *strc170 = TASK_DATA(gCurTask);
+    SpriteInstance *s;
+    s16 unusedSigned;
+    u16 unusedUnsigned;
+    StageIntroTitleCard *card = TASK_PAYLOAD(gRunningTask);
 
-    s = strc170->sprites20;
-    strc170->unkA++;
-    strc170->unk5 = DISPLAY_CENTER_Y + ((strc170->unkA * ((s32)(DISPLAY_HEIGHT - 24) - (s32)DISPLAY_CENTER_Y)) / 16);
-    if (strc170->unkA > 8U) {
-        if (strc170->unkC != 0) {
-            strc170->unkC -= 0x10;
+    s = card->sprNames;
+    card->phaseFrame++;
+    card->bandCenterY = DISPLAY_CENTER_Y + ((card->phaseFrame * ((s32)(DISPLAY_HEIGHT - 24) - (s32)DISPLAY_CENTER_Y)) / 16);
+    if (card->phaseFrame > 8U) {
+        if (card->qDarkness != 0) {
+            card->qDarkness -= 0x10;
         }
 
-        sub_80578EC(1, 0);
+        StageIntro_SetPlayerVisibility(1, 0);
     } else {
-        sub_80578EC(1, 1);
+        StageIntro_SetPlayerVisibility(1, 1);
     }
-    if (strc170->unkA == 0x10) {
-        strc170->unkA = 0;
-        gCurTask->main = Task_170_80573AC;
+    if (card->phaseFrame == 0x10) {
+        card->phaseFrame = 0;
+        gRunningTask->entryFn = StageIntro_TaskShowActInfo;
     }
-    sub_8057848();
-    s->y = strc170->unk5;
-    UpdateSpriteAnimation(s);
-    DisplaySprite(s);
+    StageIntro_ApplyBandWindow();
+    s->y = card->bandCenterY;
+    SpriteAnim_Step(s);
+    SpriteDraw_Emit(s);
 }
 
-void Task_170_80573AC()
+void StageIntro_TaskShowActInfo()
 {
-    Sprite *s;
-    s16 var_r1;
-    s16 var_r2;
-    s16 var_r3;
-    s16 var_r5;
-    s16 var_r8;
+    SpriteInstance *s;
+    s16 slideStep;
+    s16 emblemShakeX;
+    s16 emblemZoomStep;
+    s16 namesX;
+    s16 namesY;
     u8 i;
-    StageIntro_170 *strc170 = TASK_DATA(gCurTask);
-    SpriteTransform *tf;
+    StageIntroTitleCard *card = TASK_PAYLOAD(gRunningTask);
+    SpriteAffineParams *tf;
 
-    if (strc170->unkC != 0) {
-        strc170->unkC -= 0x10;
+    if (card->qDarkness != 0) {
+        card->qDarkness -= 0x10;
     }
-    s = &strc170->sprites20[0];
-    strc170->unkA++;
-    if (strc170->unkA == 105) {
-        strc170->unkA = 0;
-        gCurTask->main = Task_170_80575F0;
-        gCurTask->main();
+    s = &card->sprNames[0];
+    card->phaseFrame++;
+    if (card->phaseFrame == 105) {
+        card->phaseFrame = 0;
+        gRunningTask->entryFn = StageIntro_TaskSlideOut;
+        gRunningTask->entryFn();
         return;
     }
-    if (strc170->unkA != 0) {
-        s32 zoneNameTargetX = ((s32)DISPLAY_WIDTH - 240) + gUnknown_080D1D58[(strc170->unk0 * 9) + strc170->unk1];
-        s->x = DISPLAY_CENTER_X + (strc170->unkA * 10);
+    if (card->phaseFrame != 0) {
+        s32 zoneNameTargetX = ((s32)DISPLAY_WIDTH - 240) + kStageIntroZoneNameMaxX[(card->nameMaxXRow * 9) + card->zone];
+        s->x = DISPLAY_CENTER_X + (card->phaseFrame * 10);
         if (s->x >= zoneNameTargetX) {
             s->x = zoneNameTargetX;
         }
     }
-    UpdateSpriteAnimation(s);
-    DisplaySprite(s);
-    if (strc170->unkA <= 0x10U) {
-        var_r1 = strc170->unkA;
+    SpriteAnim_Step(s);
+    SpriteDraw_Emit(s);
+    if (card->phaseFrame <= 0x10U) {
+        slideStep = card->phaseFrame;
     } else {
-        var_r1 = 0x10;
+        slideStep = 0x10;
     }
 
-    for (i = 0; i < (s32)ARRAY_COUNT(strc170->unk7); i++) {
-        if (strc170->unk7[i] != 0) {
+    for (i = 0; i < (s32)ARRAY_COUNT(card->hasMedal); i++) {
+        if (card->hasMedal[i] != 0) {
             const s32 medalSpriteWidth = 32; // TODO: Use automated sprite info data
-            s = &strc170->sprMedals[i];
-            s->x = (var_r1 * 6) - ((2 - i) * medalSpriteWidth);
-            s->y = strc170->unk5;
-            UpdateSpriteAnimation(s);
-            DisplaySprite(s);
+            s = &card->medalSprites[i];
+            s->x = (slideStep * 6) - ((2 - i) * medalSpriteWidth);
+            s->y = card->bandCenterY;
+            SpriteAnim_Step(s);
+            SpriteDraw_Emit(s);
         }
     }
 
-    if (strc170->unkA > 0x10U) {
-        var_r3 = 0;
-        if (strc170->unkA > 0x24U) {
-            var_r2 = 0;
+    if (card->phaseFrame > 0x10U) {
+        emblemZoomStep = 0;
+        if (card->phaseFrame > 0x24U) {
+            emblemShakeX = 0;
         } else {
-            var_r2 = 2 & strc170->unkA;
+            emblemShakeX = 2 & card->phaseFrame;
         }
     } else {
-        var_r2 = 0;
-        var_r3 = 0x10 - strc170->unkA;
+        emblemShakeX = 0;
+        emblemZoomStep = 0x10 - card->phaseFrame;
     }
 
-    s = &strc170->sprActEmblem;
-    tf = &strc170->tf;
-    s->x = var_r2 + (ACT_EMBLEM_INIT_X - 1);
-    s->frameFlags = (gNextFreeAffineIndex++ | 0x60);
-    tf->qScaleX = ((var_r3 * 16)) + Q(1);
-    tf->qScaleY = ((var_r3 * 16)) + Q(1);
+    s = &card->actEmblemSprite;
+    tf = &card->tf;
+    s->x = emblemShakeX + (ACT_BADGE_START_X - 1);
+    s->frameFlags = (gAffineSlotNext++ | 0x60);
+    tf->qScaleX = ((emblemZoomStep * 16)) + Q(1);
+    tf->qScaleY = ((emblemZoomStep * 16)) + Q(1);
     tf->x = s->x;
-    UpdateSpriteAnimation(s);
-    TransformSprite(s, tf);
-    DisplaySprite(s);
+    SpriteAnim_Step(s);
+    SpriteXform_Apply(s, tf);
+    SpriteDraw_Emit(s);
 
-    strc170->unk1C += 0x20;
-    strc170->unk10 += strc170->unk18;
-    strc170->unk14 += strc170->unk1C;
-    var_r5 = I(strc170->unk10);
-    var_r8 = I(strc170->unk14);
+    card->qNamesVelY += 0x20;
+    card->qNamesX += card->qNamesVelX;
+    card->qNamesY += card->qNamesVelY;
+    namesX = I(card->qNamesX);
+    namesY = I(card->qNamesY);
 
-    if (var_r5 < DISPLAY_WIDTH - 20) {
-        var_r5 = DISPLAY_WIDTH - 20;
+    if (namesX < DISPLAY_WIDTH - 20) {
+        namesX = DISPLAY_WIDTH - 20;
     }
-    if (var_r8 > DISPLAY_HEIGHT - 40) {
-        var_r8 = DISPLAY_HEIGHT - 40;
+    if (namesY > DISPLAY_HEIGHT - 40) {
+        namesY = DISPLAY_HEIGHT - 40;
     }
 
-    var_r5 = var_r5 - strc170->widthPartnerRight;
-    s = &strc170->sprites20[2];
-    s->x = var_r5;
-    s->y = var_r8;
-    UpdateSpriteAnimation(s);
-    DisplaySprite(s);
+    namesX = namesX - card->widthPartnerRight;
+    s = &card->sprNames[2];
+    s->x = namesX;
+    s->y = namesY;
+    SpriteAnim_Step(s);
+    SpriteDraw_Emit(s);
 
-    var_r5 = var_r5 - strc170->widthPartnerLeft;
-    var_r5 -= 5;
-    s = &strc170->sprite98;
-    s->x = var_r5;
-    s->y = var_r8;
-    UpdateSpriteAnimation(s);
-    DisplaySprite(s);
+    namesX = namesX - card->widthPartnerLeft;
+    namesX -= 5;
+    s = &card->sprAmpersand;
+    s->x = namesX;
+    s->y = namesY;
+    SpriteAnim_Step(s);
+    SpriteDraw_Emit(s);
 
-    var_r5 -= 5;
-    var_r5 -= strc170->widthPlayerRight;
-    s = &strc170->sprites20[1];
-    s->x = var_r5;
-    s->y = var_r8;
-    UpdateSpriteAnimation(s);
-    DisplaySprite(s);
+    namesX -= 5;
+    namesX -= card->widthPlayerRight;
+    s = &card->sprNames[1];
+    s->x = namesX;
+    s->y = namesY;
+    SpriteAnim_Step(s);
+    SpriteDraw_Emit(s);
 
-    sub_8057848();
-    sub_80578EC(1, 0);
+    StageIntro_ApplyBandWindow();
+    StageIntro_SetPlayerVisibility(1, 0);
 }
 
-void Task_170_80575F0()
+void StageIntro_TaskSlideOut()
 {
-    Sprite *s;
+    SpriteInstance *s;
     s16 offsetX;
     s16 screenX;
 
-    StageIntro_170 *strc170 = TASK_DATA(gCurTask);
-    strc170->unkA++;
-    offsetX = (strc170->unkA * (s16)MAX(20, ((s32)DISPLAY_WIDTH + 11) / 12));
-    if (strc170->unkA == 0xC) {
-        if ((gStageData.zone == ZONE_EXTRA) && (gStageData.unkBA == 0) && (CURRENT_GAME_MODE != GAME_MODE_MP_STORY_COOP)) {
-            strc170->notifText = (NotificationText *)EwramMalloc(sizeof(NotificationText));
-            sub_80236C8(NULL, 0x2DU, strc170->notifText);
-            strc170->notifText->unk1F = 1;
-            gStageData.unk85 = 1;
-            gStageData.unkBA = 1;
-            gCurTask->main = Task_170_80577D4;
+    StageIntroTitleCard *card = TASK_PAYLOAD(gRunningTask);
+    card->phaseFrame++;
+    offsetX = (card->phaseFrame * (s16)MAX(20, ((s32)DISPLAY_WIDTH + 11) / 12));
+    if (card->phaseFrame == 0xC) {
+        if ((gStageData.zone == ZONE_INDEX_EXTRA) && (gStageData.extraZoneIntroShown == 0) && (ACTIVE_PLAY_MODE != GAME_MODE_MP_STORY_COOP)) {
+            card->notifText = (NotifTextState *)EwramHeap_Acquire(sizeof(NotifTextState));
+            NotificationText_Init(NULL, 0x2DU, card->notifText);
+            card->notifText->ignoreInput = 1;
+            gStageData.hudHidden = 1;
+            gStageData.extraZoneIntroShown = 1;
+            gRunningTask->entryFn = StageIntro_TaskExtraZoneNotice;
         } else {
-            if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) && (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK)) {
-                gStageData.unk4 = 2;
+            if (PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) && (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART)) {
+                gStageData.stageState = STAGE_STATE_WAIT_START;
             } else {
-                gStageData.unk4 = 3;
+                gStageData.stageState = STAGE_STATE_PLAYING;
             }
-            TaskDestroy(gCurTask);
+            gDisplayControl &= ~(DISPCNT_WIN0_ON | DISPCNT_WIN1_ON);
+            if ((gDisplayControl & (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON | DISPCNT_OBJWIN_ON)) == 0) {
+                memset(gWindowRegs, 0, sizeof(gWindowRegs));
+            }
+            memset(&gBlendRegs, 0, sizeof(gBlendRegs));
+            Tasks_Kill(gRunningTask);
             return;
         }
     } else {
         u8 i;
-        s = &strc170->sprites20[0];
-        UpdateSpriteAnimation(s);
-        DisplaySprite(s);
+        s = &card->sprNames[0];
+        SpriteAnim_Step(s);
+        SpriteDraw_Emit(s);
 
-        for (i = 0; i < ARRAY_COUNT(strc170->unk7); i++) {
-            if (strc170->unk7[i] != 0) {
-                s = &strc170->sprMedals[i];
-                s->y = (s16)strc170->unk5;
-                UpdateSpriteAnimation(s);
-                DisplaySprite(s);
+        for (i = 0; i < ARRAY_COUNT(card->hasMedal); i++) {
+            if (card->hasMedal[i] != 0) {
+                s = &card->medalSprites[i];
+                s->y = (s16)card->bandCenterY;
+                SpriteAnim_Step(s);
+                SpriteDraw_Emit(s);
             }
         }
 
-        s = &strc170->sprActEmblem;
-        s->x = ACT_EMBLEM_INIT_X - offsetX;
-        s->y = ACT_EMBLEM_INIT_Y;
+        s = &card->actEmblemSprite;
+        s->x = ACT_BADGE_START_X - offsetX;
+        s->y = ACT_BADGE_START_Y;
         s->frameFlags = 0;
-        UpdateSpriteAnimation(s);
-        DisplaySprite(s);
+        SpriteAnim_Step(s);
+        SpriteDraw_Emit(s);
         screenX = (DISPLAY_WIDTH - 20);
         screenX -= offsetX;
-        screenX -= strc170->widthPartnerRight;
-        s = &strc170->sprites20[2];
+        screenX -= card->widthPartnerRight;
+        s = &card->sprNames[2];
         s->x = screenX;
-        UpdateSpriteAnimation(s);
-        DisplaySprite(s);
+        SpriteAnim_Step(s);
+        SpriteDraw_Emit(s);
 
-        screenX -= strc170->widthPartnerLeft;
+        screenX -= card->widthPartnerLeft;
         screenX -= 5;
-        s = &strc170->sprite98;
+        s = &card->sprAmpersand;
         s->x = (s16)screenX;
-        UpdateSpriteAnimation(s);
-        DisplaySprite(s);
+        SpriteAnim_Step(s);
+        SpriteDraw_Emit(s);
 
         screenX -= 5;
-        screenX -= strc170->widthPlayerRight;
+        screenX -= card->widthPlayerRight;
 
-        s = &strc170->sprites20[1];
+        s = &card->sprNames[1];
         s->x = screenX;
-        UpdateSpriteAnimation(s);
-        DisplaySprite(s);
-        strc170->unk6 = 0xB - (u8)strc170->unkA;
-        sub_8057848();
+        SpriteAnim_Step(s);
+        SpriteDraw_Emit(s);
+        card->bandHalfHeight = 0xB - (u8)card->phaseFrame;
+        StageIntro_ApplyBandWindow();
     }
 }
 
-void Task_170_80577D4()
+void StageIntro_TaskExtraZoneNotice()
 {
-    NotificationText *textData;
-    StageIntro_170 *strc170 = TASK_DATA(gCurTask);
+    NotifTextState *textData;
+    StageIntroTitleCard *card = TASK_PAYLOAD(gRunningTask);
 
-    textData = strc170->notifText;
-    if (sub_8023734(textData) != 0) {
-        gCamera.SA2_LABEL(unk50) &= ~1;
-        gStageData.unk85 = 0;
+    textData = card->notifText;
+    if (NotificationText_Update(textData) != 0) {
+        gCameraState.targetLockFlags &= ~1;
+        gStageData.hudHidden = 0;
 
-        if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) && (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK)) {
-            gStageData.unk4 = 2;
+        if (PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) && (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART)) {
+            gStageData.stageState = STAGE_STATE_WAIT_START;
         } else {
-            gStageData.unk4 = 3;
+            gStageData.stageState = STAGE_STATE_PLAYING;
         }
 
-        TaskDestroy(gCurTask);
+        gDisplayControl &= ~(DISPCNT_WIN0_ON | DISPCNT_WIN1_ON);
+        if ((gDisplayControl & (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON | DISPCNT_OBJWIN_ON)) == 0) {
+            memset(gWindowRegs, 0, sizeof(gWindowRegs));
+        }
+        memset(&gBlendRegs, 0, sizeof(gBlendRegs));
+        Tasks_Kill(gRunningTask);
         return;
     }
 
-    sub_80239A8(textData);
+    NotificationText_Draw(textData);
 }
 
 // TODO: Match is weird...
-void sub_8057848(void)
+void StageIntro_ApplyBandWindow(void)
 {
     s32 xForMatching;
     s16 x;
     s16 y;
-    StageIntro_170 *strc170 = TASK_DATA(gCurTask);
+    StageIntroTitleCard *card = TASK_PAYLOAD(gRunningTask);
 
-    gDispCnt |= 0x6000;
-    xForMatching = (strc170->unk5 - strc170->unk6) << 16;
-    y = strc170->unk5 + strc170->unk6;
+    gDisplayControl |= 0x6000;
+    xForMatching = (card->bandCenterY - card->bandHalfHeight) << 16;
+    y = card->bandCenterY + card->bandHalfHeight;
     x = xForMatching >> 16;
     if (xForMatching < 0) {
         x = 0;
@@ -797,438 +808,456 @@ void sub_8057848(void)
     if (y > DISPLAY_HEIGHT) {
         y = DISPLAY_HEIGHT;
     }
-    gWinRegs[WINREG_WIN0H] = WIN_RANGE(0, DISPLAY_WIDTH);
-    gWinRegs[WINREG_WIN0V] = WIN_RANGE(x, y);
-    gWinRegs[WINREG_WIN1H] = WIN_RANGE(0, DISPLAY_WIDTH);
-    gWinRegs[WINREG_WIN1V] = WIN_RANGE(0, DISPLAY_HEIGHT);
-    gWinRegs[WINREG_WININ] = 0x3F10;
-    gWinRegs[WINREG_WINOUT] = 0x3F;
-    gBgPalette[0] = sub_80C4C0C(0x7FFF);
-    gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
-    gBldRegs.bldCnt = 0x3FEF;
-    gBldRegs.bldY = (strc170->unkC >> 4);
-    gBldRegs.bldAlpha = 0x10 - (strc170->unkC >> 4);
+    gWindowRegs[WINREG_WIN0H] = WIN_RANGE(0, DISPLAY_WIDTH);
+    gWindowRegs[WINREG_WIN0V] = WIN_RANGE(x, y);
+    gWindowRegs[WINREG_WIN1H] = WIN_RANGE(0, DISPLAY_WIDTH);
+    gWindowRegs[WINREG_WIN1V] = WIN_RANGE(0, DISPLAY_HEIGHT);
+    gWindowRegs[WINREG_WININ] = 0x3F10;
+    gWindowRegs[WINREG_WINOUT] = 0x3F;
+    gBgPaletteShadow[0] = PaletteFilter_MapColor(0x7FFF);
+    gCoreFlags |= SYS_FLAG_BG_PAL_DIRTY;
+    gBlendRegs.ctrlBits = 0x3FEF;
+    gBlendRegs.fadeAmount = (card->qDarkness >> 4);
+    gBlendRegs.alphaWeights = 0x10 - (card->qDarkness >> 4);
 }
 
-void sub_80578EC(s32 arg0, s32 arg1)
+void StageIntro_SetPlayerVisibility(s32 translucent, s32 hidden)
 {
-    Player *p;
-    PlayerSpriteInfo *psi;
+    PlayerActor *p;
+    PlayerDrawBlock *psi;
     u8 i;
-    Cheese *cheese;
+    CheeseFollower *cheese;
 
-    gStageData.unkBC = 0;
-    if (arg0 != 0) {
+    gStageData.introObjFlags = 0;
+    if (translucent != 0) {
         for (i = 0; i < (s32)ARRAY_COUNT(gPlayers); i++) {
             p = &gPlayers[i];
-            if (p->charFlags.someIndex != 0) {
-                psi = p->spriteInfoBody;
+            if (p->identityBits.inputSource != 0) {
+                psi = p->bodyDraw;
                 psi->s.frameFlags |= 0x80;
-                if (p->spriteInfoLimbs != NULL) {
+                if (p->limbsDraw != NULL) {
                     u16 j;
                     for (j = 0; j < p->limbCount; j++) {
-                        p->spriteInfoLimbs[j].s.frameFlags |= 0x80;
+                        p->limbsDraw[j].s.frameFlags |= 0x80;
                     }
                 }
             }
         }
 
-        if (gStageData.taskCheese != NULL) {
-            Cheese *cheese = TASK_DATA(gStageData.taskCheese);
+        if (gStageData.cheeseTask != NULL) {
+            CheeseFollower *cheese = TASK_PAYLOAD(gStageData.cheeseTask);
             cheese->s.frameFlags |= 0x80;
         }
-        gStageData.unkBC |= 1;
+        gStageData.introObjFlags |= INTRO_OBJ_TRANSLUCENT;
     } else {
         for (i = 0; i < (s32)ARRAY_COUNT(gPlayers); i++) {
             p = &gPlayers[i];
-            if (p->charFlags.someIndex != 0) {
-                psi = p->spriteInfoBody;
+            if (p->identityBits.inputSource != 0) {
+                psi = p->bodyDraw;
                 psi->s.frameFlags &= ~0x80;
-                if (p->spriteInfoLimbs != NULL) {
+                if (p->limbsDraw != NULL) {
                     u16 j;
                     for (j = 0; j < p->limbCount; j++) {
-                        p->spriteInfoLimbs[j].s.frameFlags &= ~0x80;
+                        p->limbsDraw[j].s.frameFlags &= ~0x80;
                     }
                 }
             }
         }
 
-        if (gStageData.taskCheese != NULL) {
-            Cheese *cheese = TASK_DATA(gStageData.taskCheese);
+        if (gStageData.cheeseTask != NULL) {
+            CheeseFollower *cheese = TASK_PAYLOAD(gStageData.cheeseTask);
             cheese->s.frameFlags &= ~0x80;
         }
     }
-    if (arg1 != 0) {
+    if (hidden != 0) {
         for (i = 0; i < (s32)ARRAY_COUNT(gPlayers); i++) {
             p = &gPlayers[i];
-            if (p->charFlags.someIndex != 0) {
-                p->moveState |= MOVESTATE_4000000;
+            if (p->identityBits.inputSource != 0) {
+                p->moveState |= MOVE_FLAG_INVISIBLE;
             }
         }
 
-        if (gStageData.taskCheese != NULL) {
-            Cheese *cheese = TASK_DATA(gStageData.taskCheese);
-            cheese->moveState |= CMS_INVISIBLE;
+        if (gStageData.cheeseTask != NULL) {
+            CheeseFollower *cheese = TASK_PAYLOAD(gStageData.cheeseTask);
+            cheese->moveState |= CHEESE_MOVE_HIDDEN;
         }
-        gStageData.unkBC |= 2;
+        gStageData.introObjFlags |= INTRO_OBJ_HIDDEN;
     } else {
         for (i = 0; i < (s32)ARRAY_COUNT(gPlayers); i++) {
             p = &gPlayers[i];
-            if (p->charFlags.someIndex != 0) {
-                p->moveState &= ~MOVESTATE_4000000;
+            if (p->identityBits.inputSource != 0) {
+                p->moveState &= ~MOVE_FLAG_INVISIBLE;
             }
         }
 
-        if (gStageData.taskCheese != NULL) {
-            Cheese *cheese = TASK_DATA(gStageData.taskCheese);
-            cheese->moveState &= ~CMS_INVISIBLE;
+        if (gStageData.cheeseTask != NULL) {
+            CheeseFollower *cheese = TASK_PAYLOAD(gStageData.cheeseTask);
+            cheese->moveState &= ~CHEESE_MOVE_HIDDEN;
         }
     }
 }
 
-void StageIntro_ShowZoneName(u16 arg0, u16 arg1, u8 arg2)
+void StageIntro_PresentZoneBanner(u16 zoneId, u16 unusedWord, u8 unusedByte)
 {
-    s32 sp4;
-    StageIntro_84 *strc84;
+    s32 unusedStack;
+    StageIntroWarpCard *card;
 
-    gDispCnt = 0x1040;
-    strc84 = TASK_DATA(TaskCreate(Task_84_8057B70, sizeof(StageIntro_84), 0x2100U, 0U, TaskDestructor_84_80580EC));
-    strc84->unk0 = arg2;
-    strc84->unk1 = 0;
-    strc84->unk2 = 0;
-    strc84->unk4 = 0;
-    strc84->unk6 = arg1;
-    strc84->zone = arg0;
-    strc84->unkA = 0;
-    strc84->unkC = 0;
-    strc84->unk10 = DISPLAY_HEIGHT;
-    strc84->unk14 = Q(DISPLAY_CENTER_X + 48);
-    strc84->unk18 = Q(DISPLAY_CENTER_Y);
+    gDisplayControl = 0x1040;
+    card = TASK_PAYLOAD(Tasks_Spawn(StageIntroWarp_TaskInit, sizeof(StageIntroWarpCard), 0x2100U, 0U, StageIntroWarp_OnDestroy));
+    card->reserved00 = unusedByte;
+    card->reserved01 = 0;
+    card->qFadeLevel = 0;
+    card->fadeToggle = 0;
+    card->reserved06 = unusedWord;
+    card->zone = zoneId;
+    card->holdFrames = 0;
+    card->bandTop = 0;
+    card->bandBottom = DISPLAY_HEIGHT;
+    card->qNameX = Q(DISPLAY_CENTER_X + 48);
+    card->qNameY = Q(DISPLAY_CENTER_Y);
 
     DmaFill32(3, 0, BG_CHAR_ADDR_FROM_BGCNT(2), 0x40);
 
-    gBgSprites_Unknown1[0] = 0;
-    gBgSprites_Unknown2[0][0] = 0;
-    gBgSprites_Unknown2[0][1] = 0;
-    gBgSprites_Unknown2[0][2] = -1;
-    gBgSprites_Unknown2[0][3] = 0x40;
-    gBgSprites_Unknown1[1] = 0;
-    gBgSprites_Unknown2[1][0] = 0;
-    gBgSprites_Unknown2[1][1] = 0;
-    gBgSprites_Unknown2[1][2] = -1;
-    gBgSprites_Unknown2[1][3] = 0x40;
-    gBgSprites_Unknown1[2] = 0;
-    gBgSprites_Unknown2[2][0] = 0;
-    gBgSprites_Unknown2[2][1] = 0;
-    gBgSprites_Unknown2[2][2] = -1;
-    gBgSprites_Unknown2[2][3] = 0x40;
+    gBgFillTiles[0] = 0;
+    gBgFillRects[0][0] = 0;
+    gBgFillRects[0][1] = 0;
+    gBgFillRects[0][2] = -1;
+    gBgFillRects[0][3] = 0x40;
+    gBgFillTiles[1] = 0;
+    gBgFillRects[1][0] = 0;
+    gBgFillRects[1][1] = 0;
+    gBgFillRects[1][2] = -1;
+    gBgFillRects[1][3] = 0x40;
+    gBgFillTiles[2] = 0;
+    gBgFillRects[2][0] = 0;
+    gBgFillRects[2][1] = 0;
+    gBgFillRects[2][2] = -1;
+    gBgFillRects[2][3] = 0x40;
 }
 
-void Task_84_8057B70()
+void StageIntroWarp_TaskInit()
 {
-    s16 temp_r6;
-    s32 temp_r4;
-    s32 var_r1;
-    StageIntro_84 *strc84 = TASK_DATA(gCurTask);
-    Sprite *s;
-    Background *bg;
+    s16 zoneId;
+    s32 unusedValue;
+    s32 langOffset;
+    StageIntroWarpCard *card = TASK_PAYLOAD(gRunningTask);
+    SpriteInstance *s;
+    BgLayerState *bg;
 
-    if (LOADED_SAVE->language != 0) {
-        var_r1 = 9;
+    if (ACTIVE_SAVE_PTR->language != 0) {
+        langOffset = 9;
     } else {
-        var_r1 = 0;
+        langOffset = 0;
     }
 
-    temp_r6 = strc84->zone;
-    s = &strc84->s;
-    s->anim = sTileInfoActNames[temp_r6 + var_r1].anim;
-    s->variant = sTileInfoActNames[temp_r6 + var_r1].variant;
-    s->prevVariant = -1;
-    s->x = I(strc84->unk14);
-    s->y = I(strc84->unk18);
-    s->oamFlags = SPRITE_OAM_ORDER(3);
-    s->animCursor = 0;
-    s->qAnimDelay = 0;
-    s->animSpeed = 0x10;
+    zoneId = card->zone;
+    s = &card->s;
+    s->animId = kZoneNameCardTiles[zoneId + langOffset].animId;
+    s->variant = kZoneNameCardTiles[zoneId + langOffset].variant;
+    s->lastVariantId = -1;
+    s->x = I(card->qNameX);
+    s->y = I(card->qNameY);
+    s->oamOrderBits = SPRITE_OAM_ORDER_BITS(3);
+    s->scriptPos = 0;
+    s->qFrameTimer = 0;
+    s->playbackRate = 0x10;
     s->frameFlags = 0;
-    UpdateSpriteAnimation(s);
+    SpriteAnim_Step(s);
 
-    gBgCntRegs[0] = 0x140B;
+    gBgControlRegs[0] = 0x140B;
     gIntroBg0Override = TRUE;
-    gBgScrollRegs[0][0] = 120 - (s16)DISPLAY_CENTER_X;
-    gBgScrollRegs[0][1] = (temp_r6 * 24) - (DISPLAY_CENTER_Y - 12);
-    bg = &strc84->bg;
-    bg->graphics.dest = BG_CHAR_ADDR(2);
-    bg->graphics.anim = 0;
-    bg->layoutVram = BG_SCREEN_ADDR(20);
-    bg->unk18 = 0;
-    bg->unk1A = 0;
-    bg->tilemapId = 354;
-    bg->unk1E = 0;
-    bg->unk20 = 0;
-    bg->unk22 = 0;
-    bg->unk24 = 0;
-    bg->targetTilesX = 256 / TILE_WIDTH;
-    bg->targetTilesY = 168 / TILE_WIDTH;
+    gBgScrollShadow[0][0] = 120 - (s16)DISPLAY_CENTER_X;
+    gBgScrollShadow[0][1] = (zoneId * 24) - (DISPLAY_CENTER_Y - 12);
+    bg = &card->bg;
+    bg->tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    bg->tileGfx.animId = 0;
+    bg->vramMap = BG_SCREEN_ADDR(20);
+    bg->reserved18 = 0;
+    bg->reserved1A = 0;
+    bg->mapAssetId = 354;
+    bg->srcTileX = 0;
+    bg->srcTileY = 0;
+    bg->destTileX = 0;
+    bg->destTileY = 0;
+    bg->viewTilesX = 256 / TILE_WIDTH;
+    bg->viewTilesY = 168 / TILE_WIDTH;
     bg->paletteOffset = 0;
     bg->flags = 0x10;
-    DrawBackground(bg);
-    gCurTask->main = Task_84_8057C84;
+    BgLayer_RenderTilemap(bg);
+    gRunningTask->entryFn = StageIntroWarp_TaskFadeFromWhite;
 }
 
-void Task_84_8057C84()
+void StageIntroWarp_TaskFadeFromWhite()
 {
     s16 colorW = 0xFFFF;
-    StageIntro_84 *strc84 = TASK_DATA(gCurTask);
+    StageIntroWarpCard *card = TASK_PAYLOAD(gRunningTask);
 
-    if ((u16)strc84->unk4 == 0) {
-        gDispCnt |= 0x2000;
-        gWinRegs[0] = WIN_RANGE(0, DISPLAY_WIDTH);
-        gWinRegs[2] = WIN_RANGE(0, DISPLAY_HEIGHT);
-        gWinRegs[4] |= 0x3F;
-        gWinRegs[5] |= 0x1F;
-        gBldRegs.bldCnt = 0x3FBF;
-        gBldRegs.bldY = 0x10;
-        strc84->unk2 = 0x1000;
-        strc84->unk4 = 1;
+    if ((u16)card->fadeToggle == 0) {
+        gDisplayControl |= 0x2000;
+        gWindowRegs[0] = WIN_RANGE(0, DISPLAY_WIDTH);
+        gWindowRegs[2] = WIN_RANGE(0, DISPLAY_HEIGHT);
+        gWindowRegs[4] |= 0x3F;
+        gWindowRegs[5] |= 0x1F;
+        gBlendRegs.ctrlBits = 0x3FBF;
+        gBlendRegs.fadeAmount = 0x10;
+        card->qFadeLevel = 0x1000;
+        card->fadeToggle = 1;
 
-        DmaCopy16(3, &colorW, &gBgPalette[0], 2);
-        gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+        DmaCopy16(3, &colorW, &gBgPaletteShadow[0], 2);
+        gCoreFlags |= SYS_FLAG_BG_PAL_DIRTY;
     }
-    if (gBldRegs.bldY != 0) {
-        gBldRegs.bldY = (u16)((u16)strc84->unk2 >> 8);
-        strc84->unk2 -= Q(1);
+    if (gBlendRegs.fadeAmount != 0) {
+        gBlendRegs.fadeAmount = (u16)((u16)card->qFadeLevel >> 8);
+        card->qFadeLevel -= Q(1);
         return;
     }
-    gWinRegs[4] = 0x1F;
-    gWinRegs[5] = 0x3F;
-    gBldRegs.bldCnt = 0xFF;
-    gBldRegs.bldAlpha = gBldRegs.bldY;
-    gBldRegs.bldY = 0x10;
-    gCurTask->main = Task_84_8057DEC;
+    gWindowRegs[4] = 0x1F;
+    gWindowRegs[5] = 0x3F;
+    gBlendRegs.ctrlBits = 0xFF;
+    gBlendRegs.alphaWeights = gBlendRegs.fadeAmount;
+    gBlendRegs.fadeAmount = 0x10;
+    gRunningTask->entryFn = StageIntroWarp_TaskNarrowWindow;
 }
 
-void Task_84_8057D64()
+void StageIntroWarp_TaskFadeToWhite()
 {
-    StageIntro_84 *strc84 = TASK_DATA(gCurTask);
-    if (strc84->unk4 != 0) {
-        gDispCnt |= DISPCNT_WIN0_ON;
-        gWinRegs[0] = WIN_RANGE(0, DISPLAY_WIDTH);
-        gWinRegs[2] = WIN_RANGE(0, DISPLAY_HEIGHT);
-        gWinRegs[4] |= 0x3F;
-        gWinRegs[5] |= 0x1F;
-        gBldRegs.bldCnt = 0x3FBF;
-        strc84->unk2 = 0;
-        strc84->unk4 = 0;
+    StageIntroWarpCard *card = TASK_PAYLOAD(gRunningTask);
+    if (card->fadeToggle != 0) {
+        gDisplayControl |= DISPCNT_WIN0_ON;
+        gWindowRegs[0] = WIN_RANGE(0, DISPLAY_WIDTH);
+        gWindowRegs[2] = WIN_RANGE(0, DISPLAY_HEIGHT);
+        gWindowRegs[4] |= 0x3F;
+        gWindowRegs[5] |= 0x1F;
+        gBlendRegs.ctrlBits = 0x3FBF;
+        card->qFadeLevel = 0;
+        card->fadeToggle = 0;
     }
-    if (gBldRegs.bldY < 16) {
-        u8 blend = (strc84->unk2 >> 8);
+    if (gBlendRegs.fadeAmount < 16) {
+        u8 blend = (card->qFadeLevel >> 8);
         ;
-        gBldRegs.bldY = blend;
-        strc84->unk2 += Q(1);
+        gBlendRegs.fadeAmount = blend;
+        card->qFadeLevel += Q(1);
         return;
     }
-    gCurTask->main = Task_805818C;
+    gRunningTask->entryFn = StageIntroWarp_TaskWarp;
 }
 
-void Task_84_8057DEC()
+void StageIntroWarp_TaskNarrowWindow()
 {
     u16 colorW = 0xFFFF;
-    StageIntro_84 *strc84 = TASK_DATA(gCurTask);
+    StageIntroWarpCard *card = TASK_PAYLOAD(gRunningTask);
 
-    strc84->unkC += 8;
-    strc84->unk10 -= 8;
-    if (strc84->unkC < (s32)DISPLAY_CENTER_Y - 12) {
-        gWinRegs[2] = WIN_RANGE(strc84->unkC, strc84->unk10);
+    card->bandTop += 8;
+    card->bandBottom -= 8;
+    if (card->bandTop < (s32)DISPLAY_CENTER_Y - 12) {
+        gWindowRegs[2] = WIN_RANGE(card->bandTop, card->bandBottom);
         return;
     }
-    strc84->unkC = DISPLAY_CENTER_Y - 12;
-    strc84->unk10 = DISPLAY_CENTER_Y + 12;
-    gWinRegs[2] = WIN_RANGE(strc84->unkC, strc84->unk10);
+    card->bandTop = DISPLAY_CENTER_Y - 12;
+    card->bandBottom = DISPLAY_CENTER_Y + 12;
+    gWindowRegs[2] = WIN_RANGE(card->bandTop, card->bandBottom);
 
-    // TODO: These are probably macros, because of gFlags getting set
+    // TODO: These are probably macros, because of gCoreFlags getting set
     //       to the same value twice.
-    DmaCopy16(3, &Palette_unknown_354[7 * PALETTE_LEN_4BPP], &gBgPalette[7 * PALETTE_LEN_4BPP],
-              ((9 * PALETTE_LEN_4BPP) * sizeof(ColorRaw)));
-    gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+    DmaCopy16(3, &kIntroTilemapPalette[7 * PAL_BANK_COLORS], &gBgPaletteShadow[7 * PAL_BANK_COLORS],
+              ((9 * PAL_BANK_COLORS) * sizeof(ColorBits)));
+    gCoreFlags |= SYS_FLAG_BG_PAL_DIRTY;
 
-    DmaCopy16(3, &colorW, &gBgPalette[0], 2);
-    gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+    DmaCopy16(3, &colorW, &gBgPaletteShadow[0], 2);
+    gCoreFlags |= SYS_FLAG_BG_PAL_DIRTY;
 
-    gDispCnt |= 0x100;
-    gWinRegs[4] = 0x1F;
-    gWinRegs[5] = 0x3F;
-    gBldRegs.bldCnt = 0xFF;
-    gBldRegs.bldAlpha = 0;
-    gBldRegs.bldY = 0x10;
-    gCurTask->main = Task_84_80580F0;
+    gDisplayControl |= 0x100;
+    gWindowRegs[4] = 0x1F;
+    gWindowRegs[5] = 0x3F;
+    gBlendRegs.ctrlBits = 0xFF;
+    gBlendRegs.alphaWeights = 0;
+    gBlendRegs.fadeAmount = 0x10;
+    gRunningTask->entryFn = StageIntroWarp_TaskHold;
 }
 
-void sub_8057ECC(void)
+void StageIntroFade_CreateFromWhite(void)
 {
-    ScreenFade *fade = TASK_DATA(TaskCreate(Task_C_8057F0C, sizeof(ScreenFade), 0x2100U, 0U, NULL));
-    fade->window = 0;
+    ScreenFadeState *fade = TASK_PAYLOAD(Tasks_Spawn(StageIntroFade_TaskFromWhite, sizeof(ScreenFadeState), 0x2100U, 0U, NULL));
+    fade->windowId = 0;
     fade->flags = 2;
-    fade->brightness = 0;
+    fade->level = 0;
     fade->speed = 0x100;
-    fade->bldCnt = 0xBF;
-    fade->bldAlpha = 0;
-    ScreenFadeUpdateValues(fade);
+    fade->blendCtrlValue = 0xBF;
+    fade->blendAlphaValue = 0;
+    ScreenFade_ApplyRegisters(fade);
 }
 
-void Task_C_8057F0C(void)
+void StageIntroFade_TaskFromWhite(void)
 {
-    ScreenFade *fade = TASK_DATA(gCurTask);
+    ScreenFadeState *fade = TASK_PAYLOAD(gRunningTask);
 
-    if ((UpdateScreenFade(fade) << 0x18) != 0) {
-        if ((GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE)) && (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK)) {
-            gStageData.unk4 = 2;
+    if ((ScreenFade_Advance(fade) << 0x18) != 0) {
+        if ((PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE)) && (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART)) {
+            gStageData.stageState = STAGE_STATE_WAIT_START;
         } else {
-            gStageData.unk4 = 3;
+            gStageData.stageState = STAGE_STATE_PLAYING;
         }
 
-        TaskDestroy(gCurTask);
+        if (!(fade->flags & FADE_OPT_LIGHTEN)) {
+            gDisplayControl &= ~(fade->windowId != FADE_WINDOW_SLOT_0 ? DISPCNT_WIN1_ON : DISPCNT_WIN0_ON);
+            if ((gDisplayControl & (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON | DISPCNT_OBJWIN_ON)) == 0) {
+                memset(gWindowRegs, 0, sizeof(gWindowRegs));
+            }
+            gBlendRegs.ctrlBits = 0;
+            gBlendRegs.alphaWeights = 0;
+            gBlendRegs.fadeAmount = 0;
+        }
+        Tasks_Kill(gRunningTask);
     }
 }
 
-void Task_StageIntroScreenFade(void)
+void StageIntroFade_TaskFromBlack(void)
 {
-    ScreenFade *fade = TASK_DATA(gCurTask);
-    if (UpdateScreenFade(fade)) {
-        TaskDestroy(gCurTask);
+    ScreenFadeState *fade = TASK_PAYLOAD(gRunningTask);
+    if (ScreenFade_Advance(fade)) {
+        if (!(fade->flags & FADE_OPT_LIGHTEN)) {
+            gDisplayControl &= ~(fade->windowId != FADE_WINDOW_SLOT_0 ? DISPCNT_WIN1_ON : DISPCNT_WIN0_ON);
+            if ((gDisplayControl & (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON | DISPCNT_OBJWIN_ON)) == 0) {
+                memset(gWindowRegs, 0, sizeof(gWindowRegs));
+            }
+            gBlendRegs.ctrlBits = 0;
+            gBlendRegs.alphaWeights = 0;
+            gBlendRegs.fadeAmount = 0;
+        }
+        Tasks_Kill(gRunningTask);
     }
 }
 
-void Task_70_8057F7C(void)
+void StageIntroBanner_TaskHold(void)
 {
-    StageIntro_70 *strc70;
-    Sprite *s;
-    u16 temp_r0_2;
-    u16 temp_r0_3;
+    StageIntroBannerCard *banner;
+    SpriteInstance *s;
+    u16 unusedValueA;
+    u16 unusedValueB;
 
-    strc70 = TASK_DATA(gCurTask);
-    s = &strc70->s;
-    DisplaySprite(s);
-    strc70->unk4--;
-    if (strc70->unk4 == 0) {
-        strc70->unk4 = 0; // just in case it wasn't 0 enough, lol
-        gCurTask->main = Task_70_805722C;
+    banner = TASK_PAYLOAD(gRunningTask);
+    s = &banner->s;
+    SpriteDraw_Emit(s);
+    banner->holdFrames--;
+    if (banner->holdFrames == 0) {
+        banner->holdFrames = 0; // just in case it wasn't 0 enough, lol
+        gRunningTask->entryFn = StageIntroBanner_TaskCloseWindow;
     }
 }
 
-void TaskDestructor_StageIntro(Task *t)
+void StageIntro_OnDestroy(TaskNode *t)
 {
-    StageIntro_170 *strc170 = TASK_DATA(t);
+    StageIntroTitleCard *card = TASK_PAYLOAD(t);
 
-    if (strc170->notifText != NULL) {
-        EwramFree(strc170->notifText);
+    if (card->notifText != NULL) {
+        EwramHeap_Release(card->notifText);
     }
 
-    sub_80578EC(0, 0);
+    StageIntro_SetPlayerVisibility(0, 0);
 }
 
-void Task_170_8057FE8()
+void StageIntro_TaskNarrowBand()
 {
-    StageIntro_170 *strc170 = TASK_DATA(gCurTask);
-    u16 temp_r2;
+    StageIntroTitleCard *card = TASK_PAYLOAD(gRunningTask);
+    u16 unusedValue;
 
-    strc170->unkA++;
+    card->phaseFrame++;
     {
         s32 shrinkStep = ((s32)DISPLAY_CENTER_Y - 12 + 7) / 8;
-        s32 curHeight = (s32)DISPLAY_CENTER_Y - (strc170->unkA * shrinkStep);
-        strc170->unk6 = (curHeight > 12) ? curHeight : 12;
+        s32 curHeight = (s32)DISPLAY_CENTER_Y - (card->phaseFrame * shrinkStep);
+        card->bandHalfHeight = (curHeight > 12) ? curHeight : 12;
     }
 
-    if (strc170->unkA == 8) {
-        strc170->unk6 = 0xC;
-        strc170->unkA = 0x10;
-        gCurTask->main = Task_170_8058038;
+    if (card->phaseFrame == 8) {
+        card->bandHalfHeight = 0xC;
+        card->phaseFrame = 0x10;
+        gRunningTask->entryFn = StageIntro_TaskSlideInName;
     }
 
-    sub_8057848();
-    sub_80578EC(1, 1);
+    StageIntro_ApplyBandWindow();
+    StageIntro_SetPlayerVisibility(1, 1);
 }
 
-void Task_170_8058038()
+void StageIntro_TaskSlideInName()
 {
-    StageIntro_170 *strc170 = TASK_DATA(gCurTask);
-    Sprite *s = &strc170->sprites20[0];
+    StageIntroTitleCard *card = TASK_PAYLOAD(gRunningTask);
+    SpriteInstance *s = &card->sprNames[0];
 
-    if (--strc170->unkA == 0) {
-        gCurTask->main = Task_170_8058094;
+    if (--card->phaseFrame == 0) {
+        gRunningTask->entryFn = StageIntro_TaskHoldName;
     }
 
-    sub_8057848();
-    sub_80578EC(1, 1);
-    s->x = DISPLAY_CENTER_X - (s16)(((s32)strc170->unkA * (s32)DISPLAY_CENTER_X) / 12);
-    s->y = (s16)strc170->unk5;
-    UpdateSpriteAnimation(s);
-    DisplaySprite(s);
+    StageIntro_ApplyBandWindow();
+    StageIntro_SetPlayerVisibility(1, 1);
+    s->x = DISPLAY_CENTER_X - (s16)(((s32)card->phaseFrame * (s32)DISPLAY_CENTER_X) / 12);
+    s->y = (s16)card->bandCenterY;
+    SpriteAnim_Step(s);
+    SpriteDraw_Emit(s);
 }
 
-void Task_170_8058094()
+void StageIntro_TaskHoldName()
 {
-    StageIntro_170 *strc170 = TASK_DATA(gCurTask);
-    Sprite *s;
+    StageIntroTitleCard *card = TASK_PAYLOAD(gRunningTask);
+    SpriteInstance *s;
 
-    s = &strc170->sprites20[0];
-    if (++strc170->unkA == 64) {
-        strc170->unkA = 0;
-        gCurTask->main = Task_170_805732C;
+    s = &card->sprNames[0];
+    if (++card->phaseFrame == 64) {
+        card->phaseFrame = 0;
+        gRunningTask->entryFn = StageIntro_TaskLowerBand;
     }
-    sub_8057848();
-    sub_80578EC(1, 1);
+    StageIntro_ApplyBandWindow();
+    StageIntro_SetPlayerVisibility(1, 1);
     s->x = DISPLAY_CENTER_X;
-    s->y = (s16)strc170->unk5;
-    UpdateSpriteAnimation(s);
-    DisplaySprite(s);
+    s->y = (s16)card->bandCenterY;
+    SpriteAnim_Step(s);
+    SpriteDraw_Emit(s);
 }
 
-void TaskDestructor_84_80580EC(Task *t)
+void StageIntroWarp_OnDestroy(TaskNode *t)
 {
     gIntroBg0Override = FALSE;
 }
 
-void Task_84_80580F0()
+void StageIntroWarp_TaskHold()
 {
-    StageIntro_84 *strc84 = TASK_DATA(gCurTask);
+    StageIntroWarpCard *card = TASK_PAYLOAD(gRunningTask);
 
-    DisplaySprite(&strc84->s);
+    SpriteDraw_Emit(&card->s);
 
-    if (++strc84->unkA > 60) {
-        gCurTask->main = (void (*)())Task_84_8057D64;
+    if (++card->holdFrames > 60) {
+        gRunningTask->entryFn = (void (*)())StageIntroWarp_TaskFadeToWhite;
     }
 }
 
-void Task_84_805812C()
+void StageIntroWarp_TaskCloseWindow()
 {
-    StageIntro_84 *strc84 = TASK_DATA(gCurTask);
+    StageIntroWarpCard *card = TASK_PAYLOAD(gRunningTask);
 
-    DisplaySprite(&strc84->s);
-    strc84->unkC += 8;
-    strc84->unk10 -= 8;
-    if (strc84->unkC < (s32)DISPLAY_CENTER_Y) {
-        gWinRegs[3] = WIN_RANGE(strc84->unkC, strc84->unk10);
+    SpriteDraw_Emit(&card->s);
+    card->bandTop += 8;
+    card->bandBottom -= 8;
+    if (card->bandTop < (s32)DISPLAY_CENTER_Y) {
+        gWindowRegs[3] = WIN_RANGE(card->bandTop, card->bandBottom);
         return;
     }
-    strc84->unkC = DISPLAY_CENTER_Y;
-    strc84->unk10 = DISPLAY_CENTER_Y;
-    gWinRegs[3] = WIN_RANGE(strc84->unkC, strc84->unk10);
-    gCurTask->main = (void (*)())Task_84_8057D64;
+    card->bandTop = DISPLAY_CENTER_Y;
+    card->bandBottom = DISPLAY_CENTER_Y;
+    gWindowRegs[3] = WIN_RANGE(card->bandTop, card->bandBottom);
+    gRunningTask->entryFn = (void (*)())StageIntroWarp_TaskFadeToWhite;
 }
 
-void Task_805818C()
+void StageIntroWarp_TaskWarp()
 {
-    StageIntro_84 *strc84 = TASK_DATA(gCurTask);
+    StageIntroWarpCard *card = TASK_PAYLOAD(gRunningTask);
     s16 zone;
     s16 levelId;
 
-    zone = strc84->zone;
+    zone = card->zone;
     if (zone != 7) {
-        levelId = (u32)LEVEL_INDEX(zone, ACT_HUB);
+        levelId = (u32)LEVEL_ID_OF(zone, ACT_SLOT_HUB_AREA);
     } else {
-        levelId = (u32)LEVEL_INDEX(ZONE_FINAL, ACT_ALTAR_EMERALD);
+        levelId = (u32)LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR);
     }
 
-    WarpToMap(levelId, 0);
+    StageEntry_WarpToLevel(levelId, 0);
 }

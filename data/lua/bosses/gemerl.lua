@@ -10,345 +10,16 @@ local M = {}
 
 local I = sa3 and sa3.int
 
--- ---- Shared helper module API (`require("bosses/gemerl")`) ----
-
-M.STATES = {
-    IDLE = "idle",
-    CHARGE = "charge",
-    DASH = "dash",
-    WARP = "warp",
-    LASER = "laser",
-    ATTACK = "attack",
-    SHIELD = "shield",
-    ROTATE_JUMP = "rotate_jump",
-    BOOST = "boost",
-    LAND = "land",
-    DEFEATED = "defeated",
-}
-
-M.STATE_ANIMS = {
-    [M.STATES.IDLE]        = { anim = "gemerl_idle",             variant = 0 },
-    [M.STATES.CHARGE]      = { anim = "gemerl_dash_charge",      variant = 0 },
-    [M.STATES.DASH]        = { anim = "gemerl_dash",             variant = 0 },
-    [M.STATES.WARP]        = { anim = "gemerl_hover_away",       variant = 0 },
-    [M.STATES.LASER]       = { anim = "gemerl_dash",             variant = 2 },
-    [M.STATES.ATTACK]      = { anim = "gemerl_init_launch_jump", variant = 1 },
-    [M.STATES.SHIELD]      = { anim = "gemerl_idle",             variant = 0 },
-    [M.STATES.ROTATE_JUMP] = { anim = "gemerl_rotate_jump",      variant = 1 },
-    [M.STATES.BOOST]       = { anim = "gemerl_boosting",         variant = 1 },
-    [M.STATES.LAND]        = { anim = "gemerl_land_1st",         variant = 0 },
-    [M.STATES.DEFEATED]    = { anim = "gemerl_defeated",         variant = 0 },
-}
-
-function M.init_state(boss, opts)
-    opts = opts or {}
-    boss.gemerl = {
-        state = M.STATES.IDLE,
-        timer = 0,
-        cycle = 0,
-        dash_speed = opts.dash_speed or 4.5,
-        warp_cooldown = opts.warp_cooldown or 90,
-        laser_speed = opts.laser_speed or 4.2,
-        dir = opts.dir or -1,
-        gx = opts.gx or (boss.x + (opts.ox or -36)),
-        gy = opts.gy or (boss.y + (opts.oy or -8)),
-        target_x = boss.x,
-        target_y = boss.y,
-        ox = opts.ox or -36,
-        oy = opts.oy or -8,
-        shield_active = false,
-        part_name = opts.part_name or "gemerl",
-        fx_part_name = opts.fx_part_name or "gemerl_fx",
-        flash_timer = 0,
-        flash_qdelay = 0,
-        flash_phase = false,
-        flash_colors = "palette_gemerl_hit",
-        flash_applied = nil,
-    }
-    return boss.gemerl
-end
-
--- Exact GBA sub_8078DB0(ANIM_PALETTE_GEMERL_HIT=1304, 0, 120, 0) hit flash:
--- UpdateSpriteAnimation at speed 10/16 (160/256) with time=2 frames per step (~3.2f half-cycle).
-function M.start_hit_flash(boss, frames, flash_colors)
-    local g = boss and boss.gemerl
-    if not g then
-        return
-    end
-    g.flash_timer = frames or 120
-    g.flash_qdelay = 0
-    g.flash_phase = false
-    g.flash_colors = flash_colors or "palette_gemerl_hit"
-end
-
-function M.tick_hit_flash(boss, part_name)
-    local g = boss and boss.gemerl
-    if not g then
-        return
-    end
-    local gm = boss:get_part(part_name or g.part_name)
-    if not gm then
-        return
-    end
-    local want = nil
-    if (g.flash_timer or 0) > 0 then
-        if (g.flash_qdelay or 0) > 0 then
-            g.flash_qdelay = g.flash_qdelay - 160
-        else
-            g.flash_qdelay = (g.flash_qdelay or 0) + 512 - 160
-            g.flash_phase = not g.flash_phase
-        end
-        g.flash_timer = g.flash_timer - 1
-        if g.flash_phase then
-            want = nil
-        else
-            want = g.flash_colors or "palette_gemerl_hit"
-        end
-    end
-    if g.flash_applied ~= want then
-        g.flash_applied = want
-        gm:set_colors(want)
-    end
-end
-
-function M.sync_part(boss, part_name)
-    local g = boss.gemerl
-    if not g then
-        return
-    end
-    local gm = boss:get_part(part_name or g.part_name)
-    if gm then
-        local spec = M.STATE_ANIMS[g.state] or M.STATE_ANIMS[M.STATES.IDLE]
-        gm:set_anim(spec.anim, spec.variant)
-        gm:set_flip(g.dir > 0, false)
-        gm:set_pos(g.gx, g.gy)
-    end
-    local fx = boss:get_part(g.fx_part_name)
-    if fx then
-        if g.state == M.STATES.DASH then
-            fx:set_pos(g.gx - g.dir * 16, g.gy - 8)
-            fx:set_anim("gemerl_dash_dust", 0)
-            fx:set_visible(true)
-            fx:set_flip(g.dir > 0, false)
-        elseif g.state == M.STATES.SHIELD then
-            fx:set_pos(g.gx, g.gy + 12)
-            fx:set_anim("gemerl_shield", 0)
-            fx:set_visible(true)
-        elseif g.state == M.STATES.ROTATE_JUMP or g.state == M.STATES.ATTACK then
-            fx:set_pos(g.gx + g.dir * 4, g.gy - 16)
-            fx:set_anim("gemerl_launch_jump_cloud", 0)
-            fx:set_visible(true)
-        else
-            fx:set_pos(g.gx, g.gy)
-            fx:set_visible(false)
-        end
-    end
-end
-
-function M.fire_laser(boss, ox, oy, dir, speed)
-    local vx = (dir or -1) * (speed or 4.2)
-    local bx = (boss.gemerl and boss.gemerl.gx) or boss.x
-    local by = (boss.gemerl and boss.gemerl.gy) or boss.y
-    boss:play_sound("se.gemerl.laser")
-    boss:spawn_projectile({
-        x = bx + (ox or 0),
-        y = by + (oy or 0),
-        vx = vx,
-        vy = 0,
-        radius = 8,
-        life = 110,
-        anim = "gemerl_tiny_missile",
-    })
-end
-
-function M.fire_spread(boss, ox, oy, dir, speed)
-    local sp = speed or 3.6
-    local d = dir or -1
-    local bx = (boss.gemerl and boss.gemerl.gx) or boss.x
-    local by = (boss.gemerl and boss.gemerl.gy) or boss.y
-    boss:play_sound("se.gemerl.attack")
-    for _, vy in ipairs({ -1.2, 0.0, 1.2 }) do
-        boss:spawn_projectile({
-            x = bx + (ox or 0),
-            y = by + (oy or 0),
-            vx = d * sp,
-            vy = vy,
-            radius = 8,
-            life = 110,
-            anim = "gemerl_tiny_missile",
-        })
-    end
-end
-
-function M.fire_missile_barrage(boss, ox, oy, dir, speed)
-    local sp = speed or 3.2
-    local d = dir or -1
-    local bx = (boss.gemerl and boss.gemerl.gx) or boss.x
-    local by = (boss.gemerl and boss.gemerl.gy) or boss.y
-    boss:play_sound("se.gemerl.attack")
-    for i = 1, 4 do
-        local vy = -2.2 + (i - 1) * 1.1
-        boss:spawn_projectile({
-            x = bx + (ox or 0),
-            y = by + (oy or 0),
-            vx = d * (sp + (i % 2) * 0.6),
-            vy = vy,
-            gravity = 0.04,
-            radius = 7,
-            life = 120,
-            anim = "gemerl_tiny_missile",
-        })
-    end
-end
-
-function M.stop_sounds(boss)
-    if not boss then
-        return
-    end
-    boss:stop_sound("se.gemerl.dash")
-    boss:stop_sound("se.gemerl.warp")
-end
-
-function M.warp_to(boss, x, y)
-    local bx = (boss.gemerl and boss.gemerl.gx) or boss.x
-    local by = (boss.gemerl and boss.gemerl.gy) or boss.y
-    boss:stop_sound("se.gemerl.dash")
-    boss:stop_sound("se.gemerl.warp")
-    boss:play_sound("se.gemerl.warp")
-    boss:spawn_projectile({
-        x = bx,
-        y = by,
-        vx = 0,
-        vy = 0,
-        radius = 0,
-        life = 18,
-        damage = false,
-        anim = "gemerl_launch_jump_cloud",
-    })
-    if boss.gemerl then
-        boss.gemerl.gx = x
-        boss.gemerl.gy = y
-        boss.gemerl.state = M.STATES.WARP
-        boss.gemerl.timer = 0
-        M.sync_part(boss)
-    else
-        boss.x = x
-        boss.y = y
-    end
-end
-
-function M.tick_assist(boss, min_x, max_x, pinch)
-    if boss.defeated then
-        M.stop_sounds(boss)
-        return
-    end
-    local g = boss.gemerl
-    if not g then
-        g = M.init_state(boss)
-    end
-    M.tick_hit_flash(boss)
-    if g.state == M.STATES.DEFEATED then
-        M.stop_sounds(boss)
-        return
-    end
-    g.timer = g.timer + 1
-    local rate = pinch and 0.72 or 1.0
-
-    if g.state == M.STATES.IDLE then
-        g.shield_active = false
-        if g.timer >= math.floor(55 * rate) then
-            g.state = M.STATES.CHARGE
-            g.timer = 0
-            boss:play_sound("se.gemerl.charge")
-            M.sync_part(boss)
-        end
-    elseif g.state == M.STATES.CHARGE then
-        if g.timer >= math.floor(24 * rate) then
-            g.state = M.STATES.DASH
-            g.timer = 0
-            boss:stop_sound("se.gemerl.dash")
-            boss:play_sound("se.gemerl.dash")
-            M.sync_part(boss)
-        end
-    elseif g.state == M.STATES.DASH then
-        local sp = g.dash_speed * (pinch and 1.3 or 1.0)
-        g.gx = g.gx + g.dir * sp
-        if g.gx <= min_x + 28 then
-            g.gx = min_x + 28
-            g.dir = 1
-            g.cycle = g.cycle + 1
-            boss:stop_sound("se.gemerl.dash")
-            if g.cycle % 2 == 0 then
-                g.state = M.STATES.ROTATE_JUMP
-                g.timer = 0
-                M.fire_missile_barrage(boss, 16, -6, 1, g.laser_speed * 0.85)
-            else
-                g.state = M.STATES.LASER
-                g.timer = 0
-                M.fire_laser(boss, 16, 0, 1, g.laser_speed)
-            end
-            M.sync_part(boss)
-        elseif g.gx >= max_x - 28 then
-            g.gx = max_x - 28
-            g.dir = -1
-            g.cycle = g.cycle + 1
-            boss:stop_sound("se.gemerl.dash")
-            if g.cycle % 2 == 0 then
-                g.state = M.STATES.BOOST
-                g.timer = 0
-                M.fire_spread(boss, -16, -4, -1, g.laser_speed * 0.9)
-            else
-                g.state = M.STATES.LASER
-                g.timer = 0
-                M.fire_laser(boss, -16, 0, -1, g.laser_speed)
-            end
-            M.sync_part(boss)
-        else
-            M.sync_part(boss)
-        end
-    elseif g.state == M.STATES.LASER then
-        if g.timer >= math.floor(35 * rate) then
-            g.state = pinch and M.STATES.SHIELD or M.STATES.IDLE
-            g.timer = 0
-            g.shield_active = (g.state == M.STATES.SHIELD)
-            M.sync_part(boss)
-        end
-    elseif g.state == M.STATES.ROTATE_JUMP or g.state == M.STATES.BOOST then
-        if g.timer >= math.floor(42 * rate) then
-            g.state = M.STATES.LAND
-            g.timer = 0
-            M.sync_part(boss)
-        end
-    elseif g.state == M.STATES.SHIELD then
-        g.shield_active = true
-        if g.timer >= math.floor(20 * rate) then
-            g.shield_active = false
-            g.state = M.STATES.IDLE
-            g.timer = 0
-            M.sync_part(boss)
-        end
-    elseif g.state == M.STATES.LAND or g.state == M.STATES.WARP then
-        if g.timer >= math.floor(20 * rate) then
-            if g.state == M.STATES.WARP then
-                boss:stop_sound("se.gemerl.warp")
-            end
-            g.state = M.STATES.IDLE
-            g.timer = 0
-            M.sync_part(boss)
-        end
-    end
-end
-
 -- =========================================================================
 -- Standalone GBA-Faithful Gemerl Boss (`sa3.bosses.add("gemerl", ...)`)
 -- =========================================================================
 
-local ZONE_1     = 0
-local ZONE_2     = 1
-local ZONE_4     = 3
-local ZONE_6     = 5
-local ZONE_FINAL = 7
-local ACT_BOSS   = 7
+local ZONE_INDEX_0      = 0
+local ZONE_INDEX_1      = 1
+local ZONE_INDEX_3      = 3
+local ZONE_INDEX_5      = 5
+local ZONE_INDEX_FINALE = 7
+local ACT_SLOT_BOSS     = 7
 
 local MS_IN_AIR        = 0x00000002
 local MS_JUMPING       = 0x00000006
@@ -360,10 +31,10 @@ local MS_4000          = 0x00004000
 local MS_1000000       = 0x01000000
 local MS_10000000      = 0x10000000
 
--- Mask cleared by Player_8009850 when Gemerl grabs a player in State 29.
+-- Mask cleared by Player_FreezeInHitPose when Gemerl grabs a player in State 29.
 local GRAB_CLEAR_MASK = 0x232DF57E
 
--- gUnknown_080D56DC[0..4]: { dash_vx_q, dash_decel_q } indexed by (4 - hp)
+-- kGemerlDashSpeeds[0..4]: { dash_vx_q, dash_decel_q } indexed by (4 - hp)
 local DASH_PARAMS = {
     [0] = { 1024, 17 },
     [1] = { 1024, 17 },
@@ -372,7 +43,7 @@ local DASH_PARAMS = {
     [4] = { 1024, 17 },
 }
 
--- gUnknown_080D56F0[0..4]: { jump_vy, neg_grav, dive_speed, unk3, rot_step } indexed by hp
+-- kGemerlJumpParams[0..4]: { jump_vy, neg_grav, dive_speed, unk3, rot_step } indexed by hp
 local JUMP_PARAMS = {
     [0] = { -3072, -192, 2048, 128, 210 },
     [1] = { -3072, -192, 2048, 128, 210 },
@@ -381,13 +52,13 @@ local JUMP_PARAMS = {
     [4] = { -2048,  -80, 1024,  64, 108 },
 }
 
--- Zone attack selection tables (gUnknown_080D5724/2C/3C/4C)
+-- Zone attack selection tables (kGemerlZone2AttackStates/2C/3C/4C)
 local ZONE_2_ATTACKS     = { [0] = 18, [1] = 49 }
 local ZONE_4_ATTACKS     = { [0] = 18, [1] = 24, [2] = 1, [3] = 1 }
 local ZONE_6_ATTACKS     = { [0] = 27, [1] = 32, [2] = 1, [3] = 1 }
 local ZONE_FINAL_ATTACKS = { [0] = 27, [1] = 39, [2] = 1, [3] = 32 }
 
--- Missile attack tables (gemerl_attacks.c: gUnknown_080D5B00/B78/B88/BB0/BD8/BEC)
+-- Missile attack tables (gemerl_attacks.c: kGemerlAttackBehaviors/B78/B88/BB0/BD8/BEC)
 local ATTACK_COUNTS = {
     [0] = 3, [1] = 10, [2] = 5, [3] = 10, [4] = 6,
     [5] = 4, [6] = 7,  [7] = 7, [8] = 6,
@@ -518,7 +189,7 @@ local function floor_probe(wy, wx)
     return 16
 end
 
--- ---- Player collision & bounce helpers (sub_802C080 / sub_8020CE0 / sub_8020E3C / sub_80044CC) ----
+-- ---- Player collision & bounce helpers (EntitiesManager_IsPlayerOutOfLocalPlay / Player_HurtOnSpriteHitbox / Player_AttackHitboxOverlapsSprite / Player_ReboundFromEnemyHit) ----
 
 local function is_player_uncollidable(p)
     if not p then return true end
@@ -548,19 +219,17 @@ local function player_body_overlaps(p, x1, y1, x2, y2)
     if is_player_uncollidable(p) then
         return false
     end
-    local px = q_to_i(p.x_q or i_to_q(p.x))
-    local py = q_to_i(p.y_q or i_to_q(p.y))
-    local hw = p.half_width or 8
-    local hh = p.half_height or 16
+    local px1, py1, px2, py2 = p:box("hurtbox")
+    if not px1 then
+        return false
+    end
     local anim_slot = p.animation
     if anim_slot == "hanging" or anim_slot == "hanging_turn" then
-        if p.gravity_flipped then
-            py = py - 32
-        else
-            py = py + 32
-        end
+        local dy = p.gravity_flipped and -32 or 32
+        py1 = py1 + dy
+        py2 = py2 + dy
     end
-    return boxes_overlap(x1, y1, x2, y2, px - hw, py - hh, px + hw, py + hh)
+    return boxes_overlap(x1, y1, x2, y2, px1, py1, px2, py2)
 end
 
 local function hurt_player_on_box(boss, p, x1, y1, x2, y2)
@@ -571,14 +240,14 @@ local function hurt_player_on_box(boss, p, x1, y1, x2, y2)
     return true
 end
 
--- Exact sub_80044CC(Player *p): bounce player after hitting Gemerl.
+-- Exact Player_ReboundFromEnemyHit(Player *p): bounce player after hitting Gemerl.
 local function bounce_player_gba(p)
     if not p then return end
     local ms = I.bor(p.move_state or 0, MS_4000)
     p.move_state = ms
     local act = sa3.stage and sa3.stage.act or 0
     local zone = sa3.stage and sa3.stage.zone or 0
-    if act == ACT_BOSS then
+    if act == ACT_SLOT_BOSS then
         if p.in_air then
             p.speed_x_q = 0
             p.speed_y_q = (zone == 2) and 0 or -768
@@ -602,7 +271,7 @@ local function bounce_player_gba(p)
     end
 end
 
--- Exact Player_8009850(p): freeze player in Gemerl's State 29 grab.
+-- Exact Player_FreezeInHitPose(p): freeze player in Gemerl's State 29 grab.
 local function grab_player_gba(p, face_right)
     if not p then return end
     p:stop_sound("water_run", "se.water_run")
@@ -663,7 +332,7 @@ local function sync_main_sprite(self, draw_x, draw_y)
         spr.rotation = 0.0
         spr.flip_h = self.facing_right
     end
-    -- Exact 3f white strobe flash (sub_8078DB0(ANIM_PALETTE_GEMERL_HIT=1304, 0, 120, 0))
+    -- Exact 3f white strobe flash (BossPalAnim_Create(ANIMATION_PALETTE_GEMERL_HIT=1304, 0, 120, 0))
     local want_colors = nil
     if self.flash_timer > 0 then
         if self.flash_qdelay > 0 then
@@ -713,6 +382,7 @@ local function start_dust(self, variant)
     local spr = self.spr_dust
     if spr and spr.valid then
         spr.variant = variant
+        spr.speed = 0.0
         spr:reset()
     end
 end
@@ -722,12 +392,15 @@ local function tick_dust(self)
     if not spr or not spr.valid then return end
     if self.dust_frames == 0 then
         spr.visible = false
+        spr.speed = 0.0
         return
     end
     if self.dust_frames > 0 then
         self.dust_frames = self.dust_frames - 1
     end
+    self.dust_drawn = true
     spr.visible = true
+    spr.speed = 1.0
     spr.flip_h = self.facing_right
     spr.x = q_to_i(self.qx) + (self.facing_right and -16 or 16)
     spr.y = q_to_i(self.qy) - 8
@@ -741,6 +414,7 @@ local function start_shield_fx(self)
         spr.anim = "gemerl_shield"
         spr.variant = 0
         spr.oam_order = 18
+        spr.speed = 0.0
         spr:reset()
     end
 end
@@ -753,6 +427,7 @@ local function start_cloud_fx(self)
         spr.anim = "gemerl_launch_jump_cloud"
         spr.variant = 0
         spr.oam_order = 20
+        spr.speed = 0.0
         spr:reset()
     end
 end
@@ -762,11 +437,14 @@ local function tick_shield_fx(self)
     if not spr or not spr.valid then return end
     if self.fx_timer > 0 and self.fx_kind == "shield" then
         self.fx_timer = self.fx_timer - 1
+        self.fx_drawn = true
         spr.visible = true
+        spr.speed = 1.0
         spr.x = q_to_i(self.qx)
         spr.y = q_to_i(self.qy) + 12
     else
         spr.visible = false
+        spr.speed = 0.0
     end
 end
 
@@ -775,11 +453,14 @@ local function tick_cloud_fx(self)
     if not spr or not spr.valid then return end
     if self.fx_timer > 0 and self.fx_kind == "cloud" then
         self.fx_timer = self.fx_timer - 1
+        self.fx_drawn = true
         spr.visible = true
+        spr.speed = 1.0
         spr.x = q_to_i(self.qx) + (self.facing_right and -4 or 4)
         spr.y = q_to_i(self.qy) - 16
     else
         spr.visible = false
+        spr.speed = 0.0
     end
 end
 
@@ -902,18 +583,18 @@ end
 local function pick_next_attack(self)
     local zone = sa3.stage and sa3.stage.zone or self.zone
     local next_state = 1
-    if zone == ZONE_1 then
+    if zone == ZONE_INDEX_0 then
         next_state = 49
-    elseif zone == ZONE_2 then
+    elseif zone == ZONE_INDEX_1 then
         local idx = I.band(I.lsr(gba_rand32(), 16), 1)
         next_state = ZONE_2_ATTACKS[idx]
-    elseif zone == ZONE_4 then
+    elseif zone == ZONE_INDEX_3 then
         local idx = I.band(I.lsr(gba_rand32(), 16), 3)
         next_state = ZONE_4_ATTACKS[idx]
-    elseif zone == ZONE_6 then
+    elseif zone == ZONE_INDEX_5 then
         local idx = I.band(I.lsr(gba_rand32(), 16), 3)
         next_state = ZONE_6_ATTACKS[idx]
-    elseif zone == ZONE_FINAL then
+    elseif zone == ZONE_INDEX_FINALE then
         local idx = I.band(I.lsr(gba_rand32(), 16), 3)
         next_state = ZONE_FINAL_ATTACKS[idx]
     else
@@ -936,7 +617,7 @@ local function missile_floor_check(self, m, do_shake)
     if res <= 0 then
         m.qy = I.band(m.qy + i_to_q(res + 1), I.bnot(0xFF)) - 1
         if do_shake then
-            self:screen_shake(0x200, 0x40, 0, 0x91)
+            self:screen_shake(0x200, 0x40, 0, -1, 0x91)
         end
         return true
     end
@@ -977,7 +658,7 @@ local function spawn_missile(self, pattern, slot, extra)
     }
     self.missiles[#self.missiles + 1] = m
     if pattern ~= 8 then
-        self:play_sound("se.special_stage.boost") -- SE_527
+        self:play_sound("se.special_stage.boost") -- SFX_ATTACK_SPAWN
     end
 end
 
@@ -999,7 +680,7 @@ local function step_missile_ai(self, m)
     local pat = m.pattern
 
     if pat == 0 then
-        if m.phase == 1 then -- sub_807AA04
+        if m.phase == 1 then -- GemerlAttack_MoveRiseToTop
             m.rot = 0
             m.vx = s16(m.vx + asr(gba_cos(0x300) * m.accel, 14))
             m.vy = s16(m.vy + asr(gba_sin(0x300) * m.accel, 14))
@@ -1008,7 +689,7 @@ local function step_missile_ai(self, m)
                 m.vy = 0
                 m.phase = 2
             end
-        else -- sub_807AA80
+        else -- GemerlAttack_MoveDropFromTop
             m.rot = 0x200
             local arena_w = math.max(240, cam.max_x - cam.min_x)
             local x_off = math.floor(((RAIN_X_Q[m.extra] or 0) * arena_w) / 240)
@@ -1020,7 +701,7 @@ local function step_missile_ai(self, m)
         return false
 
     elseif pat == 1 then
-        if m.phase == 1 then -- sub_807AB0C
+        if m.phase == 1 then -- GemerlAttack_MoveRiseOffscreen
             m.vy = s16(m.vy - 0x40)
             m.qy = m.qy + m.vy
             if m.qy < i_to_q(cam.min_y) then
@@ -1038,7 +719,7 @@ local function step_missile_ai(self, m)
                 m.vy = 0
                 m.phase = 2
             end
-        else -- sub_807B52C
+        else -- GemerlAttack_MoveAccelerateHeading
             local ang = I.band(m.rot - 256, 0x3FF)
             m.vx = s16(m.vx + asr(gba_cos(ang) * m.accel, 14))
             m.vy = s16(m.vy + asr(gba_sin(ang) * m.accel, 14))
@@ -1048,14 +729,14 @@ local function step_missile_ai(self, m)
         return false
 
     elseif pat == 2 then
-        if m.phase == 1 then -- sub_807B59C
+        if m.phase == 1 then -- GemerlAttack_MoveRiseFast
             m.rot = 0
             m.vy = s16(m.vy - 0x20)
             m.qy = m.qy + m.vy
             if m.vy < -1024 then
                 m.phase = 2
             end
-        else -- sub_807ABB8
+        else -- GemerlAttack_MoveLob
             local ax = asr(m.accel, 2) + (m.slot * 4)
             m.vx = s16(m.face_right and (m.vx + ax) or (m.vx - ax))
             m.vy = s16(m.vy + asr(m.accel, 1) + 32)
@@ -1066,7 +747,7 @@ local function step_missile_ai(self, m)
         return false
 
     elseif pat == 3 then
-        if m.phase == 1 then -- sub_807AC48
+        if m.phase == 1 then -- GemerlAttack_MoveLoopAround
             if m.vy > -768 then
                 m.vy = s16(m.vy - 0x30)
             else
@@ -1093,7 +774,7 @@ local function step_missile_ai(self, m)
             end
             missile_set_rot(m, gba_atan2(q_to_i(m.prev_qy - m.qy), q_to_i(m.prev_qx - m.qx)))
             return false
-        else -- sub_807AD88
+        else -- GemerlAttack_MoveSweepAcross
             local sp = PAT3_SPEED_X[m.slot] or 400
             local done = false
             if m.face_right then
@@ -1116,8 +797,8 @@ local function step_missile_ai(self, m)
         end
 
     elseif pat == 4 then
-        if m.phase == 1 then -- sub_807AE3C
-            local min_y = i_to_q(math.max(cam.min_y, cam.max_y - cam.view_height) + m.slot * 20)
+        if m.phase == 1 then -- GemerlAttack_MoveBounceAndAim
+            local min_y = i_to_q(math.max(cam.min_y, cam.max_y - 160) + m.slot * 20)
             local at_top, spinning = false, false
             if m.qy <= min_y then
                 m.timer = m.timer + 1
@@ -1153,7 +834,7 @@ local function step_missile_ai(self, m)
             end
             missile_set_rot(m, m.rot)
             return false
-        else -- sub_807AFBC
+        else -- GemerlAttack_MoveAccelerateForward
             m.timer = m.timer + 1
             local done = (m.timer == 120)
             if not done and m.timer >= (m.hp_snap * 20) then
@@ -1167,8 +848,8 @@ local function step_missile_ai(self, m)
         end
 
     elseif pat == 5 then
-        if m.phase == 1 then -- sub_807B064
-            local top_y = i_to_q(math.max(cam.min_y + 10, cam.max_y - math.min(150, cam.view_height - 10)))
+        if m.phase == 1 then -- GemerlAttack_MoveRiseToLine
+            local top_y = i_to_q(math.max(cam.min_y + 10, cam.max_y - 150))
             if m.qy > top_y then
                 m.vx = 0
                 m.vy = -0x3E0
@@ -1184,7 +865,7 @@ local function step_missile_ai(self, m)
             end
             missile_set_rot(m, m.rot)
             return false
-        else -- sub_807B10C
+        else -- GemerlAttack_MoveBounceOffEdges
             local ang = I.band(m.rot - 256, 0x3FF)
             local sp = asr(m.accel, 1) + 0x40
             m.vx = s16(asr(gba_cos(ang) * sp, 10))
@@ -1204,7 +885,7 @@ local function step_missile_ai(self, m)
         end
 
     elseif pat == 6 or pat == 7 then
-        if m.phase == 1 then -- sub_807B1E4
+        if m.phase == 1 then -- GemerlAttack_MoveSpinInPlace
             m.rot = I.band(m.rot + (m.face_right and 0xC0 or -0xC0), 0x3FF)
             if m.timer == 0 then
                 m.qy = m.qy + 0x800
@@ -1219,7 +900,7 @@ local function step_missile_ai(self, m)
                 missile_set_rot(m, gba_atan2(q_to_i(m.qy - py), q_to_i(m.qx - px)))
             end
             return false
-        else -- sub_807B280
+        else -- GemerlAttack_MoveHomeTimed
             local ang = I.band(m.rot - 256, 0x3FF)
             local row = (pat ~= 6) and 1 or 0
             m.timer = m.timer - 1
@@ -1233,7 +914,7 @@ local function step_missile_ai(self, m)
         end
 
     elseif pat == 8 then
-        if m.phase == 1 then -- sub_807B368
+        if m.phase == 1 then -- GemerlAttack_MoveSpiralOut
             if m.timer < 16 then
                 if m.timer == 0 then
                     m.accel = ((4 - m.hp_snap) * 4) + 32
@@ -1256,7 +937,7 @@ local function step_missile_ai(self, m)
                 m.timer = 45
             end
             return false
-        else -- sub_807B498
+        else -- GemerlAttack_MoveCurveTimed
             local ang = I.band(m.rot - 256, 0x3FF)
             m.timer = m.timer - 1
             local done = (m.timer == 0)
@@ -1271,7 +952,7 @@ local function step_missile_ai(self, m)
     return false
 end
 
--- Exact sub_807A8B4: staggered 4-explosion chain along missile heading
+-- Exact GemerlAttack_DisplayExplosion: staggered 4-explosion chain along missile heading
 local function tick_missile_explosion(self, m)
     local top_idx = math.min(3, I.lsr(m.timer, 2))
     local wx = q_to_i(m.qx)
@@ -1319,7 +1000,7 @@ local function tick_missiles(self)
         local m = list[i]
         if self.g_hp <= 0 then
             destroy_missile(self, i)
-        elseif m.phase == 3 then -- sub_807B5E4
+        elseif m.phase == 3 then -- GemerlAttack_TaskExplode
             m.qx = m.qx + m.vx
             m.qy = m.qy + m.vy
             missile_floor_check(self, m, false)
@@ -1329,7 +1010,7 @@ local function tick_missiles(self)
             else
                 tick_missile_explosion(self, m)
             end
-        else -- Task_10C_807A784
+        else -- GemerlAttack_TaskFly
             local hit = step_missile_ai(self, m)
             local wx, wy = q_to_i(m.qx), q_to_i(m.qy)
             if m.spr and m.spr.valid then
@@ -1366,7 +1047,7 @@ local function tick_missiles(self)
     end
 end
 
--- ---- Gemerl damage & collision checks (sub_8067B94, sub_8067D20, sub_8067590) ----
+-- ---- Gemerl damage & collision checks (Gemerl_CheckPlayerCollision, Gemerl_CheckPlayerCollisionAlt, Gemerl_TakeHit) ----
 
 local function check_hit_body(self, vulnerable, attack_first)
     if self.hitboxes_cleared then
@@ -1391,8 +1072,8 @@ local function check_hit_body(self, vulnerable, attack_first)
         return false
     end
 
-    if sa3.objects and sa3.objects.cheese_register_target then
-        sa3.objects.cheese_register_target(wx, wy)
+    if self.register_homing_target then
+        self:register_homing_target(wx, wy)
     end
 
     local was_hit = false
@@ -1449,7 +1130,7 @@ local function take_damage(self)
     self.flash_timer = 120
     self.flash_qdelay = 0
     self.flash_phase = false
-    self:play_sound("se.gemerl.laser") -- SE_546
+    self:play_sound("se.gemerl.laser") -- SFX_GEMERL_HIT
 
     if self.g_hp <= 0 then
         for pi = 0, 1 do
@@ -1483,13 +1164,13 @@ end
 local function state_1_or_2(self)
     switch_state_after_delay(self, 3)
     local hit
-    if self.zone == ZONE_6 then
+    if self.zone == ZONE_INDEX_5 then
         hit = check_hit_body(self, true, true)
     else
         hit = check_hit_body(self, true, false)
     end
     if hit then
-        if self.zone == ZONE_6 then
+        if self.zone == ZONE_INDEX_5 then
             start_shield_fx(self)
         else
             take_damage(self)
@@ -1505,7 +1186,7 @@ STATE_FN[3] = function(self)
     local sp = (DASH_PARAMS[4 - self.g_hp] or DASH_PARAMS[0])[1]
     self.state_timer = self.state_timer - 1
     if self.state_timer == 0 then
-        self:play_sound("se.gemerl.warp") -- SE_547
+        self:play_sound("se.gemerl.warp") -- SFX_GEMERL_DASH
         switch_state(self, 5)
         set_vx(self, sp)
         set_vy(self, 0)
@@ -1558,7 +1239,7 @@ STATE_FN[6] = function(self)
     end
     self.state_timer = self.state_timer - 1
     if self.state_timer == 0 then
-        if self.zone == ZONE_4 or self.zone == ZONE_6 or self.zone == ZONE_FINAL then
+        if self.zone == ZONE_INDEX_3 or self.zone == ZONE_INDEX_5 or self.zone == ZONE_INDEX_FINALE then
             switch_state(self, 50)
         else
             switch_state(self, 7)
@@ -1619,9 +1300,9 @@ end
 
 local function state_10_12_14(self)
     local land_next = 11
-    if self.zone == ZONE_4 then
+    if self.zone == ZONE_INDEX_3 then
         land_next = 13
-    elseif self.zone == ZONE_6 or self.zone == ZONE_FINAL then
+    elseif self.zone == ZONE_INDEX_5 or self.zone == ZONE_INDEX_FINALE then
         land_next = 15
     end
     local prev_y = self.qy
@@ -1665,7 +1346,7 @@ STATE_FN[17] = function(self)
         end
         start_dust(self, 0)
         self.ground_qy = self.qy
-        self:play_sound("se.gemerl.warp") -- SE_547
+        self:play_sound("se.gemerl.warp") -- SFX_GEMERL_DASH
     end
     return stay_intro
 end
@@ -1677,7 +1358,7 @@ STATE_FN[18] = function(self)
         self.qy = self.qy - 2048
         set_vy(self, jp[1])
         switch_state(self, 19)
-        self:play_sound("se.gemerl.charge") -- SE_537
+        self:play_sound("se.gemerl.charge") -- SFX_GEMERL_CROUCH
     end
     if check_hit_body(self, true, false) then
         take_damage(self)
@@ -1721,7 +1402,7 @@ STATE_FN[20] = function(self)
         if self.facing_right and self.spr_main and self.spr_main.valid then
             self.spr_main.variant = 4
         end
-        self:play_sound("se.gemerl.dash") -- SE_231
+        self:play_sound("se.gemerl.dash") -- SFX_GEMERL_JUMP_CHARGE
     end
     check_hit_body(self, false, false)
     return false
@@ -1764,7 +1445,7 @@ end
 STATE_FN[22] = function(self)
     local jp = JUMP_PARAMS[self.g_hp] or JUMP_PARAMS[4]
     if step_vy_floor(self, -jp[2]) then
-        switch_state(self, (self.zone == ZONE_4) and 50 or 7)
+        switch_state(self, (self.zone == ZONE_INDEX_3) and 50 or 7)
         set_vx(self, 0)
         set_vy(self, 0)
         self:stop_sound("se.gemerl.dash")
@@ -1789,7 +1470,7 @@ end
 
 STATE_FN[24] = function(self)
     if switch_state_after_delay(self, 25) then
-        self.atk_pattern = (sa3.stage.zone == ZONE_4) and 2 or 0
+        self.atk_pattern = (sa3.stage.zone == ZONE_INDEX_3) and 2 or 0
         self.atk_slot = 0
     end
     if check_hit_body(self, true, false) then
@@ -1963,7 +1644,7 @@ STATE_FN[32] = function(self)
         self.qy = self.qy - 2048
         set_vy(self, jp[1])
         switch_state(self, 33)
-        self:play_sound("se.gemerl.charge") -- SE_537
+        self:play_sound("se.gemerl.charge") -- SFX_GEMERL_CROUCH
     end
     if check_hit_body(self, true, false) then
         take_damage(self)
@@ -2123,7 +1804,7 @@ STATE_FN[39] = function(self)
         self.qy = self.qy - 2048
         set_vy(self, jp[1])
         switch_state(self, 40)
-        self:play_sound("se.gemerl.charge") -- SE_537
+        self:play_sound("se.gemerl.charge") -- SFX_GEMERL_CROUCH
     end
     if check_hit_body(self, true, false) then
         take_damage(self)
@@ -2262,7 +1943,10 @@ end
 
 STATE_FN[51] = function(self)
     if self.state_timer == 1 then
-        local center_x = sa3.camera.x + math.floor((sa3.camera.view_width or 240) / 2)
+        local vw = sa3.camera.view_width or 240
+        local min_x = sa3.camera.min_x or 0
+        local max_x = sa3.camera.max_x or 240
+        local center_x = ((max_x - min_x) <= vw) and asr(min_x + max_x, 1) or (sa3.camera.x + math.floor(vw / 2))
         local dx = i_to_q(center_x) - self.qx
         if dx < 0 then dx = dx + 0x3F end
         self.vx = s16(asr(dx, 6))
@@ -2290,7 +1974,7 @@ STATE_FN[51] = function(self)
             spawn_particle(self, "explosion_1273", 1, q_to_i(self.qx + ox), q_to_i(self.qy + oy), 0x100, ang, 30, 0)
         end
         if I.band(t, 0x3F) == 0 then
-            self:play_sound("se.boss_hit") -- SE_545
+            self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
         end
     elseif self.state_timer == 100 then
         self.defeat_angle = self.defeat_angle - 1
@@ -2311,7 +1995,7 @@ STATE_FN[52] = function(self)
         self.facing_right = true
     end
     if I.band(sa3.stage.timer or 0, 0x3F) == 0 then
-        self:play_sound("se.gemerl.attack") -- SE_548
+        self:play_sound("se.gemerl.attack") -- SFX_GEMERL_STAGGER
     end
     return false
 end
@@ -2327,25 +2011,25 @@ STATE_FN[54] = function(_)
     return false
 end
 
--- ---- Trigger area check (Task_Gemerl_80663F0) ----
+-- ---- Trigger area check (Gemerl_TaskBattle) ----
 
 local function players_in_trigger_zone(zone)
-    local vw = math.max(240, sa3.camera.view_width or 240)
+    local arena_w = math.max(240, ((sa3.camera and sa3.camera.max_x) or 0) - ((sa3.camera and sa3.camera.min_x) or 0))
     for pi = 0, 1 do
         local p = sa3.player(pi)
         if p then
             local px = q_to_i(p.x_q or i_to_q(p.x))
             local py = q_to_i(p.y_q or i_to_q(p.y))
-            if zone == ZONE_1 then
-                if not is_between(px, 1184, vw) then return false end
-            elseif zone == ZONE_2 then
-                if not (is_between(px, 6856, vw) and is_between(py, 1602, 139)) then return false end
-            elseif zone == ZONE_4 then
-                if not (is_between(px, 7528, vw) and is_between(py, 640, 131)) then return false end
-            elseif zone == ZONE_6 then
-                if not (is_between(px, 11944, vw) and is_between(py, 349, 152)) then return false end
-            elseif zone == ZONE_FINAL then
-                if not is_between(px, 1104, vw) then return false end
+            if zone == ZONE_INDEX_0 then
+                if not is_between(px, 1184, arena_w) then return false end
+            elseif zone == ZONE_INDEX_1 then
+                if not (is_between(px, 6856, arena_w) and is_between(py, 1602, 139)) then return false end
+            elseif zone == ZONE_INDEX_3 then
+                if not (is_between(px, 7528, arena_w) and is_between(py, 640, 131)) then return false end
+            elseif zone == ZONE_INDEX_5 then
+                if not (is_between(px, 11944, arena_w) and is_between(py, 349, 152)) then return false end
+            elseif zone == ZONE_INDEX_FINALE then
+                if not is_between(px, 1104, arena_w) then return false end
             end
         end
     end
@@ -2364,7 +2048,7 @@ local gemerl_def = {
         local act = sa3.stage and sa3.stage.act or 0
         local start_x = math.floor(self.x + 0.5)
         local start_y
-        if zone == ZONE_FINAL or (zone == ZONE_1 and act == ACT_BOSS) then
+        if zone == ZONE_INDEX_FINALE or (zone == ZONE_INDEX_0 and act == ACT_SLOT_BOSS) then
             start_y = sa3.camera.min_y or 0
         else
             start_y = math.floor(self.y + 0.5) - 116
@@ -2403,7 +2087,7 @@ local gemerl_def = {
         self.fx_timer = 0
         self.defeat_base_y = start_y
         self.defeat_angle = 0
-        self.phase_mode = "init" -- same-frame on_update -> 1f Task_Gemerl_8068860 -> intro -> combat
+        self.phase_mode = "init" -- same-frame on_update -> 1f Gemerl_TaskStart -> intro -> combat
         self.hitboxes_cleared = false
 
         -- Clear player powerups on spawn (CreateGemerl lines 155-161)
@@ -2435,6 +2119,7 @@ local gemerl_def = {
             world_space = true,
             priority = 1,
             oam_order = 19,
+            speed = 0.0,
             visible = false,
         })
         self.spr_fx = sa3.sprites.spawn({
@@ -2445,13 +2130,14 @@ local gemerl_def = {
             world_space = true,
             priority = 1,
             oam_order = 18,
+            speed = 0.0,
             visible = false,
         })
 
         local init_state = 10
-        if zone == ZONE_4 then
+        if zone == ZONE_INDEX_3 then
             init_state = 12
-        elseif zone == ZONE_6 or zone == ZONE_FINAL then
+        elseif zone == ZONE_INDEX_5 or zone == ZONE_INDEX_FINALE then
             init_state = 14
         end
         switch_state(self, init_state)
@@ -2477,17 +2163,8 @@ local gemerl_def = {
             switch_state(self, 35)
         end
 
-        -- Same-frame on_update after on_intro -> 1-frame Task_Gemerl_8068860 deferral
+        -- Same-frame on_update after on_intro -> transition directly to intro
         if self.phase_mode == "init" then
-            clamp_x_to_camera(self)
-            sync_main_sprite(self, q_to_i(self.qx), q_to_i(self.qy))
-            self.phase_mode = "defer"
-            self.hitboxes_cleared = false
-            self.x = q_to_i(self.qx)
-            self.y = q_to_i(self.qy)
-            return
-        end
-        if self.phase_mode == "defer" then
             clamp_x_to_camera(self)
             sync_main_sprite(self, q_to_i(self.qx), q_to_i(self.qy))
             self.phase_mode = "intro"
@@ -2525,7 +2202,12 @@ local gemerl_def = {
             return
         end
 
-        -- Active combat loop (sub_8068908)
+        -- Active combat loop (Gemerl_TaskDefeated)
+        -- In GBA, spr78 (dust) and sprA0 (shield/cloud) are only updated and
+        -- displayed on frames where the active state calls Gemerl_DisplayDashDust /
+        -- Gemerl_DisplayHitSpark / Gemerl_DisplayMuzzleFlash; hide and pause them otherwise.
+        self.dust_drawn = false
+        self.fx_drawn = false
         if self.hitstop > 0 then
             self.hitstop = self.hitstop - 1
         else
@@ -2535,6 +2217,14 @@ local gemerl_def = {
                 self:destroy()
                 return
             end
+        end
+        if not self.dust_drawn and self.spr_dust and self.spr_dust.valid then
+            self.spr_dust.visible = false
+            self.spr_dust.speed = 0.0
+        end
+        if not self.fx_drawn and self.spr_fx and self.spr_fx.valid then
+            self.spr_fx.visible = false
+            self.spr_fx.speed = 0.0
         end
 
         apply_movement_and_floor(self)
@@ -2563,7 +2253,8 @@ local gemerl_def = {
     end,
 
     on_despawn = function(self)
-        M.stop_sounds(self)
+        self:stop_sound("se.gemerl.dash")
+        self:stop_sound("se.gemerl.warp")
         for i = #self.missiles, 1, -1 do
             destroy_missile(self, i)
         end

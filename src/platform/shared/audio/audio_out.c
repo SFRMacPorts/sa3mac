@@ -3,9 +3,14 @@
 #include "global.h"
 #include "platform/shared/audio/audio_out.h"
 
-/* Drift compensation & queue bounds (in game-frame units). */
-#define TOLERANCE        0.15f  /* +/-0.15 game frames (120 samples) left untouched (exact passthrough) */
-#define ADJUST_PER_BLOCK 0.020f /* reaches +/-0.4% at +/-0.20 frames (avg 560, trough 160 > 0) */
+/* Drift compensation & queue bounds (in game-frame units).
+ * Positive tolerance (+0.55 frames) absorbs VSync/CoreAudio jitter without Catmull-Rom cubic
+ * filtering during steady 1.0x gameplay; negative tolerance (-0.18 frames) engages before the
+ * 800-sample sawtooth trough hits zero (320 samples headroom at 720 target) so -0.4% drift
+ * recovers with zero run-ons. */
+#define TOLERANCE_POS    0.55f  /* +0.55 game frames (+440 samples above 720 target) */
+#define TOLERANCE_NEG    0.18f  /* -0.18 game frames (-144 samples below 720 target) */
+#define ADJUST_PER_BLOCK 0.020f /* reaches +/-0.4% at +/-0.20 frames */
 #define ADJUST_MIN       0.0005f
 #define AVERAGE_STEP     0.05f  /* EMA step per nominal game frame (800 samples) */
 #define SETTLE_RATE      1.002f /* gentle rate to snap back onto whole samples before passthrough */
@@ -342,7 +347,7 @@ void AudioOut_PullFloat(AudioOut *ao, SoundFrameQueue *q, float *outInterleaved,
     float drift = (ao->avgQueue - targetAvg) / (float)ao->blockFrames;
     float adjust = 0.0f;
 
-    if (ao->correcting == 0 && (drift > TOLERANCE || drift < -TOLERANCE)) {
+    if (ao->correcting == 0 && (drift > TOLERANCE_POS || drift < -TOLERANCE_NEG)) {
         ao->correcting = (drift > 0.0f) ? 1 : -1;
     } else if ((ao->correcting > 0 && drift <= 0.0f) || (ao->correcting < 0 && drift >= 0.0f)) {
         ao->correcting = 0;

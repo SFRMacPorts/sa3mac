@@ -1,9 +1,9 @@
 -- Ice Spike (Interactable 106, Twinkle Snow).
 -- 1:1 port of src/game/sa3/interactables/ice_spike.c.
 
-local SE_ICE_SPIKE = 0x24A
+local SFX_ICE_SPIKE = 0x24A
 
--- Exact gUnknown_080D014C[0..13] shard spawn offsets & velocities (Q24.8).
+-- Exact kIceSpikeShardParams[0..13] shard spawn offsets & velocities (Q24.8).
 local SHARD_PARAMS = {
     {   512,  4096,  256, -640 },
     {  1024,  1024, -288, -640 },
@@ -21,7 +21,7 @@ local SHARD_PARAMS = {
     { -2048, -2560, -672, -640 },
 }
 
--- Exact gUnknown_080D030C[0..13] shard sprite variant base indices.
+-- Exact kIceSpikeShardSpriteIndices[0..13] shard sprite variant base indices.
 local SHARD_SPRITE_IDX = { 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1 }
 
 local function sp_players()
@@ -50,7 +50,7 @@ local function init_shards_phase1(self)
         time = I.s16(time + 0x40)
     end
     self.step_count = 2
-    sa3.objects.play_se(SE_ICE_SPIKE)
+    sa3.objects.play_se(SFX_ICE_SPIKE)
 end
 
 local function split_shards_phase2(self)
@@ -233,7 +233,7 @@ return {
             return
         end
 
-        -- Phase 1: falling (Task_8044160)
+        -- Phase 1: falling (IceSpike_TaskFall)
         local wx = I.i(self.qx)
         local wy = I.i(self.qy)
 

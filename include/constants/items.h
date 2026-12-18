@@ -1,18 +1,18 @@
-#ifndef GUARD_CONSTANTS_ITEMS_H
-#define GUARD_CONSTANTS_ITEMS_H
+#ifndef INC_CONSTANTS_ITEMS_H
+#define INC_CONSTANTS_ITEMS_H
 
-#define ITEM__ONE_UP          0
-#define ITEM__SHIELD          1
-#define ITEM__SHIELD_MAGNETIC 2
-#define ITEM__INVINCIBILITY   3
-#define ITEM__SPEED_UP        4
-#define ITEM__RINGS_RANDOM    5
-#define ITEM__RINGS_5         6
-#define ITEM__RINGS_10        7
-#define ITEM__MP_8            8
-#define ITEM__MP_9            9
-#define ITEM__MP_10           10
-#define ITEM__MP_11           11
-#define ITEM__MP_12           12
+#define ITEM_KIND_EXTRA_LIFE     0
+#define ITEM_KIND_SHIELD_BASIC   1
+#define ITEM_KIND_SHIELD_MAGNET  2
+#define ITEM_KIND_INVINCIBLE     3
+#define ITEM_KIND_SPEED_BOOST    4
+#define ITEM_KIND_RINGS_ROULETTE 5
+#define ITEM_KIND_RINGS_5        6
+#define ITEM_RINGS_10            7
+#define ITEM_KIND_MP_SLOT_8      8
+#define ITEM_KIND_MP_SLOT_9      9
+#define ITEM_UNUSED_10           10
+#define ITEM_UNUSED_11           11
+#define ITEM_UNUSED_12           12
 
-#endif // GUARD_CONSTANTS_ITEMS_H
+#endif // INC_CONSTANTS_ITEMS_H

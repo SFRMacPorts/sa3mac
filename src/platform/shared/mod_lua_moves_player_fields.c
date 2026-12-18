@@ -2,15 +2,15 @@
 #include "mod_lua_moves_internal.h"
 #include "platform/shared/color_store.h"
 
-static PlayerUnk148 *SafeExtraUnk148Ptr(const Player *p)
+static PlayerExtraBossState *SafeExtraUnk148Ptr(const PlayerActor *p)
 {
-    if (p == NULL || !IS_EXTRA_STAGE(gStageData.currentLevel)) {
+    if (p == NULL || !LEVEL_IS_EXTRA(gStageData.mapId)) {
         return NULL;
     }
-    if ((uintptr_t)p->unk148.ptr < 0x10000U) {
+    if ((uintptr_t)p->moveScratch.bossData < 0x10000U) {
         return NULL;
     }
-    return p->unk148.ptr;
+    return p->moveScratch.bossData;
 }
 
 /*
@@ -25,7 +25,7 @@ typedef struct {
     int playerIndex;
 } Scratch8Proxy;
 
-static Player *CheckScratch8(lua_State *L, int idx)
+static PlayerActor *CheckScratch8(lua_State *L, int idx)
 {
     Scratch8Proxy *sp = (Scratch8Proxy *)luaL_checkudata(L, idx, MT_SCRATCH8);
     if (sp->playerIndex < 0 || sp->playerIndex >= (int)ARRAY_COUNT(gPlayers)) {
@@ -36,24 +36,24 @@ static Player *CheckScratch8(lua_State *L, int idx)
 
 static int Scratch8_Index(lua_State *L)
 {
-    Player *p = CheckScratch8(L, 1);
+    PlayerActor *p = CheckScratch8(L, 1);
     lua_Integer i = luaL_checkinteger(L, 2);
-    if (i < 1 || i > (lua_Integer)ARRAY_COUNT(p->unk78)) {
-        return luaL_error(L, "scratch8 index %d out of range (1..%d)", (int)i, (int)ARRAY_COUNT(p->unk78));
+    if (i < 1 || i > (lua_Integer)ARRAY_COUNT(p->rollJumpDelay)) {
+        return luaL_error(L, "scratch8 index %d out of range (1..%d)", (int)i, (int)ARRAY_COUNT(p->rollJumpDelay));
     }
-    lua_pushinteger(L, (lua_Integer)p->unk78[i - 1]);
+    lua_pushinteger(L, (lua_Integer)p->rollJumpDelay[i - 1]);
     return 1;
 }
 
 static int Scratch8_NewIndex(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "a write to player.scratch8");
-    Player *p = CheckScratch8(L, 1);
+    PlayerActor *p = CheckScratch8(L, 1);
     lua_Integer i = luaL_checkinteger(L, 2);
-    if (i < 1 || i > (lua_Integer)ARRAY_COUNT(p->unk78)) {
-        return luaL_error(L, "scratch8 index %d out of range (1..%d)", (int)i, (int)ARRAY_COUNT(p->unk78));
+    if (i < 1 || i > (lua_Integer)ARRAY_COUNT(p->rollJumpDelay)) {
+        return luaL_error(L, "scratch8 index %d out of range (1..%d)", (int)i, (int)ARRAY_COUNT(p->rollJumpDelay));
     }
-    p->unk78[i - 1] = (s8)(u32)luaL_checkinteger(L, 3);
+    p->rollJumpDelay[i - 1] = (s8)(u32)luaL_checkinteger(L, 3);
     return 0;
 }
 
@@ -72,7 +72,7 @@ static int Scratch8_Eq(lua_State *L)
     return 1;
 }
 
-void ModLuaMovesInt_PushScratch8(lua_State *L, Player *p)
+void ModLuaMovesInt_PushScratch8(lua_State *L, PlayerActor *p)
 {
     Scratch8Proxy *sp = (Scratch8Proxy *)lua_newuserdatauv(L, sizeof(Scratch8Proxy), 0);
     sp->playerIndex = (int)(p - &gPlayers[0]);
@@ -98,249 +98,250 @@ void ModLuaMovesInt_RegisterScratch8(lua_State *L)
 /* ============================== Generic Tag Effect Task (Step 3D) ============================== */
 
 typedef struct {
-    Sprite s;
-    Player *p;
+    SpriteInstance s;
+    HitboxSlot extraHitboxes[15];
+    PlayerActor *p;
     s16 partnerAnim;
     u16 partnerVariant;
 } ModTagEffectTask;
 
-static void ModTagEffect_Destructor(Task *t)
+static void ModTagEffect_Destructor(TaskNode *t)
 {
-    ModTagEffectTask *task = TASK_DATA(t);
-    if (task->p != NULL && task->p->taskTagAction == t) {
-        task->p->taskTagAction = NULL;
+    ModTagEffectTask *task = TASK_PAYLOAD(t);
+    if (task->p != NULL && task->p->tagChargeTask == t) {
+        task->p->tagChargeTask = NULL;
     }
 }
 
 static void ModTagEffect_ReleaseUpdate(void)
 {
-    ModTagEffectTask *task = TASK_DATA(gCurTask);
-    Sprite *s = &task->s;
-    Player *p = task->p;
+    ModTagEffectTask *task = TASK_PAYLOAD(gRunningTask);
+    SpriteInstance *s = &task->s;
+    PlayerActor *p = task->p;
 
     if (p == NULL || (s->frameFlags & 0x4000)) {
-        if (p != NULL && p->taskTagAction == gCurTask) {
-            p->taskTagAction = NULL;
+        if (p != NULL && p->tagChargeTask == gRunningTask) {
+            p->tagChargeTask = NULL;
         }
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
-    if (p->moveState & MOVESTATE_FACING_LEFT) {
-        SPRITE_FLAG_CLEAR(s, X_FLIP);
+    if (p->moveState & MOVE_FLAG_FACING_LEFT) {
+        FRAME_BIT_LOWER(s, X_FLIP);
     } else {
-        SPRITE_FLAG_SET(s, X_FLIP);
+        FRAME_BIT_RAISE(s, X_FLIP);
     }
-    s->x = I(p->qWorldX) - gCamera.x;
-    s->y = I(p->qWorldY) - gCamera.y;
-    UpdateSpriteAnimation(s);
-    DisplaySprite(s);
+    s->x = I(p->qWorldX) - gCameraState.x;
+    s->y = I(p->qWorldY) - gCameraState.y;
+    SpriteAnim_Step(s);
+    SpriteDraw_Emit(s);
 }
 
 static void ModTagEffect_PartnerFollowUpdate(void)
 {
-    ModTagEffectTask *task = TASK_DATA(gCurTask);
-    Sprite *s = &task->s;
-    Player *p = task->p;
+    ModTagEffectTask *task = TASK_PAYLOAD(gRunningTask);
+    SpriteInstance *s = &task->s;
+    PlayerActor *p = task->p;
     if (p == NULL) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
-    Player *partner = &gPlayers[p->charFlags.partnerIndex];
-    if (p->moveState & MOVESTATE_DEAD) {
+    PlayerActor *partner = &gPlayers[p->identityBits.partnerIndex];
+    if (p->moveState & MOVE_FLAG_DEAD) {
         ModTagEffect_Advance(p);
         return;
     }
-    s->x = I(partner->qWorldX) - gCamera.x;
-    s->y = I(partner->qWorldY) - gCamera.y;
-    UpdateSpriteAnimation(s);
-    DisplaySprite(s);
+    s->x = I(partner->qWorldX) - gCameraState.x;
+    s->y = I(partner->qWorldY) - gCameraState.y;
+    SpriteAnim_Step(s);
+    SpriteDraw_Emit(s);
 }
 
 static void ModTagEffect_ChargeUpdate(void)
 {
-    ModTagEffectTask *task = TASK_DATA(gCurTask);
-    Sprite *s = &task->s;
-    Player *p = task->p;
+    ModTagEffectTask *task = TASK_PAYLOAD(gRunningTask);
+    SpriteInstance *s = &task->s;
+    PlayerActor *p = task->p;
     if (p == NULL) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
-    if (p->moveState & MOVESTATE_DEAD) {
+    if (p->moveState & MOVE_FLAG_DEAD) {
         ModTagEffect_Advance(p);
         return;
     }
     if (s->frameFlags & 0x4000) {
-        gCurTask->main = ModTagEffect_PartnerFollowUpdate;
+        gRunningTask->entryFn = ModTagEffect_PartnerFollowUpdate;
         s->frameFlags = 0x1000;
         s->x = 0;
         s->y = 0;
-        s->oamFlags = 0x600;
-        s->qAnimDelay = 0;
-        s->prevAnim = -1;
-        s->prevVariant = -1;
-        s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-        s->hitboxes[0].index = -1;
-        s->anim = task->partnerAnim;
+        s->oamOrderBits = 0x600;
+        s->qFrameTimer = 0;
+        s->lastAnimId = -1;
+        s->lastVariantId = -1;
+        s->playbackRate = SPRITE_PLAYBACK_RATE(1.0);
+        s->hitboxSlots[0].index = -1;
+        s->animId = task->partnerAnim;
         s->variant = task->partnerVariant;
     } else {
-        if (p->moveState & MOVESTATE_FACING_LEFT) {
-            SPRITE_FLAG_CLEAR(s, X_FLIP);
+        if (p->moveState & MOVE_FLAG_FACING_LEFT) {
+            FRAME_BIT_LOWER(s, X_FLIP);
         } else {
-            SPRITE_FLAG_SET(s, X_FLIP);
+            FRAME_BIT_RAISE(s, X_FLIP);
         }
-        s->x = I(p->qWorldX) - gCamera.x;
-        s->y = I(p->qWorldY) - gCamera.y;
-        UpdateSpriteAnimation(s);
-        DisplaySprite(s);
+        s->x = I(p->qWorldX) - gCameraState.x;
+        s->y = I(p->qWorldY) - gCameraState.y;
+        SpriteAnim_Step(s);
+        SpriteDraw_Emit(s);
     }
 }
 
-void ModTagEffect_Spawn(struct Player *p, int partnerVariant)
+void ModTagEffect_Spawn(struct PlayerActor *p, int partnerVariant)
 {
-    if (p == NULL || p->taskTagAction != NULL) {
+    if (p == NULL || p->tagChargeTask != NULL) {
         return;
     }
-    p->taskTagAction = TaskCreate(ModTagEffect_ChargeUpdate, sizeof(ModTagEffectTask), 0x3100U, 0U, ModTagEffect_Destructor);
-    ModTagEffectTask *task = TASK_DATA(p->taskTagAction);
+    p->tagChargeTask = Tasks_Spawn(ModTagEffect_ChargeUpdate, sizeof(ModTagEffectTask), 0x3100U, 0U, ModTagEffect_Destructor);
+    ModTagEffectTask *task = TASK_PAYLOAD(p->tagChargeTask);
     memset(task, 0, sizeof(*task));
     task->p = p;
     task->partnerAnim = 0x53D;
     if (partnerVariant < 0) {
-        const Player *partner = &gPlayers[p->charFlags.partnerIndex];
+        const PlayerActor *partner = &gPlayers[p->identityBits.partnerIndex];
         const ModCharDef *pdef = ModChar_GetForPlayer(partner);
         task->partnerVariant = (pdef != NULL && pdef->abilities.canFly) ? 1u : 0u;
     } else {
         task->partnerVariant = (u16)partnerVariant;
     }
-    Sprite *s = &task->s;
+    SpriteInstance *s = &task->s;
     s->frameFlags = 0x1000;
-    s->anim = ANIM_TAG_ACTION_CHARGE;
+    s->animId = ANIMATION_TAG_ACTION_CHARGE;
     s->x = 0;
     s->y = 0;
-    s->oamFlags = SPRITE_OAM_ORDER(15);
-    s->qAnimDelay = 0;
-    s->prevAnim = -1;
+    s->oamOrderBits = SPRITE_OAM_ORDER_BITS(15);
+    s->qFrameTimer = 0;
+    s->lastAnimId = -1;
     s->variant = 0;
-    s->prevVariant = -1;
-    s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->hitboxes[0].index = -1;
+    s->lastVariantId = -1;
+    s->playbackRate = SPRITE_PLAYBACK_RATE(1.0);
+    s->hitboxSlots[0].index = -1;
 }
 
-void ModTagEffect_Advance(struct Player *p)
+void ModTagEffect_Advance(struct PlayerActor *p)
 {
-    if (p == NULL || p->taskTagAction == NULL) {
+    if (p == NULL || p->tagChargeTask == NULL) {
         return;
     }
-    if (p->taskTagAction->dtor == ModTagEffect_Destructor && p->taskTagAction->main != ModTagEffect_ReleaseUpdate) {
+    if (p->tagChargeTask->cleanupFn == ModTagEffect_Destructor && p->tagChargeTask->entryFn != ModTagEffect_ReleaseUpdate) {
         extern int ModSprite_VariantCount(int animId);
-        ModTagEffectTask *task = TASK_DATA(p->taskTagAction);
-        int vcount = ModSprite_VariantCount(task->s.anim);
-        if (task->s.anim == ANIM_TAG_ACTION_CHARGE && vcount > 0 && (int)task->s.variant + 1 < vcount) {
+        ModTagEffectTask *task = TASK_PAYLOAD(p->tagChargeTask);
+        int vcount = ModSprite_VariantCount(task->s.animId);
+        if (task->s.animId == ANIMATION_TAG_ACTION_CHARGE && vcount > 0 && (int)task->s.variant + 1 < vcount) {
             task->s.variant++;
-            p->taskTagAction->main = ModTagEffect_ReleaseUpdate;
+            p->tagChargeTask->entryFn = ModTagEffect_ReleaseUpdate;
         } else {
-            TaskDestroy(p->taskTagAction);
-            p->taskTagAction = NULL;
+            Tasks_Kill(p->tagChargeTask);
+            p->tagChargeTask = NULL;
         }
     }
 }
 
-void ModTagEffect_Clear(struct Player *p)
+void ModTagEffect_Clear(struct PlayerActor *p)
 {
-    if (p != NULL && p->taskTagAction != NULL) {
-        TaskDestroy(p->taskTagAction);
-        p->taskTagAction = NULL;
+    if (p != NULL && p->tagChargeTask != NULL) {
+        Tasks_Kill(p->tagChargeTask);
+        p->tagChargeTask = NULL;
     }
 }
 
-static void ModTagAura_Destructor(Task *t)
+static void ModTagAura_Destructor(TaskNode *t)
 {
-    ModTagEffectTask *task = TASK_DATA(t);
+    ModTagEffectTask *task = TASK_PAYLOAD(t);
     if (task->p != NULL) {
-        if (task->p->spriteInfoBody != NULL) {
-            task->p->spriteInfoBody->s.colors = COLORS_NONE;
+        if (task->p->bodyDraw != NULL) {
+            task->p->bodyDraw->s.colors = COLORS_NONE;
         }
-        if (task->p->unkD4 == t) {
-            task->p->unkD4 = NULL;
+        if (task->p->taskTagGatheredFx == t) {
+            task->p->taskTagGatheredFx = NULL;
         }
     }
 }
 
-static void ModTagAura_ApplyFrame(Player *p, Sprite *s)
+static void ModTagAura_ApplyFrame(PlayerActor *p, SpriteInstance *s)
 {
-    if (s->anim >= 0) {
-        s->x = I(p->qWorldX) - gCamera.x;
-        s->y = I(p->qWorldY) - gCamera.y;
-        UpdateSpriteAnimation(s);
-        if (p->spriteInfoBody != NULL) {
-            p->spriteInfoBody->s.colors = s->animColors;
+    if (s->animId >= 0) {
+        s->x = I(p->qWorldX) - gCameraState.x;
+        s->y = I(p->qWorldY) - gCameraState.y;
+        SpriteAnim_Step(s);
+        if (p->bodyDraw != NULL) {
+            p->bodyDraw->s.colors = s->animColors;
         }
-        DisplaySprite(s);
+        SpriteDraw_Emit(s);
     }
 }
 
 static void ModTagAura_Update(void)
 {
-    ModTagEffectTask *task = TASK_DATA(gCurTask);
-    Sprite *s = &task->s;
-    Player *p = task->p;
+    ModTagEffectTask *task = TASK_PAYLOAD(gRunningTask);
+    SpriteInstance *s = &task->s;
+    PlayerActor *p = task->p;
     if (p == NULL) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
-    if (p->moveState & MOVESTATE_DEAD) {
+    if (p->moveState & MOVE_FLAG_DEAD) {
         ModTagEffect_Advance(p);
-        if (!(p->moveState & MOVESTATE_1000000)) {
-            if (p->unkD4 == gCurTask) {
-                p->unkD4 = NULL;
+        if (!(p->moveState & MOVE_FLAG_TAG_SUMMONED)) {
+            if (p->taskTagGatheredFx == gRunningTask) {
+                p->taskTagGatheredFx = NULL;
             }
-            TaskDestroy(gCurTask);
+            Tasks_Kill(gRunningTask);
         }
         return;
     }
-    if (!(p->moveState & MOVESTATE_1000000)) {
-        if (p->unkD4 == gCurTask) {
-            p->unkD4 = NULL;
+    if (!(p->moveState & MOVE_FLAG_TAG_SUMMONED)) {
+        if (p->taskTagGatheredFx == gRunningTask) {
+            p->taskTagGatheredFx = NULL;
         }
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
     ModTagAura_ApplyFrame(p, s);
 }
 
-void ModLuaMovesInt_TagAuraSpawn(Player *p)
+void ModLuaMovesInt_TagAuraSpawn(PlayerActor *p)
 {
-    if (p->unkD4 == NULL) {
-        /* Run before Task_8005068 (0x3010+id) so s->animColors applies on the same frame. */
-        p->unkD4 = TaskCreate(ModTagAura_Update, sizeof(ModTagEffectTask), 0x3008U, 0U, ModTagAura_Destructor);
-        ModTagEffectTask *task = TASK_DATA(p->unkD4);
+    if (p->taskTagGatheredFx == NULL) {
+        /* Run before PlayerAnim_TaskDisplay (0x3010+id) so s->animColors applies on the same frame. */
+        p->taskTagGatheredFx = Tasks_Spawn(ModTagAura_Update, sizeof(ModTagEffectTask), 0x3008U, 0U, ModTagAura_Destructor);
+        ModTagEffectTask *task = TASK_PAYLOAD(p->taskTagGatheredFx);
         memset(task, 0, sizeof(*task));
         task->p = p;
         s16 tagAnim = -1;
         u16 tagVar = 0;
         ModChar_EffectAnim(ModChar_GetPlayerChar(p), MOD_CHAR_EFFECT_TAG, &tagAnim, &tagVar);
-        Sprite *s = &task->s;
+        SpriteInstance *s = &task->s;
         s->frameFlags = 0x80000;
-        s->anim = tagAnim;
+        s->animId = tagAnim;
         s->variant = tagVar;
-        s->oamFlags = 0;
-        s->qAnimDelay = 0;
-        s->prevAnim = -1;
-        s->prevVariant = -1;
-        s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-        s->hitboxes[0].index = -1;
-        if (gCurTask != NULL && (gNextTask == NULL || gNextTask->priority > 0x3008U) && !(p->moveState & MOVESTATE_DEAD)
-            && (p->moveState & MOVESTATE_1000000)) {
+        s->oamOrderBits = 0;
+        s->qFrameTimer = 0;
+        s->lastAnimId = -1;
+        s->lastVariantId = -1;
+        s->playbackRate = SPRITE_PLAYBACK_RATE(1.0);
+        s->hitboxSlots[0].index = -1;
+        if (gRunningTask != NULL && (gTaskIterNext == NULL || gTaskIterNext->priority > 0x3008U) && !(p->moveState & MOVE_FLAG_DEAD)
+            && (p->moveState & MOVE_FLAG_TAG_SUMMONED)) {
             ModTagAura_ApplyFrame(p, s);
         }
     }
 }
 
-void ModLuaMovesInt_TagAuraClear(Player *p)
+void ModLuaMovesInt_TagAuraClear(PlayerActor *p)
 {
-    if (p->unkD4 != NULL) {
-        TaskDestroy(p->unkD4);
-        p->unkD4 = NULL;
+    if (p->taskTagGatheredFx != NULL) {
+        Tasks_Kill(p->taskTagGatheredFx);
+        p->taskTagGatheredFx = NULL;
     }
 }
 
@@ -354,7 +355,7 @@ static bool32 ReadFlagArg(lua_State *L, int idx)
     return luaL_checkinteger(L, idx) != 0;
 }
 
-bool32 ModLuaMoves_PlayerGet(lua_State *L, struct Player *p, const char *k)
+bool32 ModLuaMoves_PlayerGet(lua_State *L, struct PlayerActor *p, const char *k)
 {
     if (strcmp(k, "x_q") == 0) {
         lua_pushinteger(L, (lua_Integer)p->qWorldX);
@@ -367,29 +368,29 @@ bool32 ModLuaMoves_PlayerGet(lua_State *L, struct Player *p, const char *k)
     } else if (strcmp(k, "ground_speed_q") == 0) {
         lua_pushinteger(L, (lua_Integer)p->qSpeedGround);
     } else if (strcmp(k, "ability_bits") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unkC);
+        lua_pushinteger(L, (lua_Integer)p->teamAbilities);
     } else if (strcmp(k, "angle") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk26);
+        lua_pushinteger(L, (lua_Integer)p->rotation);
     } else if (strcmp(k, "half_width") == 0) {
         lua_pushinteger(L, (lua_Integer)p->spriteOffsetX);
     } else if (strcmp(k, "half_height") == 0) {
         lua_pushinteger(L, (lua_Integer)p->spriteOffsetY);
     } else if (strcmp(k, "anim_state") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.anim0);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.animState);
     } else if (strcmp(k, "anim_prev") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.anim1);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.prevAnimState);
     } else if (strcmp(k, "anim_step") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.state1);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.animPattern);
     } else if (strcmp(k, "anim_done") == 0) {
-        lua_pushboolean(L, p->spriteInfoBody != NULL && (p->spriteInfoBody->s.frameFlags & 0x4000) != 0);
+        lua_pushboolean(L, p->bodyDraw != NULL && (p->bodyDraw->s.frameFlags & 0x4000) != 0);
     } else if (strcmp(k, "max_speed_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk8C);
+        lua_pushinteger(L, (lua_Integer)p->qTopSpeed);
     } else if (strcmp(k, "accel_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk90);
+        lua_pushinteger(L, (lua_Integer)p->qAcceleration);
     } else if (strcmp(k, "decel_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk94);
+        lua_pushinteger(L, (lua_Integer)p->qBrakeDeceleration);
     } else if (strcmp(k, "speed_cap_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk88);
+        lua_pushinteger(L, (lua_Integer)p->qMaxSpeed);
     } else if (strcmp(k, "air_accel_q") == 0) {
         s32 v = 0;
         ModChar_ApplyAirAccel(p, &v);
@@ -409,158 +410,158 @@ bool32 ModLuaMoves_PlayerGet(lua_State *L, struct Player *p, const char *k)
     } else if (strcmp(k, "knockback_y_q") == 0) {
         lua_pushinteger(L, (lua_Integer)ModChar_KnockbackY(ModChar_GetPlayerChar(p)));
     } else if (strcmp(k, "wall_lock_frames") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk4E);
+        lua_pushinteger(L, (lua_Integer)p->controlLockTimer);
     } else if (strcmp(k, "boost_counter") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->boostEffectCounter);
+        lua_pushinteger(L, (lua_Integer)p->boostGauge);
     } else if (strcmp(k, "cam_offset_x_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->qCamOffsetX);
+        lua_pushinteger(L, (lua_Integer)p->qLookShiftX);
     } else if (strcmp(k, "cam_offset_y_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->qCamOffsetY);
+        lua_pushinteger(L, (lua_Integer)p->qLookShiftY);
     } else if (strcmp(k, "spindash_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->Spindash_Velocity);
+        lua_pushinteger(L, (lua_Integer)p->qSpinRevSpeed);
     } else if (strcmp(k, "items") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk13C);
+        lua_pushinteger(L, (lua_Integer)p->shieldFlags);
     } else if (strcmp(k, "items2") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk13D);
+        lua_pushinteger(L, (lua_Integer)p->displayedShield);
     } else if (strcmp(k, "tag_delay") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->timeSinceTagActionDelay);
+        lua_pushinteger(L, (lua_Integer)p->tagInputElapsed);
     } else if (strcmp(k, "tag_charge") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->timeSinceTagActionCharge);
+        lua_pushinteger(L, (lua_Integer)p->tagChargeElapsed);
     } else if (strcmp(k, "flag0") == 0) {
-        lua_pushboolean(L, p->charFlags.someFlag0 != 0);
+        lua_pushboolean(L, p->identityBits.reserved2BBit5 != 0);
     } else if (strcmp(k, "flag1") == 0) {
-        lua_pushboolean(L, p->charFlags.someFlag1 != 0);
+        lua_pushboolean(L, p->identityBits.forceAnimRestart != 0);
     } else if (strcmp(k, "flag_2c04") == 0) {
-        lua_pushboolean(L, p->charFlags.unk2C_04 != 0);
+        lua_pushboolean(L, p->identityBits.launchedIntoAir != 0);
     } else if (strcmp(k, "sub_count") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.state0_subCount);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.stateStep);
     } else if (strcmp(k, "flags_2d") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.unk2D_0);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.grindRailId);
     } else if (strcmp(k, "flags_61") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.SA2_LABEL(unk61));
+        lua_pushinteger(L, (lua_Integer)p->identityBits.airActionPhase);
     } else if (strcmp(k, "b99") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk99);
+        lua_pushinteger(L, (lua_Integer)p->reserved99);
     } else if (strcmp(k, "b9a") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk9A);
+        lua_pushinteger(L, (lua_Integer)p->reserved9A);
     } else if (strcmp(k, "b5a") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk5A);
+        lua_pushinteger(L, (lua_Integer)p->dustSpawnCounter);
     } else if (strcmp(k, "b5b") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk5B);
+        lua_pushinteger(L, (lua_Integer)p->sfxTimer);
     } else if (strcmp(k, "cheese_lent") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk54);
+        lua_pushinteger(L, (lua_Integer)p->cheeseLendTimer);
     } else if (strcmp(k, "air_timer_a") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk56);
+        lua_pushinteger(L, (lua_Integer)p->airLeft);
     } else if (strcmp(k, "air_timer_b") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk57);
+        lua_pushinteger(L, (lua_Integer)p->airTickTimer);
     } else if (strcmp(k, "homing_target") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unkB8);
+        lua_pushinteger(L, (lua_Integer)p->homingTargetDistSq);
     } else if (strcmp(k, "homing_angle") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unkC0);
+        lua_pushinteger(L, (lua_Integer)p->homingTargetAngle);
     } else if (strcmp(k, "homing_x_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)(s32)p->unkB0);
+        lua_pushinteger(L, (lua_Integer)(s32)p->qFrontTargetX);
     } else if (strcmp(k, "homing_y_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)(s32)p->unkB4);
+        lua_pushinteger(L, (lua_Integer)(s32)p->qFrontTargetY);
     } else if (strcmp(k, "homing_dist") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unkBC);
+        lua_pushinteger(L, (lua_Integer)p->frontTargetDistSq);
     } else if (strcmp(k, "has_attack_companion") == 0) {
         lua_pushboolean(L, ModChar_HasAttackCompanion(p) != 0);
     } else if (strcmp(k, "some_index") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.someIndex);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.inputSource);
     } else if (strcmp(k, "q_unk38") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->qUnk38);
+        lua_pushinteger(L, (lua_Integer)p->qTagJoinX);
     } else if (strcmp(k, "q_unk3c") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->qUnk3C);
+        lua_pushinteger(L, (lua_Integer)p->qTagJoinY);
     } else if (strcmp(k, "q_unk70") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->qUnk70);
+        lua_pushinteger(L, (lua_Integer)p->qAnchorX);
     } else if (strcmp(k, "q_unk74") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->qUnk74);
+        lua_pushinteger(L, (lua_Integer)p->qAnchorY);
     } else if (strcmp(k, "unk44") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk44);
+        lua_pushinteger(L, (lua_Integer)p->tagJoinTimer);
     } else if (strcmp(k, "unk48") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk48);
+        lua_pushinteger(L, (lua_Integer)p->ringCollectBlocked);
     } else if (strcmp(k, "unk58") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk58);
+        lua_pushinteger(L, (lua_Integer)p->reserved58);
     } else if (strcmp(k, "unk59") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk59);
+        lua_pushinteger(L, (lua_Integer)p->reserved59);
     } else if (strcmp(k, "unk5c") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk5C);
+        lua_pushinteger(L, (lua_Integer)p->goalPoseDelay);
     } else if (strcmp(k, "unk5d") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk5D);
+        lua_pushinteger(L, (lua_Integer)p->pad5D);
     } else if (strcmp(k, "unk62") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk62);
+        lua_pushinteger(L, (lua_Integer)p->timerConfusion);
     } else if (strcmp(k, "unk64") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk64);
+        lua_pushinteger(L, (lua_Integer)p->reserved64);
     } else if (strcmp(k, "unk66") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk66);
+        lua_pushinteger(L, (lua_Integer)p->timerInvisibility);
     } else if (strcmp(k, "unk68") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk68);
+        lua_pushinteger(L, (lua_Integer)p->reserved68);
     } else if (strcmp(k, "unk69") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk69);
+        lua_pushinteger(L, (lua_Integer)p->reserved69);
     } else if (strcmp(k, "unk98") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk98);
+        lua_pushinteger(L, (lua_Integer)p->pad98);
     } else if (strcmp(k, "unk9b") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk9B);
+        lua_pushinteger(L, (lua_Integer)p->pad9B);
     } else if (strcmp(k, "unk_a0") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unkA0);
+        lua_pushinteger(L, (lua_Integer)p->qSpriteScaleX);
     } else if (strcmp(k, "unk_a2") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unkA2);
+        lua_pushinteger(L, (lua_Integer)p->qSpriteScaleY);
     } else if (strcmp(k, "unk_a4") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unkA4);
+        lua_pushinteger(L, (lua_Integer)p->gimmickArg);
     } else if (strcmp(k, "unk_a8") == 0) {
-        lua_pushinteger(L, (lua_Integer)(s32)p->unkA8);
+        lua_pushinteger(L, (lua_Integer)(s32)p->qHomingTargetX);
     } else if (strcmp(k, "unk_ac") == 0) {
-        lua_pushinteger(L, (lua_Integer)(s32)p->unkAC);
+        lua_pushinteger(L, (lua_Integer)(s32)p->qHomingTargetY);
     } else if (strcmp(k, "unk148_a_unk0") == 0) {
-        const PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
-        lua_pushinteger(L, u != NULL ? (lua_Integer)u->a.unk0 : 0);
+        const PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+        lua_pushinteger(L, u != NULL ? (lua_Integer)u->superSonic.chargeFrames : 0);
     } else if (strcmp(k, "unk148_a_unk2") == 0) {
-        const PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
-        lua_pushinteger(L, u != NULL ? (lua_Integer)u->a.unk2 : 0);
+        const PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+        lua_pushinteger(L, u != NULL ? (lua_Integer)u->superSonic.tagPowerFrames : 0);
     } else if (strcmp(k, "unk148_a_unk7") == 0) {
-        const PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
-        lua_pushinteger(L, u != NULL ? (lua_Integer)u->a.unk7 : 0);
+        const PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+        lua_pushinteger(L, u != NULL ? (lua_Integer)u->superSonic.outOfLives : 0);
     } else if (strcmp(k, "unk148_a_unk8") == 0) {
-        const PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
-        lua_pushinteger(L, u != NULL ? (lua_Integer)u->a.unk8 : 0);
+        const PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+        lua_pushinteger(L, u != NULL ? (lua_Integer)u->superSonic.paralysisTimer : 0);
     } else if (strcmp(k, "unk148_a_unkc") == 0) {
-        const PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
-        lua_pushinteger(L, u != NULL ? (lua_Integer)u->a.unkC : 0);
+        const PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+        lua_pushinteger(L, u != NULL ? (lua_Integer)u->superSonic.boostEngageDelay : 0);
     } else if (strcmp(k, "unk148_b_unk8") == 0) {
-        const PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
-        lua_pushinteger(L, u != NULL ? (lua_Integer)u->b.unk8 : 0);
+        const PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+        lua_pushinteger(L, u != NULL ? (lua_Integer)u->eggmobile.isAttacking : 0);
     } else if (strcmp(k, "scratch8") == 0) {
         ModLuaMovesInt_PushScratch8(L, p);
     } else if (strcmp(k, "move_u8_1") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk148.arr_u8[0]);
+        lua_pushinteger(L, (lua_Integer)p->moveScratch.scratchBytes[0]);
     } else if (strcmp(k, "move_u8_2") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk148.arr_u8[1]);
+        lua_pushinteger(L, (lua_Integer)p->moveScratch.scratchBytes[1]);
     } else if (strcmp(k, "move_u8_3") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk148.arr_u8[2]);
+        lua_pushinteger(L, (lua_Integer)p->moveScratch.scratchBytes[2]);
     } else if (strcmp(k, "move_u8_4") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk148.arr_u8[3]);
+        lua_pushinteger(L, (lua_Integer)p->moveScratch.scratchBytes[3]);
     } else if (strcmp(k, "move_s16_1") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk148.arr_s16[0]);
+        lua_pushinteger(L, (lua_Integer)p->moveScratch.scratchHalves[0]);
     } else if (strcmp(k, "move_s16_2") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk148.arr_s16[1]);
+        lua_pushinteger(L, (lua_Integer)p->moveScratch.scratchHalves[1]);
     } else if (strcmp(k, "move2_u8_1") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk14C.arr_u8[0]);
+        lua_pushinteger(L, (lua_Integer)p->moveScratch2.scratchBytes[0]);
     } else if (strcmp(k, "move2_u8_2") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk14C.arr_u8[1]);
+        lua_pushinteger(L, (lua_Integer)p->moveScratch2.scratchBytes[1]);
     } else if (strcmp(k, "move2_u8_3") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk14C.arr_u8[2]);
+        lua_pushinteger(L, (lua_Integer)p->moveScratch2.scratchBytes[2]);
     } else if (strcmp(k, "move2_u8_4") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk14C.arr_u8[3]);
+        lua_pushinteger(L, (lua_Integer)p->moveScratch2.scratchBytes[3]);
     } else if (strcmp(k, "move2_s16_1") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk14C.arr_s16[0]);
+        lua_pushinteger(L, (lua_Integer)p->moveScratch2.scratchHalves[0]);
     } else if (strcmp(k, "move2_s16_2") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->unk14C.arr_s16[1]);
+        lua_pushinteger(L, (lua_Integer)p->moveScratch2.scratchHalves[1]);
     } else {
         return ModLuaMovesInt_PushPlayerMethod(L, k);
     }
     return TRUE;
 }
 
-bool32 ModLuaMoves_PlayerSet(lua_State *L, struct Player *p, const char *k)
+bool32 ModLuaMoves_PlayerSet(lua_State *L, struct PlayerActor *p, const char *k)
 {
     if (strcmp(k, "x_q") == 0) {
         p->qWorldX = (s32)(u32)luaL_checkinteger(L, 3);
@@ -573,181 +574,181 @@ bool32 ModLuaMoves_PlayerSet(lua_State *L, struct Player *p, const char *k)
     } else if (strcmp(k, "ground_speed_q") == 0) {
         p->qSpeedGround = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "angle") == 0) {
-        p->unk26 = (u8)(u32)luaL_checkinteger(L, 3);
+        p->rotation = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "anim_prev") == 0) {
-        p->charFlags.anim1 = (s16)(u32)luaL_checkinteger(L, 3);
+        p->identityBits.prevAnimState = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "anim_step") == 0) {
-        p->charFlags.state1 = (u16)(u32)luaL_checkinteger(L, 3);
+        p->identityBits.animPattern = (u16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "anim_done") == 0) {
-        if (p->spriteInfoBody != NULL) {
+        if (p->bodyDraw != NULL) {
             if (lua_toboolean(L, 3)) {
-                p->spriteInfoBody->s.frameFlags |= 0x4000;
+                p->bodyDraw->s.frameFlags |= 0x4000;
             } else {
-                p->spriteInfoBody->s.frameFlags &= ~0x4000;
+                p->bodyDraw->s.frameFlags &= ~0x4000;
             }
         }
     } else if (strcmp(k, "max_speed_q") == 0) {
-        p->unk8C = (s32)(u32)luaL_checkinteger(L, 3);
+        p->qTopSpeed = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "accel_q") == 0) {
-        p->unk90 = (s32)(u32)luaL_checkinteger(L, 3);
+        p->qAcceleration = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "decel_q") == 0) {
-        p->unk94 = (s32)(u32)luaL_checkinteger(L, 3);
+        p->qBrakeDeceleration = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "speed_cap_q") == 0) {
-        p->unk88 = (s32)(u32)luaL_checkinteger(L, 3);
+        p->qMaxSpeed = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "idle_frames") == 0) {
-        p->idleAndCamCounter = (s16)(u32)luaL_checkinteger(L, 3);
+        p->idleLookTimer = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "wall_lock_frames") == 0) {
-        p->unk4E = (s16)(u32)luaL_checkinteger(L, 3);
+        p->controlLockTimer = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "boost_counter") == 0) {
-        p->boostEffectCounter = (s16)(u32)luaL_checkinteger(L, 3);
+        p->boostGauge = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "cam_offset_x_q") == 0) {
-        p->qCamOffsetX = (s16)(u32)luaL_checkinteger(L, 3);
+        p->qLookShiftX = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "cam_offset_y_q") == 0) {
-        p->qCamOffsetY = (s16)(u32)luaL_checkinteger(L, 3);
+        p->qLookShiftY = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "spindash_q") == 0) {
-        p->Spindash_Velocity = (s16)(u32)luaL_checkinteger(L, 3);
+        p->qSpinRevSpeed = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "items") == 0) {
-        p->unk13C = (u8)(u32)luaL_checkinteger(L, 3);
+        p->shieldFlags = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "items2") == 0) {
-        p->unk13D = (u8)(u32)luaL_checkinteger(L, 3);
+        p->displayedShield = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "tag_delay") == 0) {
-        p->timeSinceTagActionDelay = (s16)(u32)luaL_checkinteger(L, 3);
+        p->tagInputElapsed = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "tag_charge") == 0) {
-        p->timeSinceTagActionCharge = (s16)(u32)luaL_checkinteger(L, 3);
+        p->tagChargeElapsed = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "flag0") == 0) {
-        p->charFlags.someFlag0 = ReadFlagArg(L, 3) ? 1 : 0;
+        p->identityBits.reserved2BBit5 = ReadFlagArg(L, 3) ? 1 : 0;
     } else if (strcmp(k, "flag1") == 0) {
-        p->charFlags.someFlag1 = ReadFlagArg(L, 3) ? 1 : 0;
+        p->identityBits.forceAnimRestart = ReadFlagArg(L, 3) ? 1 : 0;
     } else if (strcmp(k, "flag_2c04") == 0) {
-        p->charFlags.unk2C_04 = ReadFlagArg(L, 3) ? 1 : 0;
+        p->identityBits.launchedIntoAir = ReadFlagArg(L, 3) ? 1 : 0;
     } else if (strcmp(k, "sub_count") == 0) {
-        p->charFlags.state0_subCount = (u8)((u32)luaL_checkinteger(L, 3) & 0xF);
+        p->identityBits.stateStep = (u8)((u32)luaL_checkinteger(L, 3) & 0xF);
     } else if (strcmp(k, "flags_2d") == 0) {
-        p->charFlags.unk2D_0 = (u8)((u32)luaL_checkinteger(L, 3) & 0xF);
+        p->identityBits.grindRailId = (u8)((u32)luaL_checkinteger(L, 3) & 0xF);
     } else if (strcmp(k, "flags_61") == 0) {
-        p->charFlags.SA2_LABEL(unk61) = (u8)(u32)luaL_checkinteger(L, 3);
+        p->identityBits.airActionPhase = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "b99") == 0) {
-        p->unk99 = (u8)(u32)luaL_checkinteger(L, 3);
+        p->reserved99 = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "b9a") == 0) {
-        p->unk9A = (u8)(u32)luaL_checkinteger(L, 3);
+        p->reserved9A = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "b5a") == 0) {
-        p->unk5A = (u8)(u32)luaL_checkinteger(L, 3);
+        p->dustSpawnCounter = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "b5b") == 0) {
-        p->unk5B = (u8)(u32)luaL_checkinteger(L, 3);
+        p->sfxTimer = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "cheese_lent") == 0) {
-        p->unk54 = (s16)(u32)luaL_checkinteger(L, 3);
+        p->cheeseLendTimer = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "air_timer_a") == 0) {
-        p->unk56 = (s8)(u32)luaL_checkinteger(L, 3);
+        p->airLeft = (s8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "air_timer_b") == 0) {
-        p->unk57 = (s8)(u32)luaL_checkinteger(L, 3);
+        p->airTickTimer = (s8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "homing_target") == 0) {
-        p->unkB8 = (u32)luaL_checkinteger(L, 3);
+        p->homingTargetDistSq = (u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "homing_angle") == 0) {
-        p->unkC0 = (u16)(u32)luaL_checkinteger(L, 3);
+        p->homingTargetAngle = (u16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "homing_x_q") == 0) {
-        p->unkB0 = (u32)(s32)luaL_checkinteger(L, 3);
+        p->qFrontTargetX = (u32)(s32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "homing_y_q") == 0) {
-        p->unkB4 = (u32)(s32)luaL_checkinteger(L, 3);
+        p->qFrontTargetY = (u32)(s32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "homing_dist") == 0) {
-        p->unkBC = (u32)luaL_checkinteger(L, 3);
+        p->frontTargetDistSq = (u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "q_unk38") == 0) {
-        p->qUnk38 = (s32)(u32)luaL_checkinteger(L, 3);
+        p->qTagJoinX = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "q_unk3c") == 0) {
-        p->qUnk3C = (s32)(u32)luaL_checkinteger(L, 3);
+        p->qTagJoinY = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "q_unk70") == 0) {
-        p->qUnk70 = (s32)(u32)luaL_checkinteger(L, 3);
+        p->qAnchorX = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "q_unk74") == 0) {
-        p->qUnk74 = (s32)(u32)luaL_checkinteger(L, 3);
+        p->qAnchorY = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk44") == 0) {
-        p->unk44 = (s16)(u32)luaL_checkinteger(L, 3);
+        p->tagJoinTimer = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk48") == 0) {
-        p->unk48 = (s16)(u32)luaL_checkinteger(L, 3);
+        p->ringCollectBlocked = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk58") == 0) {
-        p->unk58 = (u8)(u32)luaL_checkinteger(L, 3);
+        p->reserved58 = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk59") == 0) {
-        p->unk59 = (u8)(u32)luaL_checkinteger(L, 3);
+        p->reserved59 = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk5c") == 0) {
-        p->unk5C = (u8)(u32)luaL_checkinteger(L, 3);
+        p->goalPoseDelay = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk5d") == 0) {
-        p->unk5D = (u8)(u32)luaL_checkinteger(L, 3);
+        p->pad5D = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk62") == 0) {
-        p->unk62 = (s16)(u32)luaL_checkinteger(L, 3);
+        p->timerConfusion = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk64") == 0) {
-        p->unk64 = (u16)(u32)luaL_checkinteger(L, 3);
+        p->reserved64 = (u16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk66") == 0) {
-        p->unk66 = (s16)(u32)luaL_checkinteger(L, 3);
+        p->timerInvisibility = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk68") == 0) {
-        p->unk68 = (u8)(u32)luaL_checkinteger(L, 3);
+        p->reserved68 = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk69") == 0) {
-        p->unk69 = (u8)(u32)luaL_checkinteger(L, 3);
+        p->reserved69 = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk98") == 0) {
-        p->unk98 = (u8)(u32)luaL_checkinteger(L, 3);
+        p->pad98 = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk9b") == 0) {
-        p->unk9B = (u8)(u32)luaL_checkinteger(L, 3);
+        p->pad9B = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk_a0") == 0) {
-        p->unkA0 = (s16)(u32)luaL_checkinteger(L, 3);
+        p->qSpriteScaleX = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk_a2") == 0) {
-        p->unkA2 = (s16)(u32)luaL_checkinteger(L, 3);
+        p->qSpriteScaleY = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk_a4") == 0) {
-        p->unkA4 = (u8)(u32)luaL_checkinteger(L, 3);
+        p->gimmickArg = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk_a8") == 0) {
-        p->unkA8 = (u32)(s32)luaL_checkinteger(L, 3);
+        p->qHomingTargetX = (u32)(s32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk_ac") == 0) {
-        p->unkAC = (u32)(s32)luaL_checkinteger(L, 3);
+        p->qHomingTargetY = (u32)(s32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "unk148_a_unk0") == 0) {
-        PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
         if (u != NULL) {
-            u->a.unk0 = (s16)(u32)luaL_checkinteger(L, 3);
+            u->superSonic.chargeFrames = (s16)(u32)luaL_checkinteger(L, 3);
         }
     } else if (strcmp(k, "unk148_a_unk2") == 0) {
-        PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
         if (u != NULL) {
-            u->a.unk2 = (s16)(u32)luaL_checkinteger(L, 3);
+            u->superSonic.tagPowerFrames = (s16)(u32)luaL_checkinteger(L, 3);
         }
     } else if (strcmp(k, "unk148_a_unk7") == 0) {
-        PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
         if (u != NULL) {
-            u->a.unk7 = (u8)(u32)luaL_checkinteger(L, 3);
+            u->superSonic.outOfLives = (u8)(u32)luaL_checkinteger(L, 3);
         }
     } else if (strcmp(k, "unk148_a_unk8") == 0) {
-        PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
         if (u != NULL) {
-            u->a.unk8 = (s16)(u32)luaL_checkinteger(L, 3);
+            u->superSonic.paralysisTimer = (s16)(u32)luaL_checkinteger(L, 3);
         }
     } else if (strcmp(k, "unk148_a_unkc") == 0) {
-        PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
         if (u != NULL) {
-            u->a.unkC = (s16)(u32)luaL_checkinteger(L, 3);
+            u->superSonic.boostEngageDelay = (s16)(u32)luaL_checkinteger(L, 3);
         }
     } else if (strcmp(k, "unk148_b_unk8") == 0) {
-        PlayerUnk148 *u = SafeExtraUnk148Ptr(p);
+        PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
         if (u != NULL) {
-            u->b.unk8 = (u8)(u32)luaL_checkinteger(L, 3);
+            u->eggmobile.isAttacking = (u8)(u32)luaL_checkinteger(L, 3);
         }
     } else if (strcmp(k, "move_u8_1") == 0) {
-        p->unk148.arr_u8[0] = (u8)(u32)luaL_checkinteger(L, 3);
+        p->moveScratch.scratchBytes[0] = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move_u8_2") == 0) {
-        p->unk148.arr_u8[1] = (u8)(u32)luaL_checkinteger(L, 3);
+        p->moveScratch.scratchBytes[1] = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move_u8_3") == 0) {
-        p->unk148.arr_u8[2] = (u8)(u32)luaL_checkinteger(L, 3);
+        p->moveScratch.scratchBytes[2] = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move_u8_4") == 0) {
-        p->unk148.arr_u8[3] = (u8)(u32)luaL_checkinteger(L, 3);
+        p->moveScratch.scratchBytes[3] = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move_s16_1") == 0) {
-        p->unk148.arr_s16[0] = (s16)(u32)luaL_checkinteger(L, 3);
+        p->moveScratch.scratchHalves[0] = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move_s16_2") == 0) {
-        p->unk148.arr_s16[1] = (s16)(u32)luaL_checkinteger(L, 3);
+        p->moveScratch.scratchHalves[1] = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move2_u8_1") == 0) {
-        p->unk14C.arr_u8[0] = (u8)(u32)luaL_checkinteger(L, 3);
+        p->moveScratch2.scratchBytes[0] = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move2_u8_2") == 0) {
-        p->unk14C.arr_u8[1] = (u8)(u32)luaL_checkinteger(L, 3);
+        p->moveScratch2.scratchBytes[1] = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move2_u8_3") == 0) {
-        p->unk14C.arr_u8[2] = (u8)(u32)luaL_checkinteger(L, 3);
+        p->moveScratch2.scratchBytes[2] = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move2_u8_4") == 0) {
-        p->unk14C.arr_u8[3] = (u8)(u32)luaL_checkinteger(L, 3);
+        p->moveScratch2.scratchBytes[3] = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move2_s16_1") == 0) {
-        p->unk14C.arr_s16[0] = (s16)(u32)luaL_checkinteger(L, 3);
+        p->moveScratch2.scratchHalves[0] = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "move2_s16_2") == 0) {
-        p->unk14C.arr_s16[1] = (s16)(u32)luaL_checkinteger(L, 3);
+        p->moveScratch2.scratchHalves[1] = (s16)(u32)luaL_checkinteger(L, 3);
     } else {
         return FALSE;
     }

@@ -3,14 +3,14 @@
 
 local I = sa3.int
 
-local ACT_BOSS          = 7
-local ACT_BONUS_CAPSULE = 8
-local ACT_BONUS_ENEMIES = 9
+local ACT_SLOT_BOSS          = 7
+local ACT_SLOT_BONUS_CAPSULE = 8
+local ACT_SLOT_BONUS_ENEMIES = 9
 
 local UFO_ACTS = {
-    [0] = ACT_BOSS,
-    [1] = ACT_BONUS_CAPSULE,
-    [2] = ACT_BONUS_ENEMIES,
+    [0] = ACT_SLOT_BOSS,
+    [1] = ACT_SLOT_BONUS_CAPSULE,
+    [2] = ACT_SLOT_BONUS_ENEMIES,
 }
 
 local SLOT_PORTALS = {
@@ -19,7 +19,7 @@ local SLOT_PORTALS = {
     [2] = "bonus_enemies",
 }
 
-local MS_BLOCK_ABDUCT = 0x01000304 -- MOVESTATE_1000000 | MOVESTATE_200 | MOVESTATE_DEAD | MOVESTATE_IN_AIR
+local MS_BLOCK_ABDUCT = 0x01000304 -- MOVE_FLAG_TAG_SUMMONED | MOVE_FLAG_EXITING_ACT | MOVE_FLAG_DEAD | MOVE_FLAG_IN_AIR
 
 local function draw_ufo(self)
     local wx, wy = self.world_x, self.world_y
@@ -81,7 +81,7 @@ return {
         end
 
         self.portal_id = props.portal_id or SLOT_PORTALS[slot] or ("bonus_ufo_" .. tostring(slot))
-        self.ufo_act = UFO_ACTS[slot] or ACT_BOSS
+        self.ufo_act = UFO_ACTS[slot] or ACT_SLOT_BOSS
         self.unkB2 = 60
         self.unkB3 = 0
         self.phase = "idle"
@@ -89,7 +89,7 @@ return {
         local stage_bits = (sa3.save and sa3.save.get_stage_bits) and sa3.save:get_stage_bits(zone) or 0
         local unk_be = sa3.objects.get_stage_field("unkbe", zone)
         local base_var
-        if self.ufo_act == ACT_BOSS then
+        if self.ufo_act == ACT_SLOT_BOSS then
             if I.band(stage_bits, 0x8) ~= 0 then
                 base_var = 8 -- boss already cleared ("closed")
             elseif I.band(stage_bits, 0x7) == 0x7 then
@@ -97,8 +97,8 @@ return {
             else
                 base_var = 7 -- locked
             end
-        elseif (self.ufo_act == ACT_BONUS_CAPSULE and I.band(unk_be, 0x1) == 0)
-            or (self.ufo_act == ACT_BONUS_ENEMIES and I.band(unk_be, 0x2) == 0) then
+        elseif (self.ufo_act == ACT_SLOT_BONUS_CAPSULE and I.band(unk_be, 0x1) == 0)
+            or (self.ufo_act == ACT_SLOT_BONUS_ENEMIES and I.band(unk_be, 0x2) == 0) then
             base_var = 0
         else
             base_var = 3
@@ -212,9 +212,9 @@ return {
 
         local available
         if self.from_map_entity then
-            available = (self.ufo_act == ACT_BOSS and I.band(stage_bits, 0x7) == 0x7)
-                or (self.ufo_act == ACT_BONUS_CAPSULE and I.band(unk_be, 0x1) == 0)
-                or (self.ufo_act == ACT_BONUS_ENEMIES and I.band(unk_be, 0x2) == 0)
+            available = (self.ufo_act == ACT_SLOT_BOSS and I.band(stage_bits, 0x7) == 0x7)
+                or (self.ufo_act == ACT_SLOT_BONUS_CAPSULE and I.band(unk_be, 0x1) == 0)
+                or (self.ufo_act == ACT_SLOT_BONUS_ENEMIES and I.band(unk_be, 0x2) == 0)
         else
             available = (not (self.hub_id and sa3.hubs and sa3.hubs.is_portal_unlocked))
                 or sa3.hubs.is_portal_unlocked(self.hub_id, self.portal_id)
@@ -236,7 +236,7 @@ return {
                 p:set_state("frozen_for_stage_exit")
                 self.unkB3 = 1
 
-                if self.ufo_act == ACT_BOSS then
+                if self.ufo_act == ACT_SLOT_BOSS then
                     if I.band(stage_bits, 0x8) ~= 0 then
                         self.base_variant = 8
                     elseif I.band(stage_bits, 0x7) == 0x7 then

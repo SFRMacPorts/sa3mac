@@ -14,14 +14,14 @@
 local I = sa3.int
 local OBJ = sa3.objects
 
-local MOVESTATE_DEAD         = 0x00000100
-local MOVESTATE_IGNORE_INPUT = 0x08000000
+local MOVE_FLAG_DEAD         = 0x00000100
+local MOVE_FLAG_IGNORE_INPUT = 0x08000000
 
-local ACT_HUB = 2
-local NUM_DEFEATABLE_ENEMIES = 8
-local BAR_ELEM_WIDTH = 16 -- ANIM_BONUS_UI_BAR_WIDTH
+local ACT_SLOT_HUB_AREA = 2
+local KILL_BAR_SLOTS = 8
+local BAR_ELEM_WIDTH = 16 -- ANIMATION_BONUS_UI_BAR_WIDTH
 
--- gUnknown_080CF86B[character] -> ANIM_LIFE_ICONS variant.
+-- kBonusLifeIconVariants[character] -> ANIMATION_LIFE_ICONS variant.
 local LIFE_ICON_VARIANT = {
     [0] = 0, -- Sonic
     [1] = 4, -- Cream
@@ -30,7 +30,7 @@ local LIFE_ICON_VARIANT = {
     [4] = 3, -- Amy
 }
 
--- gUnknown_080CF770[0..6]: status / countdown sprite { anim, variant }.
+-- kBonusBannerTiles[0..6]: status / countdown sprite { anim, variant }.
 local STATUS_TILES = {
     [0] = { "bonus_ui_exclamation", 0 }, -- START!
     [1] = { "bonus_ui_exclamation", 1 }, -- CLEAR!
@@ -41,7 +41,7 @@ local STATUS_TILES = {
     [6] = { "bonus_ui_countdown",   2 }, -- "3"
 }
 
--- gUnknown_080CF936[0..59]: frame remainder -> small centisecond digit variants (10..19).
+-- kBonusTimerFrameDigits[0..59]: frame remainder -> small centisecond digit variants (10..19).
 local CENTISECOND_TENS = {
     10,10,10,10,10,10, 11,11,11,11,11,11, 12,12,12,12,12,12, 13,13,13,13,13,13, 14,14,14,14,14,14,
     15,15,15,15,15,15, 16,16,16,16,16,16, 17,17,17,17,17,17, 18,18,18,18,18,18, 19,19,19,19,19,19,
@@ -50,17 +50,6 @@ local CENTISECOND_ONES = {
     10,12,13,15,17,18, 10,12,13,15,17,18, 10,12,13,15,17,18, 10,12,13,15,17,18, 10,12,13,15,17,18,
     10,12,13,15,17,18, 10,12,13,15,17,18, 10,12,13,15,17,18, 10,12,13,15,17,18, 10,12,13,15,17,19,
 }
-
--- Active instance reference so top-level mod hook can forward enemy defeats.
-local active_bonus_enemies = nil
-
-if sa3 and sa3.on then
-    pcall(sa3.on, "enemy_defeated", function()
-        if active_bonus_enemies and active_bonus_enemies.on_target_defeated then
-            active_bonus_enemies:on_target_defeated()
-        end
-    end)
-end
 
 local function play_se(name)
     if OBJ and OBJ.play_se then
@@ -73,7 +62,7 @@ end
 local function load_tunables(props, cfg)
     local t = {
         time_limit_frames      = (props and props.time_limit_frames) or (cfg and cfg.time_limit_frames) or 3600,
-        target_enemies         = (props and props.target_count) or (cfg and cfg.target_count) or NUM_DEFEATABLE_ENEMIES,
+        target_enemies         = (props and props.target_count) or (cfg and cfg.target_count) or KILL_BAR_SLOTS,
         lives_tier_fast_frames = 1500,
         lives_tier_mid_frames  = 600,
         lives_tier_fast        = 5,
@@ -117,7 +106,7 @@ end
 
 local function lock_players_input(zero_vel)
     for_each_sp_player(function(p)
-        p.move_state = I.bor(p.move_state, MOVESTATE_IGNORE_INPUT)
+        p.move_state = I.bor(p.move_state, MOVE_FLAG_IGNORE_INPUT)
         if zero_vel then
             p.speed_x_q = 0
             p.speed_y_q = 0
@@ -128,7 +117,7 @@ end
 
 local function unlock_players_input()
     for_each_sp_player(function(p)
-        p.move_state = I.band(p.move_state, I.bnot(MOVESTATE_IGNORE_INPUT))
+        p.move_state = I.band(p.move_state, I.bnot(MOVE_FLAG_IGNORE_INPUT))
     end)
 end
 
@@ -138,9 +127,18 @@ local function set_status_tile(self, idx, custom_y)
     self.spr_status.anim = spec[1]
     self.spr_status.variant = spec[2]
     self.spr_status:reset()
-    if custom_y then
-        self.status_y = custom_y
-    end
+    self.status_custom_y = custom_y
+end
+
+local function with_hud_pass(fn)
+    local has_ui = sa3.ui and sa3.ui.begin_hud_pass and sa3.ui.end_hud_pass
+    if has_ui then sa3.ui.begin_hud_pass() end
+    local hud_w = (sa3.camera and sa3.camera.view_width) or 240
+    local hud_h = (sa3.camera and sa3.camera.view_height) or 160
+    local ox = (hud_w - 240) // 2
+    local oy = (hud_h - 160) // 2
+    fn(ox, oy, hud_w, hud_h)
+    if has_ui then sa3.ui.end_hud_pass() end
 end
 
 local function display_digit(self, variant, sx, sy)
@@ -151,36 +149,39 @@ local function display_digit(self, variant, sx, sy)
 end
 
 local function draw_hud(self)
-    local timer = self.timer
-    if timer < 0 then timer = 0 end
-    local seconds = I.div(timer, 60)
-    local rem_frames = timer - seconds * 60
-    if rem_frames < 0 then rem_frames = 0 elseif rem_frames > 59 then rem_frames = 59 end
-    if seconds < 0 then seconds = 0 elseif seconds > 60 then seconds = 60 end
+    with_hud_pass(function(ox, _oy, _hud_w, hud_h)
+        local timer = self.timer
+        if timer < 0 then timer = 0 end
+        local seconds = I.div(timer, 60)
+        local rem_frames = timer - seconds * 60
+        if rem_frames < 0 then rem_frames = 0 elseif rem_frames > 59 then rem_frames = 59 end
+        if seconds < 0 then seconds = 0 elseif seconds > 60 then seconds = 60 end
 
-    display_digit(self, 20, 128, 22)
-    display_digit(self, CENTISECOND_TENS[rem_frames + 1], 134, 18)
-    display_digit(self, CENTISECOND_ONES[rem_frames + 1], 140, 18)
+        display_digit(self, 20, 128 + ox, 22)
+        display_digit(self, CENTISECOND_TENS[rem_frames + 1], 134 + ox, 18)
+        display_digit(self, CENTISECOND_ONES[rem_frames + 1], 140 + ox, 18)
 
-    local sec_tens = I.div(seconds, 10)
-    local sec_ones = seconds - sec_tens * 10
-    if sec_tens ~= 0 then
-        display_digit(self, sec_tens, 112, 14)
-    end
-    display_digit(self, sec_ones, 120, 14)
-
-    -- 8-segment kill progress bar along bottom edge (sub_803D4C8)
-    local bar_count = self.target_enemies
-    if bar_count > NUM_DEFEATABLE_ENEMIES then bar_count = NUM_DEFEATABLE_ENEMIES end
-    for i = 1, bar_count do
-        local bar = self.kill_bars[i]
-        local ended = bar.spr:update()
-        bar.spr:display(bar.x, bar.y)
-        if ended and bar.spr.variant == 1 then
-            bar.spr.variant = 2
-            bar.spr:reset()
+        local sec_tens = I.div(seconds, 10)
+        local sec_ones = seconds - sec_tens * 10
+        if sec_tens ~= 0 then
+            display_digit(self, sec_tens, 112 + ox, 14)
         end
-    end
+        display_digit(self, sec_ones, 120 + ox, 14)
+
+        -- 8-segment kill progress bar along bottom edge (BonusGameUI_DisplayHud)
+        local bar_count = self.target_enemies
+        if bar_count > KILL_BAR_SLOTS then bar_count = KILL_BAR_SLOTS end
+        local bar_y = hud_h - 10
+        for i = 1, bar_count do
+            local bar = self.kill_bars[i]
+            local ended = bar.spr:update()
+            bar.spr:display(bar.x + ox, bar_y)
+            if ended and bar.spr.variant == 1 then
+                bar.spr.variant = 2
+                bar.spr:reset()
+            end
+        end
+    end)
 end
 
 local function draw_status(self, no_blink)
@@ -192,8 +193,10 @@ local function draw_status(self, no_blink)
             end
         end
         if self.spr_status then
-            self.spr_status:update()
-            self.spr_status:display(self.status_x, self.status_y)
+            with_hud_pass(function(ox, oy)
+                self.spr_status:update()
+                self.spr_status:display(120 + ox, (self.status_custom_y or 80) + oy)
+            end)
         end
     end
 end
@@ -230,31 +233,35 @@ end
 
 local function draw_results_1up_ui(self)
     if not self.result_sprites then return end
-    for i = 1, 4 do
-        local item = self.result_sprites[i]
-        item.spr:update()
-        item.spr:display(item.x, item.y)
-    end
-    local counter = self.result_sprites[5]
-    if self.lives_to_count > 0 then
-        if self.lives_count_tick == 0 then
-            self.lives_count_tick = 20
-            play_se("se.bonus_1up_counter")
-            self.lives_to_count = self.lives_to_count - 1
-            counter.spr.variant = counter.spr.variant + 1
-            counter.spr:reset()
-        else
-            self.lives_count_tick = self.lives_count_tick - 1
+    with_hud_pass(function(ox, oy)
+        for i = 1, 4 do
+            local item = self.result_sprites[i]
+            item.spr:update()
+            item.spr:display(item.x + ox, item.y + oy)
         end
-    end
-    counter.spr:update()
-    counter.spr:display(counter.x, counter.y)
+        local counter = self.result_sprites[5]
+        if self.lives_to_count > 0 then
+            if self.lives_count_tick == 0 then
+                self.lives_count_tick = 20
+                play_se("se.bonus_1up_counter")
+                self.lives_to_count = self.lives_to_count - 1
+                counter.spr.variant = counter.spr.variant + 1
+                counter.spr:reset()
+            else
+                self.lives_count_tick = self.lives_count_tick - 1
+            end
+        end
+        counter.spr:update()
+        counter.spr:display(counter.x + ox, counter.y + oy)
+    end)
 end
 
-local function return_to_hub(self)
+local function return_to_hub(self, warp_override)
     local zone = sa3.stage.zone or 0
+    local warp_id = warp_override or self.tunables.return_warp_id
+    sa3.objects.teardown_stage_for_warp()
     if sa3.stage and sa3.stage.warp then
-        sa3.stage.warp(zone * 10 + ACT_HUB, self.tunables.return_warp_id)
+        sa3.stage.warp(zone * 10 + ACT_SLOT_HUB_AREA, warp_id)
     end
     self:despawn(false)
 end
@@ -262,7 +269,7 @@ end
 return {
     priority = 0x2100,
     auto_cull = false,
-    target_count = NUM_DEFEATABLE_ENEMIES,
+    target_count = KILL_BAR_SLOTS,
     time_limit_frames = 3600,
     sound_defeat = "se.bonus_defeated_enemy",
     sound_1up = "se.bonus_1up_counter",
@@ -271,11 +278,19 @@ return {
         local cfg = self.config or {}
         self.tunables = load_tunables(props, cfg)
         self:set_map_entity_state(-2)
-        active_bonus_enemies = self
+
+        if sa3.bonus_games and sa3.bonus_games.has_override and sa3.bonus_games.has_override("enemies")
+            and sa3.bonus_games.start then
+            if sa3.bonus_games.start("enemies", { zone = sa3.stage.zone or 0, return_warp_id = self.tunables.return_warp_id }) then
+                self.phase = "lua_override"
+                return
+            end
+        end
 
         if self.tunables.disabled then
             self.phase = "disabled_exit"
             self.exit_wait = 32
+            self.exit_fade_q = 0
             return
         end
 
@@ -286,16 +301,16 @@ return {
         self.total_targets = self.target_enemies
         self.defeated = 0
         self.prev_defeated = 0
+        self.prev_flower_kills = 0
+        self.pending_hook_kills = 0
+        OBJ.set_stage_field("bonus_enemies_defeated", 0)
         self.finished = false
         self.status_timer = 60
+        self.status_custom_y = nil
         self.lives_to_count = 0
         self.lives_count_tick = 0
         self.exit_wait = 0
-
-        local vw = sa3.camera.view_width or 240
-        local vh = sa3.camera.view_height or 160
-        self.status_x = I.div(vw, 2)
-        self.status_y = I.div(vh, 2)
+        self.exit_fade_q = 0
 
         -- Countdown / status banner sprite (starts at "3")
         self.spr_status = self:add_sprite({
@@ -322,12 +337,12 @@ return {
             })
         end
 
-        -- 8-segment kill bar along bottom edge
-        local bar_w = NUM_DEFEATABLE_ENEMIES * BAR_ELEM_WIDTH
-        local first_x = (I.div(vw, 2) - I.div(bar_w, 2)) + BAR_ELEM_WIDTH
-        local bar_y = vh - 10
+        -- 8-segment kill bar along bottom edge (native 240x160 coords centered in HUD pass)
+        local bar_w = KILL_BAR_SLOTS * BAR_ELEM_WIDTH
+        local first_x = (120 - I.div(bar_w, 2)) + BAR_ELEM_WIDTH
+        local bar_y = 150
         self.kill_bars = {}
-        for i = 0, NUM_DEFEATABLE_ENEMIES - 1 do
+        for i = 0, KILL_BAR_SLOTS - 1 do
             self.kill_bars[i + 1] = {
                 x = first_x + i * BAR_ELEM_WIDTH,
                 y = bar_y,
@@ -346,23 +361,57 @@ return {
         OBJ.set_stage_field("unk4", 2)
     end,
 
+    on_enemy_defeated = function(self)
+        self:on_target_defeated()
+    end,
+
     on_target_defeated = function(self)
         if self.finished then return end
         local p1 = sa3.player()
-        if p1 and I.band(p1.move_state, MOVESTATE_IGNORE_INPUT) ~= 0 then
+        if p1 and I.band(p1.move_state, MOVE_FLAG_IGNORE_INPUT) ~= 0 then
             return
         end
         self.defeated = self.defeated + 1
+        self.pending_hook_kills = (self.pending_hook_kills or 0) + 1
     end,
 
     on_update = function(self)
         local phase = self.phase
 
+        if phase == "lua_override" then
+            if sa3.bonus_games and sa3.bonus_games.consume_result then
+                local ready, lives, warp_id, skip_fade = sa3.bonus_games.consume_result()
+                if ready then
+                    if lives and lives > 0 and sa3.stage and sa3.stage.add_lives then
+                        sa3.stage.add_lives(lives)
+                    end
+                    if skip_fade then
+                        return_to_hub(self, warp_id)
+                        return
+                    end
+                    self.override_warp = warp_id
+                    self.exit_fade_q = 0
+                    self.phase = "override_exit"
+                end
+            end
+            return
+        end
+
+        if phase == "override_exit" then
+            self.exit_fade_q = self.exit_fade_q + 128
+            sa3.stage_fx.set_blend(0x00BF, 0, math.min(16, I.asr(self.exit_fade_q, 8)))
+            if self.exit_fade_q >= 4096 then
+                return_to_hub(self, self.override_warp)
+            end
+            return
+        end
+
         if phase == "disabled_exit" then
             lock_players_input(false)
             OBJ.set_stage_field("unk4", 6)
-            self.exit_wait = self.exit_wait - 1
-            if self.exit_wait <= 0 then
+            self.exit_fade_q = self.exit_fade_q + 128
+            sa3.stage_fx.set_blend(0x00BF, 0, math.min(16, I.asr(self.exit_fade_q, 8)))
+            if self.exit_fade_q >= 4096 then
                 return_to_hub(self)
             end
             return
@@ -403,9 +452,27 @@ return {
         end
 
         if phase == "play" then
+            -- Sync any additional kills recorded by CreateBonusFlower / MP SIO packets (gBonusGameDefeatedCount)
+            local flower_kills = OBJ.get_stage_field("bonus_enemies_defeated") or 0
+            local delta = flower_kills - (self.prev_flower_kills or 0)
+            if delta > 0 then
+                local pending = self.pending_hook_kills or 0
+                if pending >= delta then
+                    self.pending_hook_kills = pending - delta
+                else
+                    local extra = delta - pending
+                    self.pending_hook_kills = 0
+                    self.defeated = self.defeated + extra
+                end
+                if self.defeated < flower_kills then
+                    self.defeated = flower_kills
+                end
+                self.prev_flower_kills = flower_kills
+            end
+
             -- Advance newly filled kill bar segments (variant 0 -> 1 -> 2)
             local cap_bar = self.defeated
-            if cap_bar > NUM_DEFEATABLE_ENEMIES then cap_bar = NUM_DEFEATABLE_ENEMIES end
+            if cap_bar > KILL_BAR_SLOTS then cap_bar = KILL_BAR_SLOTS end
             for i = self.prev_defeated + 1, cap_bar do
                 local bar = self.kill_bars[i]
                 if bar then
@@ -440,7 +507,7 @@ return {
 
             -- Check player death ("MISS!")
             local p1 = sa3.player()
-            if p1 and I.band(p1.move_state, MOVESTATE_DEAD) ~= 0 then
+            if p1 and I.band(p1.move_state, MOVE_FLAG_DEAD) ~= 0 then
                 self.finished = true
                 self.status_timer = 128
                 self.phase_timer = 60
@@ -466,6 +533,7 @@ return {
             if self.status_timer <= 0 then
                 self.status_timer = 128
                 self.exit_wait = 32
+                self.exit_fade_q = 0
                 self.phase = "exit_wait"
             end
             draw_hud(self)
@@ -474,10 +542,33 @@ return {
 
         if phase == "timeup_wait" then
             lock_players_input(false)
+            -- Grace window matching GBA BonusGameUI_TaskTimeUp: if an in-flight poof finishes all 8 targets while status_timer >= 96, promote to CLEAR!
+            local flower_kills = OBJ.get_stage_field("bonus_enemies_defeated") or 0
+            if flower_kills > self.defeated then
+                self.defeated = flower_kills
+            end
+            local cap_bar = math.min(self.defeated, KILL_BAR_SLOTS)
+            for i = self.prev_defeated + 1, cap_bar do
+                local bar = self.kill_bars[i]
+                if bar then
+                    bar.spr.variant = 1
+                    bar.spr:reset()
+                end
+            end
+            self.prev_defeated = self.defeated
+            if self.status_timer >= 96 and self.defeated >= self.target_enemies then
+                set_status_tile(self, 1, 60) -- CLEAR!
+                draw_hud(self)
+                self.phase_timer = 100
+                setup_victory_ui(self)
+                self.phase = "win_wait"
+                return
+            end
             self.status_timer = self.status_timer - 1
             if self.status_timer <= 0 then
                 self.status_timer = 128
                 self.exit_wait = 32
+                self.exit_fade_q = 0
                 self.phase = "exit_wait"
             end
             draw_hud(self)
@@ -489,8 +580,9 @@ return {
             if self.status_timer == 1 then
                 self.status_timer = 2
                 if self.phase_timer == 0 then
-                    self.exit_wait = self.exit_wait - 1
-                    if self.exit_wait <= 0 then
+                    self.exit_fade_q = self.exit_fade_q + 128
+                    sa3.stage_fx.set_blend(0x00BF, 0, math.min(16, I.asr(self.exit_fade_q, 8)))
+                    if self.exit_fade_q >= 4096 then
                         return_to_hub(self)
                         return
                     end
@@ -509,6 +601,7 @@ return {
             if self.status_timer <= 0 then
                 self.status_timer = 128
                 self.exit_wait = 32
+                self.exit_fade_q = 0
                 self.phase = "win_results"
             end
             draw_hud(self)
@@ -520,8 +613,9 @@ return {
             if self.status_timer == 1 then
                 self.status_timer = 2
                 if self.phase_timer == 0 then
-                    self.exit_wait = self.exit_wait - 1
-                    if self.exit_wait <= 0 then
+                    self.exit_fade_q = self.exit_fade_q + 128
+                    sa3.stage_fx.set_blend(0x00BF, 0, math.min(16, I.asr(self.exit_fade_q, 8)))
+                    if self.exit_fade_q >= 4096 then
                         return_to_hub(self)
                         return
                     end
@@ -532,12 +626,6 @@ return {
             draw_results_1up_ui(self)
             draw_status(self, true)
             draw_hud(self)
-        end
-    end,
-
-    on_despawn = function(self)
-        if active_bonus_enemies == self then
-            active_bonus_enemies = nil
         end
     end,
 }

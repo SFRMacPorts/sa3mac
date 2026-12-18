@@ -19,8 +19,8 @@
 #include "lua.h"
 #include "lauxlib.h"
 
-#include "game/enemy_unknown.h"
-#include "game/gTask_03001CFC.h"
+#include "game/badnik_common.h"
+#include "game/ring_burst.h"
 #include "game/sa3/stage/stage.h"
 #include "game/shared/rings_manager.h"
 #include "game/shared/stage/camera.h"
@@ -39,20 +39,19 @@
 #include "platform/shared/palette_store.h"
 #include "platform/shared/sprite_store.h"
 
-/* Shared helpers in src/game/sa3/enemies/enemy_unknown_code.c */
-extern void sub_805CEBC(s32 qWorldX, s32 qWorldY, u16 regionX, u16 regionY, u8 arg4, Player *p);
-extern void sub_805CF38(s32 qWorldX, s32 qWorldY, u16 regionX, u16 regionY, Player *p);
-extern bool32 sub_805CF90(s32 worldX, s32 worldY, s32 spriteX, s32 spriteY);
-extern void sub_8027578(s32 arg0);
-extern void sub_8004D68(s32 x, s32 y);
-extern void sub_80044CC(Player *p);
-extern void sub_8016F28(Player *p);
-extern void Player_800DB30(Player *p);
-extern void SetPlayerCallback(Player *p, PlayerCallback callback);
-extern bool32 ModPlayerState_Enter(Player *p, const char *id);
+/* Shared helpers in src/game/sa3/enemies/badnik_common.c */
+extern void BadnikExplosion_Create(s32 qWorldX, s32 qWorldY, u16 regionX, u16 regionY, u8 noReward, PlayerActor *p);
+extern void BadnikRingDrop_Create(s32 qWorldX, s32 qWorldY, u16 regionX, u16 regionY, PlayerActor *p);
+extern bool32 Badnik_IsInActiveRange(s32 worldX, s32 worldY, s32 spriteX, s32 spriteY);
+extern void MpSync_QueueEntityClaimedEvent(EntityPlacement *entityAddr);
+extern void Player_OfferEnemyTarget(s32 x, s32 y);
+extern void Player_ReboundFromEnemyHit(PlayerActor *p);
+extern void PlayerTag_AbortCharge(PlayerActor *p);
+extern void Player_EnterSpinFall(PlayerActor *p);
+extern void PlayerState_AssignHandler(PlayerActor *p, PlayerStateFn callback);
+extern bool32 ModPlayerState_Enter(PlayerActor *p, const char *id);
 
 #define MOD_ENEMY_ID_LEN     64
-#define MAX_ENEMY_SUBSPRITES 8
 #define MT_LUA_ENEMY         "sa3.enemy"
 #define MT_LUA_PROJ          "sa3.projectile"
 
@@ -88,9 +87,9 @@ typedef struct {
 /* ---- Live Enemy Instance ---- */
 
 typedef struct {
-    Sprite s;
-    Hitbox reserved;
-    SpriteTransform tf;
+    SpriteInstance s;
+    HitboxSlot extraHitboxes[15];
+    SpriteAffineParams tf;
     bool8 used;
     bool8 useTransform;
     bool8 rotScaleDouble;
@@ -99,15 +98,15 @@ typedef struct {
 
 typedef struct {
     GrowHandle handle;
-    struct Task *task;
+    struct TaskNode *task;
     int defSlot;
     int stateRef;           /* Per-instance Lua table for arbitrary fields */
-    MapEntity *me;
+    EntityPlacement *me;
     u8 meX;
     u8 mapId;
     u16 region[2];
-    Vec2_32 qSpawnPos;      /* Region-local Q24.8 spawn position (for culling / floor tracking) */
-    Vec2_32 qPos;           /* Region-local Q24.8 current position */
+    PointS32 qSpawnPos;      /* Region-local Q24.8 spawn position (for culling / floor tracking) */
+    PointS32 qPos;           /* Region-local Q24.8 current position */
     s32 qVelX;
     s32 qVelY;
     s32 hp;
@@ -116,6 +115,8 @@ typedef struct {
     s8 direction;
     s16 spriteOffsetX;
     s16 spriteOffsetY;
+    s16 despawnOffsetX;
+    s16 despawnOffsetY;
     bool8 visible;
     bool8 autoDraw;
     bool8 autoCollide;
@@ -128,11 +129,12 @@ typedef struct {
     bool8 useTransform;
     bool8 rotScaleDouble;
     u8 rotScaleSlot;
-    AnimCmdResult lastAnimResult;
-    SpriteTransform tf;
-    Sprite s;
-    Hitbox reserved;        /* Second hitbox slot (s.hitboxes[1]) matching vanilla layout */
-    LuaSubSprite subs[MAX_ENEMY_SUBSPRITES];
+    AnimStepResult lastAnimResult;
+    SpriteAffineParams tf;
+    SpriteInstance s;
+    HitboxSlot extraHitboxes[15];
+    LuaSubSprite *subs;
+    int subCap;
 } LuaEnemy;
 
 typedef struct {
@@ -147,14 +149,14 @@ typedef struct {
 
 typedef struct {
     GrowHandle handle;
-    struct Task *task;
+    struct TaskNode *task;
     int ownerMod;
     int stateRef;
     int onUpdateRef;
     int onHitRef;
     int onDespawnRef;
     u16 region[2];
-    Vec2_32 qPos;
+    PointS32 qPos;
     s32 qVelX;
     s32 qVelY;
     s32 qGravity;
@@ -162,6 +164,8 @@ typedef struct {
     s32 age;
     s16 spriteOffsetX;
     s16 spriteOffsetY;
+    s16 despawnOffsetX;
+    s16 despawnOffsetY;
     bool8 hurtPlayers;
     bool8 destroyOnHit;
     bool8 destroyOffscreen;
@@ -172,10 +176,10 @@ typedef struct {
     bool8 useTransform;
     bool8 rotScaleDouble;
     u8 rotScaleSlot;
-    AnimCmdResult lastAnimResult;
-    SpriteTransform tf;
-    Sprite s;
-    Hitbox reserved;
+    AnimStepResult lastAnimResult;
+    SpriteAffineParams tf;
+    SpriteInstance s;
+    HitboxSlot extraHitboxes[15];
 } LuaProjectile;
 
 typedef struct {
@@ -482,32 +486,32 @@ const ContentKind gContentEnemies = {
 
 static inline s32 EnemyWorldQX(const LuaEnemy *e)
 {
-    return e->qPos.x + Q((s32)e->region[0] * CAM_REGION_WIDTH);
+    return e->qPos.x + Q((s32)e->region[0] * STAGE_REGION_PX);
 }
 
 static inline s32 EnemyWorldQY(const LuaEnemy *e)
 {
-    return e->qPos.y + Q((s32)e->region[1] * CAM_REGION_WIDTH);
+    return e->qPos.y + Q((s32)e->region[1] * STAGE_REGION_PX);
 }
 
 static inline s32 EnemySpawnWorldQX(const LuaEnemy *e)
 {
-    return e->qSpawnPos.x + Q((s32)e->region[0] * CAM_REGION_WIDTH);
+    return e->qSpawnPos.x + Q((s32)e->region[0] * STAGE_REGION_PX);
 }
 
 static inline s32 EnemySpawnWorldQY(const LuaEnemy *e)
 {
-    return e->qSpawnPos.y + Q((s32)e->region[1] * CAM_REGION_WIDTH);
+    return e->qSpawnPos.y + Q((s32)e->region[1] * STAGE_REGION_PX);
 }
 
 static inline s32 ProjWorldQX(const LuaProjectile *p)
 {
-    return p->qPos.x + Q((s32)p->region[0] * CAM_REGION_WIDTH);
+    return p->qPos.x + Q((s32)p->region[0] * STAGE_REGION_PX);
 }
 
 static inline s32 ProjWorldQY(const LuaProjectile *p)
 {
-    return p->qPos.y + Q((s32)p->region[1] * CAM_REGION_WIDTH);
+    return p->qPos.y + Q((s32)p->region[1] * STAGE_REGION_PX);
 }
 
 static LuaEnemy *ResolveEnemy(GrowHandle h)
@@ -572,7 +576,15 @@ static void PushProjProxy(lua_State *L, GrowHandle h)
 
 /* ---- Standard Badnik Defeat, Collision & Despawn ---- */
 
-static void EnemyRunDefeat(LuaEnemy *e, Player *attacker)
+static void EnemySyncSpriteScreenPos(LuaEnemy *e)
+{
+    if (!e->drewThisFrame) {
+        e->s.x = (s16)(WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]) - gCameraState.x + e->spriteOffsetX);
+        e->s.y = (s16)(WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]) - gCameraState.y + e->spriteOffsetY);
+    }
+}
+
+static void EnemyRunDefeat(LuaEnemy *e, PlayerActor *attacker, SpriteInstance *hitSprite)
 {
     if (e->defeated) {
         return;
@@ -596,19 +608,26 @@ static void EnemyRunDefeat(LuaEnemy *e, Player *attacker)
     }
 
     if (runDefault) {
-        s32 worldX = I(EnemyWorldQX(e));
-        s32 worldY = I(EnemyWorldQY(e));
+        s32 worldX;
+        s32 worldY;
+        if (hitSprite != NULL && hitSprite != &e->s) {
+            worldX = (s16)(hitSprite->x + gCameraState.x);
+            worldY = (s16)(hitSprite->y + gCameraState.y);
+        } else {
+            worldX = WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]);
+            worldY = WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]);
+        }
         ModEvent_EnemyDefeated(worldX, worldY, attacker);
-        sub_805CEBC(Q(worldX), Q(worldY), 0, 0, 0, attacker);
-        if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) && e->me != NULL) {
-            sub_8027578((s32)(intptr_t)e->me);
+        BadnikExplosion_Create(Q(worldX), Q(worldY), 0, 0, 0, attacker);
+        if (PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) && e->me != NULL) {
+            MpSync_QueueEntityClaimedEvent(e->me);
         }
     }
 
     e->destroyPending = TRUE;
 }
 
-static bool32 EnemyApplyDamage(LuaEnemy *e, s32 amount, Player *attacker)
+static bool32 EnemyApplyDamage(LuaEnemy *e, s32 amount, PlayerActor *attacker, SpriteInstance *hitSprite)
 {
     if (e->defeated || amount <= 0) {
         return FALSE;
@@ -634,13 +653,13 @@ static bool32 EnemyApplyDamage(LuaEnemy *e, s32 amount, Player *attacker)
     e->hp -= amount;
     if (e->hp <= 0) {
         e->hp = 0;
-        EnemyRunDefeat(e, attacker);
+        EnemyRunDefeat(e, attacker, hitSprite);
         return TRUE;
     }
     return FALSE;
 }
 
-static bool32 EnemyIsDirectionVulnerable(const LuaEnemyDef *def, s32 enemyWorldX, s32 enemyWorldY, const Player *p)
+static bool32 EnemyIsDirectionVulnerable(const LuaEnemyDef *def, s32 enemyWorldX, s32 enemyWorldY, const PlayerActor *p)
 {
     if (def == NULL) {
         return TRUE;
@@ -656,7 +675,7 @@ static bool32 EnemyIsDirectionVulnerable(const LuaEnemyDef *def, s32 enemyWorldX
     return (dx <= 0) ? def->vulnLeft : def->vulnRight;
 }
 
-static bool32 EnemyCallPlayerCollideHook(LuaEnemy *e, Player *p, const char *boxName)
+static bool32 EnemyCallPlayerCollideHook(LuaEnemy *e, PlayerActor *p, const char *boxName)
 {
     lua_State *L = ModLua_State();
     LuaEnemyDef *def = (e->defSlot >= 0 && (u32)e->defSlot < sEnemies.count) ? ENEMY_DEF(e->defSlot) : NULL;
@@ -675,24 +694,24 @@ static bool32 EnemyCallPlayerCollideHook(LuaEnemy *e, Player *p, const char *box
     return FALSE;
 }
 
-static void ApplySpriteTransformIfEnabled(Sprite *s, SpriteTransform *tf, bool8 useTransform, u8 rotScaleSlot, bool8 rotScaleDouble)
+static void ApplySpriteTransformIfEnabled(SpriteInstance *s, SpriteAffineParams *tf, bool8 useTransform, u8 rotScaleSlot, bool8 rotScaleDouble)
 {
     if (useTransform) {
         u32 slot = rotScaleSlot & 0x1Fu;
-        s->frameFlags = (s->frameFlags & ~(SPRITE_FLAG_MASK_ROT_SCALE | SPRITE_FLAG_MASK_ROT_SCALE_ENABLE | SPRITE_FLAG_MASK_ROT_SCALE_DOUBLE_SIZE))
-                      | SPRITE_FLAG(ROT_SCALE_ENABLE, 1)
-                      | (rotScaleDouble ? SPRITE_FLAG(ROT_SCALE_DOUBLE_SIZE, 1) : 0u)
-                      | SPRITE_FLAG(ROT_SCALE, slot);
+        s->frameFlags = (s->frameFlags & ~(FRAME_BIT_MASK_ROT_SCALE | FRAME_BIT_MASK_ROT_SCALE_ENABLE | FRAME_BIT_MASK_ROT_SCALE_DOUBLE_SIZE))
+                      | FRAME_BIT_FIELD(ROT_SCALE_ENABLE, 1)
+                      | (rotScaleDouble ? FRAME_BIT_FIELD(ROT_SCALE_DOUBLE_SIZE, 1) : 0u)
+                      | FRAME_BIT_FIELD(ROT_SCALE, slot);
         tf->x = s->x;
         tf->y = s->y;
-        TransformSprite(s, tf);
+        SpriteXform_Apply(s, tf);
     } else {
-        s->frameFlags &= ~(SPRITE_FLAG_MASK_ROT_SCALE_ENABLE | SPRITE_FLAG_MASK_ROT_SCALE_DOUBLE_SIZE);
+        s->frameFlags &= ~(FRAME_BIT_MASK_ROT_SCALE_ENABLE | FRAME_BIT_MASK_ROT_SCALE_DOUBLE_SIZE);
     }
 }
 
-/* Armored spin-bounce helpers matching sub_805C890 / sub_805CB70 / sub_805CC5C / sub_805CFE8 */
-static void ArmoredBounceAir(Player *p, s32 collision, u32 y, s8 dir)
+/* Armored spin-bounce helpers matching Badnik_HandleShieldedPlayerContact / Badnik_RepelGroundedPlayer / Badnik_RepelAirbornePlayerSideways / Badnik_RepelAirbornePlayerVertically */
+static void ArmoredBounceAir(PlayerActor *p, s32 collision, u32 y, s8 dir)
 {
     if (((0x10000 & collision) && (p->qSpeedAirY < 0)) || ((0x20000 & collision) && (p->qSpeedAirY > 0))) {
         p->qWorldY = Q((s32)y - 48);
@@ -704,14 +723,14 @@ static void ArmoredBounceAir(Player *p, s32 collision, u32 y, s8 dir)
     }
 }
 
-static void ArmoredBounceAirDiag(Player *p, Sprite *s, s32 collision, s32 x, u32 y, s8 dir)
+static void ArmoredBounceAirDiag(PlayerActor *p, SpriteInstance *s, s32 collision, s32 x, u32 y, s8 dir)
 {
     if (((0x80000 & collision) && (p->qSpeedAirX < 0)) || ((0x40000 & collision) && (p->qSpeedAirY > 0))) {
         p->qWorldY = Q((s32)y - 48);
         p->qSpeedAirY = -Q(3);
-        if (p->qWorldX < Q(x + s->hitboxes[1].b.left)) {
+        if (p->qWorldX < Q(x + s->hitboxSlots[1].bounds.xMin)) {
             p->qWorldX = Q(x - 16);
-        } else if (p->qWorldX > Q(x + s->hitboxes[1].b.right)) {
+        } else if (p->qWorldX > Q(x + s->hitboxSlots[1].bounds.xMax)) {
             p->qWorldX = Q(x + 16);
         }
 
@@ -721,14 +740,14 @@ static void ArmoredBounceAirDiag(Player *p, Sprite *s, s32 collision, s32 x, u32
     }
 }
 
-static void ArmoredBounceGround(Player *p, Sprite *s, u32 collision, s32 x, s8 dir)
+static void ArmoredBounceGround(PlayerActor *p, SpriteInstance *s, u32 collision, s32 x, s8 dir)
 {
     if (0x30000 & collision) {
         p->qWorldY += Q_8_8(collision);
     } else if (0xC0000 & collision) {
-        if (p->qWorldX < Q(HB_LEFT(x, s->hitboxes[1].b))) {
+        if (p->qWorldX < Q(DBOX_EDGE_MIN_X(x, s->hitboxSlots[1].bounds))) {
             p->qWorldX = Q(x - 16);
-        } else if (p->qWorldX > Q(x + s->hitboxes[1].b.right)) {
+        } else if (p->qWorldX > Q(x + s->hitboxSlots[1].bounds.xMax)) {
             p->qWorldX = Q(x + 16);
         }
     }
@@ -745,78 +764,78 @@ static void ArmoredBounceGround(Player *p, Sprite *s, u32 collision, s32 x, s8 d
     p->qSpeedGround *= -1;
 }
 
-static bool32 EnemyCheckPlayersArmored(LuaEnemy *e, Player **outAttacker)
+static bool32 EnemyCheckPlayersArmored(LuaEnemy *e, PlayerActor **outAttacker)
 {
-    Sprite *s = &e->s;
-    s32 worldX = TO_WORLD_POS_RAW(I(e->qPos.x), e->region[0]);
-    s32 worldY = TO_WORLD_POS_RAW(I(e->qPos.y), e->region[1]);
-    Player *attacker = NULL;
+    SpriteInstance *s = &e->s;
+    s32 worldX = WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]);
+    s32 worldY = WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]);
+    PlayerActor *attacker = NULL;
     bool32 result = FALSE;
 
-    sub_8004D68(Q(worldX), Q(worldY));
-    u8 numPlayers = GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? (u8)ARRAY_COUNT(gPlayers) : (u8)NUM_SINGLE_PLAYER_CHARS;
+    Player_OfferEnemyTarget(Q(worldX), Q(worldY));
+    u8 numPlayers = PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) ? (u8)ARRAY_COUNT(gPlayers) : (u8)SOLO_TEAM_SIZE;
     for (u8 i = 0; i < numPlayers; i++) {
-        Player *p = GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? &gPlayers[i] : EUC_GetPlayer(i);
+        PlayerActor *p = PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) ? &gPlayers[i] : Badnik_GetPlayer(i);
         if (p == NULL) {
             continue;
         }
-        if (gStageData.taskCheese != NULL) {
-            Cheese *cheese = TASK_DATA(gStageData.taskCheese);
-            if ((cheese->player == p) && (sub_805C510(s) == 1)) {
+        if (gStageData.cheeseTask != NULL) {
+            CheeseFollower *cheese = TASK_PAYLOAD(gStageData.cheeseTask);
+            if ((cheese->player == p) && (Badnik_IsHitByCheese(s) == 1)) {
                 attacker = p;
                 result = TRUE;
             }
         }
-        if (!(p->moveState & MOVESTATE_DEAD)) {
-            if (p->charFlags.someIndex == 1 || p->charFlags.someIndex == 2 || p->charFlags.someIndex == 4) {
-                if (sub_8020700(s, worldX, worldY, 1, p, 1) != 0) {
-                    if (!(MOVESTATE_1000000 & p->moveState)) {
-                        if ((p->moveState & MOVESTATE_2) && (p->framesInvincible == 0) && (p->framesInvulnerable == 0)) {
-                            u32 coll = sub_8020874(s, worldX, worldY, 1, p, 1, 0);
-                            if (p->moveState & MOVESTATE_IN_AIR) {
+        if (!(p->moveState & MOVE_FLAG_DEAD)) {
+            if (p->identityBits.inputSource == 1 || p->identityBits.inputSource == 2 || p->identityBits.inputSource == 4) {
+                if (Player_HitboxOverlapsSprite(s, worldX, worldY, 1, p, 1) != 0) {
+                    if (!(MOVE_FLAG_TAG_SUMMONED & p->moveState)) {
+                        if ((p->moveState & MOVE_FLAG_SPINNING) && (p->starPowerFrames == 0) && (p->hurtGraceFrames == 0)) {
+                            u32 coll = Player_GetSpriteHitboxContact(s, worldX, worldY, 1, p, 1, 0);
+                            if (p->moveState & MOVE_FLAG_IN_AIR) {
                                 ArmoredBounceAir(p, (s32)coll, (u32)worldY, e->direction);
                                 ArmoredBounceAirDiag(p, s, (s32)coll, worldX, (u32)worldY, e->direction);
-                                p->charFlags.state1 = 0;
-                                SetPlayerCallback(p, Player_800DB30);
+                                p->identityBits.animPattern = 0;
+                                PlayerState_AssignHandler(p, Player_EnterSpinFall);
                             } else {
                                 ArmoredBounceGround(p, s, coll, worldX, e->direction);
-                                if (ModPlayerState_Enter(p, "shared.spin_roll") && p->callback != NULL) {
-                                    p->callback(p);
+                                if (ModPlayerState_Enter(p, "shared.spin_roll") && p->stateFn != NULL) {
+                                    p->stateFn(p);
                                 }
                             }
-                            if (p->moveState & MOVESTATE_FACING_LEFT) {
-                                p->moveState &= ~MOVESTATE_FACING_LEFT;
+                            if (p->moveState & MOVE_FLAG_FACING_LEFT) {
+                                p->moveState &= ~MOVE_FLAG_FACING_LEFT;
                             } else {
-                                p->moveState |= MOVESTATE_FACING_LEFT;
+                                p->moveState |= MOVE_FLAG_FACING_LEFT;
                             }
-                        } else if (p->spriteInfoBody->s.hitboxes[1].index != -1) {
-                            sub_80044CC(p);
+                        } else if (p->bodyDraw->s.hitboxSlots[1].index != -1) {
+                            Player_ReboundFromEnemyHit(p);
                             attacker = p;
                             result = TRUE;
                         }
                     }
-                } else if (sub_8020700(s, worldX, worldY, 1, p, 0) != 0) {
-                    if (!(p->moveState & MOVESTATE_1000000) && (p->framesInvulnerable == 0)) {
-                        if (p->framesInvincible == 0) {
-                            sub_8020CE0(s, worldX, worldY, 0, p);
-                            sub_8020CE0(s, worldX, worldY, 1, p);
-                            if (gPlayers[p->charFlags.partnerIndex].moveState & MOVESTATE_1000000) {
-                                Player *innerPartner = GET_SP_PLAYER_V1(PLAYER_2);
-                                sub_8020CE0(s, worldX, worldY, 0, innerPartner);
-                                sub_8020CE0(s, worldX, worldY, 1, innerPartner);
+                } else if (Player_HitboxOverlapsSprite(s, worldX, worldY, 1, p, 0) != 0) {
+                    if (!(p->moveState & MOVE_FLAG_TAG_SUMMONED) && (p->hurtGraceFrames == 0)) {
+                        if (p->starPowerFrames == 0) {
+                            Player_HurtOnSpriteHitbox(s, worldX, worldY, 0, p);
+                            Player_HurtOnSpriteHitbox(s, worldX, worldY, 1, p);
+                            if (gPlayers[p->identityBits.partnerIndex].moveState & MOVE_FLAG_TAG_SUMMONED) {
+                                PlayerActor *innerPartner = PLAYER_FROM_SLOT_B(PLAYER_SLOT_B);
+                                Player_HurtOnSpriteHitbox(s, worldX, worldY, 0, innerPartner);
+                                Player_HurtOnSpriteHitbox(s, worldX, worldY, 1, innerPartner);
                             }
                         } else {
-                            sub_80044CC(p);
+                            Player_ReboundFromEnemyHit(p);
                             attacker = p;
                             result = TRUE;
                         }
                     }
-                } else if (sub_8020700(s, worldX, worldY, 0, p, 1) != 0) {
-                    if (!(p->moveState & MOVESTATE_1000000)) {
-                        if (p->moveState & MOVESTATE_TAG_ACTION_CHARGED) {
-                            sub_8016F28(p);
+                } else if (Player_HitboxOverlapsSprite(s, worldX, worldY, 0, p, 1) != 0) {
+                    if (!(p->moveState & MOVE_FLAG_TAG_SUMMONED)) {
+                        if (p->moveState & MOVE_FLAG_TAG_ACTION_CHARGED) {
+                            PlayerTag_AbortCharge(p);
                         }
-                        sub_80044CC(p);
+                        Player_ReboundFromEnemyHit(p);
                         attacker = p;
                         result = TRUE;
                     }
@@ -830,46 +849,49 @@ static bool32 EnemyCheckPlayersArmored(LuaEnemy *e, Player **outAttacker)
 }
 
 /*
- * Standard badnik player + Cheese collision check (matches sub_805C63C in enemy_unknown_code.c,
+ * Standard badnik player + Cheese collision check (matches Badnik_HandlePlayerContact in badnik_common.c,
  * extended with directional vulnerability, multi-HP damage, and Lua on_player_collide hook).
  */
-static bool32 EnemyCheckSpritePlayersInternal(LuaEnemy *e, Sprite *s, s32 worldX, s32 worldY, Player **outAttacker, s8 *outDirX, s8 *outDirY)
+static bool32 EnemyCheckSpritePlayersInternal(LuaEnemy *e, SpriteInstance *s, s32 worldX, s32 worldY, PlayerActor **outAttacker, s8 *outDirX, s8 *outDirY)
 {
     LuaEnemyDef *def = (e->defSlot >= 0 && (u32)e->defSlot < sEnemies.count) ? ENEMY_DEF(e->defSlot) : NULL;
     s32 qWorldX = Q(worldX);
     s32 qWorldY = Q(worldY);
-    Player *attacker = NULL;
+    PlayerActor *attacker = NULL;
     s8 dirX = 0;
     s8 dirY = 0;
     bool32 hitEnemy = FALSE;
 
-    if (s->anim == 1201) {
-        qWorldY -= Q(16);
-        qWorldX -= Q(16);
+    {
+        int marunAnim = SpriteStore_FindAnim("marrun");
+        if (marunAnim >= 0 && s->animId == (AnimIndex)marunAnim) {
+            qWorldY -= Q(16);
+            qWorldX -= Q(16);
+        }
     }
-    sub_8004D68(qWorldX, qWorldY);
+    Player_OfferEnemyTarget(qWorldX, qWorldY);
 
-    u8 numPlayers = GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? (u8)ARRAY_COUNT(gPlayers) : (u8)NUM_SINGLE_PLAYER_CHARS;
+    u8 numPlayers = PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) ? (u8)ARRAY_COUNT(gPlayers) : (u8)SOLO_TEAM_SIZE;
     for (u8 i = 0; i < numPlayers; i++) {
-        Player *p = GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? &gPlayers[i] : EUC_GetPlayer(i);
+        PlayerActor *p = PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) ? &gPlayers[i] : Badnik_GetPlayer(i);
         if (p == NULL) {
             continue;
         }
-        if (sub_802C080(p) != 0) {
+        if (EntitiesManager_IsPlayerOutOfLocalPlay(p) != 0) {
             continue;
         }
 
         /* Cheese attack companion check */
-        if ((def == NULL || def->vulnCheese) && gStageData.taskCheese != NULL) {
-            Cheese *cheese = TASK_DATA(gStageData.taskCheese);
-            if ((cheese->player == p) && (sub_805C510(s) == 1)) {
+        if ((def == NULL || def->vulnCheese) && gStageData.cheeseTask != NULL) {
+            CheeseFollower *cheese = TASK_PAYLOAD(gStageData.cheeseTask);
+            if ((cheese->player == p) && (Badnik_IsHitByCheese(s) == 1)) {
                 attacker = p;
                 hitEnemy = TRUE;
                 break;
             }
         }
 
-        if (sub_8020700(s, worldX, worldY, 1, p, 0)) {
+        if (Player_HitboxOverlapsSprite(s, worldX, worldY, 1, p, 0)) {
             if (EnemyCallPlayerCollideHook(e, p, "attack")) {
                 if (e->defeated || e->destroyPending) {
                     hitEnemy = TRUE;
@@ -878,17 +900,17 @@ static bool32 EnemyCheckSpritePlayersInternal(LuaEnemy *e, Sprite *s, s32 worldX
                 }
                 continue;
             }
-            if (p->framesInvincible && (def == NULL || def->vulnInvincible)) {
-                if (sub_8020700(s, worldX, worldY, 0, p, 0)) {
+            if (p->starPowerFrames && (def == NULL || def->vulnInvincible)) {
+                if (Player_HitboxOverlapsSprite(s, worldX, worldY, 0, p, 0)) {
                     attacker = p;
                     hitEnemy = TRUE;
                     break;
                 }
             } else {
-                sub_8020CE0(s, worldX, worldY, 0, p);
-                sub_8020CE0(s, worldX, worldY, 1, p);
+                Player_HurtOnSpriteHitbox(s, worldX, worldY, 0, p);
+                Player_HurtOnSpriteHitbox(s, worldX, worldY, 1, p);
             }
-        } else if (sub_8020700(s, worldX, worldY, 0, p, 1)) {
+        } else if (Player_HitboxOverlapsSprite(s, worldX, worldY, 0, p, 1)) {
             if (EnemyCallPlayerCollideHook(e, p, "hurtbox")) {
                 if (e->defeated || e->destroyPending) {
                     hitEnemy = TRUE;
@@ -898,18 +920,18 @@ static bool32 EnemyCheckSpritePlayersInternal(LuaEnemy *e, Sprite *s, s32 worldX
                 continue;
             }
             if (EnemyIsDirectionVulnerable(def, worldX, worldY, p)
-                || (p->framesInvincible != 0 && (def == NULL || def->vulnInvincible))) {
+                || (p->starPowerFrames != 0 && (def == NULL || def->vulnInvincible))) {
                 dirX = (I(p->qWorldX) < worldX) ? +1 : -1;
                 dirY = (I(p->qWorldY) < worldY) ? +1 : -1;
-                sub_80044CC(p);
+                Player_ReboundFromEnemyHit(p);
                 attacker = p;
                 hitEnemy = TRUE;
                 break;
-            } else if (p->framesInvincible == 0) {
-                sub_8020CE0(s, worldX, worldY, 0, p);
-                sub_8020CE0(s, worldX, worldY, 1, p);
+            } else if (p->starPowerFrames == 0) {
+                Player_HurtOnSpriteHitbox(s, worldX, worldY, 0, p);
+                Player_HurtOnSpriteHitbox(s, worldX, worldY, 1, p);
             }
-        } else if (sub_8020700(s, worldX, worldY, 0, p, 0)) {
+        } else if (Player_HitboxOverlapsSprite(s, worldX, worldY, 0, p, 0)) {
             if (EnemyCallPlayerCollideHook(e, p, "hurtbox")) {
                 if (e->defeated || e->destroyPending) {
                     hitEnemy = TRUE;
@@ -918,18 +940,18 @@ static bool32 EnemyCheckSpritePlayersInternal(LuaEnemy *e, Sprite *s, s32 worldX
                 }
                 continue;
             }
-            if (p->framesInvincible == 0) {
-                sub_8020CE0(s, worldX, worldY, 0, p);
-                sub_8020CE0(s, worldX, worldY, 1, p);
+            if (p->starPowerFrames == 0) {
+                Player_HurtOnSpriteHitbox(s, worldX, worldY, 0, p);
+                Player_HurtOnSpriteHitbox(s, worldX, worldY, 1, p);
             } else if (def == NULL || def->vulnInvincible) {
                 dirX = (I(p->qWorldX) < worldX) ? +1 : -1;
                 dirY = (I(p->qWorldY) < worldY) ? +1 : -1;
-                sub_80044CC(p);
+                Player_ReboundFromEnemyHit(p);
                 attacker = p;
                 hitEnemy = TRUE;
                 break;
             }
-        } else if (sub_8020700(s, worldX, worldY, 1, p, 1) && (p->framesInvincible == 0)) {
+        } else if (Player_HitboxOverlapsSprite(s, worldX, worldY, 1, p, 1) && (p->starPowerFrames == 0)) {
             if (EnemyCallPlayerCollideHook(e, p, "attack")) {
                 if (e->defeated || e->destroyPending) {
                     hitEnemy = TRUE;
@@ -938,8 +960,8 @@ static bool32 EnemyCheckSpritePlayersInternal(LuaEnemy *e, Sprite *s, s32 worldX
                 }
                 continue;
             }
-            sub_8020CE0(s, worldX, worldY, 0, p);
-            sub_8020CE0(s, worldX, worldY, 1, p);
+            Player_HurtOnSpriteHitbox(s, worldX, worldY, 0, p);
+            Player_HurtOnSpriteHitbox(s, worldX, worldY, 1, p);
         }
     }
 
@@ -949,15 +971,15 @@ static bool32 EnemyCheckSpritePlayersInternal(LuaEnemy *e, Sprite *s, s32 worldX
     return hitEnemy;
 }
 
-static bool32 EnemyCheckPlayersInternal(LuaEnemy *e, Player **outAttacker, s8 *outDirX, s8 *outDirY)
+static bool32 EnemyCheckPlayersInternal(LuaEnemy *e, PlayerActor **outAttacker, s8 *outDirX, s8 *outDirY)
 {
     if (e->armored) {
         if (outDirX != NULL) *outDirX = 0;
         if (outDirY != NULL) *outDirY = 0;
         return EnemyCheckPlayersArmored(e, outAttacker);
     }
-    s32 worldX = TO_WORLD_POS_RAW(I(e->qPos.x), e->region[0]);
-    s32 worldY = TO_WORLD_POS_RAW(I(e->qPos.y), e->region[1]);
+    s32 worldX = WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]);
+    s32 worldY = WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]);
     return EnemyCheckSpritePlayersInternal(e, &e->s, worldX, worldY, outAttacker, outDirX, outDirY);
 }
 
@@ -967,24 +989,26 @@ static bool32 EnemyCheckDespawnInternal(LuaEnemy *e)
         return FALSE;
     }
 
-    s16 spawnWorldX = (s16)TO_WORLD_POS_RAW(I(e->qSpawnPos.x), e->region[0]);
-    s16 spawnWorldY = (s16)TO_WORLD_POS_RAW(I(e->qSpawnPos.y), e->region[1]);
+    s16 spawnWorldX = (s16)WORLD_FROM_REGION_PX(I(e->qSpawnPos.x), e->region[0]);
+    s16 spawnWorldY = (s16)WORLD_FROM_REGION_PX(I(e->qSpawnPos.y), e->region[1]);
     s8 meX = (s8)e->me->x;
 
-    if (GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) && !(meX < -6) && !(meX > -3)) {
-        Player *p0 = EUC_GetPlayer(PLAYER_1);
+    if (PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) && !(meX < -6) && !(meX > -3)) {
+        PlayerActor *p0 = Badnik_GetPlayer(PLAYER_SLOT_A);
         if (gStageData.act != 9) {
-            sub_805CEBC(e->qSpawnPos.x, e->qSpawnPos.y, e->region[0], e->region[1], 0, p0);
-            sub_805CF38(e->qSpawnPos.x, e->qSpawnPos.y, e->region[0], e->region[1], &gPlayers[6 + meX]);
+            BadnikExplosion_Create(e->qSpawnPos.x, e->qSpawnPos.y, e->region[0], e->region[1], 0, p0);
+            BadnikRingDrop_Create(e->qSpawnPos.x, e->qSpawnPos.y, e->region[0], e->region[1], &gPlayers[6 + meX]);
         } else {
-            sub_805CEBC(e->qSpawnPos.x, e->qSpawnPos.y, e->region[0], e->region[1], 0, p0);
+            BadnikExplosion_Create(e->qSpawnPos.x, e->qSpawnPos.y, e->region[0], e->region[1], 0, p0);
         }
         e->destroyPending = TRUE;
         return TRUE;
     }
 
-    if (!sub_805CF90(spawnWorldX, spawnWorldY, e->s.x, e->s.y)) {
-        SET_MAP_ENTITY_NOT_INITIALIZED(e->me, e->meX);
+    EnemySyncSpriteScreenPos(e);
+
+    if (!Badnik_IsInActiveRange(spawnWorldX, spawnWorldY, e->s.x + e->despawnOffsetX, e->s.y + e->despawnOffsetY)) {
+        MARK_PLACEMENT_PENDING(e->me, e->meX);
         e->destroyPending = TRUE;
         return TRUE;
     }
@@ -992,15 +1016,15 @@ static bool32 EnemyCheckDespawnInternal(LuaEnemy *e)
     return FALSE;
 }
 
-static AnimCmdResult EnemyUpdateSpriteInternal(LuaEnemy *e)
+static AnimStepResult EnemyUpdateSpriteInternal(LuaEnemy *e)
 {
-    Sprite *s = &e->s;
-    s->x = (s16)(TO_WORLD_POS_RAW(I(e->qPos.x), e->region[0]) - gCamera.x + e->spriteOffsetX);
-    s->y = (s16)(TO_WORLD_POS_RAW(I(e->qPos.y), e->region[1]) - gCamera.y + e->spriteOffsetY);
+    SpriteInstance *s = &e->s;
+    s->x = (s16)(WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]) - gCameraState.x + e->spriteOffsetX);
+    s->y = (s16)(WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]) - gCameraState.y + e->spriteOffsetY);
     ApplySpriteTransformIfEnabled(s, &e->tf, e->useTransform, e->rotScaleSlot, e->rotScaleDouble);
-    e->lastAnimResult = UpdateSpriteAnimation(s);
+    e->lastAnimResult = SpriteAnim_Step(s);
     if (e->visible) {
-        DisplaySprite(s);
+        SpriteDraw_Emit(s);
     }
     e->drewThisFrame = TRUE;
     return e->lastAnimResult;
@@ -1021,13 +1045,13 @@ static int Enemy_SetAnim(lua_State *L)
         return luaL_error(L, "enemy:set_anim: unknown animation '%s'", animName);
     }
 
-    Sprite *s = &e->s;
-    s->anim = (AnimId)animId;
+    SpriteInstance *s = &e->s;
+    s->animId = (AnimIndex)animId;
     s->variant = variant;
     if (reset) {
-        s->prevVariant = -1;
-        s->animCursor = 0;
-        s->qAnimDelay = 0;
+        s->lastVariantId = -1;
+        s->scriptPos = 0;
+        s->qFrameTimer = 0;
     }
     return 0;
 }
@@ -1036,8 +1060,8 @@ static int Enemy_UpdateSprite(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "enemy:update_sprite");
     LuaEnemy *e = CheckEnemy(L, 1);
-    AnimCmdResult res = EnemyUpdateSpriteInternal(e);
-    lua_pushboolean(L, res == ACMD_RESULT__ENDED);
+    AnimStepResult res = EnemyUpdateSpriteInternal(e);
+    lua_pushboolean(L, res == ANIM_STEP_FINISHED);
     return 1;
 }
 
@@ -1045,7 +1069,8 @@ static int Enemy_SnapToFloor(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "enemy:snap_to_floor");
     LuaEnemy *e = CheckEnemy(L, 1);
-    sub_805CD70(&e->qPos, &e->qSpawnPos, e->region, &e->floorState);
+    bool32 updateSpawn = lua_toboolean(L, 2) ? TRUE : FALSE;
+    Badnik_SnapToFloor(&e->qPos, updateSpawn ? &e->qSpawnPos : NULL, e->region, &e->floorState);
     lua_pushinteger(L, e->floorState);
     return 1;
 }
@@ -1054,7 +1079,8 @@ static int Enemy_SnapToCeiling(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "enemy:snap_to_ceiling");
     LuaEnemy *e = CheckEnemy(L, 1);
-    sub_805CE14(&e->qPos, &e->qSpawnPos, e->region, &e->floorState);
+    bool32 updateSpawn = lua_toboolean(L, 2) ? TRUE : FALSE;
+    Badnik_SnapToCeiling(&e->qPos, updateSpawn ? &e->qSpawnPos : NULL, e->region, &e->floorState);
     lua_pushinteger(L, e->floorState);
     return 1;
 }
@@ -1063,13 +1089,13 @@ static int Enemy_SnapToFloorAt(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "enemy:snap_to_floor_at");
     LuaEnemy *e = CheckEnemy(L, 1);
-    s32 qx = (s32)luaL_checkinteger(L, 2) - Q((s32)e->region[0] * CAM_REGION_WIDTH);
-    s32 qy = (s32)luaL_checkinteger(L, 3) - Q((s32)e->region[1] * CAM_REGION_WIDTH);
+    s32 qx = (s32)luaL_checkinteger(L, 2) - Q((s32)e->region[0] * STAGE_REGION_PX);
+    s32 qy = (s32)luaL_checkinteger(L, 3) - Q((s32)e->region[1] * STAGE_REGION_PX);
     s8 fs = (s8)luaL_optinteger(L, 4, 0);
-    Vec2_32 qPos = { qx, qy };
-    sub_805CD70(&qPos, NULL, e->region, &fs);
-    lua_pushinteger(L, qPos.x + Q((s32)e->region[0] * CAM_REGION_WIDTH));
-    lua_pushinteger(L, qPos.y + Q((s32)e->region[1] * CAM_REGION_WIDTH));
+    PointS32 qPos = { qx, qy };
+    Badnik_SnapToFloor(&qPos, NULL, e->region, &fs);
+    lua_pushinteger(L, qPos.x + Q((s32)e->region[0] * STAGE_REGION_PX));
+    lua_pushinteger(L, qPos.y + Q((s32)e->region[1] * STAGE_REGION_PX));
     lua_pushinteger(L, fs);
     return 3;
 }
@@ -1080,10 +1106,10 @@ static int Enemy_ProbeFloor(lua_State *L)
     s32 dx = (s32)luaL_optinteger(L, 2, 0);
     s32 dy = (s32)luaL_optinteger(L, 3, 0);
     s32 layer = (s32)luaL_optinteger(L, 4, 1);
-    s32 wx = TO_WORLD_POS_RAW(I(e->qPos.x), e->region[0]) + dx;
-    s32 wy = TO_WORLD_POS_RAW(I(e->qPos.y), e->region[1]) + dy;
+    s32 wx = WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]) + dx;
+    s32 wy = WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]) + dy;
     u8 rot = 0;
-    s32 dist = sa2__sub_801F07C(wy, wx, layer, 8, &rot, sa2__sub_801EE64);
+    s8 dist = (s8)Terrain_MeasureTileDistanceAngle(wy, wx, layer, 8, &rot, Terrain_ProbeTileAngleAlongY);
     lua_pushinteger(L, dist);
     lua_pushinteger(L, rot);
     return 2;
@@ -1095,10 +1121,10 @@ static int Enemy_ProbeCeiling(lua_State *L)
     s32 dx = (s32)luaL_optinteger(L, 2, 0);
     s32 dy = (s32)luaL_optinteger(L, 3, 0);
     s32 layer = (s32)luaL_optinteger(L, 4, 1);
-    s32 wx = TO_WORLD_POS_RAW(I(e->qPos.x), e->region[0]) + dx;
-    s32 wy = TO_WORLD_POS_RAW(I(e->qPos.y), e->region[1]) + dy;
+    s32 wx = WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]) + dx;
+    s32 wy = WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]) + dy;
     u8 rot = 0;
-    s32 dist = sa2__sub_801F07C(wy, wx, layer, -8, &rot, sa2__sub_801EE64);
+    s8 dist = (s8)Terrain_MeasureTileDistanceAngle(wy, wx, layer, -8, &rot, Terrain_ProbeTileAngleAlongY);
     lua_pushinteger(L, dist);
     lua_pushinteger(L, rot);
     return 2;
@@ -1107,13 +1133,13 @@ static int Enemy_ProbeCeiling(lua_State *L)
 static int Enemy_ProbeLedge(lua_State *L)
 {
     LuaEnemy *e = CheckEnemy(L, 1);
-    s32 dx = (s32)luaL_optinteger(L, 2, (e->s.frameFlags & SPRITE_FLAG_MASK_X_FLIP) ? 8 : -8);
+    s32 dx = (s32)luaL_optinteger(L, 2, (e->s.frameFlags & FRAME_BIT_MASK_X_FLIP) ? 8 : -8);
     s32 maxDrop = (s32)luaL_optinteger(L, 3, 8);
     s32 layer = (s32)luaL_optinteger(L, 4, 1);
-    s32 wx = TO_WORLD_POS_RAW(I(e->qPos.x), e->region[0]) + dx;
-    s32 wy = TO_WORLD_POS_RAW(I(e->qPos.y), e->region[1]);
+    s32 wx = WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]) + dx;
+    s32 wy = WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]);
     u8 rot = 0;
-    s32 dist = sa2__sub_801F07C(wy, wx, layer, 8, &rot, sa2__sub_801EE64);
+    s8 dist = (s8)Terrain_MeasureTileDistanceAngle(wy, wx, layer, 8, &rot, Terrain_ProbeTileAngleAlongY);
     lua_pushboolean(L, dist > maxDrop || dist < -maxDrop);
     lua_pushinteger(L, dist);
     return 2;
@@ -1126,10 +1152,10 @@ static int Enemy_ProbeWall(lua_State *L)
     s32 dy = (s32)luaL_optinteger(L, 3, 0);
     s32 layer = (s32)luaL_optinteger(L, 4, 1);
     s32 dir = (s32)luaL_optinteger(L, 5, 8);
-    s32 wx = TO_WORLD_POS_RAW(I(e->qPos.x), e->region[0]) + dx;
-    s32 wy = TO_WORLD_POS_RAW(I(e->qPos.y), e->region[1]) + dy;
+    s32 wx = WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]) + dx;
+    s32 wy = WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]) + dy;
     u8 rot = 0;
-    s32 dist = sa2__sub_801F07C(wx, wy, layer, dir, &rot, sa2__sub_801ED24);
+    s8 dist = (s8)Terrain_MeasureTileDistanceAngle(wx, wy, layer, dir, &rot, Terrain_ProbeTileAngleAlongX);
     lua_pushinteger(L, dist);
     lua_pushinteger(L, rot);
     return 2;
@@ -1139,10 +1165,10 @@ static int Enemy_HasRings(lua_State *L)
 {
     (void)CheckEnemy(L, 1);
     bool32 found = FALSE;
-    if (gTask_03001CFC != NULL) {
-        Strc_3001CFC *strc = TASK_DATA(gTask_03001CFC);
+    if (gRingBurstTask != NULL) {
+        RingBurstContext *strc = TASK_PAYLOAD(gRingBurstTask);
         for (u8 i = 0; i < 32; i++) {
-            if (strc->unk28[i].unkC != 0) {
+            if (strc->particles[i].framesLeft != 0) {
                 found = TRUE;
                 break;
             }
@@ -1156,47 +1182,48 @@ static int Enemy_InhaleRings(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "enemy:inhale_rings");
     LuaEnemy *e = CheckEnemy(L, 1);
-    if (gTask_03001CFC == NULL) {
+    if (gRingBurstTask == NULL) {
         lua_pushboolean(L, FALSE);
         return 1;
     }
-    if (gStageData.unk4 == 1 || gStageData.unk4 == 2 || gStageData.unk4 == 4) {
+    if (gStageData.stageState == STAGE_STATE_INTRO || gStageData.stageState == STAGE_STATE_WAIT_START || gStageData.stageState == STAGE_STATE_FROZEN) {
         lua_pushboolean(L, FALSE);
         return 1;
     }
 
-    s32 ex = TO_WORLD_POS_RAW(I(e->qPos.x), e->region[0]);
-    s32 ey = TO_WORLD_POS_RAW(I(e->qPos.y), e->region[1]);
-    Strc_3001CFC *strc = TASK_DATA(gTask_03001CFC);
+    s32 ex = WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]);
+    s32 ey = WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]);
+    RingBurstContext *strc = TASK_PAYLOAD(gRingBurstTask);
     bool32 anyActive = FALSE;
     s32 mat1 = 0;
     s32 mat2 = 0;
 
     for (u8 i = 0; i < 32; i++) {
-        if (strc->unk28[i].unkC != 0) {
+        if (strc->particles[i].framesLeft != 0) {
             anyActive = TRUE;
-            if (ex - 8 >= I(strc->unk28[i].qWorldX)) {
-                strc->unk28[i].unk8 += Q(0.25);
-                if (strc->unk28[i].unk8 > Q(3)) strc->unk28[i].unk8 = Q(3);
-            } else if (ex + 8 <= I(strc->unk28[i].qWorldX)) {
-                strc->unk28[i].unk8 -= Q(0.25);
-                if (strc->unk28[i].unk8 < -Q(3)) strc->unk28[i].unk8 = -Q(3);
+            if (ex - 8 >= I(strc->particles[i].qWorldX)) {
+                strc->particles[i].qVelX += Q(0.25);
+                if (strc->particles[i].qVelX > Q(3)) strc->particles[i].qVelX = Q(3);
+            } else if (ex + 8 <= I(strc->particles[i].qWorldX)) {
+                strc->particles[i].qVelX -= Q(0.25);
+                if (strc->particles[i].qVelX < -Q(3)) strc->particles[i].qVelX = -Q(3);
             } else {
                 mat1 = 1;
             }
 
-            if (ey - 8 >= I(strc->unk28[i].qWorldY)) {
-                strc->unk28[i].unkA += Q(0.25);
-                if (strc->unk28[i].unkA > Q(3)) strc->unk28[i].unkA = Q(3);
-            } else if (ey + 8 <= I(strc->unk28[i].qWorldY)) {
-                strc->unk28[i].unkA -= Q(0.25);
-                if (strc->unk28[i].unkA < -Q(3)) strc->unk28[i].unkA = -Q(3);
+            if (ey - 8 >= I(strc->particles[i].qWorldY)) {
+                strc->particles[i].qVelY += Q(0.25);
+                if (strc->particles[i].qVelY > Q(3)) strc->particles[i].qVelY = Q(3);
+            } else if (ey + 8 <= I(strc->particles[i].qWorldY)) {
+                strc->particles[i].qVelY -= Q(0.25);
+                if (strc->particles[i].qVelY < -Q(3)) strc->particles[i].qVelY = -Q(3);
             } else {
                 mat2 = 1;
             }
 
             if (mat1 == 1 && mat2 == 1) {
-                CreateCollectRingEffect(I(strc->unk28[i].qWorldX), I(strc->unk28[i].qWorldY));
+                Rings_SpawnCollectFx(I(strc->particles[i].qWorldX), I(strc->particles[i].qWorldY));
+                strc->particles[i].framesLeft = 0;
             }
         }
     }
@@ -1213,23 +1240,23 @@ static int Enemy_SetFlashPalette(lua_State *L)
     bool32 alt = lua_toboolean(L, 3) ? TRUE : FALSE;
 
     if (enable) {
-        Colors_FillRows("hariisen", alt ? gPalette_080D208C : gPalette_080D206C, 12 * PALETTE_LEN_4BPP, PALETTE_LEN_4BPP);
+        Colors_FillRows("hariisen", alt ? kHariisenFlashPalette : kHariisenPalette, 12 * PAL_BANK_COLORS, PAL_BANK_COLORS);
         u16 row = Colors_Row("hariisen", 12);
         e->s.colors = row;
-        e->s.frameFlags |= SPRITE_FLAG_MASK_18;
-        for (int i = 0; i < MAX_ENEMY_SUBSPRITES; i++) {
+        e->s.frameFlags |= FRAME_BIT_MASK_SKIP_PALETTE_LOAD;
+        for (int i = 0; i < e->subCap; i++) {
             if (e->subs[i].used) {
                 e->subs[i].s.colors = row;
-                e->subs[i].s.frameFlags |= SPRITE_FLAG_MASK_18;
+                e->subs[i].s.frameFlags |= FRAME_BIT_MASK_SKIP_PALETTE_LOAD;
             }
         }
     } else {
         e->s.colors = COLORS_NONE;
-        e->s.frameFlags &= ~SPRITE_FLAG_MASK_18;
-        for (int i = 0; i < MAX_ENEMY_SUBSPRITES; i++) {
+        e->s.frameFlags &= ~FRAME_BIT_MASK_SKIP_PALETTE_LOAD;
+        for (int i = 0; i < e->subCap; i++) {
             if (e->subs[i].used) {
                 e->subs[i].s.colors = COLORS_NONE;
-                e->subs[i].s.frameFlags &= ~SPRITE_FLAG_MASK_18;
+                e->subs[i].s.frameFlags &= ~FRAME_BIT_MASK_SKIP_PALETTE_LOAD;
             }
         }
     }
@@ -1239,8 +1266,21 @@ static int Enemy_SetFlashPalette(lua_State *L)
 static LuaSubSprite *CheckSubSprite(lua_State *L, LuaEnemy *e, int argIdx)
 {
     int slot = (int)luaL_checkinteger(L, argIdx);
-    if (slot < 1 || slot > MAX_ENEMY_SUBSPRITES) {
-        luaL_error(L, "sub-sprite slot must be 1..%d", MAX_ENEMY_SUBSPRITES);
+    if (slot < 1 || slot > (int)GROW_LIST_CEILING) {
+        luaL_error(L, "sub-sprite slot must be >= 1");
+    }
+    if (slot > e->subCap) {
+        int newCap = (e->subCap > 0) ? e->subCap : 8;
+        while (newCap < slot) {
+            newCap *= 2;
+        }
+        LuaSubSprite *arr = (LuaSubSprite *)realloc(e->subs, (size_t)newCap * sizeof(LuaSubSprite));
+        if (arr == NULL) {
+            luaL_error(L, "sub-sprite allocation failed (out of memory)");
+        }
+        memset(arr + e->subCap, 0, (size_t)(newCap - e->subCap) * sizeof(LuaSubSprite));
+        e->subs = arr;
+        e->subCap = newCap;
     }
     return &e->subs[slot - 1];
 }
@@ -1267,20 +1307,22 @@ static int Enemy_SubInit(lua_State *L)
     sub->tf.qScaleX = Q(1);
     sub->tf.qScaleY = Q(1);
 
-    Sprite *s = &sub->s;
-    s->anim = (AnimId)animId;
+    SpriteInstance *s = &sub->s;
+    s->animId = (AnimIndex)animId;
     s->variant = variant;
-    s->prevVariant = -1;
-    s->x = (s16)(TO_WORLD_POS_RAW(I(e->qPos.x), e->region[0]) - gCamera.x);
-    s->y = (s16)(TO_WORLD_POS_RAW(I(e->qPos.y), e->region[1]) - gCamera.y);
-    s->oamFlags = SPRITE_OAM_ORDER(oamOrder);
-    s->animCursor = 0;
-    s->qAnimDelay = 0;
-    s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->frameFlags = SPRITE_FLAG(PRIORITY, priority);
-    s->hitboxes[0].index = HITBOX_STATE_INACTIVE;
-    sub->reserved.index = HITBOX_STATE_INACTIVE;
-    UpdateSpriteAnimation(s);
+    s->lastVariantId = -1;
+    s->x = (s16)(WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]) - gCameraState.x);
+    s->y = (s16)(WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]) - gCameraState.y);
+    s->oamOrderBits = SPRITE_OAM_ORDER_BITS(oamOrder);
+    s->scriptPos = 0;
+    s->qFrameTimer = 0;
+    s->playbackRate = SPRITE_PLAYBACK_RATE(1.0);
+    s->frameFlags = FRAME_BIT_FIELD(PRIORITY, priority);
+    s->hitboxSlots[0].index = HITBOX_SLOT_EMPTY;
+    for (int hi = 0; hi < 15; hi++) {
+        sub->extraHitboxes[hi].index = HITBOX_SLOT_EMPTY;
+    }
+    SpriteAnim_Step(s);
     return 0;
 }
 
@@ -1300,12 +1342,12 @@ static int Enemy_SubSetAnim(lua_State *L)
     if (animId < 0) {
         return luaL_error(L, "enemy:sub_set_anim: unknown animation '%s'", animName);
     }
-    sub->s.anim = (AnimId)animId;
+    sub->s.animId = (AnimIndex)animId;
     sub->s.variant = variant;
     if (reset) {
-        sub->s.prevVariant = -1;
-        sub->s.animCursor = 0;
-        sub->s.qAnimDelay = 0;
+        sub->s.lastVariantId = -1;
+        sub->s.scriptPos = 0;
+        sub->s.qFrameTimer = 0;
     }
     return 0;
 }
@@ -1327,9 +1369,10 @@ static int Enemy_SubDraw(lua_State *L)
     s32 offX = 0, offY = 0;
     bool32 updateAnim = TRUE;
     bool32 display = TRUE;
+    bool32 bounceOnly = FALSE;
     int checkMode = 0; /* 0 = none, 1 = badnik, 2 = hurt */
 
-    Sprite *s = &sub->s;
+    SpriteInstance *s = &sub->s;
     if (lua_istable(L, 5)) {
         int opts = 5;
         lua_getfield(L, opts, "offset_x");
@@ -1342,15 +1385,15 @@ static int Enemy_SubDraw(lua_State *L)
 
         lua_getfield(L, opts, "flip_x");
         if (!lua_isnil(L, -1)) {
-            if (lua_toboolean(L, -1)) s->frameFlags |= SPRITE_FLAG_MASK_X_FLIP;
-            else s->frameFlags &= ~SPRITE_FLAG_MASK_X_FLIP;
+            if (lua_toboolean(L, -1)) s->frameFlags |= FRAME_BIT_MASK_X_FLIP;
+            else s->frameFlags &= ~FRAME_BIT_MASK_X_FLIP;
         }
         lua_pop(L, 1);
 
         lua_getfield(L, opts, "flip_y");
         if (!lua_isnil(L, -1)) {
-            if (lua_toboolean(L, -1)) s->frameFlags |= SPRITE_FLAG_MASK_Y_FLIP;
-            else s->frameFlags &= ~SPRITE_FLAG_MASK_Y_FLIP;
+            if (lua_toboolean(L, -1)) s->frameFlags |= FRAME_BIT_MASK_Y_FLIP;
+            else s->frameFlags &= ~FRAME_BIT_MASK_Y_FLIP;
         }
         lua_pop(L, 1);
 
@@ -1385,14 +1428,14 @@ static int Enemy_SubDraw(lua_State *L)
 
         lua_getfield(L, opts, "hitbox1");
         if (lua_istable(L, -1)) {
-            s->hitboxes[1].index = 1;
-            lua_rawgeti(L, -1, 1); s->hitboxes[1].b.left = (s16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
-            lua_rawgeti(L, -1, 2); s->hitboxes[1].b.top = (s16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
-            lua_rawgeti(L, -1, 3); s->hitboxes[1].b.right = (s16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
-            lua_rawgeti(L, -1, 4); s->hitboxes[1].b.bottom = (s16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
+            s->hitboxSlots[1].index = 1;
+            lua_rawgeti(L, -1, 1); s->hitboxSlots[1].bounds.xMin = (s16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
+            lua_rawgeti(L, -1, 2); s->hitboxSlots[1].bounds.yMin = (s16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
+            lua_rawgeti(L, -1, 3); s->hitboxSlots[1].bounds.xMax = (s16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
+            lua_rawgeti(L, -1, 4); s->hitboxSlots[1].bounds.yMax = (s16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
         } else if (lua_isboolean(L, -1) && !lua_toboolean(L, -1)) {
-            memset(&s->hitboxes[1], 0, sizeof(s->hitboxes[1]));
-            s->hitboxes[1].index = HITBOX_STATE_INACTIVE;
+            memset(&s->hitboxSlots[1], 0, sizeof(s->hitboxSlots[1]));
+            s->hitboxSlots[1].index = HITBOX_SLOT_EMPTY;
         }
         lua_pop(L, 1);
 
@@ -1403,39 +1446,45 @@ static int Enemy_SubDraw(lua_State *L)
             checkMode = 1;
         }
         lua_pop(L, 1);
+
+        lua_getfield(L, opts, "bounce_only");
+        if (!lua_isnil(L, -1)) {
+            bounceOnly = lua_toboolean(L, -1) ? TRUE : FALSE;
+        }
+        lua_pop(L, 1);
     }
 
-    s->x = (s16)(worldX - gCamera.x + offX);
-    s->y = (s16)(worldY - gCamera.y + offY);
+    s->x = (s16)(worldX - gCameraState.x + offX);
+    s->y = (s16)(worldY - gCameraState.y + offY);
     ApplySpriteTransformIfEnabled(s, &sub->tf, sub->useTransform, sub->rotScaleSlot, sub->rotScaleDouble);
 
-    AnimCmdResult res = ACMD_RESULT__RUNNING;
+    AnimStepResult res = ANIM_STEP_CONTINUE;
     if (updateAnim) {
-        res = UpdateSpriteAnimation(s);
+        res = SpriteAnim_Step(s);
     }
     if (display && e->visible) {
-        DisplaySprite(s);
+        SpriteDraw_Emit(s);
     }
 
     if (checkMode == 1 && !e->defeated && !e->destroyPending) {
-        Player *attacker = NULL;
-        if (EnemyCheckSpritePlayersInternal(e, s, worldX, worldY, &attacker, NULL, NULL)) {
-            EnemyApplyDamage(e, 1, attacker);
+        PlayerActor *attacker = NULL;
+        if (EnemyCheckSpritePlayersInternal(e, s, worldX, worldY, &attacker, NULL, NULL) && !bounceOnly) {
+            EnemyApplyDamage(e, 1, attacker, s);
         }
     } else if (checkMode == 2 && !e->defeated && !e->destroyPending) {
-        u8 numPlayers = GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? (u8)ARRAY_COUNT(gPlayers) : (u8)NUM_SINGLE_PLAYER_CHARS;
+        u8 numPlayers = PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) ? (u8)ARRAY_COUNT(gPlayers) : (u8)SOLO_TEAM_SIZE;
         for (u8 i = 0; i < numPlayers; i++) {
-            Player *pl = GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? &gPlayers[i] : EUC_GetPlayer(i);
-            if (pl != NULL && !sub_802C080(pl) && sub_8020700(s, worldX, worldY, 1, pl, 0)) {
-                if (pl->framesInvincible == 0) {
-                    sub_8020CE0(s, worldX, worldY, 1, pl);
+            PlayerActor *pl = PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) ? &gPlayers[i] : Badnik_GetPlayer(i);
+            if (pl != NULL && !EntitiesManager_IsPlayerOutOfLocalPlay(pl) && Player_HitboxOverlapsSprite(s, worldX, worldY, 1, pl, 0)) {
+                if (pl->starPowerFrames == 0) {
+                    Player_HurtOnSpriteHitbox(s, worldX, worldY, 1, pl);
                 }
                 break;
             }
         }
     }
 
-    lua_pushboolean(L, res == ACMD_RESULT__ENDED);
+    lua_pushboolean(L, res == ANIM_STEP_FINISHED);
     return 1;
 }
 
@@ -1443,11 +1492,12 @@ static int Enemy_CheckPlayers(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "enemy:check_players");
     LuaEnemy *e = CheckEnemy(L, 1);
-    Player *attacker = NULL;
+    EnemySyncSpriteScreenPos(e);
+    PlayerActor *attacker = NULL;
     s8 dirX = 0, dirY = 0;
     bool32 hit = EnemyCheckPlayersInternal(e, &attacker, &dirX, &dirY);
     if (hit && !e->defeated) {
-        EnemyApplyDamage(e, 1, attacker);
+        EnemyApplyDamage(e, 1, attacker, &e->s);
     }
     lua_pushboolean(L, hit);
     ModLuaApi_PushPlayer(L, attacker);
@@ -1465,13 +1515,37 @@ static int Enemy_CheckDespawn(lua_State *L)
     return 1;
 }
 
+static int Enemy_CheckCamRange(lua_State *L)
+{
+    LuaEnemy *e = CheckEnemy(L, 1);
+    EnemySyncSpriteScreenPos(e);
+    s32 wx = lua_isnumber(L, 2) ? ((s32)llround(lua_tonumber(L, 2) * 256.0)) >> 8
+                                : WORLD_FROM_REGION_PX(I(e->qSpawnPos.x), e->region[0]);
+    s32 wy = lua_isnumber(L, 3) ? ((s32)llround(lua_tonumber(L, 3) * 256.0)) >> 8
+                                : WORLD_FROM_REGION_PX(I(e->qSpawnPos.y), e->region[1]);
+    lua_pushboolean(L, !Badnik_IsInActiveRange(wx, wy, e->s.x + e->despawnOffsetX, e->s.y + e->despawnOffsetY));
+    return 1;
+}
+
+static int Enemy_SetMapFlags(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "enemy:set_map_flags");
+    LuaEnemy *e = CheckEnemy(L, 1);
+    u8 flags = (u8)luaL_checkinteger(L, 2);
+    if (e->me != NULL) {
+        e->me->params.rawParams[4] = flags;
+    }
+    return 0;
+}
+
 static int Enemy_Damage(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "enemy:damage");
     LuaEnemy *e = CheckEnemy(L, 1);
+    EnemySyncSpriteScreenPos(e);
     s32 amount = (s32)luaL_optinteger(L, 2, 1);
-    Player *attacker = EUC_GetPlayer(PLAYER_1);
-    bool32 defeated = EnemyApplyDamage(e, amount, attacker);
+    PlayerActor *attacker = Badnik_GetPlayer(PLAYER_SLOT_A);
+    bool32 defeated = EnemyApplyDamage(e, amount, attacker, &e->s);
     lua_pushboolean(L, defeated);
     return 1;
 }
@@ -1480,8 +1554,9 @@ static int Enemy_Defeat(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "enemy:defeat");
     LuaEnemy *e = CheckEnemy(L, 1);
-    Player *attacker = EUC_GetPlayer(PLAYER_1);
-    EnemyRunDefeat(e, attacker);
+    EnemySyncSpriteScreenPos(e);
+    PlayerActor *attacker = Badnik_GetPlayer(PLAYER_SLOT_A);
+    EnemyRunDefeat(e, attacker, &e->s);
     return 0;
 }
 
@@ -1491,7 +1566,7 @@ static int Enemy_Destroy(lua_State *L)
     LuaEnemy *e = CheckEnemy(L, 1);
     bool32 allowRespawn = lua_toboolean(L, 2) ? TRUE : FALSE;
     if (allowRespawn && e->me != NULL) {
-        SET_MAP_ENTITY_NOT_INITIALIZED(e->me, e->meX);
+        MARK_PLACEMENT_PENDING(e->me, e->meX);
     }
     e->destroyPending = TRUE;
     return 0;
@@ -1515,13 +1590,26 @@ static int Enemy_PlaySound(lua_State *L)
 static int Enemy_AngleTo(lua_State *L)
 {
     LuaEnemy *e = CheckEnemy(L, 1);
-    s32 tx = (s32)llround(luaL_checknumber(L, 2));
-    s32 ty = (s32)llround(luaL_checknumber(L, 3));
-    s32 wx = TO_WORLD_POS_RAW(I(e->qPos.x), e->region[0]);
-    s32 wy = TO_WORLD_POS_RAW(I(e->qPos.y), e->region[1]);
-    u16 angle = (u16)sa2__sub_8004418((s16)(ty - wy), (s16)(tx - wx));
+    s32 tx = ((s32)llround(luaL_checknumber(L, 2) * 256.0)) >> 8;
+    s32 ty = ((s32)llround(luaL_checknumber(L, 3) * 256.0)) >> 8;
+    s32 wx = WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]);
+    s32 wy = WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]);
+    u16 angle = (u16)Sprite_CalcVectorAngle((s16)(ty - wy), (s16)(tx - wx));
     lua_pushinteger(L, angle);
     return 1;
+}
+
+static int Enemy_ClearHitbox(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "enemy:clear_hitbox");
+    LuaEnemy *e = CheckEnemy(L, 1);
+    int slot = (int)luaL_checkinteger(L, 2);
+    if (slot < 0 || slot > 1) {
+        return luaL_error(L, "enemy:clear_hitbox: slot must be 0 (hurtbox) or 1 (attack)");
+    }
+    memset(&e->s.hitboxSlots[slot], 0, sizeof(e->s.hitboxSlots[slot]));
+    e->s.hitboxSlots[slot].index = HITBOX_SLOT_EMPTY;
+    return 0;
 }
 
 static int Enemy_SetHitbox(lua_State *L)
@@ -1533,15 +1621,15 @@ static int Enemy_SetHitbox(lua_State *L)
         return luaL_error(L, "enemy:set_hitbox: slot must be 0 (hurtbox) or 1 (attack)");
     }
     if (lua_isnoneornil(L, 3)) {
-        memset(&e->s.hitboxes[slot], 0, sizeof(e->s.hitboxes[slot]));
-        e->s.hitboxes[slot].index = HITBOX_STATE_INACTIVE;
+        memset(&e->s.hitboxSlots[slot], 0, sizeof(e->s.hitboxSlots[slot]));
+        e->s.hitboxSlots[slot].index = HITBOX_SLOT_EMPTY;
         return 0;
     }
-    e->s.hitboxes[slot].index = (s8)slot;
-    e->s.hitboxes[slot].b.left = (s16)luaL_checkinteger(L, 3);
-    e->s.hitboxes[slot].b.top = (s16)luaL_checkinteger(L, 4);
-    e->s.hitboxes[slot].b.right = (s16)luaL_checkinteger(L, 5);
-    e->s.hitboxes[slot].b.bottom = (s16)luaL_checkinteger(L, 6);
+    e->s.hitboxSlots[slot].index = (s8)slot;
+    e->s.hitboxSlots[slot].bounds.xMin = (s16)luaL_checkinteger(L, 3);
+    e->s.hitboxSlots[slot].bounds.yMin = (s16)luaL_checkinteger(L, 4);
+    e->s.hitboxSlots[slot].bounds.xMax = (s16)luaL_checkinteger(L, 5);
+    e->s.hitboxSlots[slot].bounds.yMax = (s16)luaL_checkinteger(L, 6);
     return 0;
 }
 
@@ -1552,18 +1640,18 @@ static int Enemy_GetHitbox(lua_State *L)
     if (slot < 0 || slot > 1) {
         return luaL_error(L, "enemy:get_hitbox: slot must be 0 or 1");
     }
-    if (e->s.hitboxes[slot].index == HITBOX_STATE_INACTIVE) {
+    if (e->s.hitboxSlots[slot].index == HITBOX_SLOT_EMPTY) {
         lua_pushnil(L);
         return 1;
     }
     lua_createtable(L, 0, 4);
-    lua_pushinteger(L, e->s.hitboxes[slot].b.left);
+    lua_pushinteger(L, e->s.hitboxSlots[slot].bounds.xMin);
     lua_setfield(L, -2, "left");
-    lua_pushinteger(L, e->s.hitboxes[slot].b.top);
+    lua_pushinteger(L, e->s.hitboxSlots[slot].bounds.yMin);
     lua_setfield(L, -2, "top");
-    lua_pushinteger(L, e->s.hitboxes[slot].b.right);
+    lua_pushinteger(L, e->s.hitboxSlots[slot].bounds.xMax);
     lua_setfield(L, -2, "right");
-    lua_pushinteger(L, e->s.hitboxes[slot].b.bottom);
+    lua_pushinteger(L, e->s.hitboxSlots[slot].bounds.yMax);
     lua_setfield(L, -2, "bottom");
     return 1;
 }
@@ -1602,12 +1690,15 @@ static int Enemy_Index(lua_State *L)
     if (strcmp(k, "sub_draw") == 0)          { lua_pushcfunction(L, Enemy_SubDraw); return 1; }
     if (strcmp(k, "check_players") == 0)     { lua_pushcfunction(L, Enemy_CheckPlayers); return 1; }
     if (strcmp(k, "check_despawn") == 0)     { lua_pushcfunction(L, Enemy_CheckDespawn); return 1; }
+    if (strcmp(k, "check_cam_range") == 0)   { lua_pushcfunction(L, Enemy_CheckCamRange); return 1; }
+    if (strcmp(k, "set_map_flags") == 0)     { lua_pushcfunction(L, Enemy_SetMapFlags); return 1; }
     if (strcmp(k, "damage") == 0)            { lua_pushcfunction(L, Enemy_Damage); return 1; }
     if (strcmp(k, "defeat") == 0)            { lua_pushcfunction(L, Enemy_Defeat); return 1; }
     if (strcmp(k, "destroy") == 0)           { lua_pushcfunction(L, Enemy_Destroy); return 1; }
     if (strcmp(k, "play_sound") == 0)        { lua_pushcfunction(L, Enemy_PlaySound); return 1; }
     if (strcmp(k, "angle_to") == 0)          { lua_pushcfunction(L, Enemy_AngleTo); return 1; }
     if (strcmp(k, "set_hitbox") == 0)        { lua_pushcfunction(L, Enemy_SetHitbox); return 1; }
+    if (strcmp(k, "clear_hitbox") == 0)      { lua_pushcfunction(L, Enemy_ClearHitbox); return 1; }
     if (strcmp(k, "get_hitbox") == 0)        { lua_pushcfunction(L, Enemy_GetHitbox); return 1; }
 
     /* Built-in properties */
@@ -1635,23 +1726,25 @@ static int Enemy_Index(lua_State *L)
     if (strcmp(k, "qvy") == 0)          { lua_pushinteger(L, e->qVelY); return 1; }
     if (strcmp(k, "hp") == 0)           { lua_pushinteger(L, e->hp); return 1; }
     if (strcmp(k, "max_hp") == 0)       { lua_pushinteger(L, e->maxHp); return 1; }
-    if (strcmp(k, "flip_x") == 0)       { lua_pushboolean(L, (e->s.frameFlags & SPRITE_FLAG_MASK_X_FLIP) != 0); return 1; }
-    if (strcmp(k, "flip_y") == 0)       { lua_pushboolean(L, (e->s.frameFlags & SPRITE_FLAG_MASK_Y_FLIP) != 0); return 1; }
+    if (strcmp(k, "flip_x") == 0)       { lua_pushboolean(L, (e->s.frameFlags & FRAME_BIT_MASK_X_FLIP) != 0); return 1; }
+    if (strcmp(k, "flip_y") == 0)       { lua_pushboolean(L, (e->s.frameFlags & FRAME_BIT_MASK_Y_FLIP) != 0); return 1; }
     if (strcmp(k, "direction") == 0)    { lua_pushinteger(L, e->direction); return 1; }
-    if (strcmp(k, "anim") == 0)         { lua_pushstring(L, SpriteStore_AnimName(e->s.anim)); return 1; }
+    if (strcmp(k, "anim") == 0)         { lua_pushstring(L, SpriteStore_AnimName(e->s.animId)); return 1; }
     if (strcmp(k, "variant") == 0)      { lua_pushinteger(L, e->s.variant); return 1; }
-    if (strcmp(k, "anim_speed") == 0)   { lua_pushnumber(L, (double)e->s.animSpeed / 16.0); return 1; }
-    if (strcmp(k, "anim_ended") == 0)   { lua_pushboolean(L, e->lastAnimResult == ACMD_RESULT__ENDED); return 1; }
-    if (strcmp(k, "oam_order") == 0)    { lua_pushinteger(L, e->s.oamFlags >> 6); return 1; }
-    if (strcmp(k, "priority") == 0)     { lua_pushinteger(L, (e->s.frameFlags & SPRITE_FLAG_MASK_PRIORITY) >> 12); return 1; }
+    if (strcmp(k, "anim_speed") == 0)   { lua_pushnumber(L, (double)e->s.playbackRate / 16.0); return 1; }
+    if (strcmp(k, "anim_ended") == 0)   { lua_pushboolean(L, e->lastAnimResult == ANIM_STEP_FINISHED); return 1; }
+    if (strcmp(k, "oam_order") == 0)    { lua_pushinteger(L, e->s.oamOrderBits >> 6); return 1; }
+    if (strcmp(k, "priority") == 0)     { lua_pushinteger(L, (e->s.frameFlags & FRAME_BIT_MASK_PRIORITY) >> 12); return 1; }
     if (strcmp(k, "visible") == 0)         { lua_pushboolean(L, e->visible); return 1; }
     if (strcmp(k, "auto_draw") == 0)       { lua_pushboolean(L, e->autoDraw); return 1; }
     if (strcmp(k, "auto_collide") == 0)    { lua_pushboolean(L, e->autoCollide); return 1; }
     if (strcmp(k, "auto_despawn") == 0)    { lua_pushboolean(L, e->autoDespawn); return 1; }
     if (strcmp(k, "armored") == 0)         { lua_pushboolean(L, e->armored); return 1; }
-    if (strcmp(k, "keep_palette") == 0)    { lua_pushboolean(L, (e->s.frameFlags & SPRITE_FLAG_MASK_18) != 0); return 1; }
-    if (strcmp(k, "sprite_offset_x") == 0) { lua_pushinteger(L, e->spriteOffsetX); return 1; }
-    if (strcmp(k, "sprite_offset_y") == 0) { lua_pushinteger(L, e->spriteOffsetY); return 1; }
+    if (strcmp(k, "keep_palette") == 0)    { lua_pushboolean(L, (e->s.frameFlags & FRAME_BIT_MASK_SKIP_PALETTE_LOAD) != 0); return 1; }
+    if (strcmp(k, "sprite_offset_x") == 0)  { lua_pushinteger(L, e->spriteOffsetX); return 1; }
+    if (strcmp(k, "sprite_offset_y") == 0)  { lua_pushinteger(L, e->spriteOffsetY); return 1; }
+    if (strcmp(k, "despawn_offset_x") == 0) { lua_pushinteger(L, e->despawnOffsetX); return 1; }
+    if (strcmp(k, "despawn_offset_y") == 0) { lua_pushinteger(L, e->despawnOffsetY); return 1; }
     if (strcmp(k, "rotation") == 0)        { lua_pushinteger(L, e->tf.rotation); return 1; }
     if (strcmp(k, "rot_scale") == 0)       { lua_pushboolean(L, e->useTransform); return 1; }
     if (strcmp(k, "rot_scale_slot") == 0)  { lua_pushinteger(L, e->rotScaleSlot); return 1; }
@@ -1661,16 +1754,31 @@ static int Enemy_Index(lua_State *L)
     if (strcmp(k, "defeated") == 0)        { lua_pushboolean(L, e->defeated); return 1; }
     if (strcmp(k, "stage_timer") == 0)     { lua_pushinteger(L, (lua_Integer)gStageData.timer); return 1; }
     if (strcmp(k, "stage_paused") == 0) {
-        lua_pushboolean(L, gStageData.unk4 == 1 || gStageData.unk4 == 2 || gStageData.unk4 == 4);
+        lua_pushboolean(L, gStageData.stageState == STAGE_STATE_INTRO || gStageData.stageState == STAGE_STATE_WAIT_START || gStageData.stageState == STAGE_STATE_FROZEN);
         return 1;
     }
 
-    /* Fall back to per-instance Lua state table */
+    /* Fall back to per-instance Lua state table, then definition table */
     if (e->stateRef != LUA_NOREF) {
         lua_rawgeti(L, LUA_REGISTRYINDEX, e->stateRef);
         lua_pushvalue(L, 2);
         lua_rawget(L, -2);
-        return 1;
+        if (!lua_isnil(L, -1)) {
+            return 1;
+        }
+        lua_pop(L, 2);
+    }
+    if (e->defSlot >= 0 && (u32)e->defSlot < sEnemies.count) {
+        LuaEnemyDef *def = ENEMY_DEF(e->defSlot);
+        if (def->defRef != LUA_NOREF) {
+            lua_rawgeti(L, LUA_REGISTRYINDEX, def->defRef);
+            if (lua_istable(L, -1)) {
+                lua_pushvalue(L, 2);
+                lua_rawget(L, -2);
+                return 1;
+            }
+            lua_pop(L, 1);
+        }
     }
     lua_pushnil(L);
     return 1;
@@ -1703,27 +1811,27 @@ static int Enemy_NewIndex(lua_State *L)
     const char *k = luaL_checkstring(L, 2);
 
     if (strcmp(k, "x") == 0) {
-        e->qPos.x = (s32)llround(luaL_checknumber(L, 3) * 256.0) - Q((s32)e->region[0] * CAM_REGION_WIDTH);
+        e->qPos.x = (s32)llround(luaL_checknumber(L, 3) * 256.0) - Q((s32)e->region[0] * STAGE_REGION_PX);
         return 0;
     }
     if (strcmp(k, "y") == 0) {
-        e->qPos.y = (s32)llround(luaL_checknumber(L, 3) * 256.0) - Q((s32)e->region[1] * CAM_REGION_WIDTH);
+        e->qPos.y = (s32)llround(luaL_checknumber(L, 3) * 256.0) - Q((s32)e->region[1] * STAGE_REGION_PX);
         return 0;
     }
     if (strcmp(k, "qx") == 0) {
-        e->qPos.x = (s32)luaL_checkinteger(L, 3) - Q((s32)e->region[0] * CAM_REGION_WIDTH);
+        e->qPos.x = (s32)luaL_checkinteger(L, 3) - Q((s32)e->region[0] * STAGE_REGION_PX);
         return 0;
     }
     if (strcmp(k, "qy") == 0) {
-        e->qPos.y = (s32)luaL_checkinteger(L, 3) - Q((s32)e->region[1] * CAM_REGION_WIDTH);
+        e->qPos.y = (s32)luaL_checkinteger(L, 3) - Q((s32)e->region[1] * STAGE_REGION_PX);
         return 0;
     }
     if (strcmp(k, "qspawn_x") == 0) {
-        e->qSpawnPos.x = (s32)luaL_checkinteger(L, 3) - Q((s32)e->region[0] * CAM_REGION_WIDTH);
+        e->qSpawnPos.x = (s32)luaL_checkinteger(L, 3) - Q((s32)e->region[0] * STAGE_REGION_PX);
         return 0;
     }
     if (strcmp(k, "qspawn_y") == 0) {
-        e->qSpawnPos.y = (s32)luaL_checkinteger(L, 3) - Q((s32)e->region[1] * CAM_REGION_WIDTH);
+        e->qSpawnPos.y = (s32)luaL_checkinteger(L, 3) - Q((s32)e->region[1] * STAGE_REGION_PX);
         return 0;
     }
     if (strcmp(k, "vx") == 0)       { e->qVelX = (s32)llround(luaL_checknumber(L, 3) * 256.0); return 0; }
@@ -1734,17 +1842,17 @@ static int Enemy_NewIndex(lua_State *L)
     if (strcmp(k, "max_hp") == 0)   { e->maxHp = (s32)luaL_checkinteger(L, 3); return 0; }
     if (strcmp(k, "flip_x") == 0) {
         if (lua_toboolean(L, 3)) {
-            e->s.frameFlags |= SPRITE_FLAG_MASK_X_FLIP;
+            e->s.frameFlags |= FRAME_BIT_MASK_X_FLIP;
         } else {
-            e->s.frameFlags &= ~SPRITE_FLAG_MASK_X_FLIP;
+            e->s.frameFlags &= ~FRAME_BIT_MASK_X_FLIP;
         }
         return 0;
     }
     if (strcmp(k, "flip_y") == 0) {
         if (lua_toboolean(L, 3)) {
-            e->s.frameFlags |= SPRITE_FLAG_MASK_Y_FLIP;
+            e->s.frameFlags |= FRAME_BIT_MASK_Y_FLIP;
         } else {
-            e->s.frameFlags &= ~SPRITE_FLAG_MASK_Y_FLIP;
+            e->s.frameFlags &= ~FRAME_BIT_MASK_Y_FLIP;
         }
         return 0;
     }
@@ -1754,16 +1862,16 @@ static int Enemy_NewIndex(lua_State *L)
         return 0;
     }
     if (strcmp(k, "anim_speed") == 0) {
-        e->s.animSpeed = ClampAnimSpeedQ4(luaL_checknumber(L, 3));
+        e->s.playbackRate = ClampAnimSpeedQ4(luaL_checknumber(L, 3));
         return 0;
     }
     if (strcmp(k, "oam_order") == 0) {
-        e->s.oamFlags = SPRITE_OAM_ORDER((u16)luaL_checkinteger(L, 3));
+        e->s.oamOrderBits = SPRITE_OAM_ORDER_BITS((u16)luaL_checkinteger(L, 3));
         return 0;
     }
     if (strcmp(k, "priority") == 0) {
         u32 p = ((u32)luaL_checkinteger(L, 3)) & 3u;
-        e->s.frameFlags = (e->s.frameFlags & ~SPRITE_FLAG_MASK_PRIORITY) | SPRITE_FLAG(PRIORITY, p);
+        e->s.frameFlags = (e->s.frameFlags & ~FRAME_BIT_MASK_PRIORITY) | FRAME_BIT_FIELD(PRIORITY, p);
         return 0;
     }
     if (strcmp(k, "visible") == 0)         { e->visible = lua_toboolean(L, 3) ? TRUE : FALSE; return 0; }
@@ -1772,12 +1880,14 @@ static int Enemy_NewIndex(lua_State *L)
     if (strcmp(k, "auto_despawn") == 0)    { e->autoDespawn = lua_toboolean(L, 3) ? TRUE : FALSE; return 0; }
     if (strcmp(k, "armored") == 0)         { e->armored = lua_toboolean(L, 3) ? TRUE : FALSE; return 0; }
     if (strcmp(k, "keep_palette") == 0) {
-        if (lua_toboolean(L, 3)) e->s.frameFlags |= SPRITE_FLAG_MASK_18;
-        else e->s.frameFlags &= ~SPRITE_FLAG_MASK_18;
+        if (lua_toboolean(L, 3)) e->s.frameFlags |= FRAME_BIT_MASK_SKIP_PALETTE_LOAD;
+        else e->s.frameFlags &= ~FRAME_BIT_MASK_SKIP_PALETTE_LOAD;
         return 0;
     }
-    if (strcmp(k, "sprite_offset_x") == 0) { e->spriteOffsetX = (s16)luaL_checkinteger(L, 3); return 0; }
-    if (strcmp(k, "sprite_offset_y") == 0) { e->spriteOffsetY = (s16)luaL_checkinteger(L, 3); return 0; }
+    if (strcmp(k, "sprite_offset_x") == 0)  { e->spriteOffsetX = (s16)luaL_checkinteger(L, 3); return 0; }
+    if (strcmp(k, "sprite_offset_y") == 0)  { e->spriteOffsetY = (s16)luaL_checkinteger(L, 3); return 0; }
+    if (strcmp(k, "despawn_offset_x") == 0) { e->despawnOffsetX = (s16)luaL_checkinteger(L, 3); return 0; }
+    if (strcmp(k, "despawn_offset_y") == 0) { e->despawnOffsetY = (s16)luaL_checkinteger(L, 3); return 0; }
     if (strcmp(k, "rotation") == 0)        { e->tf.rotation = (s16)luaL_checkinteger(L, 3); return 0; }
     if (strcmp(k, "rot_scale") == 0)       { e->useTransform = lua_toboolean(L, 3) ? TRUE : FALSE; return 0; }
     if (strcmp(k, "rot_scale_slot") == 0)  { e->rotScaleSlot = (u8)luaL_checkinteger(L, 3); return 0; }
@@ -1805,14 +1915,14 @@ static int Enemy_NewIndex(lua_State *L)
 
 static void Task_LuaEnemy(void)
 {
-    LuaEnemy *e = TASK_DATA(gCurTask);
+    LuaEnemy *e = TASK_PAYLOAD(gRunningTask);
     lua_State *L = ModLua_State();
     LuaEnemyDef *def = (e->defSlot >= 0 && (u32)e->defSlot < sEnemies.count) ? ENEMY_DEF(e->defSlot) : NULL;
 
     e->drewThisFrame = FALSE;
 
     if (e->destroyPending) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
 
@@ -1824,27 +1934,32 @@ static void Task_LuaEnemy(void)
     }
 
     if (e->destroyPending) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
+    }
+
+    /* Sync screen position before collision / Cheese check / region despawn */
+    if (e->autoCollide || e->autoDespawn) {
+        EnemySyncSpriteScreenPos(e);
     }
 
     /* Automatic standard badnik collision & region despawn */
     if (e->autoCollide) {
-        Player *attacker = NULL;
+        PlayerActor *attacker = NULL;
         if (EnemyCheckPlayersInternal(e, &attacker, NULL, NULL)) {
-            EnemyApplyDamage(e, 1, attacker);
+            EnemyApplyDamage(e, 1, attacker, &e->s);
         }
         if (e->destroyPending) {
-            TaskDestroy(gCurTask);
+            Tasks_Kill(gRunningTask);
             return;
         }
         if (e->autoDespawn && EnemyCheckDespawnInternal(e)) {
-            TaskDestroy(gCurTask);
+            Tasks_Kill(gRunningTask);
             return;
         }
     } else if (e->autoDespawn) {
         if (EnemyCheckDespawnInternal(e)) {
-            TaskDestroy(gCurTask);
+            Tasks_Kill(gRunningTask);
             return;
         }
     }
@@ -1855,9 +1970,9 @@ static void Task_LuaEnemy(void)
     }
 }
 
-static void TaskDestructor_LuaEnemy(struct Task *t)
+static void TaskDestructor_LuaEnemy(struct TaskNode *t)
 {
-    LuaEnemy *e = TASK_DATA(t);
+    LuaEnemy *e = TASK_PAYLOAD(t);
     lua_State *L = ModLua_State();
 
     if (!e->despawnCalled && L != NULL && e->defSlot >= 0 && (u32)e->defSlot < sEnemies.count) {
@@ -1871,6 +1986,9 @@ static void TaskDestructor_LuaEnemy(struct Task *t)
     }
 
     UnrefIfSet(L, &e->stateRef);
+    free(e->subs);
+    e->subs = NULL;
+    e->subCap = 0;
 
     if (sLiveEnemiesReady && e->handle != GROW_HANDLE_NONE) {
         GrowList_ReleaseHandle(&sLiveEnemies, e->handle);
@@ -1878,7 +1996,7 @@ static void TaskDestructor_LuaEnemy(struct Task *t)
     }
 }
 
-static struct Task *SpawnEnemyInternal(const char *id, MapEntity *me, u16 regionX, u16 regionY, u8 mapId,
+static struct TaskNode *SpawnEnemyInternal(const char *id, EntityPlacement *me, u16 regionX, u16 regionY, u8 mapId,
                                        s32 qLocalX, s32 qLocalY, int dataTableRef, GrowHandle *outHandle)
 {
     if (outHandle != NULL) {
@@ -1895,11 +2013,11 @@ static struct Task *SpawnEnemyInternal(const char *id, MapEntity *me, u16 region
     }
     LuaEnemyDef *def = ENEMY_DEF(defSlot);
 
-    struct Task *t = TaskCreate(Task_LuaEnemy, sizeof(LuaEnemy), 0x2100, 0, TaskDestructor_LuaEnemy);
+    struct TaskNode *t = Tasks_Spawn(Task_LuaEnemy, sizeof(LuaEnemy), 0x2100, 0, TaskDestructor_LuaEnemy);
     if (t == NULL) {
         return NULL;
     }
-    LuaEnemy *e = TASK_DATA(t);
+    LuaEnemy *e = TASK_PAYLOAD(t);
     memset(e, 0, sizeof(*e));
     e->task = t;
     e->defSlot = defSlot;
@@ -1915,7 +2033,7 @@ static struct Task *SpawnEnemyInternal(const char *id, MapEntity *me, u16 region
     e->qSpawnPos.y = qLocalY;
     e->hp = def->hp;
     e->maxHp = def->hp;
-    e->direction = (me != NULL && (me->d.uData[4] & 0x8)) ? -1 : +1;
+    e->direction = (me != NULL && (me->params.rawParams[4] & 0x8)) ? -1 : +1;
     e->visible = TRUE;
     e->autoDraw = TRUE;
     e->autoCollide = TRUE;
@@ -1930,31 +2048,33 @@ static struct Task *SpawnEnemyInternal(const char *id, MapEntity *me, u16 region
     void *slotMem = NULL;
     e->handle = GrowList_AddHandle(&sLiveEnemies, &slotMem, NULL, 0);
     if (e->handle == GROW_HANDLE_NONE) {
-        TaskDestroy(t);
+        Tasks_Kill(t);
         return NULL;
     }
     ((LuaEnemySlot *)slotMem)->ptr = e;
 
-    /* Initialize Sprite */
-    Sprite *s = &e->s;
+    /* Initialize SpriteInstance */
+    SpriteInstance *s = &e->s;
     int animId = def->hasAnim ? SpriteStore_FindAnim(def->animName) : -1;
-    s->anim = (animId >= 0) ? (AnimId)animId : 0;
+    s->animId = (animId >= 0) ? (AnimIndex)animId : 0;
     s->variant = def->variant;
-    s->prevVariant = -1;
-    s->x = (s16)(TO_WORLD_POS_RAW(I(e->qPos.x), e->region[0]) - gCamera.x);
-    s->y = (s16)(TO_WORLD_POS_RAW(I(e->qPos.y), e->region[1]) - gCamera.y);
-    s->oamFlags = SPRITE_OAM_ORDER(def->oamOrder);
-    s->animCursor = 0;
-    s->qAnimDelay = 0;
-    s->animSpeed = SPRITE_ANIM_SPEED(1.0);
-    s->frameFlags = SPRITE_FLAG(PRIORITY, def->priority);
+    s->lastVariantId = -1;
+    s->x = (s16)(WORLD_FROM_REGION_PX(I(e->qPos.x), e->region[0]) - gCameraState.x);
+    s->y = (s16)(WORLD_FROM_REGION_PX(I(e->qPos.y), e->region[1]) - gCameraState.y);
+    s->oamOrderBits = SPRITE_OAM_ORDER_BITS(def->oamOrder);
+    s->scriptPos = 0;
+    s->qFrameTimer = 0;
+    s->playbackRate = SPRITE_PLAYBACK_RATE(1.0);
+    s->frameFlags = FRAME_BIT_FIELD(PRIORITY, def->priority);
     if (e->direction < 0) {
-        s->frameFlags |= SPRITE_FLAG_MASK_X_FLIP;
+        s->frameFlags |= FRAME_BIT_MASK_X_FLIP;
     }
-    s->hitboxes[0].index = HITBOX_STATE_INACTIVE;
-    e->reserved.index = HITBOX_STATE_INACTIVE;
+    s->hitboxSlots[0].index = HITBOX_SLOT_EMPTY;
+    for (int hi = 0; hi < 15; hi++) {
+        e->extraHitboxes[hi].index = HITBOX_SLOT_EMPTY;
+    }
     if (animId >= 0) {
-        UpdateSpriteAnimation(s);
+        SpriteAnim_Step(s);
     }
 
     lua_State *L = ModLua_State();
@@ -1967,17 +2087,17 @@ static struct Task *SpawnEnemyInternal(const char *id, MapEntity *me, u16 region
             PushEnemyProxy(L, e->handle);
             if (me != NULL) {
                 lua_createtable(L, 0, 11);
-                lua_pushinteger(L, (lua_Integer)me->d.sData[0] * TILE_WIDTH);
+                lua_pushinteger(L, (lua_Integer)me->params.signedParams[0] * TILE_WIDTH);
                 lua_setfield(L, -2, "offset_x");
-                lua_pushinteger(L, (lua_Integer)me->d.sData[1] * TILE_WIDTH);
+                lua_pushinteger(L, (lua_Integer)me->params.signedParams[1] * TILE_WIDTH);
                 lua_setfield(L, -2, "offset_y");
-                lua_pushinteger(L, (lua_Integer)me->d.uData[2] * TILE_WIDTH);
+                lua_pushinteger(L, (lua_Integer)me->params.rawParams[2] * TILE_WIDTH);
                 lua_setfield(L, -2, "width");
-                lua_pushinteger(L, (lua_Integer)me->d.uData[3] * TILE_WIDTH);
+                lua_pushinteger(L, (lua_Integer)me->params.rawParams[3] * TILE_WIDTH);
                 lua_setfield(L, -2, "height");
-                lua_pushinteger(L, me->d.uData[4]);
+                lua_pushinteger(L, me->params.rawParams[4]);
                 lua_setfield(L, -2, "flags");
-                lua_pushboolean(L, (me->d.uData[4] & 0x8) != 0);
+                lua_pushboolean(L, (me->params.rawParams[4] & 0x8) != 0);
                 lua_setfield(L, -2, "facing_right");
                 lua_pushinteger(L, regionX);
                 lua_setfield(L, -2, "region_x");
@@ -1988,16 +2108,16 @@ static struct Task *SpawnEnemyInternal(const char *id, MapEntity *me, u16 region
                 lua_pushinteger(L, mapId);
                 lua_setfield(L, -2, "region_entity_id");
 
-                lua_createtable(L, ENTITY_DATA_SIZE, 0);
-                for (int k = 0; k < ENTITY_DATA_SIZE; k++) {
-                    lua_pushinteger(L, me->d.sData[k]);
+                lua_createtable(L, PLACEMENT_PARAM_BYTES, 0);
+                for (int k = 0; k < PLACEMENT_PARAM_BYTES; k++) {
+                    lua_pushinteger(L, me->params.signedParams[k]);
                     lua_rawseti(L, -2, k + 1);
                 }
                 lua_setfield(L, -2, "sdata");
 
-                lua_createtable(L, ENTITY_DATA_SIZE, 0);
-                for (int k = 0; k < ENTITY_DATA_SIZE; k++) {
-                    lua_pushinteger(L, me->d.uData[k]);
+                lua_createtable(L, PLACEMENT_PARAM_BYTES, 0);
+                for (int k = 0; k < PLACEMENT_PARAM_BYTES; k++) {
+                    lua_pushinteger(L, me->params.rawParams[k]);
                     lua_rawseti(L, -2, k + 1);
                 }
                 lua_setfield(L, -2, "udata");
@@ -2011,7 +2131,7 @@ static struct Task *SpawnEnemyInternal(const char *id, MapEntity *me, u16 region
     }
 
     if (me != NULL) {
-        SET_MAP_ENTITY_INITIALIZED(me);
+        MARK_PLACEMENT_SPAWNED(me);
     }
 
     if (outHandle != NULL) {
@@ -2035,12 +2155,12 @@ static int Proj_SetAnim(lua_State *L)
         return luaL_error(L, "projectile:set_anim: unknown animation '%s'", animName);
     }
 
-    p->s.anim = (AnimId)animId;
+    p->s.animId = (AnimIndex)animId;
     p->s.variant = variant;
     if (reset) {
-        p->s.prevVariant = -1;
-        p->s.animCursor = 0;
-        p->s.qAnimDelay = 0;
+        p->s.lastVariantId = -1;
+        p->s.scriptPos = 0;
+        p->s.qFrameTimer = 0;
     }
     return 0;
 }
@@ -2051,10 +2171,10 @@ static int Proj_ProbeFloor(lua_State *L)
     s32 dx = (s32)luaL_optinteger(L, 2, 0);
     s32 dy = (s32)luaL_optinteger(L, 3, 0);
     s32 layer = (s32)luaL_optinteger(L, 4, 1);
-    s32 wx = TO_WORLD_POS_RAW(I(p->qPos.x), p->region[0]) + dx;
-    s32 wy = TO_WORLD_POS_RAW(I(p->qPos.y), p->region[1]) + dy;
+    s32 wx = WORLD_FROM_REGION_PX(I(p->qPos.x), p->region[0]) + dx;
+    s32 wy = WORLD_FROM_REGION_PX(I(p->qPos.y), p->region[1]) + dy;
     u8 rot = 0;
-    s32 dist = sa2__sub_801F07C(wy, wx, layer, 8, &rot, sa2__sub_801EE64);
+    s8 dist = (s8)Terrain_MeasureTileDistanceAngle(wy, wx, layer, 8, &rot, Terrain_ProbeTileAngleAlongY);
     lua_pushinteger(L, dist);
     lua_pushinteger(L, rot);
     return 2;
@@ -2069,24 +2189,24 @@ static int Proj_SetHitbox(lua_State *L)
         return luaL_error(L, "projectile:set_hitbox: slot must be 0 or 1");
     }
     if (lua_isnoneornil(L, 3)) {
-        memset(&p->s.hitboxes[slot], 0, sizeof(p->s.hitboxes[slot]));
-        p->s.hitboxes[slot].index = HITBOX_STATE_INACTIVE;
+        memset(&p->s.hitboxSlots[slot], 0, sizeof(p->s.hitboxSlots[slot]));
+        p->s.hitboxSlots[slot].index = HITBOX_SLOT_EMPTY;
         return 0;
     }
-    p->s.hitboxes[slot].index = (s8)slot;
-    p->s.hitboxes[slot].b.left = (s16)luaL_checkinteger(L, 3);
-    p->s.hitboxes[slot].b.top = (s16)luaL_checkinteger(L, 4);
-    p->s.hitboxes[slot].b.right = (s16)luaL_checkinteger(L, 5);
-    p->s.hitboxes[slot].b.bottom = (s16)luaL_checkinteger(L, 6);
+    p->s.hitboxSlots[slot].index = (s8)slot;
+    p->s.hitboxSlots[slot].bounds.xMin = (s16)luaL_checkinteger(L, 3);
+    p->s.hitboxSlots[slot].bounds.yMin = (s16)luaL_checkinteger(L, 4);
+    p->s.hitboxSlots[slot].bounds.xMax = (s16)luaL_checkinteger(L, 5);
+    p->s.hitboxSlots[slot].bounds.yMax = (s16)luaL_checkinteger(L, 6);
     return 0;
 }
 
 static int Proj_CheckCamRange(lua_State *L)
 {
     LuaProjectile *p = CheckProj(L, 1);
-    s32 wx = TO_WORLD_POS_RAW(I(p->qPos.x), p->region[0]);
-    s32 wy = TO_WORLD_POS_RAW(I(p->qPos.y), p->region[1]);
-    lua_pushboolean(L, !sub_805CF90(wx, wy, p->s.x, p->s.y));
+    s32 wx = WORLD_FROM_REGION_PX(I(p->qPos.x), p->region[0]);
+    s32 wy = WORLD_FROM_REGION_PX(I(p->qPos.y), p->region[1]);
+    lua_pushboolean(L, !Badnik_IsInActiveRange(wx, wy, p->s.x, p->s.y));
     return 1;
 }
 
@@ -2130,13 +2250,13 @@ static int Proj_Index(lua_State *L)
     if (strcmp(k, "gravity") == 0)         { lua_pushnumber(L, (double)p->qGravity / 256.0); return 1; }
     if (strcmp(k, "qgravity") == 0)        { lua_pushinteger(L, p->qGravity); return 1; }
     if (strcmp(k, "age") == 0)             { lua_pushinteger(L, p->age); return 1; }
-    if (strcmp(k, "flip_x") == 0)          { lua_pushboolean(L, (p->s.frameFlags & SPRITE_FLAG_MASK_X_FLIP) != 0); return 1; }
-    if (strcmp(k, "flip_y") == 0)          { lua_pushboolean(L, (p->s.frameFlags & SPRITE_FLAG_MASK_Y_FLIP) != 0); return 1; }
+    if (strcmp(k, "flip_x") == 0)          { lua_pushboolean(L, (p->s.frameFlags & FRAME_BIT_MASK_X_FLIP) != 0); return 1; }
+    if (strcmp(k, "flip_y") == 0)          { lua_pushboolean(L, (p->s.frameFlags & FRAME_BIT_MASK_Y_FLIP) != 0); return 1; }
     if (strcmp(k, "variant") == 0)         { lua_pushinteger(L, p->s.variant); return 1; }
-    if (strcmp(k, "anim_speed") == 0)      { lua_pushnumber(L, (double)p->s.animSpeed / 16.0); return 1; }
-    if (strcmp(k, "anim_ended") == 0)      { lua_pushboolean(L, p->lastAnimResult == ACMD_RESULT__ENDED); return 1; }
-    if (strcmp(k, "oam_order") == 0)       { lua_pushinteger(L, p->s.oamFlags >> 6); return 1; }
-    if (strcmp(k, "priority") == 0)        { lua_pushinteger(L, (p->s.frameFlags & SPRITE_FLAG_MASK_PRIORITY) >> 12); return 1; }
+    if (strcmp(k, "anim_speed") == 0)      { lua_pushnumber(L, (double)p->s.playbackRate / 16.0); return 1; }
+    if (strcmp(k, "anim_ended") == 0)      { lua_pushboolean(L, p->lastAnimResult == ANIM_STEP_FINISHED); return 1; }
+    if (strcmp(k, "oam_order") == 0)       { lua_pushinteger(L, p->s.oamOrderBits >> 6); return 1; }
+    if (strcmp(k, "priority") == 0)        { lua_pushinteger(L, (p->s.frameFlags & FRAME_BIT_MASK_PRIORITY) >> 12); return 1; }
     if (strcmp(k, "visible") == 0)         { lua_pushboolean(L, p->visible); return 1; }
     if (strcmp(k, "hurt_players") == 0)    { lua_pushboolean(L, p->hurtPlayers); return 1; }
     if (strcmp(k, "destroy_on_hit") == 0)  { lua_pushboolean(L, p->destroyOnHit); return 1; }
@@ -2149,7 +2269,7 @@ static int Proj_Index(lua_State *L)
     if (strcmp(k, "rot_scale_slot") == 0)  { lua_pushinteger(L, p->rotScaleSlot); return 1; }
     if (strcmp(k, "rot_scale_double") == 0){ lua_pushboolean(L, p->rotScaleDouble); return 1; }
     if (strcmp(k, "stage_paused") == 0) {
-        lua_pushboolean(L, gStageData.unk4 == 1 || gStageData.unk4 == 2 || gStageData.unk4 == 4);
+        lua_pushboolean(L, gStageData.stageState == STAGE_STATE_INTRO || gStageData.stageState == STAGE_STATE_WAIT_START || gStageData.stageState == STAGE_STATE_FROZEN);
         return 1;
     }
 
@@ -2170,19 +2290,19 @@ static int Proj_NewIndex(lua_State *L)
     const char *k = luaL_checkstring(L, 2);
 
     if (strcmp(k, "x") == 0) {
-        p->qPos.x = (s32)llround(luaL_checknumber(L, 3) * 256.0) - Q((s32)p->region[0] * CAM_REGION_WIDTH);
+        p->qPos.x = (s32)llround(luaL_checknumber(L, 3) * 256.0) - Q((s32)p->region[0] * STAGE_REGION_PX);
         return 0;
     }
     if (strcmp(k, "y") == 0) {
-        p->qPos.y = (s32)llround(luaL_checknumber(L, 3) * 256.0) - Q((s32)p->region[1] * CAM_REGION_WIDTH);
+        p->qPos.y = (s32)llround(luaL_checknumber(L, 3) * 256.0) - Q((s32)p->region[1] * STAGE_REGION_PX);
         return 0;
     }
     if (strcmp(k, "qx") == 0) {
-        p->qPos.x = (s32)luaL_checkinteger(L, 3) - Q((s32)p->region[0] * CAM_REGION_WIDTH);
+        p->qPos.x = (s32)luaL_checkinteger(L, 3) - Q((s32)p->region[0] * STAGE_REGION_PX);
         return 0;
     }
     if (strcmp(k, "qy") == 0) {
-        p->qPos.y = (s32)luaL_checkinteger(L, 3) - Q((s32)p->region[1] * CAM_REGION_WIDTH);
+        p->qPos.y = (s32)luaL_checkinteger(L, 3) - Q((s32)p->region[1] * STAGE_REGION_PX);
         return 0;
     }
     if (strcmp(k, "vx") == 0)       { p->qVelX = (s32)llround(luaL_checknumber(L, 3) * 256.0); return 0; }
@@ -2193,16 +2313,16 @@ static int Proj_NewIndex(lua_State *L)
     if (strcmp(k, "qgravity") == 0) { p->qGravity = (s32)luaL_checkinteger(L, 3); return 0; }
     if (strcmp(k, "variant") == 0)  { p->s.variant = (u16)luaL_checkinteger(L, 3); return 0; }
     if (strcmp(k, "anim_speed") == 0) {
-        p->s.animSpeed = ClampAnimSpeedQ4(luaL_checknumber(L, 3));
+        p->s.playbackRate = ClampAnimSpeedQ4(luaL_checknumber(L, 3));
         return 0;
     }
     if (strcmp(k, "oam_order") == 0) {
-        p->s.oamFlags = SPRITE_OAM_ORDER((u16)luaL_checkinteger(L, 3));
+        p->s.oamOrderBits = SPRITE_OAM_ORDER_BITS((u16)luaL_checkinteger(L, 3));
         return 0;
     }
     if (strcmp(k, "priority") == 0) {
         u32 pri = ((u32)luaL_checkinteger(L, 3)) & 3u;
-        p->s.frameFlags = (p->s.frameFlags & ~SPRITE_FLAG_MASK_PRIORITY) | SPRITE_FLAG(PRIORITY, pri);
+        p->s.frameFlags = (p->s.frameFlags & ~FRAME_BIT_MASK_PRIORITY) | FRAME_BIT_FIELD(PRIORITY, pri);
         return 0;
     }
     if (strcmp(k, "visible") == 0)              { p->visible = lua_toboolean(L, 3) ? TRUE : FALSE; return 0; }
@@ -2217,13 +2337,13 @@ static int Proj_NewIndex(lua_State *L)
     if (strcmp(k, "rot_scale_slot") == 0)       { p->rotScaleSlot = (u8)luaL_checkinteger(L, 3); return 0; }
     if (strcmp(k, "rot_scale_double") == 0)     { p->rotScaleDouble = lua_toboolean(L, 3) ? TRUE : FALSE; return 0; }
     if (strcmp(k, "flip_x") == 0) {
-        if (lua_toboolean(L, 3)) p->s.frameFlags |= SPRITE_FLAG_MASK_X_FLIP;
-        else p->s.frameFlags &= ~SPRITE_FLAG_MASK_X_FLIP;
+        if (lua_toboolean(L, 3)) p->s.frameFlags |= FRAME_BIT_MASK_X_FLIP;
+        else p->s.frameFlags &= ~FRAME_BIT_MASK_X_FLIP;
         return 0;
     }
     if (strcmp(k, "flip_y") == 0) {
-        if (lua_toboolean(L, 3)) p->s.frameFlags |= SPRITE_FLAG_MASK_Y_FLIP;
-        else p->s.frameFlags &= ~SPRITE_FLAG_MASK_Y_FLIP;
+        if (lua_toboolean(L, 3)) p->s.frameFlags |= FRAME_BIT_MASK_Y_FLIP;
+        else p->s.frameFlags &= ~FRAME_BIT_MASK_Y_FLIP;
         return 0;
     }
 
@@ -2239,16 +2359,16 @@ static int Proj_NewIndex(lua_State *L)
 
 static void Task_LuaProjectile(void)
 {
-    LuaProjectile *proj = TASK_DATA(gCurTask);
+    LuaProjectile *proj = TASK_PAYLOAD(gRunningTask);
     lua_State *L = ModLua_State();
 
     if (proj->destroyPending) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
 
     /* Integrate velocity & gravity */
-    bool32 stagePaused = (gStageData.unk4 == 1 || gStageData.unk4 == 2 || gStageData.unk4 == 4);
+    bool32 stagePaused = (gStageData.stageState == STAGE_STATE_INTRO || gStageData.stageState == STAGE_STATE_WAIT_START || gStageData.stageState == STAGE_STATE_FROZEN);
     if (!proj->pauseOnStagePause || !stagePaused) {
         proj->qVelY += proj->qGravity;
         proj->qPos.x += proj->qVelX;
@@ -2262,34 +2382,34 @@ static void Task_LuaProjectile(void)
         PushProjProxy(L, proj->handle);
         ModLua_PCall(proj->ownerMod, 1, 0, "projectile.on_update");
         if (proj->destroyPending) {
-            TaskDestroy(gCurTask);
+            Tasks_Kill(gRunningTask);
             return;
         }
     }
 
     /* Update & draw sprite */
-    s32 worldX = TO_WORLD_POS_RAW(I(proj->qPos.x), proj->region[0]);
-    s32 worldY = TO_WORLD_POS_RAW(I(proj->qPos.y), proj->region[1]);
-    s32 screenX = worldX - gCamera.x;
-    s32 screenY = worldY - gCamera.y;
+    s32 worldX = WORLD_FROM_REGION_PX(I(proj->qPos.x), proj->region[0]);
+    s32 worldY = WORLD_FROM_REGION_PX(I(proj->qPos.y), proj->region[1]);
+    s32 screenX = worldX - gCameraState.x;
+    s32 screenY = worldY - gCameraState.y;
 
     proj->s.x = (s16)(screenX + proj->spriteOffsetX);
     proj->s.y = (s16)(screenY + proj->spriteOffsetY);
     ApplySpriteTransformIfEnabled(&proj->s, &proj->tf, proj->useTransform, proj->rotScaleSlot, proj->rotScaleDouble);
-    proj->lastAnimResult = UpdateSpriteAnimation(&proj->s);
+    proj->lastAnimResult = SpriteAnim_Step(&proj->s);
     if (proj->visible) {
-        DisplaySprite(&proj->s);
+        SpriteDraw_Emit(&proj->s);
     }
 
     /* Player hazard check */
     if (proj->hurtPlayers) {
-        u8 numPlayers = GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? (u8)ARRAY_COUNT(gPlayers) : (u8)NUM_SINGLE_PLAYER_CHARS;
+        u8 numPlayers = PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) ? (u8)ARRAY_COUNT(gPlayers) : (u8)SOLO_TEAM_SIZE;
         for (u8 i = 0; i < numPlayers; i++) {
-            Player *pl = GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? &gPlayers[i] : EUC_GetPlayer(i);
-            if (pl == NULL || sub_802C080(pl)) {
+            PlayerActor *pl = PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) ? &gPlayers[i] : Badnik_GetPlayer(i);
+            if (pl == NULL || EntitiesManager_IsPlayerOutOfLocalPlay(pl)) {
                 continue;
             }
-            if (sub_8020700(&proj->s, worldX, worldY, 1, pl, 0) || sub_8020700(&proj->s, worldX, worldY, 0, pl, 0)) {
+            if (Player_HitboxOverlapsSprite(&proj->s, worldX, worldY, 1, pl, 0)) {
                 bool32 handled = FALSE;
                 if (L != NULL && proj->onHitRef != LUA_NOREF) {
                     lua_rawgeti(L, LUA_REGISTRYINDEX, proj->onHitRef);
@@ -2300,12 +2420,11 @@ static void Task_LuaProjectile(void)
                         lua_pop(L, 1);
                     }
                 }
-                if (!handled && pl->framesInvincible == 0) {
-                    sub_8020CE0(&proj->s, worldX, worldY, 1, pl);
-                    sub_8020CE0(&proj->s, worldX, worldY, 0, pl);
+                if (!handled && pl->starPowerFrames == 0) {
+                    Player_HurtOnSpriteHitbox(&proj->s, worldX, worldY, 1, pl);
                 }
                 if (proj->destroyOnHit || proj->destroyPending) {
-                    TaskDestroy(gCurTask);
+                    Tasks_Kill(gRunningTask);
                     return;
                 }
                 break;
@@ -2315,20 +2434,20 @@ static void Task_LuaProjectile(void)
 
     /* Lifetime & offscreen culling (uses port's DISPLAY_WIDTH / DISPLAY_HEIGHT per Rule 14) */
     if (proj->lifetime > 0 && proj->age >= proj->lifetime) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
     if (proj->destroyOffscreen) {
         if (screenX < 0 || screenX > DISPLAY_WIDTH || screenY < 0 || screenY > DISPLAY_HEIGHT) {
-            TaskDestroy(gCurTask);
+            Tasks_Kill(gRunningTask);
             return;
         }
     }
 }
 
-static void TaskDestructor_LuaProjectile(struct Task *t)
+static void TaskDestructor_LuaProjectile(struct TaskNode *t)
 {
-    LuaProjectile *proj = TASK_DATA(t);
+    LuaProjectile *proj = TASK_PAYLOAD(t);
     lua_State *L = ModLua_State();
 
     if (!proj->despawnCalled && L != NULL && proj->onDespawnRef != LUA_NOREF) {
@@ -2396,8 +2515,8 @@ static int Sa3Projectiles_Spawn(lua_State *L)
         double speed = luaL_optnumber(L, -1, 2.0);
         lua_pop(L, 1);
         u16 idx = (u16)(((theta >> 2) & 0xFF) * 4);
-        qVelX = (s32)llround((double)COS_24_8(idx) * speed);
-        qVelY = (s32)llround((double)SIN_24_8(idx) * speed);
+        qVelX = (s32)llround((double)COS_AS_Q8(idx) * speed);
+        qVelY = (s32)llround((double)SIN_AS_Q8(idx) * speed);
     } else {
         lua_pop(L, 1);
         lua_getfield(L, 1, "qvx");
@@ -2486,7 +2605,7 @@ static int Sa3Projectiles_Spawn(lua_State *L)
         return luaL_error(L, "sa3.projectiles.spawn: %s", err);
     }
 
-    struct Task *t = TaskCreate(Task_LuaProjectile, sizeof(LuaProjectile), 0x4040, 0, TaskDestructor_LuaProjectile);
+    struct TaskNode *t = Tasks_Spawn(Task_LuaProjectile, sizeof(LuaProjectile), 0x4040, 0, TaskDestructor_LuaProjectile);
     if (t == NULL) {
         UnrefIfSet(L, &onUpdateRef);
         UnrefIfSet(L, &onHitRef);
@@ -2495,7 +2614,7 @@ static int Sa3Projectiles_Spawn(lua_State *L)
         return 1;
     }
 
-    LuaProjectile *proj = TASK_DATA(t);
+    LuaProjectile *proj = TASK_PAYLOAD(t);
     memset(proj, 0, sizeof(*proj));
     proj->task = t;
     proj->ownerMod = ModLua_CurrentMod();
@@ -2528,7 +2647,7 @@ static int Sa3Projectiles_Spawn(lua_State *L)
     void *slotMem = NULL;
     proj->handle = GrowList_AddHandle(&sLiveProjs, &slotMem, NULL, 0);
     if (proj->handle == GROW_HANDLE_NONE) {
-        TaskDestroy(t);
+        Tasks_Kill(t);
         lua_pushnil(L);
         return 1;
     }
@@ -2537,23 +2656,25 @@ static int Sa3Projectiles_Spawn(lua_State *L)
     lua_newtable(L);
     proj->stateRef = luaL_ref(L, LUA_REGISTRYINDEX);
 
-    Sprite *s = &proj->s;
-    s->anim = (AnimId)animId;
+    SpriteInstance *s = &proj->s;
+    s->animId = (AnimIndex)animId;
     s->variant = variant;
-    s->prevVariant = -1;
-    s->x = (s16)(I(qWorldX) - gCamera.x + spriteOffsetX);
-    s->y = (s16)(I(qWorldY) - gCamera.y + spriteOffsetY);
-    s->oamFlags = SPRITE_OAM_ORDER(oamOrder);
-    s->animCursor = 0;
-    s->qAnimDelay = 0;
-    s->animSpeed = ClampAnimSpeedQ4(animSpeed);
-    s->frameFlags = SPRITE_FLAG(PRIORITY, priority);
-    if (flipX) s->frameFlags |= SPRITE_FLAG_MASK_X_FLIP;
-    if (flipY) s->frameFlags |= SPRITE_FLAG_MASK_Y_FLIP;
-    s->hitboxes[0].index = HITBOX_STATE_INACTIVE;
-    proj->reserved.index = HITBOX_STATE_INACTIVE;
+    s->lastVariantId = -1;
+    s->x = (s16)(I(qWorldX) - gCameraState.x + spriteOffsetX);
+    s->y = (s16)(I(qWorldY) - gCameraState.y + spriteOffsetY);
+    s->oamOrderBits = SPRITE_OAM_ORDER_BITS(oamOrder);
+    s->scriptPos = 0;
+    s->qFrameTimer = 0;
+    s->playbackRate = ClampAnimSpeedQ4(animSpeed);
+    s->frameFlags = FRAME_BIT_FIELD(PRIORITY, priority);
+    if (flipX) s->frameFlags |= FRAME_BIT_MASK_X_FLIP;
+    if (flipY) s->frameFlags |= FRAME_BIT_MASK_Y_FLIP;
+    s->hitboxSlots[0].index = HITBOX_SLOT_EMPTY;
+    for (int hi = 0; hi < 15; hi++) {
+        proj->extraHitboxes[hi].index = HITBOX_SLOT_EMPTY;
+    }
     ApplySpriteTransformIfEnabled(s, &proj->tf, proj->useTransform, proj->rotScaleSlot, proj->rotScaleDouble);
-    UpdateSpriteAnimation(s);
+    SpriteAnim_Step(s);
 
     PushProjProxy(L, proj->handle);
     return 1;
@@ -2592,18 +2713,18 @@ static int Sa3Players_Nearest(lua_State *L)
     double y = luaL_checknumber(L, 2);
     bool32 includeDead = lua_toboolean(L, 3) ? TRUE : FALSE;
 
-    Player *best = NULL;
+    PlayerActor *best = NULL;
     double bestDistSq = 0.0;
     double bestDx = 0.0;
     double bestDy = 0.0;
 
-    u8 numPlayers = GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? (u8)ARRAY_COUNT(gPlayers) : (u8)NUM_SINGLE_PLAYER_CHARS;
+    u8 numPlayers = PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) ? (u8)ARRAY_COUNT(gPlayers) : (u8)SOLO_TEAM_SIZE;
     for (u8 i = 0; i < numPlayers; i++) {
-        Player *p = GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? &gPlayers[i] : EUC_GetPlayer(i);
+        PlayerActor *p = PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) ? &gPlayers[i] : Badnik_GetPlayer(i);
         if (p == NULL) {
             continue;
         }
-        if (!includeDead && (p->moveState & MOVESTATE_DEAD)) {
+        if (!includeDead && (p->moveState & MOVE_FLAG_DEAD)) {
             continue;
         }
         double px = (double)p->qWorldX / 256.0;
@@ -2637,13 +2758,13 @@ static int Sa3Players_List(lua_State *L)
     lua_newtable(L);
     int outIdx = 1;
 
-    u8 numPlayers = GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? (u8)ARRAY_COUNT(gPlayers) : (u8)NUM_SINGLE_PLAYER_CHARS;
+    u8 numPlayers = PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) ? (u8)ARRAY_COUNT(gPlayers) : (u8)SOLO_TEAM_SIZE;
     for (u8 i = 0; i < numPlayers; i++) {
-        Player *p = GAME_MODE_IS_MULTI_PLAYER(CURRENT_GAME_MODE) ? &gPlayers[i] : EUC_GetPlayer(i);
+        PlayerActor *p = PLAY_MODE_IS_LINKED(ACTIVE_PLAY_MODE) ? &gPlayers[i] : Badnik_GetPlayer(i);
         if (p == NULL) {
             continue;
         }
-        if (!includeDead && (p->moveState & MOVESTATE_DEAD)) {
+        if (!includeDead && (p->moveState & MOVE_FLAG_DEAD)) {
             continue;
         }
         ModLuaApi_PushPlayer(L, p);
@@ -2758,7 +2879,7 @@ bool32 ModEnemies_Has(const char *id)
     return FindEnemyDef(id) >= 0;
 }
 
-struct Task *ModEnemies_Spawn(const char *id, MapEntity *me, u16 regionX, u16 regionY, u8 mapId)
+struct TaskNode *ModEnemies_Spawn(const char *id, EntityPlacement *me, u16 regionX, u16 regionY, u8 mapId)
 {
     if (me == NULL) {
         return NULL;
@@ -2768,7 +2889,7 @@ struct Task *ModEnemies_Spawn(const char *id, MapEntity *me, u16 regionX, u16 re
     return SpawnEnemyInternal(id, me, regionX, regionY, mapId, qLocalX, qLocalY, LUA_NOREF, NULL);
 }
 
-struct Task *ModEnemies_SpawnAt(const char *id, s32 qWorldX, s32 qWorldY, int dataTableRef)
+struct TaskNode *ModEnemies_SpawnAt(const char *id, s32 qWorldX, s32 qWorldY, int dataTableRef)
 {
     return SpawnEnemyInternal(id, NULL, 0, 0, 0, qWorldX, qWorldY, dataTableRef, NULL);
 }

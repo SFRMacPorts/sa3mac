@@ -4,9 +4,8 @@
 local I = sa3.int
 local COL = sa3.collision
 
-local MAX_BRIDGE_SEGMENTS = 16
 local SEGMENT_WIDTH = 24
-local MOVESTATE_IN_AIR = 0x00000004
+local MOVE_FLAG_IN_AIR = 0x00000004
 
 local function attach_player(spr, p)
     spr:attach_player(p, true)
@@ -50,9 +49,6 @@ return {
 
         local width = u2 * 8
         local num_seg = width // SEGMENT_WIDTH
-        if num_seg > MAX_BRIDGE_SEGMENTS then
-            num_seg = MAX_BRIDGE_SEGMENTS
-        end
         self.num_segments = num_seg
 
         self.offset_mid = u2 * 4
@@ -64,16 +60,12 @@ return {
             self.unk24 = 512
         end
 
-        -- sub_8045060: precompute per-segment sine weights
+        -- SunsetBridge_ComputeSagProfile: precompute per-segment sine weights
         self.weights = {}
         local r1 = 0
-        for i = 1, MAX_BRIDGE_SEGMENTS do
-            if i <= num_seg then
-                self.weights[i] = I.asr(I.sin(I.s16(r1) & 1023) * self.unk22, 14)
-                r1 = (r1 + self.unk24) & 0xFFFF
-            else
-                self.weights[i] = 0
-            end
+        for i = 1, num_seg do
+            self.weights[i] = I.asr(I.sin(I.s16(r1) & 1023) * self.unk22, 14)
+            r1 = (r1 + self.unk24) & 0xFFFF
         end
 
         self.spr = self:add_sprite({
@@ -128,7 +120,7 @@ return {
             return
         end
 
-        -- sub_8044F74: sag interpolation & segment rendering
+        -- SunsetBridge_DisplaySegments: sag interpolation & segment rendering
         local r4
         if rider ~= nil and self.offset_mid ~= 0 then
             r4 = math.abs(rider.x_q - self.q_mid_x)

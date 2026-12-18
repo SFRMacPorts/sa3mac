@@ -1,27 +1,27 @@
-#ifndef GUARD_STAGE_MUSIC_MANAGER_H
-#define GUARD_STAGE_MUSIC_MANAGER_H
+#ifndef INC_GAME_SHARED_STAGE_MUSIC_MANAGER_H
+#define INC_GAME_SHARED_STAGE_MUSIC_MANAGER_H
 
 #include "global.h"
 
-void CreateStageMusicManager(u16 song);
+void MusManager_StartStageTask(u16 song);
 void CreateStageMusicManagerCue(int cue);
-void sub_80299D4(u16 songId);
-void sub_80299E8(u16 songId);
-void sub_80299FC(void);
-void sub_8029A18(u16 songId);
+void MusManager_RequestSong(u16 songId);
+void MusManager_RequestSongFadeIn(u16 songId);
+void MusManager_StopAndSuspend(void);
+void MusManager_ResumeWithSong(u16 songId);
 
 // SA12: game/globals.h
-typedef struct MusicManagerState {
-    u8 unk0;
-    u8 unk1;
-    u8 unk2;
-    u8 unk3;
-    u8 unk4;
-    u8 unk5;
-    u16 fadeoutSpeed;
+typedef struct MusManagerRequests {
+    u8 suspended;
+    u8 songStartRequest;
+    u8 invincibilityMusicRequest;
+    u8 oneUpJingleRequest;
+    u8 drowningMusicRequest;
+    u8 fadeInOnResume;
+    u16 fadeRequestSpeed;
     u16 song;
-} MusicManagerState; /* size: 0xC */
+} MusManagerRequests; /* size: 0xC */
 
-extern MusicManagerState gMusicManagerState;
+extern MusManagerRequests gMusManagerRequests;
 
-#endif // GUARD_STAGE_MUSIC_MANAGER_H
+#endif // INC_GAME_SHARED_STAGE_MUSIC_MANAGER_H

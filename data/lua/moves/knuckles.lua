@@ -31,7 +31,7 @@ local MS_TAG_ACTION_CHARGED  = 0x00800000
 local MS_2000000             = 0x02000000
 local MS_20000000            = 0x20000000
 
--- Bits cleared on move entry (Player_800D880)
+-- Bits cleared on move entry (Player_ClearTransientState)
 local MS_RESET_KEEP = bnot(0x23AEF45E)
 
 -- GBA D-Pad bit masks
@@ -62,7 +62,7 @@ local function apply_phys_event(p, ev)
     end
 end
 
--- Standard move-entry flag reset (Player_800D880).
+-- Standard move-entry flag reset (Player_ClearTransientState).
 local function reset_move_flags(p)
     if sa3.stage.mode ~= "mp_single_pack" then
         if band(p.move_state, MS_1000) ~= 0 then
@@ -77,7 +77,7 @@ local function reset_move_flags(p)
     p.cam_offset_y_q = 0
 end
 
--- Stage boundary clamp and bottomless pit death check (sub_8015064).
+-- Stage boundary clamp and bottomless pit death check (Player_EnforceStageBounds).
 local function check_bounds(p)
     local qx = p.x_q
     local qy = p.y_q
@@ -129,7 +129,7 @@ local function check_bounds(p)
     return result
 end
 
--- Slip off steep walls/ceilings when ground speed falls below Q(1.875) (sub_8016E00).
+-- Slip off steep walls/ceilings when ground speed falls below Q(1.875) (Player_SlipOnSteepSlope).
 local function check_slip(p)
     if p.wall_lock_frames ~= 0 then
         p.wall_lock_frames = p.wall_lock_frames - 1
@@ -143,7 +143,7 @@ local function check_slip(p)
     end
 end
 
--- Transition to ground when landing on a solid object from an air state (sub_8017004).
+-- Transition to ground when landing on a solid object from an air state (Player_LandOnObjectIfStanding).
 local function check_object_land(p)
     if band(p.move_state, bor(MS_COLLIDING_ENT, MS_IN_AIR)) == MS_COLLIDING_ENT then
         p:land_event()
@@ -157,7 +157,7 @@ local function check_object_land(p)
     end
 end
 
--- Relax player rotation toward 0 in air (sub_8016EB0).
+-- Relax player rotation toward 0 in air (Player_LevelAirRotation).
 local function relax_air_angle(p)
     local a = s8(p.angle)
     if a < 0 then
@@ -170,7 +170,7 @@ local function relax_air_angle(p)
     p.angle = a
 end
 
--- Drop any active tag-action charge (sub_8016F28).
+-- Drop any active tag-action charge (PlayerTag_AbortCharge).
 local function drop_tag_charge(p)
     local partner = p.partner
     p:tag_effect_advance()
@@ -187,7 +187,7 @@ local function drop_tag_charge(p)
     end
 end
 
--- Ground jump-button check (sub_801480C).
+-- Ground jump-button check (Player_TryJump).
 local function check_jump_button(p)
     local ang = p.angle
     if p:pressed("jump") then
@@ -230,7 +230,7 @@ local function check_jump_button(p)
     return false
 end
 
--- Water surface float steering (sub_8015460).
+-- Water surface float steering (Player_UpdateSurfaceFloat).
 local function water_float_steer(p)
     local res = 0
     local _, surface_y = sa3.stage.water_at(i(p.x_q), i(p.y_q) + p.half_height)
@@ -284,7 +284,7 @@ end
 
 -- ============================== Knuckles Helpers ==============================
 
--- Immediate drop from glide/climb into glide_drop_fall (sub_801DF80 body).
+-- Immediate drop from glide/climb into glide_drop_fall (PlayerKnuckles_EnterDrop body).
 local function enter_glide_drop_now(p)
     p:set_anim("glide_land")
     p:move_shape("standing", "centre")
@@ -294,7 +294,7 @@ local function enter_glide_drop_now(p)
     p:run_state()
 end
 
--- Shared glide / swim entry setup (sub_801CCB4).
+-- Shared glide / swim entry setup (PlayerKnuckles_InitGlideMotion).
 local function glide_setup(p)
     p.move_state = band(p.move_state, bnot(MS_2))
     p:move_shape("glide", "centre")
@@ -324,7 +324,7 @@ local function glide_setup(p)
     p.move_state = bor(p.move_state, 0x40004)
 end
 
--- Per-frame glide/swim steering, speed ramp, and descent (Player_801D1D0).
+-- Per-frame glide/swim steering, speed ramp, and descent (PlayerKnuckles_UpdateGlideMotion).
 local function glide_step(p)
     local spd = p.ground_speed_q
     if spd < 0 then spd = -spd end
@@ -395,7 +395,7 @@ local function glide_step(p)
     end
 end
 
--- Glide terrain collision: ground slide, steep landing, or wall attach (sub_801D2FC).
+-- Glide terrain collision: ground slide, steep landing, or wall attach (PlayerKnuckles_UpdateGlideCollision).
 local function glide_collide(p)
     p:collide_glide()
     if band(p.move_u8_3, 4) == 0 then
@@ -434,7 +434,7 @@ local function glide_collide(p)
     return false
 end
 
--- Update straight vs turning glide/swim/rising-punch animation (sub_801CF4C / sub_801CFA4 / sub_801D16C).
+-- Update straight vs turning glide/swim/rising-punch animation (PlayerKnuckles_UpdateGlideAnim / PlayerKnuckles_UpdateSwimGlideAnim / PlayerKnuckles_UpdateAirPunchGlideAnim).
 local function glide_anim_update(p, straight_slot, switch_to_glide_on_turn)
     local raw = p.move_u8_1
     p.move_state = band(p.move_state, bnot(0x41))
@@ -458,7 +458,7 @@ local function glide_anim_update(p, straight_slot, switch_to_glide_on_turn)
     end
 end
 
--- Jump-release drop check during glide / swim / rising-punch glide (sub_801CE94 / sub_801DC60 / sub_801D0E8).
+-- Jump-release drop check during glide / swim / rising-punch glide (PlayerKnuckles_HandleGlideInput / PlayerKnuckles_HandleSwimGlideInput / PlayerKnuckles_HandleAirPunchGlideInput).
 local function glide_release_check(p, straight_slot, sync_partner, drop_underwater, switch_to_glide_on_turn)
     local drop = false
     if p:pressed("jump") and band(p.move_state, MS_2000000) ~= 0 then
@@ -488,7 +488,7 @@ local function glide_release_check(p, straight_slot, sync_partner, drop_underwat
     end
 end
 
--- Wall contact probe while climbing (sub_801C884).
+-- Wall contact probe while climbing (PlayerKnuckles_ProbeClimbWall).
 local function wall_climb_test(p)
     local dist, rot
     if band(p.move_state, MS_FACING_LEFT) ~= 0 then
@@ -511,7 +511,7 @@ local function wall_climb_test(p)
     return dist
 end
 
--- Begin pulling up over a ledge from wall climb (sub_801DE1C).
+-- Begin pulling up over a ledge from wall climb (PlayerKnuckles_StartClimbOverLedge).
 local function enter_climb_over_ledge(p)
     p:set_anim("wall_climb_3")
     local ms = band(p.move_state, bnot(MS_20000000))
@@ -527,7 +527,7 @@ local function enter_climb_over_ledge(p)
     p:run_state()
 end
 
--- Wall climb input, wall/floor/ceiling sensors, and jump-off/wall-spindash dispatch (sub_801C4A0).
+-- Wall climb input, wall/floor/ceiling sensors, and jump-off/wall-spindash dispatch (PlayerKnuckles_UpdateWallClimb).
 local function wall_climb_step(p)
     if s8(p.move_u8_2) < 0 then
         enter_glide_drop_now(p)
@@ -707,7 +707,7 @@ local function wall_climb_step(p)
     end
 end
 
--- Floor-follow check during glide ground slide (sub_801DD68).
+-- Floor-follow check during glide ground slide (PlayerKnuckles_GlideSlideFollowFloor).
 local function glide_slide_floor_check(p)
     p:collide_glide()
     local sdir = (band(p.move_state, MS_GRAVITY_SWITCHED) ~= 0) and 2 or 3
@@ -726,7 +726,7 @@ local function glide_slide_floor_check(p)
     end
 end
 
--- Glide ground slide deceleration step (sub_801D550).
+-- Glide ground slide deceleration step (PlayerKnuckles_UpdateGlideSlide).
 local function glide_slide_step(p)
     local decel = q(p:tunable("knuckles.glide_ground_slide.decel"))
     if p.speed_x_q <= 0 then
@@ -758,7 +758,7 @@ local function glide_slide_step(p)
     end
 end
 
--- Enter water-float look-up state (sub_801DEE4).
+-- Enter water-float look-up state (PlayerKnuckles_StartWaterLookUp).
 local function enter_water_float_look_up(p)
     p:set_anim("swim_float_look_up")
     p.ground_speed_q = 0
@@ -771,7 +771,7 @@ end
 -- ============================== Move Definitions (33 states) ==============================
 
 return {
-    -- 1. Glide entry (sub_801D8A8)
+    -- 1. Glide entry (PlayerKnuckles_StartGlide)
     ["knuckles.glide"] = {
         shapes = { "glide", "climb" },
         slots = {
@@ -799,7 +799,7 @@ return {
         end,
     },
 
-    -- 2. Glide update (sub_801CD50)
+    -- 2. Glide update (PlayerKnuckles_StateGlide)
     ["knuckles.glide_update"] = {
         on_update = function(p)
             glide_step(p)
@@ -818,7 +818,6 @@ return {
                 end
             elseif band(p.ability_bits, 0x400) ~= 0 and p.homing_target ~= 0xFFFFFFFF and p:button("attack") then
                 p:set_state("shared.homing_attack")
-                p:run_state()
                 return
             end
 
@@ -827,14 +826,14 @@ return {
         end,
     },
 
-    -- 3. Glide drop entry (sub_801DF80)
+    -- 3. Glide drop entry (PlayerKnuckles_EnterDrop)
     ["knuckles.glide_drop"] = {
         on_update = function(p)
             enter_glide_drop_now(p)
         end,
     },
 
-    -- 4. Glide drop fall (sub_801D9D0)
+    -- 4. Glide drop fall (PlayerKnuckles_StateDropFall)
     ["knuckles.glide_drop_fall"] = {
         on_update = function(p)
             if not check_bounds(p) then
@@ -847,7 +846,7 @@ return {
         end,
     },
 
-    -- 5. Glide ground slide (sub_801DD2C)
+    -- 5. Glide ground slide (PlayerKnuckles_StateGlideSlide)
     ["knuckles.glide_ground_slide"] = {
         tunables = {
             decel = 24 / 256, -- horizontal slide deceleration (px/frame^2)
@@ -865,7 +864,7 @@ return {
         end,
     },
 
-    -- 6. Wall attach entry (sub_801D8E8)
+    -- 6. Wall attach entry (PlayerKnuckles_StartWallClimb)
     ["knuckles.wall_attach"] = {
         on_update = function(p)
             p.move_u8_1 = 3
@@ -879,7 +878,7 @@ return {
         end,
     },
 
-    -- 7. Wall climb (sub_801DDF4; recorded in state_names.txt as knuckles_wall_climb)
+    -- 7. Wall climb (PlayerKnuckles_StateWallClimb; recorded in state_names.txt as knuckles_wall_climb)
     ["knuckles.climb"] = {
         shapes = { "climb" },
         slots = {
@@ -900,7 +899,7 @@ return {
         end,
     },
 
-    -- 8. Wall climb over ledge (sub_801C934)
+    -- 8. Wall climb over ledge (PlayerKnuckles_StateClimbOverLedge)
     ["knuckles.wall_climb_over_ledge"] = {
         on_update = function(p)
             if p.anim_done then
@@ -925,7 +924,7 @@ return {
         end,
     },
 
-    -- 9. Wall climb jump off (Player_800657C)
+    -- 9. Wall climb jump off (PlayerKnuckles_StartClimbJumpOff)
     ["knuckles.wall_climb_jump_off"] = {
         tunables = {
             speed_x = 3.0,    -- horizontal push away from wall (px/frame)
@@ -955,7 +954,7 @@ return {
         end,
     },
 
-    -- 10. Wall spin dash entry (sub_801DE94)
+    -- 10. Wall spin dash entry (PlayerKnuckles_StartWallSpindash)
     ["knuckles.wall_spin_dash"] = {
         on_update = function(p)
             reset_move_flags(p)
@@ -972,7 +971,7 @@ return {
         end,
     },
 
-    -- 11. Wall spin dash charge update (sub_801CA00)
+    -- 11. Wall spin dash charge update (PlayerKnuckles_StateWallSpinDash)
     ["knuckles.wall_spin_dash_charge"] = {
         on_update = function(p)
             if band(p.move_state, MS_COLLIDING_ENT) ~= 0 then
@@ -1032,7 +1031,7 @@ return {
         end,
     },
 
-    -- 12. Swim entry (sub_801D950)
+    -- 12. Swim entry (PlayerKnuckles_StartSwimGlide)
     ["knuckles.swim"] = {
         shapes = { "glide", "climb" },
         slots = {
@@ -1049,7 +1048,7 @@ return {
         end,
     },
 
-    -- 13. Swim update (sub_801DC34)
+    -- 13. Swim update (PlayerKnuckles_StateSwimGlide)
     ["knuckles.swim_update"] = {
         on_update = function(p)
             glide_step(p)
@@ -1061,7 +1060,7 @@ return {
         end,
     },
 
-    -- 14. Water float entry (sub_801C234)
+    -- 14. Water float entry (PlayerKnuckles_StartWaterFloat)
     ["knuckles.water_float"] = {
         slots = { "swim_float", "swim_float_turn", "swim_float_look_up" },
         on_update = function(p)
@@ -1085,7 +1084,7 @@ return {
         end,
     },
 
-    -- 15. Water float update (sub_801CB68)
+    -- 15. Water float update (PlayerKnuckles_StateWaterFloat)
     ["knuckles.water_float_update"] = {
         on_update = function(p)
             if check_jump_button(p) then
@@ -1118,7 +1117,7 @@ return {
         end,
     },
 
-    -- 16. Water float look up (sub_801CC14)
+    -- 16. Water float look up (PlayerKnuckles_StateWaterFloatLookUp)
     ["knuckles.water_float_look_up"] = {
         on_update = function(p)
             if check_jump_button(p) then
@@ -1147,7 +1146,7 @@ return {
         end,
     },
 
-    -- 17. Rising punch entry (sub_801C2D8)
+    -- 17. Rising punch entry (PlayerKnuckles_StartAirPunch)
     ["knuckles.rising_punch"] = {
         shapes = { "glide", "climb" },
         slots = {
@@ -1179,7 +1178,7 @@ return {
         end,
     },
 
-    -- 18. Rising punch rise (sub_801CFFC)
+    -- 18. Rising punch rise (PlayerKnuckles_StateAirPunchRise)
     ["knuckles.rising_punch_rise"] = {
         on_update = function(p)
             if not check_bounds(p) then
@@ -1224,7 +1223,7 @@ return {
         end,
     },
 
-    -- 19. Rising punch hang (sub_801DCDC)
+    -- 19. Rising punch hang (PlayerKnuckles_StateAirPunchHold)
     ["knuckles.rising_punch_hang"] = {
         on_update = function(p)
             p.idle_frames = p.idle_frames - 1
@@ -1234,7 +1233,7 @@ return {
         end,
     },
 
-    -- 20. Rising punch glide (sub_801DD00)
+    -- 20. Rising punch glide (PlayerKnuckles_StateAirPunchGlide)
     ["knuckles.rising_punch_glide"] = {
         on_update = function(p)
             glide_step(p)
@@ -1246,7 +1245,7 @@ return {
         end,
     },
 
-    -- 21. Knucklehead entry (sub_801C348)
+    -- 21. Knucklehead entry (PlayerKnuckles_StartKnuckleheadDash)
     ["knuckles.knucklehead"] = {
         slots = { "knucklehead" },
         sound_events = { "knucklehead" },
@@ -1296,7 +1295,7 @@ return {
         end,
     },
 
-    -- 22. Knucklehead airborne update (sub_801D5CC)
+    -- 22. Knucklehead airborne update (PlayerKnuckles_StateKnuckleheadDash)
     ["knuckles.knucklehead_update"] = {
         on_update = function(p)
             if p.idle_frames ~= 0 then
@@ -1327,7 +1326,7 @@ return {
         end,
     },
 
-    -- 23. Knucklehead landing roll-out (sub_801D684)
+    -- 23. Knucklehead landing roll-out (PlayerKnuckles_StateKnuckleheadLandingRoll)
     ["knuckles.knucklehead_land"] = {
         on_update = function(p)
             if p.anim_done then
@@ -1366,7 +1365,7 @@ return {
         end,
     },
 
-    -- 24. Ground punch entry (sub_801D7B0)
+    -- 24. Ground punch entry (PlayerKnuckles_StartPunchCombo)
     ["knuckles.punch"] = {
         slots = { "atk_neutral_a" },
         sound_events = { "punch" },
@@ -1384,7 +1383,7 @@ return {
         end,
     },
 
-    -- 25. Ground punch first swing (sub_801DA04)
+    -- 25. Ground punch first swing (PlayerKnuckles_StatePunchComboFirst)
     ["knuckles.punch_first"] = {
         break_tier = 3,
         on_update = function(p)
@@ -1404,7 +1403,7 @@ return {
         end,
     },
 
-    -- 26. Ground punch second swing (sub_801DA74)
+    -- 26. Ground punch second swing (PlayerKnuckles_StatePunchComboSecond)
     ["knuckles.punch_second"] = {
         break_tier = 3,
         on_update = function(p)
@@ -1422,7 +1421,7 @@ return {
         end,
     },
 
-    -- 27. Uppercut entry (sub_801D804)
+    -- 27. Uppercut entry (PlayerKnuckles_StartUppercut)
     ["knuckles.uppercut"] = {
         slots = { "atk_neutral_b" },
         sound_events = { "uppercut" },
@@ -1442,7 +1441,7 @@ return {
         end,
     },
 
-    -- 28. Uppercut windup (sub_801C414)
+    -- 28. Uppercut windup (PlayerKnuckles_StateUppercutWindup)
     ["knuckles.uppercut_windup"] = {
         no_itembox_bounce = true,
         break_tier = 3,
@@ -1468,7 +1467,7 @@ return {
         end,
     },
 
-    -- 29. Uppercut rise (sub_801DAD8)
+    -- 29. Uppercut rise (PlayerKnuckles_StateUppercutRise)
     ["knuckles.uppercut_rise"] = {
         no_itembox_bounce = true,
         break_tier = 3,
@@ -1486,7 +1485,7 @@ return {
         end,
     },
 
-    -- 30. Drill claw entry (sub_801D84C)
+    -- 30. Drill claw entry (PlayerKnuckles_StartDrillClaw)
     ["knuckles.drill_claw"] = {
         slots = { "drill_claw" },
         sound_events = { "drill_claw" },
@@ -1508,7 +1507,7 @@ return {
         end,
     },
 
-    -- 31. Drill claw windup (sub_801DB20)
+    -- 31. Drill claw windup (PlayerKnuckles_StateDrillClawWindup)
     ["knuckles.drill_claw_windup"] = {
         break_tier = 3,
         on_update = function(p)
@@ -1523,7 +1522,7 @@ return {
         end,
     },
 
-    -- 32. Drill claw dive (sub_801DB70)
+    -- 32. Drill claw dive (PlayerKnuckles_StateDrillClawFall)
     ["knuckles.drill_claw_dive"] = {
         no_itembox_bounce = true,
         break_tier = 3,
@@ -1543,7 +1542,7 @@ return {
         end,
     },
 
-    -- 33. Drill claw landing recovery (sub_801DBD0)
+    -- 33. Drill claw landing recovery (PlayerKnuckles_StateDrillClawLanding)
     ["knuckles.drill_claw_land"] = {
         break_tier = 3,
         on_update = function(p)

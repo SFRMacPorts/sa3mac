@@ -71,7 +71,7 @@ return {
                         end
 
                         local q_vy = p.speed_y_q
-                        if (p.move_state & 0x00010000) ~= 0 then -- MOVESTATE_GRAVITY_SWITCHED
+                        if (p.move_state & 0x00010000) ~= 0 then -- MOVE_FLAG_GRAVITY_FLIPPED
                             q_vy = -q_vy
                         end
 

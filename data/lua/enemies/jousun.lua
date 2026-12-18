@@ -4,10 +4,11 @@
 
 local function detect_target(self)
     local players = sa3.players.list(true)
+    local wide = ((sa3.camera and sa3.camera.view_width) or 240) > 240
     for i = 1, #players do
         local p = players[i]
         local pqx, pqy = p.x_q, p.y_q
-        if math.abs(pqy - self.qy) <= 512 then -- Q(2)
+        if math.abs(pqy - self.qy) <= 512 and (not wide or math.abs(pqx - self.qx) <= (368 * 256)) then -- Q(2)
             if self.flip_x then
                 if pqx <= self.qx then
                     return pqx, pqy

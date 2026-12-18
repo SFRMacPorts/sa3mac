@@ -2,9 +2,9 @@
 -- 1:1 port of src/game/sa3/interactables/panda_cart.c.
 
 local START_SPEED_Q = 3 * 256 -- IA_PANDA_CART_START_SPEED = 3.0
-local PANDA_STARPART_COUNT = 8
-local SE_PANDA_CART = 0x257
-local SE_MINECART_DESTROYED = 0x258
+local PANDA_SPARK_COUNT = 8
+local SFX_PANDA_CART = 0x257
+local SFX_MINECART_DESTROYED = 0x258
 local DPAD_RIGHT = 0x0010
 local DPAD_LEFT = 0x0020
 
@@ -19,7 +19,7 @@ end
 local function update_stars(self, step_mode)
     local I = sa3.int
     if step_mode == 0 then
-        for i = 1, PANDA_STARPART_COUNT do
+        for i = 1, PANDA_SPARK_COUNT do
             local theta = (I.rand32() % 256) + 640 -- 0.625 * 1024
             local mult = ((i - 1) % 2) + 3
             self.star_vx[i] = I.s16(I.div(I.cos(theta & 1023) * mult, 64))
@@ -28,7 +28,7 @@ local function update_stars(self, step_mode)
             self.star_y[i] = self.qy
         end
     else
-        for i = 1, PANDA_STARPART_COUNT do
+        for i = 1, PANDA_SPARK_COUNT do
             self.star_vy[i] = I.s16(self.star_vy[i] + 32)
             self.star_x[i] = self.star_x[i] + self.star_vx[i]
             self.star_y[i] = self.star_y[i] + self.star_vy[i]
@@ -39,7 +39,7 @@ end
 local function draw_stars(self)
     local I = sa3.int
     local is = 1
-    for ip = 1, PANDA_STARPART_COUNT do
+    for ip = 1, PANDA_SPARK_COUNT do
         local s = self.star_sprs[is]
         if ip <= 3 then
             s:update()
@@ -106,7 +106,7 @@ local function update_terrain(self)
                 self.angle = 0
             end
             if self.rider then
-                objs.player_stop_song(self.rider, SE_PANDA_CART)
+                objs.player_stop_song(self.rider, SFX_PANDA_CART)
             end
         end
     else
@@ -131,7 +131,7 @@ local function update_display_or_break(self)
             local p = self.rider
             p.move_state = p.move_state & (~0x20)
             self.rider = nil
-            objs.player_play_song(p, SE_MINECART_DESTROYED)
+            objs.player_play_song(p, SFX_MINECART_DESTROYED)
         end
         self.air_counter = 0
         self.task_phase = 2
@@ -182,7 +182,7 @@ return {
         self.star_y = {}
         self.star_vx = {}
         self.star_vy = {}
-        for i = 1, PANDA_STARPART_COUNT do
+        for i = 1, PANDA_SPARK_COUNT do
             self.star_x[i] = self.qx
             self.star_y[i] = self.qy
             self.star_vx[i] = 0
@@ -219,7 +219,7 @@ return {
         local spr = self.spr
 
         if self.task_phase == 2 then
-            -- Task_8048D0C: broken stars
+            -- PandaCart_TaskCrashed: broken stars
             if self.air_counter == 0 then
                 self.air_counter = 10
                 self.star_timer = 30
@@ -313,7 +313,7 @@ return {
             return
         end
 
-        -- Phase 1: riding (Task_804891C)
+        -- Phase 1: riding (PandaCart_TaskRide)
         update_terrain(self)
 
         if self.ride_state == 2 then
@@ -341,10 +341,10 @@ return {
             local unk4 = objs.get_stage_field("unk4")
             local is_coop = (sa3.mp and sa3.mp.mode() == "coop")
             if objs.player_is_state(p, "mp_warp_item_wait") or objs.player_is_state(p, "mp_teleport_wait") then
-                objs.player_stop_song(p, SE_PANDA_CART)
+                objs.player_stop_song(p, SFX_PANDA_CART)
                 self.rider = nil
             elseif (unk4 == 5 or unk4 == 6) and is_coop then
-                objs.player_stop_song(p, SE_PANDA_CART)
+                objs.player_stop_song(p, SFX_PANDA_CART)
                 self.rider = nil
             elseif spr:is_player_standing(p) then
                 p.x_q = self.qx

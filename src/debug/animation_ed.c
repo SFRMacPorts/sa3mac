@@ -8,50 +8,50 @@
 #include "animation_commands.h"
 
 typedef struct {
-    Sprite sprPreview;
-    Sprite sprIndicator;
-    Background bg;
+    SpriteInstance previewSprite;
+    SpriteInstance markerSprite;
+    BgLayerState bg;
     s32 frameCount;
-} AnimationEd;
+} AnimEdState;
 
-void Task_AnimEd();
-void HandleInput(AnimationEd *ed);
-void DrawCommands(AnimationEd *ed);
-void SkipCommand(const ACmd **pCursor);
-s32 GetCurrentFrameIndex(Sprite *s);
-void DrawEndOrLoopCommand(AnimationEd *ed);
-void TaskDestructor_AnimEd(struct Task *t);
-s32 CountFrames(AnimationEd *ed);
+void AnimEd_TaskPreview();
+void AnimEd_PollAnimSwitch(AnimEdState *ed);
+void AnimEd_RenderCmdMarkers(AnimEdState *ed);
+void AnimEd_AdvanceCursor(const AnimOpRecord **pCursor);
+s32 AnimEd_FindPlayingFrame(SpriteInstance *s);
+void AnimEd_RenderTerminator(AnimEdState *ed);
+void AnimEd_OnDestroy(struct TaskNode *t);
+s32 AnimEd_CountFrames(AnimEdState *ed);
 
-#define CMD_COUNT    13
-#define CMD_MARGIN   8
-#define CMD_WINDOW_Y (DISPLAY_HEIGHT - (CMD_COUNT * CMD_MARGIN))
-#define CMD_TILES_Y  (CMD_WINDOW_Y + CMD_MARGIN)
+#define ANIMED_CMD_KIND_COUNT 13
+#define ANIMED_CMD_ROW_HEIGHT 8
+#define ANIMED_PANEL_TOP      (DISPLAY_HEIGHT - (ANIMED_CMD_KIND_COUNT * ANIMED_CMD_ROW_HEIGHT))
+#define ANIMED_ROWS_TOP       (ANIMED_PANEL_TOP + ANIMED_CMD_ROW_HEIGHT)
 
-s8 cmdSizes[CMD_COUNT] = {
-    1,                                              AnimCommandSizeInWords(ACmd_Colors),
-    AnimCommandSizeInWords(ACmd_JumpBack),          AnimCommandSizeInWords(ACmd_4),
-    AnimCommandSizeInWords(ACmd_PlaySoundEffect),   AnimCommandSizeInWords(ACmd_Hitbox),
-    AnimCommandSizeInWords(ACmd_TranslateSprite),   AnimCommandSizeInWords(ACmd_8),
-    AnimCommandSizeInWords(ACmd_SetIdAndVariant),   AnimCommandSizeInWords(ACmd_10),
-    AnimCommandSizeInWords(ACmd_SetSpritePriority), AnimCommandSizeInWords(ACmd_SetOamOrder),
-    AnimCommandSizeInWords(ACmd_Look),
+s8 cmdSizes[ANIMED_CMD_KIND_COUNT] = {
+    1,                                              ANIM_OP_WORD_COUNT(ACmd_Colors),
+    ANIM_OP_WORD_COUNT(AnimOpRewind),          ANIM_OP_WORD_COUNT(AnimOpTerminate),
+    ANIM_OP_WORD_COUNT(AnimOpPlaySound),   ANIM_OP_WORD_COUNT(AnimOpAddHitbox),
+    ANIM_OP_WORD_COUNT(AnimOpShiftSprite),   ANIM_OP_WORD_COUNT(AnimOpNoopTwoOperands),
+    ANIM_OP_WORD_COUNT(AnimOpSwitchAnim),   ANIM_OP_WORD_COUNT(AnimOpNoopThreeOperands),
+    ANIM_OP_WORD_COUNT(AnimOpSetLayerPriority), ANIM_OP_WORD_COUNT(AnimOpSetDrawOrder),
+    ANIM_OP_WORD_COUNT(ACmd_Look),
 };
 
 /* NOTE(Jace): This is still missing a lot of features, but right now it's more important to focus on removing ASM */
 
-void CreateAnimationEd(void)
+void AnimEd_Spawn(void)
 {
-    AnimationEd *ed = TASK_DATA(TaskCreate(Task_AnimEd, sizeof(AnimationEd), 0x2000, 0, TaskDestructor_AnimEd));
-    Sprite *s = &ed->sprPreview;
-    Sprite *sprIndicator = &ed->sprIndicator;
-    Background *bgA = &ed->bg;
+    AnimEdState *ed = TASK_PAYLOAD(Tasks_Spawn(AnimEd_TaskPreview, sizeof(AnimEdState), 0x2000, 0, AnimEd_OnDestroy));
+    SpriteInstance *s = &ed->previewSprite;
+    SpriteInstance *sprIndicator = &ed->markerSprite;
+    BgLayerState *bgA = &ed->bg;
 
-    gDispCnt |= DISPCNT_BG0_ON;
+    gDisplayControl |= DISPCNT_BG0_ON;
 #if 0
-    gBgCntRegs[0] = BGCNT_256COLOR | BGCNT_AFF256x256 | BGCNT_SCREENBASE(14) | BGCNT_CHARBASE(1) | BGCNT_PRIORITY(3);
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
+    gBgControlRegs[0] = BGCNT_256COLOR | BGCNT_AFF256x256 | BGCNT_SCREENBASE(14) | BGCNT_CHARBASE(1) | BGCNT_PRIORITY(3);
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
     bgA->graphics.dest = BG_CHAR_ADDR(1);
     bgA->graphics.anim = 0;
     bgA->layoutVram = BG_SCREEN_ADDR(14);
@@ -66,97 +66,97 @@ void CreateAnimationEd(void)
     bgA->targetTilesY = 32;
     bgA->paletteOffset = 0;
     bgA->flags = 0;
-    DrawBackground(bgA);
+    BgLayer_RenderTilemap(bgA);
 #endif
 
     {
-        AnimId anim = ANIM_ASCII;
+        AnimIndex anim = ANIMATION_ASCII;
         u8 pattern = 0;
-        SPRITE_INIT_WITHOUT_VRAM(s, anim, pattern, 0, 2, 0);
+        SPRITE_SETUP_NO_ALLOC(s, anim, pattern, 0, 2, 0);
         s->x = DISPLAY_CENTER_X + 32;
         s->y = 32;
-        UpdateSpriteAnimation(s);
-        DisplaySprite(s);
+        SpriteAnim_Step(s);
+        SpriteDraw_Emit(s);
 
-        ed->frameCount = CountFrames(ed);
+        ed->frameCount = AnimEd_CountFrames(ed);
     }
 
     {
         const s32 indicatorSize = 4;
-        AnimId anim = ANIM_BUZZER_PROJ;
+        AnimIndex anim = ANIMATION_BUZZER_PROJ;
         u8 pattern = 0;
-        SPRITE_INIT(sprIndicator, anim, pattern, 3, 3);
-        UpdateSpriteAnimation(sprIndicator);
+        SPRITE_SETUP_FULL(sprIndicator, anim, pattern, 3, 3);
+        SpriteAnim_Step(sprIndicator);
     }
 }
 
-void Task_AnimEd()
+void AnimEd_TaskPreview()
 {
-    AnimationEd *ed = TASK_DATA(gCurTask);
-    Sprite *s = &ed->sprPreview;
-    Sprite *sprIndicator = &ed->sprIndicator;
+    AnimEdState *ed = TASK_PAYLOAD(gRunningTask);
+    SpriteInstance *s = &ed->previewSprite;
+    SpriteInstance *sprIndicator = &ed->markerSprite;
 
-    HandleInput(ed);
+    AnimEd_PollAnimSwitch(ed);
 
-    if (gRefSpriteTables->animations[s->anim] == NULL) {
+    if (gSpriteTableBase->animations[s->animId] == NULL) {
         // Render "EMPTY" string
     } else {
-        UpdateSpriteAnimation(s);
-        DisplaySprite(s);
+        SpriteAnim_Step(s);
+        SpriteDraw_Emit(s);
 
-        DrawCommands(ed);
+        AnimEd_RenderCmdMarkers(ed);
     }
 }
 
-void HandleInput(AnimationEd *ed)
+void AnimEd_PollAnimSwitch(AnimEdState *ed)
 {
-    Sprite *s = &ed->sprPreview;
+    SpriteInstance *s = &ed->previewSprite;
 
-    if (gInput & L_BUTTON) {
-        AnimId newAnim = (s->anim - 1);
+    if (gHeldKeys & L_BUTTON) {
+        AnimIndex newAnim = (s->animId - 1);
 
-        if (newAnim == (AnimId)-1) {
-            newAnim = ANIM_COUNT - 1;
+        if (newAnim == (AnimIndex)-1) {
+            newAnim = ANIMATION_COUNT - 1;
         }
 
-        s->anim = newAnim;
-    } else if (gInput & R_BUTTON) {
-        AnimId newAnim = (s->anim + 1) % ANIM_COUNT;
+        s->animId = newAnim;
+    } else if (gHeldKeys & R_BUTTON) {
+        AnimIndex newAnim = (s->animId + 1) % ANIMATION_COUNT;
 
-        s->anim = newAnim;
+        s->animId = newAnim;
     }
 
-    if (gInput & (L_BUTTON | R_BUTTON)) {
-        ed->frameCount = CountFrames(ed);
+    if (gHeldKeys & (L_BUTTON | R_BUTTON)) {
+        ed->frameCount = AnimEd_CountFrames(ed);
     }
 }
 
-#define IS_LAST_CMD(_cmd)    (((_cmd)->id == ANIM_CMD__END) || ((_cmd)->id == ANIM_CMD__JUMP_BACK))
-#define IS_DISPLAY_CMD(_cmd) ((_cmd)->id >= 0)
+#define ANIMED_IS_TERMINAL_CMD(_cmd)    (((_cmd)->id == ANIMATION_CMD_END) || ((_cmd)->id == ANIMATION_CMD_JUMP_BACK))
+#define ANIMED_IS_FRAME_CMD(_cmd) ((_cmd)->id >= 0)
 
 // TODO: Only call this when sprPreview anim changed.
-s32 CountFrames(AnimationEd *ed)
+s32 AnimEd_CountFrames(AnimEdState *ed)
 {
-    Sprite *sprPreview = &ed->sprPreview;
-    const ACmd **patterns = gRefSpriteTables->animations[sprPreview->anim];
+    SpriteInstance *sprPreview = &ed->previewSprite;
+    const AnimOpRecord **patterns = gSpriteTableBase->animations[sprPreview->animId];
     s32 frameCount = 0;
 
     if (patterns != NULL) {
-        const ACmd *cursor = patterns[sprPreview->variant];
+        const AnimOpRecord *cursor = patterns[sprPreview->variant];
 
-        while (!IS_LAST_CMD(cursor)) {
-            if (IS_DISPLAY_CMD(cursor)) {
+        while (!ANIMED_IS_TERMINAL_CMD(cursor)) {
+            if (ANIMED_IS_FRAME_CMD(cursor)) {
                 frameCount++;
             }
 
-            SkipCommand(&cursor);
+            AnimEd_AdvanceCursor(&cursor);
         }
     }
 
     return frameCount;
 }
 
-void SkipCommand(const ACmd **pCursor)
+void AnimEd_AdvanceCursor(const AnimOpRecord **pCursor)
 {
     s32 *cmd = (s32 *)(*pCursor);
     s32 dummy;
@@ -164,74 +164,74 @@ void SkipCommand(const ACmd **pCursor)
     if ((*pCursor)->id < 0) {
         cmd += cmdSizes[~((*pCursor)->id)];
     } else {
-        cmd += cmdSizes[~ANIM_CMD__SHOW_FRAME];
+        cmd += cmdSizes[~ANIMATION_CMD_SHOW_FRAME];
     }
 
-    *pCursor = (const ACmd *)cmd;
+    *pCursor = (const AnimOpRecord *)cmd;
 }
 
-void DrawCommands(AnimationEd *ed)
+void AnimEd_RenderCmdMarkers(AnimEdState *ed)
 {
-    Sprite *sprPreview = &ed->sprPreview;
-    Sprite *sprIndicator = &ed->sprIndicator;
-    const ACmd **patterns = gRefSpriteTables->animations[sprPreview->anim];
+    SpriteInstance *sprPreview = &ed->previewSprite;
+    SpriteInstance *sprIndicator = &ed->markerSprite;
+    const AnimOpRecord **patterns = gSpriteTableBase->animations[sprPreview->animId];
 
     if (patterns != NULL) {
-        const ACmd *cursorFirst = patterns[sprPreview->variant];
-        const ACmd *cursor = cursorFirst;
+        const AnimOpRecord *cursorFirst = patterns[sprPreview->variant];
+        const AnimOpRecord *cursor = cursorFirst;
 
         s32 frame = 0;
-        s32 currentFrame = GetCurrentFrameIndex(sprPreview);
+        s32 currentFrame = AnimEd_FindPlayingFrame(sprPreview);
         s32 frameCount = ed->frameCount;
         s32 margin = 10;
         float invFrame = 1. / (float)frameCount;
 
-        while (!IS_LAST_CMD(cursor)) {
+        while (!ANIMED_IS_TERMINAL_CMD(cursor)) {
             float normalizedX = ((float)frame) * invFrame;
             sprIndicator->x = margin + (s32)((float)(DISPLAY_WIDTH - 2 * margin) * normalizedX);
 
-            while (!IS_DISPLAY_CMD(cursor)) {
-                sprIndicator->y = CMD_TILES_Y + (~cursor->id) * (2 * CMD_MARGIN);
-                DisplaySprite(sprIndicator);
-                SkipCommand(&cursor);
+            while (!ANIMED_IS_FRAME_CMD(cursor)) {
+                sprIndicator->y = ANIMED_ROWS_TOP + (~cursor->id) * (2 * ANIMED_CMD_ROW_HEIGHT);
+                SpriteDraw_Emit(sprIndicator);
+                AnimEd_AdvanceCursor(&cursor);
             }
 
             if (frame == currentFrame) {
-                sprIndicator->y = CMD_TILES_Y - CMD_MARGIN;
-                DisplaySprite(sprIndicator);
+                sprIndicator->y = ANIMED_ROWS_TOP - ANIMED_CMD_ROW_HEIGHT;
+                SpriteDraw_Emit(sprIndicator);
             }
 
             frame++;
             // Skip DISPLAY command
-            SkipCommand(&cursor);
+            AnimEd_AdvanceCursor(&cursor);
         }
 
-        DrawEndOrLoopCommand(ed);
+        AnimEd_RenderTerminator(ed);
     }
 }
 
-s32 GetCurrentFrameIndex(Sprite *s)
+s32 AnimEd_FindPlayingFrame(SpriteInstance *s)
 {
     s32 frameIndex = 0;
-    const ACmd **patterns = gRefSpriteTables->animations[s->anim];
+    const AnimOpRecord **patterns = gSpriteTableBase->animations[s->animId];
 
     if (patterns != NULL) {
-        const ACmd *cursorFirst = patterns[s->variant];
-        const ACmd *cursor = cursorFirst;
+        const AnimOpRecord *cursorFirst = patterns[s->variant];
+        const AnimOpRecord *cursor = cursorFirst;
         s32 i;
 
-        for (i = 0; i < s->animCursor;) {
+        for (i = 0; i < s->scriptPos;) {
             if (cursor->id < 0) {
-                SkipCommand(&cursor);
+                AnimEd_AdvanceCursor(&cursor);
             } else {
                 frameIndex++;
-                SkipCommand(&cursor);
+                AnimEd_AdvanceCursor(&cursor);
             }
 
             if (cursor->id < 0) {
                 i += cmdSizes[~cursor->id];
             } else {
-                i += cmdSizes[~ANIM_CMD__SHOW_FRAME];
+                i += cmdSizes[~ANIMATION_CMD_SHOW_FRAME];
             }
         }
 
@@ -244,6 +244,6 @@ s32 GetCurrentFrameIndex(Sprite *s)
     return frameIndex;
 }
 
-void DrawEndOrLoopCommand(AnimationEd *ed) { }
+void AnimEd_RenderTerminator(AnimEdState *ed) { }
 
-void TaskDestructor_AnimEd(struct Task *t) { }
+void AnimEd_OnDestroy(struct TaskNode *t) { }

@@ -20,7 +20,7 @@ return {
 
     on_update = function(self)
         if self.state == "walk" then
-            self:snap_to_floor()
+            self:snap_to_floor(true)
 
             if not self.stage_paused then
                 local q_step = math.floor((self.def.speed or 1.0) * 256 + 0.5)

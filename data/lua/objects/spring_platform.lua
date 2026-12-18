@@ -22,7 +22,7 @@ local function is_boost_anim(p)
     return BOOST_ANIMS[anim] or (anim == 213 and p.anim_step == 1)
 end
 
--- Exact port of platform_shared.c:sub_804DC38
+-- Exact port of platform_shared.c:PlatformShared_ComputePhase
 local function compute_initial_phase(kind, wx, wy, s0, s1, u2, u3)
     if u2 == 0 and u3 == 0 then
         return 0
@@ -66,7 +66,7 @@ local function compute_initial_phase(kind, wx, wy, s0, s1, u2, u3)
     return 0
 end
 
--- Exact port of platform_shared.c:sub_804DD68
+-- Exact port of platform_shared.c:PlatformShared_UpdatePosition
 local function update_platform_pos(self)
     local theta
     if self.speed_mul ~= 0 then
@@ -198,15 +198,15 @@ return {
             end
         end
 
-        if not sa3.collision.is_pt_or_screen_active(self.some_x, self.some_y, wx, wy) then
+        local sx = wx - sa3.camera.x
+        local sy = wy - sa3.camera.y
+        if not sa3.collision.is_pt_or_screen_active(self.some_x, self.some_y, sx, sy) then
             self:despawn(true)
             return
         end
 
         -- DrawPlatformShared
         spr:update()
-        local sx = wx - sa3.camera.x
-        local sy = wy - sa3.camera.y
         local vw = sa3.camera.view_width or 240
         local vh = sa3.camera.view_height or 160
         if sx > -31 and sx < vw + 32 and sy > -32 and sy < vh + 32 then

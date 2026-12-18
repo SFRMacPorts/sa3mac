@@ -15,7 +15,7 @@
  * Faithful C99 + libpng port of scripts/extractors/animations.py,
  * sprite_poses.py, and sprites.py, parallelized via Platform_RunParallel.
  *
- * Reads ROM SpriteTables (0x0033186C), resolves all 551 ROM palettes + extra
+ * Reads ROM SpriteAssetSet (0x0033186C), resolves all 551 ROM palettes + extra
  * 256-color palettes + named lists + underwater zone variants, composes every
  * GBA OAM multi-piece frame into a tightly-bounded whole-pose 8-bit indexed
  * PNG (index 0 transparent via tRNS), and emits:
@@ -56,9 +56,9 @@
 #define CMD_SOUND       (-5)
 #define CMD_HITBOX      (-6)
 #define CMD_TRANSLATE   (-7)
-#define CMD_8           (-8)
+#define ANIM_SKIP2      (-8)
 #define CMD_CHANGE_ANIM (-9)
-#define CMD_10          (-10)
+#define ANIM_SKIP3      (-10)
 #define CMD_PRIORITY    (-11)
 #define CMD_OAM_ORDER   (-12)
 
@@ -204,7 +204,7 @@ static int CmdArgWords(s32 cmd)
         case CMD_TILES:
         case CMD_PALETTE:
         case CMD_HITBOX:
-        case CMD_8:
+        case ANIM_SKIP2:
             return 2;
         case CMD_JUMP_BACK:
         case CMD_SOUND:
@@ -215,7 +215,7 @@ static int CmdArgWords(s32 cmd)
             return 1;
         case CMD_END:
             return 0;
-        case CMD_10:
+        case ANIM_SKIP3:
             return 3;
         default:
             return -1;

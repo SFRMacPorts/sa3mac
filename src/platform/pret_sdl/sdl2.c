@@ -12,15 +12,15 @@
 #include <time.h>
 
 #include <SDL.h>
-#define TimeRecord MacTimeRecord
+#define CourseTimeEntry MacTimeRecord
 #include <CoreAudio/CoreAudio.h>
-#undef TimeRecord
+#undef CourseTimeEntry
 #undef SYSTEM_CLOCK
 
 #include "global.h"
 #include "platform/platform.h"
 #include "core.h"
-#include "code_0_1.h"
+#include "stage_entry.h"
 #include "flags.h"
 #include "constants/characters.h"
 #include "constants/move_states.h"
@@ -34,7 +34,7 @@
 #include "game/special_stage.h"
 #include "task.h"
 #include "trig.h"
-#include "game/gTask_03001CFC.h"
+#include "game/ring_burst.h"
 #include "multi_sio.h"
 #include "gba/defines.h"
 #include "gba/io_reg.h"
@@ -84,6 +84,8 @@
 #include "platform/shared/mod_cutscenes.h"
 #include "platform/shared/mod_special_stage.h"
 #include "platform/shared/mod_stage_fx.h"
+#include "platform/shared/mod_campaign.h"
+#include "platform/shared/mod_endings.h"
 #include "platform/shared/boot_rom_screen.h"
 #include "platform/shared/box_view.h"
 #include "platform/shared/video_config.h"
@@ -98,8 +100,8 @@
 #define TILE_WIDTH 8
 #endif
 
-extern IntrFunc gIntrTable[16];
-extern void Player_800D944(Player *);
+extern IrqHandler gIrqVectorTable[16];
+extern void PlayerState_GoalVictoryPose(PlayerActor *);
 
 #if 0
 extern u16 INTR_CHECK;
@@ -239,8 +241,8 @@ static u32 sTasPos = 0;
 static u32 sTasStartFrame = 0;
 static u32 sTasMaxFrames = 0;
 static int sTasLevel = -1;
-static int sTasLeader = SONIC;
-static int sTasPartner = TAILS;
+static int sTasLeader = CHARACTER_SONIC;
+static int sTasPartner = CHARACTER_TAILS;
 static u32 sTasSeed = 0x5A3C3;
 static bool sTasStageLaunched = false;
 static bool TasReplay_Load(const char *path);
@@ -261,7 +263,7 @@ double accumulator = 0.0;
 
 static void StoreSaveFile(void);
 
-extern void AgbMain(void);
+extern void Boot_RunEntry(void);
 /* <malloc/malloc.h> conflicts with GBA header macros; declared directly for macOS zone relief */
 extern size_t malloc_zone_pressure_relief(void *zone, size_t goal);
 static volatile bool32 sSoftResetRequested = FALSE;
@@ -297,11 +299,11 @@ bool32 Platform_ConsumeSoftResetRequest(void)
     }
     StoreSaveFile();
     Input_ClearTransientState();
-    gInput = 0;
-    gPrevInput = 0;
-    gPressedKeys = 0;
-    gReleasedKeys = 0;
-    gRepeatedKeys = 0;
+    gHeldKeys = 0;
+    gHeldKeysPrev = 0;
+    gKeysDown = 0;
+    gKeysUp = 0;
+    gKeysAutoRepeat = 0;
     REG_KEYINPUT = KEYS_MASK;
     REG_RCNT = 0x8000;
     return TRUE;
@@ -333,11 +335,11 @@ bool32 Platform_ConsumeReturnToTitleRequest(void)
     StoreSaveFile();
     Input_ClearTransientState();
     Input_SuppressButtonsUntilReleased(A_BUTTON | B_BUTTON | START_BUTTON | SELECT_BUTTON);
-    gInput = 0;
-    gPrevInput = 0;
-    gPressedKeys = 0;
-    gReleasedKeys = 0;
-    gRepeatedKeys = 0;
+    gHeldKeys = 0;
+    gHeldKeysPrev = 0;
+    gKeysDown = 0;
+    gKeysUp = 0;
+    gKeysAutoRepeat = 0;
     REG_KEYINPUT = KEYS_MASK;
     return TRUE;
 }
@@ -545,10 +547,10 @@ static bool32 AudioDump_Step(int frame)
     }
     if (frame == 30) {
         /* stop the game's own screens so nothing else starts a sound */
-        TasksDestroyAll();
-        PAUSE_BACKGROUNDS_QUEUE();
-        gBgSpritesCount = 0;
-        PAUSE_GRAPHICS_QUEUE();
+        TASKS_DESTROY_EVERY();
+        BG_UPDATE_QUEUE_STALL();
+        gBgSpriteListCount = 0;
+        VRAM_COPY_QUEUE_STALL();
         m4aMPlayAllStop();
         sAudioDumpSong = sAudioDumpFirst - 1;
         sAudioDumpGap = AUDIO_DUMP_GAP_FRAMES;
@@ -712,6 +714,7 @@ int main(int argc, char **argv)
     const char *headlessVideoEnv = getenv("HEADLESS_TEST_VIDEO");
     if (headlessVideoEnv && strcmp(headlessVideoEnv, "1") == 0) {
         sHeadlessTestVideo = true;
+        sHeadlessMaxFrames = 0;
     }
 
     const char *headlessZoomEnv = getenv("HEADLESS_TEST_ZOOM");
@@ -996,10 +999,10 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--tas-level") == 0 && i + 1 < argc) {
             sTasLevel = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--tas-chars") == 0 && i + 1 < argc) {
-            int l = SONIC, p = TAILS;
+            int l = CHARACTER_SONIC, p = CHARACTER_TAILS;
             if (sscanf(argv[++i], "%d,%d", &l, &p) >= 1) {
-                if (l >= 0 && l < NUM_CHARACTERS) sTasLeader = l;
-                if (p >= 0 && p < NUM_CHARACTERS) sTasPartner = p;
+                if (l >= 0 && l < PLAYABLE_COUNT) sTasLeader = l;
+                if (p >= 0 && p < PLAYABLE_COUNT) sTasPartner = p;
             }
         } else if (strcmp(argv[i], "--tas-seed") == 0 && i + 1 < argc) {
             sTasSeed = (u32)strtoul(argv[++i], NULL, 0);
@@ -1147,7 +1150,7 @@ int main(int argc, char **argv)
         RomLoader_Shutdown();
         return 1;
     }
-    Sa3UiAssets_InitFromGameData((const u8 *)gOptionsBgPalette, (const u8 *)gTilemaps[TM_UNKNOWN_349]->palette);
+    Sa3UiAssets_InitFromGameData((const u8 *)kOptionsMenuBackdropPalette, (const u8 *)kTilemapRegistry[TILEMAP_OPTIONS_BG0]->paletteSrc);
 
     if (validateModPath != NULL) {
         int rc = ModValidate_Run(validateModPath);
@@ -1196,9 +1199,9 @@ int main(int argc, char **argv)
             if (!ok) rc = 1;
         }
         if (sHeadlessTestChar3g) {
-            const ModCharDef *tails = ModChar_Get(TAILS);
-            const ModCharDef *cream = ModChar_Get(CREAM);
-            const ModCharDef *sonic = ModChar_Get(SONIC);
+            const ModCharDef *tails = ModChar_Get(CHARACTER_TAILS);
+            const ModCharDef *cream = ModChar_Get(CHARACTER_CREAM);
+            const ModCharDef *sonic = ModChar_Get(CHARACTER_SONIC);
             bool limbsOk = (tails && tails->limbCount > 0) && (cream && cream->limbCount > 0) && (sonic && sonic->limbCount == 0);
             ModLoader_Shutdown();
             bool ok = limbsOk && (ModValidate_Run("tests/mods/char3g") == 0);
@@ -1223,13 +1226,13 @@ int main(int argc, char **argv)
         return rc;
     }
 
-    // Prevent the multiplayer screen from being drawn ( see core.c:EngineInit() )
+    // Prevent the multiplayer screen from being drawn ( see core.c:Core_BootEngine() )
     REG_RCNT = 0x8000;
     REG_KEYINPUT = KEYS_MASK ^ Platform_GetKeyInput();
 
     if (headless) {
         // Required or it makes an infinite loop
-        AgbMain();
+        Boot_RunEntry();
         if (sTasReplayPath == NULL) {
             Settings_Save();
             StoreSaveFile();
@@ -1317,7 +1320,7 @@ int main(int argc, char **argv)
 
     lastGameTime = (double)SDL_GetPerformanceCounter();
     VDraw(sdlTexture);
-    AgbMain();
+    Boot_RunEntry();
 
     TablesStore_Shutdown();
     MiscStore_Shutdown();
@@ -1403,20 +1406,20 @@ static void RenderBGScanline(int bgNum, uint16_t control, uint16_t hoffs, uint16
 
 static void RunHeadlessOam512StressCheck(void)
 {
-    u16 savedFree = gOamFreeIndex;
-    u16 savedPaused = gOamFirstPausedIndex;
+    u16 savedFree = gOamNodeNext;
+    u16 savedPaused = gOamPausedCount;
     u8 savedHwFlags[OAM_ENTRY_COUNT];
     OamPicture savedHwPic[OAM_ENTRY_COUNT];
     memcpy(savedHwFlags, gOamHwExtFlags, sizeof(savedHwFlags));
     memcpy(savedHwPic, gOamHwExtPic, sizeof(savedHwPic));
 
-    gOamFreeIndex = 0;
-    DmaFill32(3, ~0, gOamMallocOrders_StartIndex, sizeof(gOamMallocOrders_StartIndex));
-    DmaFill32(3, ~0, gOamMallocOrders_EndIndex, sizeof(gOamMallocOrders_EndIndex));
+    gOamNodeNext = 0;
+    DmaFill32(3, ~0, gOamOrderHeads, sizeof(gOamOrderHeads));
+    DmaFill32(3, ~0, gOamOrderTails, sizeof(gOamOrderTails));
 
     int allocated = 0;
     for (int k = 0; k < 300; k++) {
-        OamData *slot = OamMalloc((u8)(k % 32));
+        OamData *slot = SpriteOam_Claim((u8)(k % 32));
         if (slot == (OamData *)iwram_end) {
             fprintf(stderr, "[OAM_TEST] OamMalloc failed unexpectedly at k=%d\n", k);
             exit(1);
@@ -1428,7 +1431,7 @@ static void RunHeadlessOam512StressCheck(void)
         allocated++;
     }
 
-    ProcessOamBuffers();
+    SpriteOam_FlushOrdered();
     memcpy(gOamHwExtX, gOamBufferExtX, sizeof(gOamHwExtX));
     memcpy(gOamHwExtY, gOamBufferExtY, sizeof(gOamHwExtY));
     memcpy(gOamHwExtFlags, gOamBufferExtFlags, sizeof(gOamHwExtFlags));
@@ -1448,10 +1451,10 @@ static void RunHeadlessOam512StressCheck(void)
 
     /* An entry's picture, colours, look and underwater choice reach the renderer's copy */
     {
-        gOamFreeIndex = 0;
-        DmaFill32(3, ~0, gOamMallocOrders_StartIndex, sizeof(gOamMallocOrders_StartIndex));
-        DmaFill32(3, ~0, gOamMallocOrders_EndIndex, sizeof(gOamMallocOrders_EndIndex));
-        OamData *slot = OamMalloc(0);
+        gOamNodeNext = 0;
+        DmaFill32(3, ~0, gOamOrderHeads, sizeof(gOamOrderHeads));
+        DmaFill32(3, ~0, gOamOrderTails, sizeof(gOamOrderTails));
+        OamData *slot = SpriteOam_Claim(0);
         if (slot == (OamData *)iwram_end) {
             fprintf(stderr, "[OAM_TEST] FAIL: OamMalloc failed\n");
             exit(1);
@@ -1461,7 +1464,7 @@ static void RunHeadlessOam512StressCheck(void)
         slot->all.attr2 = 0x0C00; /* priority 3 */
         OamSetExtXY(slot, 42, 84);
         OamSetPicture(slot, 77, 5, 3, 6, 2, OAM_PICTURE_CHOSEN_COLORS);
-        ProcessOamBuffers();
+        SpriteOam_FlushOrdered();
         memcpy(gOamHwExtFlags, gOamBufferExtFlags, sizeof(gOamHwExtFlags));
         memcpy(gOamHwExtPic, gOamBufferExtPic, sizeof(gOamHwExtPic));
         if (!(gOamHwExtFlags[0] & OAM_EXT_FLAG_PICTURE) || !(gOamHwExtFlags[0] & OAM_EXT_FLAG_HAS_XY) || gOamHwExtPic[0].picture != 77
@@ -1474,16 +1477,16 @@ static void RunHeadlessOam512StressCheck(void)
         printf("[OAM_TEST] picture sidecar passed\n");
     }
 
-    gOamFreeIndex = savedFree;
-    gOamFirstPausedIndex = savedPaused;
+    gOamNodeNext = savedFree;
+    gOamPausedCount = savedPaused;
     memcpy(gOamHwExtFlags, savedHwFlags, sizeof(savedHwFlags));
     memcpy(gOamHwExtPic, savedHwPic, sizeof(savedHwPic));
     memset(gOamMallocExtFlags, 0, sizeof(gOamMallocExtFlags));
     memset(gOamBufferExtFlags, 0, sizeof(gOamBufferExtFlags));
     memset(gOamMallocExtPic, 0, sizeof(gOamMallocExtPic));
     memset(gOamBufferExtPic, 0, sizeof(gOamBufferExtPic));
-    DmaFill32(3, ~0, gOamMallocOrders_StartIndex, sizeof(gOamMallocOrders_StartIndex));
-    DmaFill32(3, ~0, gOamMallocOrders_EndIndex, sizeof(gOamMallocOrders_EndIndex));
+    DmaFill32(3, ~0, gOamOrderHeads, sizeof(gOamOrderHeads));
+    DmaFill32(3, ~0, gOamOrderTails, sizeof(gOamOrderTails));
 }
 
 static inline uint32_t Bgr555ToAbgr8888(uint16_t c, uint8_t a);
@@ -1648,7 +1651,7 @@ static void StepHeadlessScanlines(void)
             if (vcountTarget == REG_VCOUNT) {
                 REG_DISPSTAT |= DISPSTAT_VCOUNT;
                 if ((REG_IME & 1) && (REG_IE & INTR_FLAG_VCOUNT) && (REG_DISPSTAT & DISPSTAT_VCOUNT_INTR)) {
-                    gIntrTable[INTR_INDEX_VCOUNT]();
+                    gIrqVectorTable[INTR_INDEX_VCOUNT]();
                 }
             }
         }
@@ -1657,7 +1660,7 @@ static void StepHeadlessScanlines(void)
             RunDMAs(DMA_HBLANK);
         }
         if ((REG_IME & 1) && (REG_IE & INTR_FLAG_HBLANK) && (REG_DISPSTAT & DISPSTAT_HBLANK_INTR)) {
-            gIntrTable[INTR_INDEX_HBLANK]();
+            gIrqVectorTable[INTR_INDEX_HBLANK]();
         }
         REG_DISPSTAT &= ~DISPSTAT_HBLANK;
         REG_DISPSTAT &= ~DISPSTAT_VCOUNT;
@@ -1687,13 +1690,13 @@ static void LogHeadlessDiagnostics(int frame)
             nonZeroVram, activeOam);
     fprintf(stderr, "[DIAG f=%d] BG2PA..PD=(%d,%d,%d,%d) BG2XY=(0x%X,0x%X) gInput=0x%04X REG_KEYINPUT=0x%04X\n", frame,
             (int)(s16)REG_BG2PA, (int)(s16)REG_BG2PB, (int)(s16)REG_BG2PC, (int)(s16)REG_BG2PD, (unsigned)REG_BG2X,
-            (unsigned)REG_BG2Y, (unsigned)gInput, (unsigned)REG_KEYINPUT);
+            (unsigned)REG_BG2Y, (unsigned)gHeldKeys, (unsigned)REG_KEYINPUT);
 
-    for (int t = 0; t < gNumTasks && t < 8; t++) {
-        struct Task *task = gTaskPtrs[t];
-        if (task != NULL && task->main != NULL) {
+    for (int t = 0; t < gTaskCount && t < 8; t++) {
+        struct TaskNode *task = gTaskSlotOrder[t];
+        if (task != NULL && task->entryFn != NULL) {
             Dl_info dli;
-            const char *sym = (dladdr((void *)task->main, &dli) && dli.dli_sname) ? dli.dli_sname : "?";
+            const char *sym = (dladdr((void *)task->entryFn, &dli) && dli.dli_sname) ? dli.dli_sname : "?";
             fprintf(stderr, "  Task[%d]: main=%s pri=%u flags=%u\n", t, sym, (unsigned)task->priority, (unsigned)task->flags);
         }
     }
@@ -1796,7 +1799,7 @@ static bool8 sSoftResetTestDone = FALSE;
 static bool8 sPauseCfgEntered = FALSE;
 static bool8 sPauseCfgExited = FALSE;
 
-extern void ClearSave(SaveGame *save, u32 playerId);
+extern void SaveGame_FillNewGameDefaults(SaveProfile *save, u32 playerId);
 
 static bool32 RunHeadlessModsSelfTest(void)
 {
@@ -1827,16 +1830,16 @@ static bool32 RunHeadlessModsSelfTest(void)
     ModLoader_SetModEnabled(idxChao, TRUE);
     ModLoader_SaveOrder();
     ModLoader_Reload();
-    SaveGame saveTest;
+    SaveProfile saveTest;
     memset(&saveTest, 0, sizeof(saveTest));
-    ClearSave(&saveTest, 0x11223344u);
-    for (int z = 0; z < NUM_COURSE_ZONES; z++) {
-        if (saveTest.chaoCount[z] != 0x3FF) {
-            fprintf(stderr, "[MOD_TEST] FAIL: all_chao chaoCount[%d]=0x%x\n", z, (unsigned)saveTest.chaoCount[z]);
+    SaveGame_FillNewGameDefaults(&saveTest, 0x11223344u);
+    for (int z = 0; z < COURSE_ZONE_COUNT; z++) {
+        if (saveTest.chaoFoundMask[z] != 0x3FF) {
+            fprintf(stderr, "[MOD_TEST] FAIL: all_chao chaoCount[%d]=0x%x\n", z, (unsigned)saveTest.chaoFoundMask[z]);
             return FALSE;
         }
     }
-    if (saveTest.unlockedZones != 1 || saveTest.collectedEmeralds != 0) {
+    if (saveTest.zoneUnlockCount != 1 || saveTest.emeraldMask != 0) {
         fprintf(stderr, "[MOD_TEST] FAIL: all_chao modified zones/emeralds unexpectedly\n");
         return FALSE;
     }
@@ -1847,16 +1850,16 @@ static bool32 RunHeadlessModsSelfTest(void)
     ModLoader_SaveOrder();
     ModLoader_Reload();
     memset(&saveTest, 0, sizeof(saveTest));
-    ClearSave(&saveTest, 0);
+    SaveGame_FillNewGameDefaults(&saveTest, 0);
     if (!ModLoader_ApplySavePatchesOnBoot(&saveTest)) {
         fprintf(stderr, "[MOD_TEST] FAIL: 100_percent_save ApplySavePatchesOnBoot returned FALSE\n");
         return FALSE;
     }
-    if (saveTest.unlockedCharacters != ALL_CHARACTERS || saveTest.unlockedZones != 9 || saveTest.collectedEmeralds != EMERALD_COLLECTED_ALL
-        || !(saveTest.unlockFlags & 1) || saveTest.collectedMedals[0][0] != 0x07) {
+    if (saveTest.characterUnlockMask != PLAYABLE_SET_FULL || saveTest.zoneUnlockCount != 9 || saveTest.emeraldMask != EMERALD_FOUND_MASK_FULL
+        || !(saveTest.featureUnlockBits & 1) || saveTest.medalBits[0][0] != 0x07) {
         fprintf(stderr, "[MOD_TEST] FAIL: 100_percent_save incomplete chars=0x%x zones=%u emeralds=0x%x flags=0x%x\n",
-                (unsigned)saveTest.unlockedCharacters, (unsigned)saveTest.unlockedZones, (unsigned)saveTest.collectedEmeralds,
-                (unsigned)saveTest.unlockFlags);
+                (unsigned)saveTest.characterUnlockMask, (unsigned)saveTest.zoneUnlockCount, (unsigned)saveTest.emeraldMask,
+                (unsigned)saveTest.featureUnlockBits);
         return FALSE;
     }
 
@@ -1897,12 +1900,12 @@ static int AssetsVerifyAnimations(const int *skip, int skipCount)
 {
     JsonValue *idx = AssetFiles_ReadJson("sprites/index.json");
     int bad = 0;
-    if (idx == NULL || idx->type != JSON_ARRAY || idx->count < NUM_SPRITE_ANIMATIONS) {
+    if (idx == NULL || idx->type != JSON_ARRAY || idx->count < ANIM_TABLE_COUNT) {
         printf("[ASSETS_TEST] FAIL: sprites/index.json missing or truncated\n");
         Json_Free(idx);
         return 1;
     }
-    for (int i = 0; i < NUM_SPRITE_ANIMATIONS && bad < 20; i++) {
+    for (int i = 0; i < ANIM_TABLE_COUNT && bad < 20; i++) {
         bool32 skipped = FALSE;
         for (int k = 0; k < skipCount; k++) {
             skipped = skipped || skip[k] == i;
@@ -1936,11 +1939,11 @@ static bool32 RunHeadlessAssetsTest(void)
     bool32 ok = TRUE;
     u32 gbpHash;
 
-    gRefSpriteTables = ModSprite_GetTables();
+    gSpriteTableBase = ModSprite_GetTables();
 
     /* Rule 4: the ROM image is never held in RAM during gameplay */
     ASSETS_CHECK(RomLoader_GetData() == NULL, "RomLoader_GetData() must be NULL at runtime");
-    gbpHash = AssetsFnv1a32(gUnknown_082B5544, RUNTIME_GB_PLAYER_GFX_SIZE);
+    gbpHash = AssetsFnv1a32(kGbPlayerLogoTiles, RUNTIME_GB_PLAYER_GFX_SIZE);
     ASSETS_CHECK(gbpHash == 0xC2BBF1A8u, "gUnknown_082B5544 checksum mismatch (got 0x%08X, expected 0xC2BBF1A8)", (unsigned)gbpHash);
     ASSETS_CHECK(AssetsVerifyAnimations(NULL, 0) == 0, "the animation files are incomplete or invalid");
 
@@ -2085,9 +2088,9 @@ static void RunScriptedFrameHooks(int mode, int frame)
         } else if (frame == 2500) {
             Input_HandleKeyEvent(SDLK_RSHIFT, FALSE);
         } else if (frame == 2525) {
-            sPauseCfgExited = (!OverlayMenu_IsPauseConfigOpen() && gStageData.taskA0 != NULL) ? TRUE : FALSE;
+            sPauseCfgExited = (!OverlayMenu_IsPauseConfigOpen() && gStageData.taskPauseMenu != NULL) ? TRUE : FALSE;
             printf("[PAUSE_TEST] frame=%d exited=%d paused=%d\n", frame, (int)sPauseCfgExited,
-                   (gStageData.taskA0 != NULL) ? 1 : 0);
+                   (gStageData.taskPauseMenu != NULL) ? 1 : 0);
         }
     }
 }
@@ -2100,8 +2103,8 @@ extern bool8 Test_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8
 extern bool8 Test_GetSpecialStageStatus(bool8 *outMode2Active, bool8 *outCanPause, u16 *outBg2PaNonZeroRows, s16 *outSampleBg2Pa);
 extern bool8 Test_TriggerSpecialStageLap1Fail(void);
 extern bool8 Test_HasSpecialStageResultScreen(void);
-extern struct Task *CreateGemerl(u8 *param0, s32 worldX, s32 worldY);
-extern const s16 gCameraMaxCoords[][2];
+extern struct TaskNode *Gemerl_Create(u8 *controlFlag, s32 worldX, s32 worldY);
+extern const s16 kCameraMapLimits[][2];
 
 static void DumpHeadlessNamedPng(const char *fileName)
 {
@@ -2124,27 +2127,32 @@ static void DumpHeadlessNamedPng(const char *fileName)
 
 static void PrepareTestStageWithPair(u16 level, AspectRatioMode aspect, f32 zoom, u16 leader, u16 partner)
 {
-    TasksDestroyAll();
-    PAUSE_BACKGROUNDS_QUEUE();
-    gBgSpritesCount = 0;
-    PAUSE_GRAPHICS_QUEUE();
-    gStageData.gameMode = GAME_MODE_SINGLE_PLAYER;
-    gStageData.playerIndex = PLAYER_1;
-    gStageData.taskBoss = NULL;
-    gStageData.taskA0 = NULL;
-    gPlayers[PLAYER_1].charFlags.character = leader;
-    gPlayers[PLAYER_1].charFlags.playerIndex = PLAYER_1;
-    gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
-    gPlayers[PLAYER_1].charFlags.someIndex = 1;
-    gPlayers[PLAYER_2].charFlags.character = partner;
-    gPlayers[PLAYER_2].charFlags.playerIndex = PLAYER_2;
-    gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;
-    gPlayers[PLAYER_2].charFlags.someIndex = 2;
-    gPlayers[PLAYER_3].charFlags.someIndex = 0;
-    gPlayers[PLAYER_4].charFlags.someIndex = 0;
+    TASKS_DESTROY_EVERY();
+    BG_UPDATE_QUEUE_STALL();
+    gBgSpriteListCount = 0;
+    VRAM_COPY_QUEUE_STALL();
+    gHBlankQueueCount = 0;
+    gHBlankActiveCount = 0;
+    gVBlankQueueCount = 0;
+    gVBlankActiveCount = 0;
+    gCoreFlags &= ~(SYS_FLAG_HBLANK_BUFFER_COPY | SYS_FLAG_HBLANK_HOOKS_ON | SYS_FLAG_VBLANK_HOOKS_ON | SYS_FLAG_GAME_PAUSED);
+    gStageData.playMode = PLAY_MODE_SOLO;
+    gStageData.playerIndex = PLAYER_SLOT_A;
+    gStageData.bossTask = NULL;
+    gStageData.taskPauseMenu = NULL;
+    gPlayers[PLAYER_SLOT_A].identityBits.character = leader;
+    gPlayers[PLAYER_SLOT_A].identityBits.playerIndex = PLAYER_SLOT_A;
+    gPlayers[PLAYER_SLOT_A].identityBits.partnerIndex = PLAYER_SLOT_B;
+    gPlayers[PLAYER_SLOT_A].identityBits.inputSource = 1;
+    gPlayers[PLAYER_SLOT_B].identityBits.character = partner;
+    gPlayers[PLAYER_SLOT_B].identityBits.playerIndex = PLAYER_SLOT_B;
+    gPlayers[PLAYER_SLOT_B].identityBits.partnerIndex = PLAYER_SLOT_A;
+    gPlayers[PLAYER_SLOT_B].identityBits.inputSource = 2;
+    gPlayers[PLAYER_SLOT_C].identityBits.inputSource = 0;
+    gPlayers[PLAYER_SLOT_D].identityBits.inputSource = 0;
     VideoConfig_SetAspectRatio(aspect);
     VideoConfig_SetHudScaleMode(HUD_SCALE_FIXED_1X);
-    WarpToMap(level, 0);
+    StageEntry_WarpToLevel(level, 0);
     VideoConfig_SetCameraZoom(zoom);
     gCameraZoomCurrent = gCameraZoomTarget;
     VideoConfig_RecalculateViewport();
@@ -2152,7 +2160,229 @@ static void PrepareTestStageWithPair(u16 level, AspectRatioMode aspect, f32 zoom
 
 static void PrepareSinglePlayerTestStage(u16 level, AspectRatioMode aspect, f32 zoom)
 {
-    PrepareTestStageWithPair(level, aspect, zoom, SONIC, TAILS);
+    PrepareTestStageWithPair(level, aspect, zoom, CHARACTER_SONIC, CHARACTER_TAILS);
+}
+
+extern void DemoPlay_BeginAttractSession(void);
+
+static int CountDistinctNonBackdropColors(const uint16_t *fb, int *outWorldOpaque)
+{
+    uint16_t bd555 = (*(const uint16_t *)PLTT) & 0x7FFFu;
+    uint32_t bdRgb = Bgr555ToAbgr8888(bd555, 255) & 0x00FFFFFFu;
+    uint32_t seen[32];
+    int nSeen = 0;
+    int opaque = 0;
+
+    if (sHasSeparateBg) {
+        size_t worldCount = (size_t)gDisplayWidth * (size_t)gDisplayHeight;
+        for (size_t k = 0; k < worldCount; k++) {
+            uint32_t px = sWorldRgba[k];
+            if ((px >> 24) == 0)
+                continue;
+            opaque++;
+            uint32_t rgb = px & 0x00FFFFFFu;
+            if (rgb == bdRgb)
+                continue;
+            bool dup = false;
+            for (int i = 0; i < nSeen; i++) {
+                if (seen[i] == rgb) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup && nSeen < (int)ARRAY_COUNT(seen)) {
+                seen[nSeen++] = rgb;
+            }
+        }
+        size_t bgCount = (size_t)sBgWidth * (size_t)sBgHeight;
+        for (size_t k = 0; k < bgCount && nSeen < (int)ARRAY_COUNT(seen); k++) {
+            uint32_t rgb = sBgRgba[k] & 0x00FFFFFFu;
+            if (rgb == bdRgb)
+                continue;
+            bool dup = false;
+            for (int i = 0; i < nSeen; i++) {
+                if (seen[i] == rgb) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) {
+                seen[nSeen++] = rgb;
+            }
+        }
+    } else {
+        size_t count = (size_t)gDisplayWidth * (size_t)gDisplayHeight;
+        opaque = (int)count;
+        for (size_t k = 0; k < count && nSeen < (int)ARRAY_COUNT(seen); k++) {
+            uint32_t c = fb[k] & 0x7FFFu;
+            if (c == bd555)
+                continue;
+            bool dup = false;
+            for (int i = 0; i < nSeen; i++) {
+                if (seen[i] == c) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) {
+                seen[nSeen++] = c;
+            }
+        }
+    }
+
+    if (outWorldOpaque != NULL) {
+        *outWorldOpaque = opaque;
+    }
+    return nSeen;
+}
+
+static int RunHeadlessVideoStep(int frame)
+{
+    static int sVidPhase = 0;
+    static int sVidSub = 0;
+    static int sVidTimer = 0;
+    static bool32 sVidOk = TRUE;
+    static int sDemoColors = 0;
+    static int sSpColors = 0;
+    static EntityPlacement sVidOmoMe;
+    static EntityPlacement sVidChaoMe;
+    static EntityPlacement sVidOmoOffMe;
+
+    if (sVidPhase == 0) {
+        if (frame % 20 == 0) {
+            int step = frame / 20;
+            AspectRatioMode mode = (AspectRatioMode)(step % ASPECT_COUNT);
+            if (mode == ASPECT_AUTO) {
+                VideoConfig_OnWindowResized(1280, 720);
+            }
+            VideoConfig_SetInGameplayStage((step >= ASPECT_COUNT) ? TRUE : FALSE);
+            VideoConfig_SetAspectRatio(mode);
+            printf("[VIDEO_TEST] step=%d mode=%s inStage=%d base=%ux%u active=%ux%u\n", step,
+                   VideoConfig_GetAspectRatioId(mode), (int)gInGameplayStage, gBaseDisplayWidth, gBaseDisplayHeight,
+                   gDisplayWidth, gDisplayHeight);
+        }
+        if (frame >= 239) {
+            sVidPhase = 1;
+            sVidSub = 0;
+            sVidTimer = 0;
+        }
+        return -1;
+    }
+
+    if (sVidPhase == 1) {
+        TASKS_DESTROY_EVERY();
+        BG_UPDATE_QUEUE_STALL();
+        gBgSpriteListCount = 0;
+        VRAM_COPY_QUEUE_STALL();
+        VideoConfig_SetAspectRatio(ASPECT_16_9);
+        VideoConfig_SetHudScaleMode(HUD_SCALE_FIXED_1X);
+        DemoPlay_BeginAttractSession();
+        VideoConfig_SetCameraZoom(1.0f);
+        gCameraZoomCurrent = gCameraZoomTarget;
+        VideoConfig_RecalculateViewport();
+        sVidPhase = 2;
+        sVidSub = 0;
+        sVidTimer = 0;
+        return -1;
+    }
+
+    if (sVidPhase == 2 || sVidPhase == 4) {
+        const char *tag = (sVidPhase == 2) ? "DEMO" : "SP_CHAO3FF";
+        sVidTimer++;
+        if (sVidSub == 0) {
+            if (gInGameplayStage && gStageData.stageState == STAGE_STATE_PLAYING) {
+                sVidSub = 1;
+                sVidTimer = 0;
+            } else if (sVidTimer > 400) {
+                fprintf(stderr, "[VIDEO_TEST] FAIL: %s Route 99 Act 1 did not reach unk4==3 (unk4=%u, inStage=%d)\n", tag,
+                        (unsigned)gStageData.stageState, (int)gInGameplayStage);
+                return 0;
+            }
+            return -1;
+        }
+        if (sVidSub == 1) {
+            if (sVidTimer < 2) {
+                return -1;
+            }
+            if ((gDisplayControl & (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON)) != 0 || gBlendRegs.ctrlBits != 0) {
+                fprintf(stderr, "[VIDEO_TEST] FAIL: %s post-intro dangling regs DISPCNT=0x%04X bldCnt=0x%04X\n", tag,
+                        (unsigned)gDisplayControl, (unsigned)gBlendRegs.ctrlBits);
+                sVidOk = FALSE;
+            }
+            s32 px = I(gPlayers[PLAYER_SLOT_A].qWorldX);
+            s32 py = I(gPlayers[PLAYER_SLOT_A].qWorldY);
+            if (px < 0)
+                px = 0;
+            if (py < 0)
+                py = 0;
+            u16 rx = (u16)(px / STAGE_REGION_PX);
+            u16 ry = (u16)(py / STAGE_REGION_PX);
+            memset(&sVidOmoMe, 0, sizeof(sVidOmoMe));
+            sVidOmoMe.x = (u8)((px % STAGE_REGION_PX) / TILE_WIDTH);
+            sVidOmoMe.y = (u8)((py % STAGE_REGION_PX) / TILE_WIDTH);
+            sVidOmoMe.index = 66;
+            memset(&sVidChaoMe, 0, sizeof(sVidChaoMe));
+            sVidChaoMe.x = (u8)((px % STAGE_REGION_PX) / TILE_WIDTH);
+            sVidChaoMe.y = (u8)((py % STAGE_REGION_PX) / TILE_WIDTH);
+            sVidChaoMe.index = 140;
+            memset(&sVidOmoOffMe, 0, sizeof(sVidOmoOffMe));
+            sVidOmoOffMe.x = 0;
+            sVidOmoOffMe.y = sVidOmoMe.y;
+            sVidOmoOffMe.index = 66;
+            ModObjects_SpawnFromMapEntityEx("omochao", &sVidOmoMe, rx, ry, sVidOmoMe.x, 0, NULL, NULL, FALSE);
+            ModObjects_SpawnFromMapEntityEx("chao", &sVidChaoMe, rx, ry, sVidChaoMe.x, 0, "kind", "stage", FALSE);
+            ModObjects_SpawnFromMapEntityEx("omochao", &sVidOmoOffMe, (u16)(rx + 8), ry, sVidOmoOffMe.x, 0, NULL, NULL, FALSE);
+            sVidSub = 2;
+            sVidTimer = 0;
+            return -1;
+        }
+        if (sVidSub == 2) {
+            if (sVidTimer < 2) {
+                return -1;
+            }
+            DrawFrame(gameImage);
+            if ((gDisplayControl & (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON)) != 0 || gBlendRegs.ctrlBits != 0) {
+                fprintf(stderr, "[VIDEO_TEST] FAIL: %s post-spawn dangling regs DISPCNT=0x%04X bldCnt=0x%04X\n", tag,
+                        (unsigned)gDisplayControl, (unsigned)gBlendRegs.ctrlBits);
+                sVidOk = FALSE;
+            }
+            int opaque = 0;
+            int colors = CountDistinctNonBackdropColors(gameImage, &opaque);
+            if (colors <= 16 || opaque <= 0) {
+                fprintf(stderr, "[VIDEO_TEST] FAIL: %s DrawFrame produced %d non-backdrop colors (opaque=%d)\n", tag,
+                        colors, opaque);
+                sVidOk = FALSE;
+            }
+            if (sVidPhase == 2) {
+                sDemoColors = colors;
+                sVidPhase = 3;
+                sVidSub = 0;
+                sVidTimer = 0;
+                return -1;
+            }
+            sSpColors = colors;
+            if (sVidOk) {
+                printf("[VIDEO_TEST] PASS (aspects=12, demo_colors=%d, sp_chao3ff_colors=%d, win=0, bld=0)\n", sDemoColors,
+                       sSpColors);
+            }
+            return sVidOk ? 1 : 0;
+        }
+        return -1;
+    }
+
+    if (sVidPhase == 3) {
+        for (u16 c = 0; c < 10; c++) {
+            ModSave_SetChao(ZONE_INDEX_0, c);
+        }
+        ACTIVE_SAVE_PTR->chaoFoundMask[ZONE_INDEX_0] = 0x3FF;
+        PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f, CHARACTER_SONIC, CHARACTER_TAILS);
+        sVidPhase = 4;
+        sVidSub = 0;
+        sVidTimer = 0;
+        return -1;
+    }
+
+    return -1;
 }
 
 /*
@@ -2215,26 +2445,26 @@ static const char *const kTourScreenNames[] = {
 
 /* Every stage of the game (the level ids with a map). */
 static const u16 kTourLevels[] = {
-    LEVEL_INDEX(ZONE_1, ACT_SONIC_FACTORY),
-    LEVEL_INDEX(ZONE_2, ACT_CHAO_PLAYGROUND),
+    LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_FACTORY),
+    LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_CHAO_GARDEN),
 #define TOUR_ZONE_LEVELS(zone)                                                                                                             \
-    LEVEL_INDEX(zone, ACT_HUB), LEVEL_INDEX(zone, ACT_1), LEVEL_INDEX(zone, ACT_2), LEVEL_INDEX(zone, ACT_3), LEVEL_INDEX(zone, ACT_BOSS), \
-        LEVEL_INDEX(zone, ACT_BONUS_CAPSULE), LEVEL_INDEX(zone, ACT_BONUS_ENEMIES)
-    TOUR_ZONE_LEVELS(ZONE_1),
-    TOUR_ZONE_LEVELS(ZONE_2),
-    TOUR_ZONE_LEVELS(ZONE_3),
-    TOUR_ZONE_LEVELS(ZONE_4),
-    TOUR_ZONE_LEVELS(ZONE_5),
-    TOUR_ZONE_LEVELS(ZONE_6),
-    TOUR_ZONE_LEVELS(ZONE_7),
+    LEVEL_ID_OF(zone, ACT_SLOT_HUB_AREA), LEVEL_ID_OF(zone, ACT_SLOT_STAGE_1), LEVEL_ID_OF(zone, ACT_SLOT_STAGE_2), LEVEL_ID_OF(zone, ACT_SLOT_STAGE_3), LEVEL_ID_OF(zone, ACT_SLOT_BOSS), \
+        LEVEL_ID_OF(zone, ACT_SLOT_BONUS_CAPSULE), LEVEL_ID_OF(zone, ACT_SLOT_BONUS_ENEMIES)
+    TOUR_ZONE_LEVELS(ZONE_INDEX_0),
+    TOUR_ZONE_LEVELS(ZONE_INDEX_1),
+    TOUR_ZONE_LEVELS(ZONE_INDEX_2),
+    TOUR_ZONE_LEVELS(ZONE_INDEX_3),
+    TOUR_ZONE_LEVELS(ZONE_INDEX_4),
+    TOUR_ZONE_LEVELS(ZONE_INDEX_5),
+    TOUR_ZONE_LEVELS(ZONE_INDEX_6),
 #undef TOUR_ZONE_LEVELS
-    LEVEL_INDEX(ZONE_FINAL, ACT_ALTAR_EMERALD),
-    LEVEL_INDEX(ZONE_FINAL, ACT_NONAGGRESSION),
+    LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR),
+    LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE),
 };
 
 /* The pair that plays each zone: every character leads at least once and follows at least once. */
-static const u8 kTourPairs[ZONE_FINAL + 1][2] = {
-    { SONIC, TAILS }, { TAILS, KNUCKLES }, { KNUCKLES, AMY }, { AMY, CREAM }, { CREAM, SONIC }, { SONIC, AMY }, { KNUCKLES, CREAM }, { SONIC, TAILS },
+static const u8 kTourPairs[ZONE_INDEX_FINALE + 1][2] = {
+    { CHARACTER_SONIC, CHARACTER_TAILS }, { CHARACTER_TAILS, CHARACTER_KNUCKLES }, { CHARACTER_KNUCKLES, CHARACTER_AMY }, { CHARACTER_AMY, CHARACTER_CREAM }, { CHARACTER_CREAM, CHARACTER_SONIC }, { CHARACTER_SONIC, CHARACTER_AMY }, { CHARACTER_KNUCKLES, CHARACTER_CREAM }, { CHARACTER_SONIC, CHARACTER_TAILS },
 };
 
 #define TOUR_MAX_STOPS 96
@@ -2284,23 +2514,23 @@ static void TourBuild(void)
     TourAdd(TOUR_PRE_CREDITS, 0, 0, 0, 900, 60, 300, 600, 890);
     for (size_t i = 0; i < ARRAY_COUNT(kTourLevels); i++) {
         u16 level = kTourLevels[i];
-        u16 zone = level / ACT_SLOTS_PER_ZONE;
+        u16 zone = level / ZONE_ACT_SLOT_STRIDE;
         TourAdd(TOUR_STAGE, kTourPairs[zone][0], kTourPairs[zone][1], level, 300, 40, 160, 299, 0);
     }
-    for (u16 zone = ZONE_1; zone <= ZONE_7; zone++) {
+    for (u16 zone = ZONE_INDEX_0; zone <= ZONE_INDEX_6; zone++) {
         TourAdd(TOUR_SPECIAL, kTourPairs[zone][0], kTourPairs[zone][1], zone, 300, 100, 200, 299, 0);
     }
 }
 
 static void TourStopName(const TourStop *stop, char *out, size_t size)
 {
-    static const char *const kActs[ACTS_PER_ZONE] = { "dummy", "special", "hub", "act1", "act2", "act3", "act4", "boss", "capsule", "enemies" };
+    static const char *const kActs[ZONE_ACT_COUNT] = { "dummy", "special", "hub", "act1", "act2", "act3", "act4", "boss", "capsule", "enemies" };
     if (stop->what == TOUR_STAGE) {
-        u16 zone = stop->where / ACT_SLOTS_PER_ZONE;
-        u16 act = stop->where % ACT_SLOTS_PER_ZONE;
-        if (stop->where == LEVEL_INDEX(ZONE_FINAL, ACT_ALTAR_EMERALD)) {
+        u16 zone = stop->where / ZONE_ACT_SLOT_STRIDE;
+        u16 act = stop->where % ZONE_ACT_SLOT_STRIDE;
+        if (stop->where == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR)) {
             snprintf(out, size, "stage_altar_emerald");
-        } else if (stop->where == LEVEL_INDEX(ZONE_FINAL, ACT_NONAGGRESSION)) {
+        } else if (stop->where == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE)) {
             snprintf(out, size, "stage_nonaggression");
         } else {
             snprintf(out, size, "stage_z%u_%s", (unsigned)zone + 1, kActs[act]);
@@ -2312,47 +2542,47 @@ static void TourStopName(const TourStop *stop, char *out, size_t size)
     }
 }
 
-extern void CreateGameIntroState(s16 state);
-extern void CreateTitleScreen(u8 fadeMode);
-extern void CreateOptions(u16 arg0);
-extern void CreateTimeRecordScreen(u8 arg0);
-extern void CreateVsRecordScreen(void);
-extern void CreateNameEntryScreen(u8 arg0);
-extern void CreateNewGamesaveOpening(void);
-extern void CreateChaoMap(void);
-extern void CreatePreCreditsCutscene(u8 param0);
+extern void OpeningRun_Create(s16 state);
+extern void TitleScreen_Create(u8 fadeMode);
+extern void OptionsMenu_Create(u16 entryMode);
+extern void TimeRecord_Create(u8 entryMode);
+extern void VsRecord_Create(void);
+extern void NameEntry_Create(u8 entryMode);
+extern void NewGameOpening_Create(void);
+extern void ChaoMap_Create(void);
+extern void CreditsPreCutscene_Create(u8 param0);
 
 /* Leaves whatever runs the way the engine's return to the title screen does (core.c,
- * EngineMainLoop): no task, DMA, HBlank / VBlank callback or sound of the last stop survives. */
+ * Core_RunFrameLoop): no task, DMA, HBlank / VBlank callback or sound of the last stop survives. */
 static void TourLeave(void)
 {
     m4aMPlayAllStop();
-    TasksDestroyAll();
-    PAUSE_BACKGROUNDS_QUEUE();
-    gBgSpritesCount = 0;
-    PAUSE_GRAPHICS_QUEUE();
+    TASKS_DESTROY_EVERY();
+    BG_UPDATE_QUEUE_STALL();
+    gBgSpriteListCount = 0;
+    VRAM_COPY_QUEUE_STALL();
     DmaStop(0);
     DmaStop(1);
     DmaStop(2);
     DmaStop(3);
-    gHBlankCopyTarget = NULL;
-    gHBlankCopySize = 0;
-    gNumHBlankCallbacks = 0;
-    gNumHBlankIntrs = 0;
-    gNumVBlankCallbacks = 0;
-    gNumVBlankIntrs = 0;
+    gHBlankDmaDest = NULL;
+    gHBlankDmaBytes = 0;
+    gHBlankQueueCount = 0;
+    gHBlankActiveCount = 0;
+    gVBlankQueueCount = 0;
+    gVBlankActiveCount = 0;
     gVCountCompare = 0;
-    gFlags &= ~(FLAGS_EXECUTE_HBLANK_COPY | FLAGS_EXECUTE_HBLANK_CALLBACKS | FLAGS_EXECUTE_VBLANK_CALLBACKS | FLAGS_PAUSE_GAME);
-    memset(gWinRegs, 0, sizeof(gWinRegs));
-    memset(&gBldRegs, 0, sizeof(gBldRegs));
-    gStageData.taskBoss = NULL;
-    gStageData.task90 = NULL;
-    gStageData.taskEntitiesManager = NULL;
-    gStageData.taskCheese = NULL;
-    gStageData.taskAfterImages = NULL;
-    gStageData.taskA0 = NULL;
-    gStageData.taskA4 = NULL;
-    gStageData.taskA8 = NULL;
+    gCoreFlags &= ~(SYS_FLAG_HBLANK_BUFFER_COPY | SYS_FLAG_HBLANK_HOOKS_ON | SYS_FLAG_VBLANK_HOOKS_ON | SYS_FLAG_GAME_PAUSED);
+    memset(gWindowRegs, 0, sizeof(gWindowRegs));
+    memset(&gBlendRegs, 0, sizeof(gBlendRegs));
+    gStageData.bossTask = NULL;
+    gStageData.taskStageController = NULL;
+    gStageData.entitiesTask = NULL;
+    gStageData.cheeseTask = NULL;
+    gStageData.afterImageTask = NULL;
+    gStageData.taskPauseMenu = NULL;
+    gStageData.taskStageUi = NULL;
+    gStageData.taskVsMosaic = NULL;
     VideoConfig_SetInGameplayStage(FALSE);
     VideoConfig_SetForceNativeViewport(FALSE);
     VideoConfig_SetInSpecialStage(FALSE);
@@ -2369,59 +2599,59 @@ static void TourEnter(const TourStop *stop)
         PrepareTestStageWithPair(stop->where, ASPECT_16_9, 1.0f, stop->leader, stop->partner);
         return;
     }
-    TasksDestroyAll();
-    PAUSE_BACKGROUNDS_QUEUE();
-    gBgSpritesCount = 0;
-    PAUSE_GRAPHICS_QUEUE();
+    TASKS_DESTROY_EVERY();
+    BG_UPDATE_QUEUE_STALL();
+    gBgSpriteListCount = 0;
+    VRAM_COPY_QUEUE_STALL();
     if (stop->what == TOUR_SPECIAL) {
-        gStageData.gameMode = GAME_MODE_SINGLE_PLAYER;
-        gStageData.playerIndex = PLAYER_1;
+        gStageData.playMode = PLAY_MODE_SOLO;
+        gStageData.playerIndex = PLAYER_SLOT_A;
         VideoConfig_SetAspectRatio(ASPECT_16_9);
-        sub_80B1AF4(stop->leader, (s16)stop->where, 0);
+        SpecialStage_Create(stop->leader, (s16)stop->where, 0);
         return;
     }
-    SetDefaultDisplaySettings();
+    Game_ResetDisplayState();
     switch (stop->what) {
         case TOUR_INTRO:
-            CreateGameIntroState(1);
+            OpeningRun_Create(1);
             break;
         case TOUR_TITLE:
-            CreateTitleScreen(1);
+            TitleScreen_Create(1);
             break;
         case TOUR_MAIN_MENU:
-            CreateTitleScreen(1);
+            TitleScreen_Create(1);
             break;
         case TOUR_OPTIONS:
-            CreateOptions(0);
+            OptionsMenu_Create(0);
             break;
         case TOUR_TIME_RECORDS:
-            CreateTimeRecordScreen(0);
+            TimeRecord_Create(0);
             break;
         case TOUR_VS_RECORDS:
-            CreateVsRecordScreen();
+            VsRecord_Create();
             break;
         case TOUR_NAME_ENTRY:
-            CreateNameEntryScreen(0);
+            NameEntry_Create(0);
             break;
         case TOUR_CHARSEL_STORY:
-            gStageData.gameMode = GAME_MODE_SINGLE_PLAYER;
-            CreateCharacterSelect(CSCI_STORY_SINGLE);
+            gStageData.playMode = PLAY_MODE_SOLO;
+            CharSelect_Create(CHARSEL_ENTRY_STORY_SOLO);
             break;
         case TOUR_CHARSEL_COOP:
-            CreateCharacterSelect(CSCI_STORY_COOP);
+            CharSelect_Create(CHARSEL_ENTRY_STORY_COOP);
             break;
         case TOUR_CHARSEL_FACTORY:
-            gStageData.gameMode = GAME_MODE_SINGLE_PLAYER;
-            CreateCharacterSelect(CSCI_SONIC_FACTORY);
+            gStageData.playMode = PLAY_MODE_SOLO;
+            CharSelect_Create(CHARSEL_ENTRY_FACTORY);
             break;
         case TOUR_NEW_GAME_OPENING:
-            CreateNewGamesaveOpening();
+            NewGameOpening_Create();
             break;
         case TOUR_CHAO_MAP:
-            CreateChaoMap();
+            ChaoMap_Create();
             break;
         case TOUR_PRE_CREDITS:
-            CreatePreCreditsCutscene(0);
+            CreditsPreCutscene_Create(0);
             break;
     }
 }
@@ -2542,14 +2772,14 @@ static void FinishHeadlessTour(void)
  * SA3_ASSETS_DIR=build/palette_test, the edited copies scripts/assets/make_palette_test_dir.py makes
  * (every other file is the extracted one):
  *   colors/sonic/normal.pal               colours 1..15 magenta (Sonic's colour list)
- *   data_1_3/gOptionsBgPalette.pal        colours 1..255 green (the options screen draws with it)
+ *   data_1_3/kOptionsMenuBackdropPalette.pal        colours 1..255 green (the options screen draws with it)
  *   stage_ui_singlepak_palettes/char_1.pal  colour 5 = 8 16 24, with LF line ends
- *   data_1_2_2/gPalette_080D208C.pal      colour 8 = 248 8 16
- *   data_1_4/gPalette_080DBDD0.pal        colour 31 = 16 248 8
- *   gb_player_gfx/sPalette_082B5344.pal   colour 255 = 255 255 255
+ *   data_1_2_2/kHariisenFlashPalette.pal      colour 8 = 248 8 16
+ *   data_1_4/kNewGameOpeningResultPaletteSlot1.pal        colour 31 = 16 248 8
+ *   gb_player_gfx/kGbPlayerLogoPalette.pal   colour 255 = 255 255 255
  * The tables hold the edited colours and the rest of every file as extracted; the options screen
  * draws green. Then the fixture mod tests/mods/palette_test replaces files by
- * path: Sonic's colour list by a file at its path, colors/sonic/normal.pal (cyan), gPalette_080DBD90
+ * path: Sonic's colour list by a file at its path, colors/sonic/normal.pal (cyan), kNewGameOpeningResultPaletteSlot0
  * by sa3.assets.replace in its main script, and a char_2.pal with too few colours, which the mod
  * console reports while the game's colours stay. Its Lua reads the colours back (sa3.assets.get /
  * list) and is refused a replace of a game file after load. Taking the mod out puts the edited copies' colours back, and
@@ -2672,17 +2902,17 @@ static void PalFilesExpectEditedCopies(void)
     }
     for (int i = 0; i < 4; i++) {
         snprintf(path, sizeof(path), "stage_ui_singlepak_palettes/char_%d.pal", i);
-        PalFilesExpectTable(path, sCharacterPalettes[i], 16, (i == 1) ? 5 : -1, (i == 1) ? 5 : -1, 0x0C41);
+        PalFilesExpectTable(path, kStageUiSinglePakRivalPalettes[i], 16, (i == 1) ? 5 : -1, (i == 1) ? 5 : -1, 0x0C41);
     }
-    PalFilesExpectTable("data_1_3/gOptionsBgPalette.pal", gOptionsBgPalette, 256, 1, 255, PALFILES_GREEN);
-    PalFilesExpectTable("data_1_2_2/gPalette_080D206C.pal", gPalette_080D206C, 16, -1, -1, 0);
-    PalFilesExpectTable("data_1_2_2/gPalette_080D208C.pal", gPalette_080D208C, 16, 8, 8, 0x083F);
-    PalFilesExpectTable("data_1_4/gPalette_080DBD90.pal", gPalette_080DBD90, 32, -1, -1, 0);
-    PalFilesExpectTable("data_1_4/gPalette_080DBDD0.pal", gPalette_080DBDD0, 32, 31, 31, 0x07E2);
-    PalFilesExpectTable("data_1_4/gPalette_080DBE10.pal", gPalette_080DBE10, 32, -1, -1, 0);
-    PalFilesExpectTable("gb_player_gfx/sPalette_082B5344.pal", sPalette_082B5344, 256, 255, 255, 0x7FFF);
+    PalFilesExpectTable("data_1_3/gOptionsBgPalette.pal", kOptionsMenuBackdropPalette, 256, 1, 255, PALFILES_GREEN);
+    PalFilesExpectTable("data_1_2_2/gPalette_080D206C.pal", kHariisenPalette, 16, -1, -1, 0);
+    PalFilesExpectTable("data_1_2_2/gPalette_080D208C.pal", kHariisenFlashPalette, 16, 8, 8, 0x083F);
+    PalFilesExpectTable("data_1_4/gPalette_080DBD90.pal", kNewGameOpeningResultPaletteSlot0, 32, -1, -1, 0);
+    PalFilesExpectTable("data_1_4/gPalette_080DBDD0.pal", kNewGameOpeningResultPaletteSlot1, 32, 31, 31, 0x07E2);
+    PalFilesExpectTable("data_1_4/gPalette_080DBE10.pal", kNewGameOpeningResultPaletteSlot2, 32, -1, -1, 0);
+    PalFilesExpectTable("gb_player_gfx/sPalette_082B5344.pal", kGbPlayerLogoPalette, 256, 255, 255, 0x7FFF);
     /* the ROM's first colour of that palette is 0xFFDF: the file keeps the colour, not bit 15 */
-    PALFILES_EXPECT(sPalette_082B5344[0] == 0x7FDF, "Game Boy Player palette colour 0 is 0x%04X, expected 0x7FDF", sPalette_082B5344[0]);
+    PALFILES_EXPECT(kGbPlayerLogoPalette[0] == 0x7FDF, "Game Boy Player palette colour 0 is 0x%04X, expected 0x7FDF", kGbPlayerLogoPalette[0]);
 }
 
 /* The reader takes JASC-PAL with LF or CRLF and refuses anything else, naming what is wrong. */
@@ -2775,11 +3005,11 @@ static void PalFilesExpectMod(void)
         PALFILES_EXPECT(sonic->c555[i] == PALFILES_CYAN, "Sonic's colour %d with the mod: 0x%04X, expected cyan", i, sonic->c555[i]);
     }
     for (int i = 0; i < 32; i++) {
-        PALFILES_EXPECT(gPalette_080DBD90[i] == PALFILES_GREY, "gPalette_080DBD90 colour %d with the mod: 0x%04X, expected 0x0421", i,
-                        gPalette_080DBD90[i]);
+        PALFILES_EXPECT(kNewGameOpeningResultPaletteSlot0[i] == PALFILES_GREY, "gPalette_080DBD90 colour %d with the mod: 0x%04X, expected 0x0421", i,
+                        kNewGameOpeningResultPaletteSlot0[i]);
     }
-    PalFilesExpectTable("stage_ui_singlepak_palettes/char_2.pal", sCharacterPalettes[2], 16, -1, -1, 0);
-    PalFilesExpectTable("data_1_3/gOptionsBgPalette.pal", gOptionsBgPalette, 256, 1, 255, PALFILES_GREEN);
+    PalFilesExpectTable("stage_ui_singlepak_palettes/char_2.pal", kStageUiSinglePakRivalPalettes[2], 16, -1, -1, 0);
+    PalFilesExpectTable("data_1_3/gOptionsBgPalette.pal", kOptionsMenuBackdropPalette, 256, 1, 255, PALFILES_GREEN);
     PALFILES_EXPECT(sonic != NULL && strcmp(sonic->modId, PALFILES_MOD_ID) == 0, "Sonic's colour list should be the mod's (from '%s')",
                     (sonic != NULL && sonic->modId[0]) ? sonic->modId : "the game");
     PaletteStore_Colors(PaletteStore_Find("stage_ui_singlepak_palettes/char_2"), &count, &modId);
@@ -2838,7 +3068,7 @@ static int RunHeadlessPalFilesStep(void)
     int t = ++sPalFilesTime;
     if (t == 30) {
         TourStop options = { .what = TOUR_OPTIONS };
-        TourEnter(&options); /* the options screen draws its sprites with gOptionsBgPalette */
+        TourEnter(&options); /* the options screen draws its sprites with kOptionsMenuBackdropPalette */
     } else if (t == 130) {
         sPalFilesCaptureColor = PALFILES_GREEN;
     } else if (t == 131) {
@@ -2855,7 +3085,7 @@ static int RunHeadlessPalFilesStep(void)
         PalFilesExpectEditedCopies();
         PALFILES_EXPECT(ModConsole_ErrorCount() == 0, "%d error(s) in the mod console after the mod was taken out", ModConsole_ErrorCount());
         TourLeave();
-        PrepareTestStageWithPair(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_16_9, 1.0f, SONIC, TAILS);
+        PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f, CHARACTER_SONIC, CHARACTER_TAILS);
     } else if (t == 340) {
         sPalFilesCaptureColor = PALFILES_MAGENTA; /* Sonic, drawn in his colour list */
     } else if (t == 341) {
@@ -2981,7 +3211,7 @@ static void SpriteFilesExpectMod(void)
     SPRITEFILES_EXPECT(strcmp(SpriteFilesModOf("sprites/sonic/idle/1.png"), SPRITEFILES_MOD_ID) == 0, "sonic/idle/1.png is %s's",
                        SpriteFilesModOf("sprites/sonic/idle/1.png"));
     /* one pose replaced: every frame of every animation that shows the game's file shows the mod's */
-    for (int n = 0; n < NUM_SPRITE_ANIMATIONS; n++) {
+    for (int n = 0; n < ANIM_TABLE_COUNT; n++) {
         if (!SpriteStore_GetAnim(n, &a) || strcmp(SpriteStore_AnimName(n), "sonic.idle") != 0) {
             continue;
         }
@@ -3159,14 +3389,14 @@ static int RunHeadlessSpriteFilesStep(void)
         SpriteFilesExpectEditedCopies();
         SPRITEFILES_EXPECT(ModConsole_ErrorCount() == 0, "%d error(s) in the mod console after the mod was taken out", ModConsole_ErrorCount());
         TourLeave();
-        PrepareTestStageWithPair(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_16_9, 1.0f, SONIC, TAILS);
+        PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f, CHARACTER_SONIC, CHARACTER_TAILS);
     } else if (t == 240) {
         sPalFilesCaptureColor = PALFILES_MAGENTA; /* Sonic: colour 15 of his list */
     } else if (t == 241) {
-        const Sprite2 *s = (gPlayers[PLAYER_1].spriteInfoBody != NULL) ? &gPlayers[PLAYER_1].spriteInfoBody->s : NULL;
-        printf("[SPRITEFILES] stage: Sonic shows animation %d variant %d frame %d; %d magenta pixels\n", s ? s->anim : -1, s ? s->variant : -1,
-               s ? (int)s->frameNum : -1, sPalFilesCaptured);
-        SPRITEFILES_EXPECT(s != NULL && s->anim == SPRITEFILES_ANIM, "Sonic shows animation %d, expected %d", s ? s->anim : -1, SPRITEFILES_ANIM);
+        const SpriteInstanceHb2 *s = (gPlayers[PLAYER_SLOT_A].bodyDraw != NULL) ? &gPlayers[PLAYER_SLOT_A].bodyDraw->s : NULL;
+        printf("[SPRITEFILES] stage: Sonic shows animation %d variant %d frame %d; %d magenta pixels\n", s ? s->animId : -1, s ? s->variant : -1,
+               s ? (int)s->frameIdx : -1, sPalFilesCaptured);
+        SPRITEFILES_EXPECT(s != NULL && s->animId == SPRITEFILES_ANIM, "Sonic shows animation %d, expected %d", s ? s->animId : -1, SPRITEFILES_ANIM);
         SPRITEFILES_EXPECT(sPalFilesCaptured >= 900, "Sonic has %d magenta pixels, expected a 32x32 box (900 or more)", sPalFilesCaptured);
         if (sSpriteFilesOk) {
             printf("[SPRITEFILES] PASS (every animation, pose and colour list from files; edited copies on screen; a mod's pose, "
@@ -3181,9 +3411,9 @@ static int RunHeadlessSpriteFilesStep(void)
  * HEADLESS_TEST_TILEMAPFILES=1 (check TILEMAPFILES, Rule 9 item 5): stage foregrounds, stage BG
  * whole pictures, and menu/title/cutscene tilemaps are loaded from portable files in vanilla/
  * (tilemap_store.h). Run with SA3_ASSETS_DIR=build/tilemap_test, which holds edited copies of:
- *   (a) backgrounds/zone_1_act_1_bg0/layer.png + palette.pal (solid magenta 0x7C1F)
+ *   (a) backgrounds/kStageMap1Act1Bg0/layer.png + palette.pal (solid magenta 0x7C1F)
  *   (b) stages/zone_1_act_1_fg/tiles.png + palette.pal       (solid green   0x03E0)
- *   (c) tilemaps/unknown_358/tiles.png + palette.pal         (solid cyan    0x7FE0 on Options)
+ *   (c) tilemaps/kTilemapOptionsBg2/tiles.png + palette.pal         (solid cyan    0x7FE0 on Options)
  *   (d) mod/ (temp fixture mod exercising sa3.assets.list / get / replace round-trip)
  */
 #define TILEMAPFILES_MOD_DIR "zz_tilemap_test"
@@ -3241,19 +3471,19 @@ static int RunHeadlessTilemapFilesStep(void)
     int t = ++sTilemapFilesTime;
     if (t == 20) {
         TILEMAPFILES_EXPECT(TilemapStore_FileCount() > 500, "TilemapStore_FileCount()=%d, expected > 500", TilemapStore_FileCount());
-        TILEMAPFILES_EXPECT(TilemapStore_GetPicture(TM_LEVEL_BG0(LEVEL_INDEX(ZONE_1, ACT_1))) != NULL,
+        TILEMAPFILES_EXPECT(TilemapStore_GetPicture(TILEMAP_LEVEL_BG0(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1))) != NULL,
                             "Zone 1 Act 1 BG0 should be a BgPicture layer");
         TourStop options = { .what = TOUR_OPTIONS };
         TourEnter(&options);
     } else if (t == 110) {
-        sPalFilesCaptureColor = PALFILES_CYAN; /* edited menu tilemap (unknown_358) */
+        sPalFilesCaptureColor = PALFILES_CYAN; /* edited menu tilemap (kTilemapOptionsBg2) */
     } else if (t == 111) {
         printf("[TILEMAPFILES] options menu tilemap: %d cyan pixels\n", sPalFilesCaptured);
         TILEMAPFILES_EXPECT(sPalFilesCaptured >= 200, "Options menu tilemap has %d cyan pixels, expected >= 200", sPalFilesCaptured);
         TourLeave();
-        PrepareTestStageWithPair(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_16_9, 1.0f, SONIC, TAILS);
+        PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f, CHARACTER_SONIC, CHARACTER_TAILS);
     } else if (t == 280) {
-        sPalFilesCaptureColor = PALFILES_MAGENTA; /* edited stage BG whole-picture PNG (zone_1_act_1_bg0) */
+        sPalFilesCaptureColor = PALFILES_MAGENTA; /* edited stage BG whole-picture PNG (kStageMap1Act1Bg0) */
     } else if (t == 281) {
         printf("[TILEMAPFILES] stage BG picture: %d magenta pixels\n", sPalFilesCaptured);
         TILEMAPFILES_EXPECT(sPalFilesCaptured >= 500, "Stage BG picture has %d magenta pixels, expected >= 500", sPalFilesCaptured);
@@ -3289,7 +3519,7 @@ static int RunHeadlessTilemapFilesStep(void)
  * HEADLESS_TEST_STAGEFILES=1 (check STAGEFILES, Rule 9 item 5): stage entity/ring placements and
  * 73-slot level tables are loaded from portable files in vanilla/stages/ (stage_content_store.h).
  * Run with SA3_ASSETS_DIR=build/stagefiles_test, which holds edited copies of:
- *   (a) stages/contents.lua (Zone 1 Act 1 respawn X shifted from 144 to 176)
+ *   (a) stages/contents.lua (ZONE_LOOP_VAR 1 ACT_LOOP_VAR 1 respawn X shifted from 144 to 176)
  *   (b) stages/zone_1_act_1_fg/entities.tmj (ring placed directly at (176, 360) on Sonic's spawn)
  *   (c) mod/ (fixture mod exercising sa3.assets.list / get / replace round-trip)
  */
@@ -3337,7 +3567,7 @@ static void StageFilesExpectLua(void)
     Json_Free(root);
 }
 
-extern const Vec2_u16 *gRespawnPositions[NUM_LEVEL_IDS];
+extern const PointU16 *kStageRespawnPointsByLevel[LEVEL_ID_COUNT];
 
 static int RunHeadlessStageFilesStep(void)
 {
@@ -3345,20 +3575,20 @@ static int RunHeadlessStageFilesStep(void)
     if (t == 20) {
         STAGEFILES_EXPECT(StageContentStore_FileCount() >= 49, "StageContentStore_FileCount()=%d, expected >= 49",
                           StageContentStore_FileCount());
-        STAGEFILES_EXPECT(gRespawnPositions[LEVEL_INDEX(ZONE_1, ACT_1)] != NULL
-                              && gRespawnPositions[LEVEL_INDEX(ZONE_1, ACT_1)][0].x == STAGEFILES_EXPECT_X,
+        STAGEFILES_EXPECT(kStageRespawnPointsByLevel[LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1)] != NULL
+                              && kStageRespawnPointsByLevel[LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1)][0].x == STAGEFILES_EXPECT_X,
                           "Zone 1 Act 1 respawn X is %u, expected %d",
-                          gRespawnPositions[LEVEL_INDEX(ZONE_1, ACT_1)] ? (unsigned)gRespawnPositions[LEVEL_INDEX(ZONE_1, ACT_1)][0].x : 0u,
+                          kStageRespawnPointsByLevel[LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1)] ? (unsigned)kStageRespawnPointsByLevel[LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1)][0].x : 0u,
                           STAGEFILES_EXPECT_X);
         TourLeave();
-        PrepareTestStageWithPair(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_16_9, 1.0f, SONIC, TAILS);
+        PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f, CHARACTER_SONIC, CHARACTER_TAILS);
     } else if (t == 160) {
-        s32 px = I(gPlayers[PLAYER_1].qWorldX);
-        printf("[STAGEFILES] Zone 1 Act 1: Sonic X=%d (expected ~%d), rings=%u\n", (int)px, STAGEFILES_EXPECT_X, (unsigned)gStageData.rings);
+        s32 px = I(gPlayers[PLAYER_SLOT_A].qWorldX);
+        printf("[STAGEFILES] Zone 1 Act 1: Sonic X=%d (expected ~%d), rings=%u\n", (int)px, STAGEFILES_EXPECT_X, (unsigned)gStageData.ringCount);
         STAGEFILES_EXPECT(px >= STAGEFILES_EXPECT_X - 8 && px <= STAGEFILES_EXPECT_X + 8,
                           "Sonic spawned at X=%d, expected near %d (from edited stages/contents.lua)", (int)px, STAGEFILES_EXPECT_X);
-        STAGEFILES_EXPECT(gStageData.rings >= 1, "Sonic has %u rings, expected >= 1 (from ring placed at spawn in edited entities.tmj)",
-                          (unsigned)gStageData.rings);
+        STAGEFILES_EXPECT(gStageData.ringCount >= 1, "Sonic has %u rings, expected >= 1 (from ring placed at spawn in edited entities.tmj)",
+                          (unsigned)gStageData.ringCount);
         TourLeave();
         {
             const char *assetsDir = getenv("SA3_ASSETS_DIR");
@@ -3404,9 +3634,9 @@ static bool32 sMiscFilesOk = TRUE;
         }                                                                                                                                  \
     } while (0)
 
-extern const void *gDemoRecordings[6];
-extern u16 gUnknown_08E2EE50[10][16];
-extern u16 sTileInfoShields[4][2];
+extern const void *kDemoPlayRecordings[6];
+extern u16 kCharSelectCharacterPalettes[10][16];
+extern u16 kPlayerShieldTileLoads[4][2];
 
 static void MiscFilesExpectLua(void)
 {
@@ -3444,18 +3674,18 @@ static int RunHeadlessMiscFilesStep(void)
 {
     int t = ++sMiscFilesTime;
     if (t == 20) {
-        u16 demo0First = (gDemoRecordings[0] != NULL) ? ((const u16 *)gDemoRecordings[0])[0] : 0;
+        u16 demo0First = (kDemoPlayRecordings[0] != NULL) ? ((const u16 *)kDemoPlayRecordings[0])[0] : 0;
         MISCFILES_EXPECT(MiscStore_FileCount() >= 23, "MiscStore_FileCount()=%d, expected >= 23", MiscStore_FileCount());
         MISCFILES_EXPECT(MiscStore_GetDemoSize(0) > 0 && demo0First == 0x5A3Cu,
                          "demo_0[0]=0x%04X (size=%zu), expected 0x5A3C from edited demos/demo_0.lua", (unsigned)demo0First,
                          MiscStore_GetDemoSize(0));
-        MISCFILES_EXPECT(gUnknown_080E30DC[0] == 1234, "gUnknown_080E30DC[0]=%d, expected 1234 from edited special_stage/hud.lua",
-                         (int)gUnknown_080E30DC[0]);
-        MISCFILES_EXPECT(gUnknown_08E2EE50[0][1] == PALFILES_MAGENTA,
+        MISCFILES_EXPECT(kSpecialStageResultOrbitXInit[0] == 1234, "gUnknown_080E30DC[0]=%d, expected 1234 from edited special_stage/hud.lua",
+                         (int)kSpecialStageResultOrbitXInit[0]);
+        MISCFILES_EXPECT(kCharSelectCharacterPalettes[0][1] == PALFILES_MAGENTA,
                          "gUnknown_08E2EE50[0][1]=0x%04X, expected magenta 0x%04X from edited misc/char_select_pal_0.pal",
-                         (unsigned)gUnknown_08E2EE50[0][1], (unsigned)PALFILES_MAGENTA);
-        MISCFILES_EXPECT(sTileInfoShields[0][0] == 777u,
-                         "sTileInfoShields[0][0]=%u, expected 777 from edited misc/player_tile_info.lua", (unsigned)sTileInfoShields[0][0]);
+                         (unsigned)kCharSelectCharacterPalettes[0][1], (unsigned)PALFILES_MAGENTA);
+        MISCFILES_EXPECT(kPlayerShieldTileLoads[0][0] == 777u,
+                         "sTileInfoShields[0][0]=%u, expected 777 from edited misc/player_tile_info.lua", (unsigned)kPlayerShieldTileLoads[0][0]);
         TourLeave();
         {
             const char *assetsDir = getenv("SA3_ASSETS_DIR");
@@ -3467,15 +3697,15 @@ static int RunHeadlessMiscFilesStep(void)
                                  "cannot install MISCFILES fixture mod from %s", modFixture);
             }
         }
-        MISCFILES_EXPECT(gUnknown_08E2EE50[0][1] == PALFILES_CYAN,
-                         "gUnknown_08E2EE50[0][1] with mod is 0x%04X, expected cyan 0x%04X", (unsigned)gUnknown_08E2EE50[0][1],
+        MISCFILES_EXPECT(kCharSelectCharacterPalettes[0][1] == PALFILES_CYAN,
+                         "gUnknown_08E2EE50[0][1] with mod is 0x%04X, expected cyan 0x%04X", (unsigned)kCharSelectCharacterPalettes[0][1],
                          (unsigned)PALFILES_CYAN);
     } else if (t == 24) {
         MiscFilesExpectLua();
         FixtureModSet("", MISCFILES_MOD_DIR, MISCFILES_MOD_ID, FALSE);
-        MISCFILES_EXPECT(gUnknown_08E2EE50[0][1] == PALFILES_MAGENTA,
+        MISCFILES_EXPECT(kCharSelectCharacterPalettes[0][1] == PALFILES_MAGENTA,
                          "gUnknown_08E2EE50[0][1] after reset is 0x%04X, expected restored magenta 0x%04X",
-                         (unsigned)gUnknown_08E2EE50[0][1], (unsigned)PALFILES_MAGENTA);
+                         (unsigned)kCharSelectCharacterPalettes[0][1], (unsigned)PALFILES_MAGENTA);
         MISCFILES_EXPECT(ModConsole_ErrorCount() == 0, "%d error(s) in mod console after removing MISCFILES fixture mod",
                          ModConsole_ErrorCount());
         if (sMiscFilesOk) {
@@ -3507,11 +3737,11 @@ static bool32 sTableFilesOk = TRUE;
         }                                                                                                                                  \
     } while (0)
 
-extern u8 gMedalTimes[292];
-extern char gStringSelectStage[];
-extern u8 strCredits_CreatedBy[5080];
-extern u16 **gNotificationTexts[6];
-extern u8 sSongNames[4920];
+extern u8 kGameMedalTimeThresholds[292];
+extern char kLinkLobbySelectStageText[];
+extern u8 kCreditsStaffEntries[5080];
+extern u16 **kNotifStringsByLang[6];
+extern u8 kSoundTestTrackTitles[4920];
 
 static void TableFilesExpectLua(void)
 {
@@ -3546,14 +3776,14 @@ static int RunHeadlessTableFilesStep(void)
 {
     int t = ++sTableFilesTime;
     if (t == 20) {
-        const u16 *en3 = (gNotificationTexts[1] != NULL) ? gNotificationTexts[1][3] : NULL;
+        const u16 *en3 = (kNotifStringsByLang[1] != NULL) ? kNotifStringsByLang[1][3] : NULL;
         TABLEFILES_EXPECT(TablesStore_FileCount() == TABLES_STORE_FILE_COUNT, "TablesStore_FileCount()=%d, expected %d",
                           TablesStore_FileCount(), TABLES_STORE_FILE_COUNT);
-        TABLEFILES_EXPECT(gMedalTimes[0] == 77u, "gMedalTimes[0]=%u, expected 77 from edited tables/stage_misc.lua",
-                          (unsigned)gMedalTimes[0]);
-        TABLEFILES_EXPECT(strcmp(gStringSelectStage, "EDITED STAGE") == 0,
-                          "gStringSelectStage='%s', expected 'EDITED STAGE' from edited tables/menus.lua", gStringSelectStage);
-        TABLEFILES_EXPECT(memcmp(strCredits_CreatedBy + 1, "TEST0CREDITS", 12) == 0,
+        TABLEFILES_EXPECT(kGameMedalTimeThresholds[0] == 77u, "gMedalTimes[0]=%u, expected 77 from edited tables/stage_misc.lua",
+                          (unsigned)kGameMedalTimeThresholds[0]);
+        TABLEFILES_EXPECT(strcmp(kLinkLobbySelectStageText, "EDITED STAGE") == 0,
+                          "gStringSelectStage='%s', expected 'EDITED STAGE' from edited tables/menus.lua", kLinkLobbySelectStageText);
+        TABLEFILES_EXPECT(memcmp(kCreditsStaffEntries + 1, "TEST0CREDITS", 12) == 0,
                           "strCredits_CreatedBy[1..12] does not match 'TEST0CREDITS' from edited tables/credits.lua");
         TABLEFILES_EXPECT(en3 != NULL && en3[0] != 0x0155u && en3[0] == en3[1] && en3[1] == en3[2] && en3[3] == 0x0155u,
                           "gNotificationTexts[1][3] did not reflect edited 'ZZZ' from tables/notifications/en.lua");
@@ -3568,12 +3798,12 @@ static int RunHeadlessTableFilesStep(void)
                                   "cannot install TABLEFILES fixture mod from %s", modFixture);
             }
         }
-        TABLEFILES_EXPECT(memcmp(sSongNames + 1, "MOD SONG", 8) == 0,
+        TABLEFILES_EXPECT(memcmp(kSoundTestTrackTitles + 1, "MOD SONG", 8) == 0,
                           "sSongNames[0] did not reflect 'MOD SONG' from TABLEFILES fixture mod");
     } else if (t == 24) {
         TableFilesExpectLua();
         FixtureModSet("", TABLEFILES_MOD_DIR, TABLEFILES_MOD_ID, FALSE);
-        TABLEFILES_EXPECT(memcmp(sSongNames + 1, "MOD SONG", 8) != 0,
+        TABLEFILES_EXPECT(memcmp(kSoundTestTrackTitles + 1, "MOD SONG", 8) != 0,
                           "sSongNames[0] still holds 'MOD SONG' after removing TABLEFILES fixture mod");
         TABLEFILES_EXPECT(ModConsole_ErrorCount() == 0, "%d error(s) in mod console after removing TABLEFILES fixture mod",
                           ModConsole_ErrorCount());
@@ -3624,10 +3854,10 @@ static size_t Check_MemoryInUse(void)
 /* Nothing of the game runs: no stage task, no sound of the game's or of a mod's. */
 static void Check_StopGame(void)
 {
-    TasksDestroyAll();
-    PAUSE_BACKGROUNDS_QUEUE();
-    gBgSpritesCount = 0;
-    PAUSE_GRAPHICS_QUEUE();
+    TASKS_DESTROY_EVERY();
+    BG_UPDATE_QUEUE_STALL();
+    gBgSpriteListCount = 0;
+    VRAM_COPY_QUEUE_STALL();
     m4aMPlayAllStop();
     ModAudio_StopBus(MOD_AUDIO_BUS_MASTER, 0.0f);
 }
@@ -3844,32 +4074,32 @@ static bool32 SaveTest_WriteSyntheticGbaSave(const char *path, u32 playerId, u8 
     }
     memset(img, 0xFF, kFlashBytes);
 
-    SaveSectorData sec;
+    SaveSectorImage sec;
     memset(&sec, 0, sizeof(sec));
-    sec.header.magicNumber = SAVEMAGIC_SA3;
-    sec.header.sectorId = 1;
+    sec.head.signature = SAVE_SIGNATURE_VALUE;
+    sec.head.sectorIndex = 1;
     sec.playerId = playerId;
-    sec.playerName[0] = 1;
-    sec.playerName[1] = 2;
-    sec.playerName[2] = PLAYER_NAME_END_CHAR;
-    sec.unlockedCharacters = 0x07; /* Sonic, Cream, Tails */
-    sec.unlockedZones = 4;
-    sec.continueZone = 2;
-    sec.chaoCount[0] = 0x000F; /* 4 Chao in Route 99 */
-    sec.specialKeys[0] = 3;
-    sec.unlockedStages[0] = 0x07;
-    sec.collectedEmeralds = 0x0B; /* emeralds 0, 1, 3 */
-    sec.unlockFlags = 0x01;
-    sec.buttonConfig.jump = 1;
-    sec.buttonConfig.attack = 2;
-    sec.buttonConfig.trick = 4;
+    sec.profileName[0] = 1;
+    sec.profileName[1] = 2;
+    sec.profileName[2] = PLAYER_NAME_TERMINATOR;
+    sec.characterUnlockMask = 0x07; /* Sonic, Cream, Tails */
+    sec.zoneUnlockCount = 4;
+    sec.resumeZone = 2;
+    sec.chaoFoundMask[0] = 0x000F; /* 4 Chao in Route 99 */
+    sec.keyCounts[0] = 3;
+    sec.stageClearBits[0] = 0x07;
+    sec.emeraldMask = 0x0B; /* emeralds 0, 1, 3 */
+    sec.featureUnlockBits = 0x01;
+    sec.padBindings.keyJump = 1;
+    sec.padBindings.attack = 2;
+    sec.padBindings.keyTrick = 4;
     sec.difficulty = 1;
     sec.disableTimeLimit = 0;
     sec.language = 3;
 
     u32 sum = 0;
     const u8 *raw = (const u8 *)&sec;
-    size_t bodySize = sizeof(SaveSectorData) - sizeof(sec.checksum);
+    size_t bodySize = sizeof(SaveSectorImage) - sizeof(sec.checksum);
     for (size_t i = 0; i < bodySize; i += sizeof(u32)) {
         u32 word = 0;
         memcpy(&word, raw + i, sizeof(word));
@@ -4026,7 +4256,7 @@ static bool32 RunHeadlessSaveTest(void)
 
     /* 1. Fresh save writes clean .lua file without writing sa3.sav */
     ModSave_Select("vanilla", 0);
-    ModSave_NewGame(LOADED_SAVE, 0x13572468u, TRUE);
+    ModSave_NewGame(ACTIVE_SAVE_PTR, 0x13572468u, TRUE);
     SAVE_TEST_CHECK(ModSave_Save(), "fresh ModSave_Save failed");
     {
         char *txt = SaveTest_ReadText(slot0Path, NULL);
@@ -4065,26 +4295,26 @@ static bool32 RunHeadlessSaveTest(void)
             "}\n";
         SAVE_TEST_CHECK(SaveTest_WriteText(slot0Path, kHandEdited), "failed writing hand-edited save");
         SAVE_TEST_CHECK(ModSave_Load(), "ModSave_Load failed on hand-edited .lua save");
-        SAVE_TEST_CHECK(LOADED_SAVE->playerId == 4242u, "hand-edited playerId=%u", (unsigned)LOADED_SAVE->playerId);
-        SAVE_TEST_CHECK(LOADED_SAVE->unlockedCharacters == ALL_CHARACTERS, "hand-edited unlockedCharacters=0x%x",
-                        (unsigned)LOADED_SAVE->unlockedCharacters);
+        SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->playerId == 4242u, "hand-edited playerId=%u", (unsigned)ACTIVE_SAVE_PTR->playerId);
+        SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->characterUnlockMask == PLAYABLE_SET_FULL, "hand-edited unlockedCharacters=0x%x",
+                        (unsigned)ACTIVE_SAVE_PTR->characterUnlockMask);
         SAVE_TEST_CHECK(ModSave_IsUnlocked("knuckles") && ModSave_IsUnlocked("amy") && ModSave_IsUnlocked("cream"),
                         "hand-edited ModSave_IsUnlocked mismatch");
-        SAVE_TEST_CHECK(ModChar_IsUnlocked(CHARACTER_KNUCKLES) && ModChar_IsUnlocked(CHARACTER_AMY) && ModChar_IsUnlocked(CHARACTER_CREAM),
+        SAVE_TEST_CHECK(ModChar_IsUnlocked(PLAYABLE_KNUCKLES) && ModChar_IsUnlocked(PLAYABLE_AMY) && ModChar_IsUnlocked(PLAYABLE_CREAM),
                         "hand-edited ModChar_IsUnlocked mismatch");
-        SAVE_TEST_CHECK(LOADED_SAVE->unlockedZones == 3, "hand-edited unlockedZones=%u", (unsigned)LOADED_SAVE->unlockedZones);
-        SAVE_TEST_CHECK(LOADED_SAVE->collectedEmeralds == 0x05, "hand-edited emeralds=0x%x", (unsigned)LOADED_SAVE->collectedEmeralds);
+        SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->zoneUnlockCount == 3, "hand-edited unlockedZones=%u", (unsigned)ACTIVE_SAVE_PTR->zoneUnlockCount);
+        SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->emeraldMask == 0x05, "hand-edited emeralds=0x%x", (unsigned)ACTIVE_SAVE_PTR->emeraldMask);
         SAVE_TEST_CHECK(ModSave_HasEmerald(0) && !ModSave_HasEmerald(1) && ModSave_HasEmerald(2), "hand-edited ModSave_HasEmerald mismatch");
-        SAVE_TEST_CHECK(ModSave_GetChaoCount(0) == 3 && LOADED_SAVE->chaoCount[0] == 0x23, "hand-edited chao=%d/0x%x",
-                        (int)ModSave_GetChaoCount(0), (unsigned)LOADED_SAVE->chaoCount[0]);
-        SAVE_TEST_CHECK(LOADED_SAVE->specialKeys[0] == 4, "hand-edited specialKeys=%u", (unsigned)LOADED_SAVE->specialKeys[0]);
-        SAVE_TEST_CHECK(LOADED_SAVE->unk36 == 7 && LOADED_SAVE->difficulty == 1 && LOADED_SAVE->language == 2
-                        && LOADED_SAVE->disableTimeLimit == TRUE,
+        SAVE_TEST_CHECK(ModSave_GetChaoCount(0) == 3 && ACTIVE_SAVE_PTR->chaoFoundMask[0] == 0x23, "hand-edited chao=%d/0x%x",
+                        (int)ModSave_GetChaoCount(0), (unsigned)ACTIVE_SAVE_PTR->chaoFoundMask[0]);
+        SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->keyCounts[0] == 4, "hand-edited specialKeys=%u", (unsigned)ACTIVE_SAVE_PTR->keyCounts[0]);
+        SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->startingLives == 7 && ACTIVE_SAVE_PTR->difficulty == 1 && ACTIVE_SAVE_PTR->language == 2
+                        && ACTIVE_SAVE_PTR->disableTimeLimit == TRUE,
                         "hand-edited lives/options mismatch");
 
         /* Direct C struct mutation -> 3-way snapshot diff merges into Lua without clobbering custom keys */
-        LOADED_SAVE->unk36 = 9;
-        LOADED_SAVE->chaoCount[1] |= (1u << 4);
+        ACTIVE_SAVE_PTR->startingLives = 9;
+        ACTIVE_SAVE_PTR->chaoFoundMask[1] |= (1u << 4);
         SAVE_TEST_CHECK(ModSave_IsDirty(), "C direct mutation not detected by ModSave_IsDirty");
         SAVE_TEST_CHECK(ModSave_Save(), "ModSave_Save after C delta failed");
         char *txt = SaveTest_ReadText(slot0Path, NULL);
@@ -4100,15 +4330,15 @@ static bool32 RunHeadlessSaveTest(void)
     /* 3. Fixture mod: register_field, register_schema, overwrite_schema, set_serializer, namespace, 5 hooks, audio-scope guard */
     SAVE_TEST_CHECK(SaveTest_InstallFixtureMod() && Check_ApplyOnly(SAVE_TEST_MOD_ID), "failed loading zz_save_test fixture mod");
     SAVE_TEST_CHECK(ModSave_Select("vanilla", 0), "ModSave_Select vanilla/0 with fixture mod failed");
-    ModSave_NewGame(LOADED_SAVE, 777u, TRUE);
-    ModSave_RunBootHooks(LOADED_SAVE);
+    ModSave_NewGame(ACTIVE_SAVE_PTR, 777u, TRUE);
+    ModSave_RunBootHooks(ACTIVE_SAVE_PTR);
     {
         int prevAudioScope = ModLua_EnterAudioScope(MOD_LUA_SCOPE_AUDIO_EVENT);
         ModLoader_FireOnFrameUpdate();
         ModLua_LeaveAudioScope(prevAudioScope);
         ModLoader_FireOnFrameUpdate();
     }
-    ModSave_Complete(LOADED_SAVE, TRUE);
+    ModSave_Complete(ACTIVE_SAVE_PTR, TRUE);
     SAVE_TEST_CHECK(ModSave_Save(), "fixture ModSave_Save failed");
     {
         char *txt = SaveTest_ReadText(slot0Path, NULL);
@@ -4130,12 +4360,12 @@ static bool32 RunHeadlessSaveTest(void)
 
     /* Delete active save while mod is active: fires save_delete + new_game without resurrecting vanilla unlocks */
     ModSave_DeleteActive(0x55667788u);
-    SAVE_TEST_CHECK(LOADED_SAVE->playerId == 0x55667788u, "DeleteActive playerId mismatch");
-    SAVE_TEST_CHECK(LOADED_SAVE->unlockedCharacters == 0x05, "DeleteActive resurrected vanilla unlocks: 0x%x",
-                    (unsigned)LOADED_SAVE->unlockedCharacters);
+    SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->playerId == 0x55667788u, "DeleteActive playerId mismatch");
+    SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->characterUnlockMask == 0x05, "DeleteActive resurrected vanilla unlocks: 0x%x",
+                    (unsigned)ACTIVE_SAVE_PTR->characterUnlockMask);
     SAVE_TEST_CHECK(!ModSave_IsUnlocked("amy") && ModSave_IsUnlocked("zz_custom_hero"),
                     "DeleteActive unlock state mismatch");
-    SAVE_TEST_CHECK(ModSave_GetChaoCount(0) == 0 && LOADED_SAVE->collectedEmeralds == 0,
+    SAVE_TEST_CHECK(ModSave_GetChaoCount(0) == 0 && ACTIVE_SAVE_PTR->emeraldMask == 0,
                     "DeleteActive left chao/emeralds behind");
     {
         char *txt = SaveTest_ReadText(slot0Path, NULL);
@@ -4146,12 +4376,12 @@ static bool32 RunHeadlessSaveTest(void)
 
     /* 4. Per-campaign & multi-slot isolation + custom serializer round-trip */
     ModSave_Select("zz_camp", 0);
-    LOADED_SAVE->unk36 = 4;
+    ACTIVE_SAVE_PTR->startingLives = 4;
     SAVE_TEST_CHECK(ModSave_Save(), "zz_camp slot 0 save failed");
     ModSave_Select("zz_camp", 1);
-    LOADED_SAVE->unk36 = 8;
+    ACTIVE_SAVE_PTR->startingLives = 8;
     SAVE_TEST_CHECK(ModSave_Save(), "zz_camp slot 1 save failed");
-    SAVE_TEST_CHECK(ModSave_Select("zz_camp", 0) && LOADED_SAVE->unk36 == 4, "multi-slot isolation failed");
+    SAVE_TEST_CHECK(ModSave_Select("zz_camp", 0) && ACTIVE_SAVE_PTR->startingLives == 4, "multi-slot isolation failed");
     {
         char *txt = SaveTest_ReadText(camp0Path, NULL);
         SAVE_TEST_CHECK(txt != NULL && strstr(txt, "zz_camp_ok") != NULL, "register_schema defaults missing on zz_camp");
@@ -4180,7 +4410,7 @@ static bool32 RunHeadlessSaveTest(void)
     ModLoader_RemoveFixtureMod(SAVE_TEST_MOD_DIR);
     SAVE_TEST_CHECK(Check_ApplyOnly(NULL), "could not reload with zz_save_test disabled");
     SAVE_TEST_CHECK(ModSave_Select("vanilla", 0), "vanilla/0 reload after mod disable failed");
-    LOADED_SAVE->unk36 = 6;
+    ACTIVE_SAVE_PTR->startingLives = 6;
     SAVE_TEST_CHECK(ModSave_Save(), "vanilla/0 save after mod disable failed");
     {
         char *txt = SaveTest_ReadText(slot0Path, NULL);
@@ -4195,14 +4425,14 @@ static bool32 RunHeadlessSaveTest(void)
 
     /* Pure vanilla Delete Save Data clears all custom & vanilla unlocks cleanly */
     ModSave_DeleteActive(0x24681357u);
-    SAVE_TEST_CHECK(LOADED_SAVE->playerId == 0x24681357u && LOADED_SAVE->unlockedCharacters == 0x05
+    SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->playerId == 0x24681357u && ACTIVE_SAVE_PTR->characterUnlockMask == 0x05
                     && !ModSave_IsUnlocked("zz_custom_hero") && !ModSave_IsUnlocked("amy"),
                     "vanilla DeleteActive failed to clear unlocks cleanly");
 
     /* 6. One-time non-destructive migration from synthetic GBA sa3.sav + sa3.modsave.json -> saves/vanilla/slot_0.lua */
     remove(slot0Path);
     {
-        u8 expectedSec[sizeof(SaveSectorData)];
+        u8 expectedSec[sizeof(SaveSectorImage)];
         SAVE_TEST_CHECK(SaveTest_WriteSyntheticGbaSave(gbaSavPath, 0xCAFEBABEu, expectedSec, sizeof(expectedSec)),
                         "failed writing synthetic sa3.sav");
         SAVE_TEST_CHECK(SaveTest_WriteText(modSavePath,
@@ -4211,10 +4441,10 @@ static bool32 RunHeadlessSaveTest(void)
                         "failed writing synthetic sa3.modsave.json");
         SAVE_TEST_CHECK(ModSave_Select("vanilla", 0), "legacy migration ModSave_Select failed");
         SAVE_TEST_CHECK(SaveTest_FileExists(slot0Path), "migration did not persist saves/vanilla/slot_0.lua");
-        SAVE_TEST_CHECK(LOADED_SAVE->playerId == 0xCAFEBABEu, "migrated playerId=0x%x", (unsigned)LOADED_SAVE->playerId);
-        SAVE_TEST_CHECK(LOADED_SAVE->unlockedZones == 4, "migrated unlockedZones=%u", (unsigned)LOADED_SAVE->unlockedZones);
-        SAVE_TEST_CHECK(ModSave_GetChaoCount(0) == 4 && LOADED_SAVE->chaoCount[0] == 0x000F, "migrated chao mismatch");
-        SAVE_TEST_CHECK(LOADED_SAVE->collectedEmeralds == 0x0B, "migrated emeralds=0x%x", (unsigned)LOADED_SAVE->collectedEmeralds);
+        SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->playerId == 0xCAFEBABEu, "migrated playerId=0x%x", (unsigned)ACTIVE_SAVE_PTR->playerId);
+        SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->zoneUnlockCount == 4, "migrated unlockedZones=%u", (unsigned)ACTIVE_SAVE_PTR->zoneUnlockCount);
+        SAVE_TEST_CHECK(ModSave_GetChaoCount(0) == 4 && ACTIVE_SAVE_PTR->chaoFoundMask[0] == 0x000F, "migrated chao mismatch");
+        SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->emeraldMask == 0x0B, "migrated emeralds=0x%x", (unsigned)ACTIVE_SAVE_PTR->emeraldMask);
         SAVE_TEST_CHECK(ModSave_IsUnlocked("cream") && ModSave_IsUnlocked("amy") && ModSave_IsUnlocked("migrated_mod_char"),
                         "migrated unlocks mismatch");
         char lead[MOD_SAVE_ID_LEN] = "", part[MOD_SAVE_ID_LEN] = "";
@@ -4251,20 +4481,37 @@ static bool32 RunHeadlessSaveTest(void)
     /* 8. Bundled default mods (all_chao & 100_percent_save) on unified Lua save system */
     SAVE_TEST_CHECK(Check_ApplyOnly("all_chao"), "could not enable all_chao mod");
     ModSave_DeleteActive(0x1111u);
-    for (int z = 0; z < NUM_COURSE_ZONES; z++) {
-        SAVE_TEST_CHECK(ModSave_GetChaoCount((u16)z) == 10 && LOADED_SAVE->chaoCount[z] == 0x3FF,
-                        "all_chao zone %d chao=%d/0x%x", z, (int)ModSave_GetChaoCount((u16)z), (unsigned)LOADED_SAVE->chaoCount[z]);
+    for (int z = 0; z < COURSE_ZONE_COUNT; z++) {
+        SAVE_TEST_CHECK(ModSave_GetChaoCount((u16)z) == 10 && ACTIVE_SAVE_PTR->chaoFoundMask[z] == 0x3FF,
+                        "all_chao zone %d chao=%d/0x%x", z, (int)ModSave_GetChaoCount((u16)z), (unsigned)ACTIVE_SAVE_PTR->chaoFoundMask[z]);
     }
-    SAVE_TEST_CHECK(LOADED_SAVE->unlockedZones == 1, "all_chao unexpectedly unlocked zones=%u", (unsigned)LOADED_SAVE->unlockedZones);
+    SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->zoneUnlockCount == 1, "all_chao unexpectedly unlocked zones=%u", (unsigned)ACTIVE_SAVE_PTR->zoneUnlockCount);
 
     SAVE_TEST_CHECK(Check_ApplyOnly("100_percent_save"), "could not enable 100_percent_save mod");
-    ModSave_NewGame(LOADED_SAVE, 0x2222u, FALSE);
-    SAVE_TEST_CHECK(ModSave_RunBootHooks(LOADED_SAVE), "100_percent_save boot_save hook returned FALSE");
-    SAVE_TEST_CHECK(LOADED_SAVE->unlockedCharacters == ALL_CHARACTERS && LOADED_SAVE->unlockedZones == 9
-                    && LOADED_SAVE->collectedEmeralds == EMERALD_COLLECTED_ALL && ModSave_GetChaoCount(0) == 10,
+    ModSave_NewGame(ACTIVE_SAVE_PTR, 0x2222u, FALSE);
+    SAVE_TEST_CHECK(ModSave_RunBootHooks(ACTIVE_SAVE_PTR), "100_percent_save boot_save hook returned FALSE");
+    SAVE_TEST_CHECK(ACTIVE_SAVE_PTR->characterUnlockMask == PLAYABLE_SET_FULL && ACTIVE_SAVE_PTR->zoneUnlockCount == 9
+                    && ACTIVE_SAVE_PTR->emeraldMask == EMERALD_FOUND_MASK_FULL && ModSave_GetChaoCount(0) == 10,
                     "100_percent_save incomplete: chars=0x%x zones=%u emeralds=0x%x chao0=%d",
-                    (unsigned)LOADED_SAVE->unlockedCharacters, (unsigned)LOADED_SAVE->unlockedZones,
-                    (unsigned)LOADED_SAVE->collectedEmeralds, (int)ModSave_GetChaoCount(0));
+                    (unsigned)ACTIVE_SAVE_PTR->characterUnlockMask, (unsigned)ACTIVE_SAVE_PTR->zoneUnlockCount,
+                    (unsigned)ACTIVE_SAVE_PTR->emeraldMask, (int)ModSave_GetChaoCount(0));
+
+    /* 9. Level 71 with 7 Emeralds without story_flags 0x10 evaluates to "vanilla_normal", not "vanilla_true" */
+    ModSave_Select("vanilla", 0);
+    ModSave_NewGame(ACTIVE_SAVE_PTR, 0x3344u, TRUE);
+    ACTIVE_SAVE_PTR->characterUnlockMask = PLAYABLE_SET_FULL;
+    ACTIVE_SAVE_PTR->emeraldMask = EMERALD_FOUND_MASK_FULL;
+    ACTIVE_SAVE_PTR->progressFlags = 0;
+    ModSave_SyncCChangesToLua();
+    SAVE_TEST_CHECK(!ModCampaign_CheckExtraBossUnlock("sonic"),
+                    "extra_boss_unlocked should be FALSE without story_flags 0x10");
+    {
+        const char *lvl71Winner = ModEndings_EvaluateForEnding("vanilla_sa3", "sonic", "tails", "normal",
+                                                               LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR));
+        SAVE_TEST_CHECK(lvl71Winner != NULL && strcmp(lvl71Winner, "vanilla_normal") == 0,
+                        "Level 71 with 7 Emeralds without 0x10 evaluated to '%s' instead of 'vanilla_normal'",
+                        lvl71Winner ? lvl71Winner : "(null)");
+    }
 
     /* Cleanup & restore */
     SaveTest_ClearWorkspaceFiles();
@@ -4276,8 +4523,150 @@ static bool32 RunHeadlessSaveTest(void)
     ModLoader_Reload();
     ModLoader_FreeSnapshot(&savedMods);
 
-    printf("[SAVE_TEST] %s\n", ok ? "PASS (lua_save, hand_edit, c_delta, hooks, schema, serializer, isolation, disable_preserve, migrate, security, default_mods)" : "FAIL");
+    printf("[SAVE_TEST] %s\n", ok ? "PASS (lua_save, hand_edit, c_delta, hooks, schema, serializer, isolation, disable_preserve, migrate, security, default_mods, ending_gating)" : "FAIL");
     return ok;
+}
+
+static int sSaveScreenPhase = 0;
+static int sSaveScreenTimer = 0;
+static int sSaveCreditsClosedTimer = 0;
+
+static int RunHeadlessSaveStep(int frame, u16 *outKeys)
+{
+    static const u16 kNeDakutenTaps[] = {
+        L_BUTTON | R_BUTTON | DPAD_UP,    /* scroll 0x90 -> 0x30 */
+        L_BUTTON | R_BUTTON | DPAD_UP,    /* scroll 0x30 -> 0x00 (row 0, col 0) */
+        DPAD_DOWN,                        /* row 1, col 0 (0x0B = ka) */
+        A_BUTTON,                         /* commit 0x0B */
+        DPAD_UP,                          /* row 0, col 0 */
+        L_BUTTON | R_BUTTON | DPAD_RIGHT, /* row 0, col 10 (0x0A = dakuten) */
+        A_BUTTON,                         /* apply dakuten -> 242 (0xF2) */
+        L_BUTTON | R_BUTTON | DPAD_LEFT,  /* row 0, col 0 */
+        DPAD_DOWN, DPAD_DOWN,             /* row 2, col 0 (0x16 = sa) */
+        A_BUTTON,                         /* commit 0x16 */
+        DPAD_UP, DPAD_UP,                 /* row 0, col 0 */
+        L_BUTTON | R_BUTTON | DPAD_RIGHT, /* row 0, col 10 (0x0A = dakuten) */
+        A_BUTTON,                         /* apply dakuten -> 247 (0xF7) */
+        L_BUTTON | R_BUTTON | DPAD_LEFT,  /* row 0, col 0 */
+        DPAD_DOWN, DPAD_DOWN, DPAD_DOWN,  /* row 3, col 0 (0x21 = ta) */
+        A_BUTTON,                         /* commit 0x21 */
+        DPAD_UP, DPAD_UP, DPAD_UP,        /* row 0, col 0 */
+        L_BUTTON | R_BUTTON | DPAD_RIGHT, /* row 0, col 10 (0x0A = dakuten) */
+        A_BUTTON,                         /* apply dakuten -> 252 (0xFC) */
+        START_BUTTON,                     /* side panel (ANIM_FINISH selected) */
+        A_BUTTON,                         /* confirm -> sa3.save.set_name */
+    };
+    *outKeys = 0;
+
+    if (frame == 0) {
+        if (!RunHeadlessSaveTest()) {
+            return 0;
+        }
+        TourLeave();
+        Game_ResetDisplayState();
+        ModSave_Select("vanilla", 0);
+        ModSave_NewGame(ACTIVE_SAVE_PTR, 0x5566u, TRUE);
+        NameEntry_Create(1);
+        sSaveScreenPhase = 1;
+        sSaveScreenTimer = 0;
+        sSaveCreditsClosedTimer = 0;
+        return -1;
+    }
+
+    if (sSaveScreenPhase == 1) {
+        sSaveScreenTimer++;
+        if (sSaveScreenTimer >= 46) {
+            int offset = sSaveScreenTimer - 46;
+            int tapIdx = offset / 2;
+            if (tapIdx < (int)ARRAY_COUNT(kNeDakutenTaps)) {
+                if ((offset % 2) == 0) {
+                    *outKeys = kNeDakutenTaps[tapIdx];
+                }
+                return -1;
+            }
+            if (!ModLuaScreens_IsOpen("name_entry")) {
+                if (ACTIVE_SAVE_PTR->profileName[0] != 242 || ACTIVE_SAVE_PTR->profileName[1] != 247 || ACTIVE_SAVE_PTR->profileName[2] != 252) {
+                    printf("[SAVE_TEST] FAIL: name_entry dakuten kana mismatch got=(%u,%u,%u) want=(242,247,252)\n",
+                           (unsigned)ACTIVE_SAVE_PTR->profileName[0], (unsigned)ACTIVE_SAVE_PTR->profileName[1],
+                           (unsigned)ACTIVE_SAVE_PTR->profileName[2]);
+                    SaveTest_ClearWorkspaceFiles();
+                    TourLeave();
+                    return 0;
+                }
+                printf("[SAVE_TEST] name_entry dakuten kana (242,247,252) -> sa3.save.set_name PASSED\n");
+                TourLeave();
+                Game_ResetDisplayState();
+                ModSave_Select("vanilla", 0);
+                ModSave_NewGame(ACTIVE_SAVE_PTR, 0x7788u, TRUE);
+                ACTIVE_SAVE_PTR->characterUnlockMask = PLAYABLE_SET_FULL;
+                ACTIVE_SAVE_PTR->emeraldMask = EMERALD_FOUND_MASK_FULL;
+                ACTIVE_SAVE_PTR->progressFlags = 0;
+                ModSave_SyncCChangesToLua();
+                if (ModCampaign_CheckExtraBossUnlock("sonic")) {
+                    printf("[SAVE_TEST] FAIL: Level 72 unlocked before normal credits\n");
+                    SaveTest_ClearWorkspaceFiles();
+                    TourLeave();
+                    return 0;
+                }
+                if (!ModCredits_Open("vanilla_credits")) {
+                    printf("[SAVE_TEST] FAIL: ModCredits_Open('vanilla_credits') failed\n");
+                    SaveTest_ClearWorkspaceFiles();
+                    TourLeave();
+                    return 0;
+                }
+                sSaveScreenPhase = 2;
+                sSaveScreenTimer = 0;
+                sSaveCreditsClosedTimer = 0;
+                return -1;
+            }
+            if (sSaveScreenTimer > 260) {
+                printf("[SAVE_TEST] FAIL: name_entry dakuten kana did not close/commit in time (name[0]=%u)\n",
+                       (unsigned)ACTIVE_SAVE_PTR->profileName[0]);
+                SaveTest_ClearWorkspaceFiles();
+                TourLeave();
+                return 0;
+            }
+        }
+        return -1;
+    }
+
+    if (sSaveScreenPhase == 2) {
+        sSaveScreenTimer++;
+        *outKeys = A_BUTTON | DPAD_DOWN;
+        if ((ACTIVE_SAVE_PTR->progressFlags & 0x10) != 0) {
+            if (!ModCampaign_CheckExtraBossUnlock("sonic")) {
+                printf("[SAVE_TEST] FAIL: normal credits set story_flags=0x%x but extra_boss_unlocked is FALSE\n",
+                       (unsigned)ACTIVE_SAVE_PTR->progressFlags);
+                SaveTest_ClearWorkspaceFiles();
+                TourLeave();
+                return 0;
+            }
+            printf("[SAVE_TEST] Normal credits set story_flags=0x%x (Level 72 unlocked) PASSED\n",
+                   (unsigned)ACTIVE_SAVE_PTR->progressFlags);
+            SaveTest_ClearWorkspaceFiles();
+            TourLeave();
+            return 1;
+        }
+        if (!ModLuaScreens_IsOpen("credits")) {
+            sSaveCreditsClosedTimer++;
+            if (sSaveCreditsClosedTimer >= 30) {
+                printf("[SAVE_TEST] FAIL: normal credits finished without setting story_flags bit 0x10 (story_flags=0x%x)\n",
+                       (unsigned)ACTIVE_SAVE_PTR->progressFlags);
+                SaveTest_ClearWorkspaceFiles();
+                TourLeave();
+                return 0;
+            }
+        }
+        if (sSaveScreenTimer > 8000) {
+            printf("[SAVE_TEST] FAIL: normal credits timed out (story_flags=0x%x)\n", (unsigned)ACTIVE_SAVE_PTR->progressFlags);
+            SaveTest_ClearWorkspaceFiles();
+            TourLeave();
+            return 0;
+        }
+        return -1;
+    }
+
+    return 0;
 }
 
 #define LUA_GATE_CHECK(cond, ...)                                                                                                          \
@@ -4301,8 +4690,8 @@ static int RunHeadlessLuaGateStep(int frame)
             LuaGateRestore();
             return 0;
         }
-        PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_16_9, 1.0f);
-        sStartRings = gStageData.rings;
+        PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f);
+        sStartRings = gStageData.ringCount;
         return -1;
     }
     if (frame < LUA_GATE_FRAMES) {
@@ -4318,7 +4707,7 @@ static int RunHeadlessLuaGateStep(int frame)
     LUA_GATE_CHECK(nStage >= 1, "stage_load never fired");
     LUA_GATE_CHECK(nPlayer >= 1, "player_update never fired");
     LUA_GATE_CHECK(gInGameplayStage, "not in a gameplay stage after %d frames", LUA_GATE_FRAMES);
-    LUA_GATE_CHECK(gStageData.rings >= 1, "the fixture did not write stage state (rings=%u, start=%u)", (unsigned)gStageData.rings,
+    LUA_GATE_CHECK(gStageData.ringCount >= 1, "the fixture did not write stage state (rings=%u, start=%u)", (unsigned)gStageData.ringCount,
                    (unsigned)sStartRings);
 
     memset(hudImage, 0, (size_t)gBaseDisplayWidth * gBaseDisplayHeight * sizeof(u16));
@@ -4332,7 +4721,7 @@ static int RunHeadlessLuaGateStep(int frame)
     }
 
     /* A reset without it: the mod flushes its storage, and nothing of it may remain. */
-    u16 ringsBefore = gStageData.rings;
+    u16 ringsBefore = gStageData.ringCount;
     ModLoader_RemoveFixtureMod(LUA_GATE_MOD_DIR);
     Check_ApplyOnly(NULL);
     LUA_GATE_CHECK(!ModLua_AnyHooks(), "hooks still registered after the mod was disabled");
@@ -4342,7 +4731,7 @@ static int RunHeadlessLuaGateStep(int frame)
     LUA_GATE_CHECK(CountHudPixels(panelPx) == 0, "mod HUD panel still drawn after the mod was disabled");
     ModLoader_FireOnFrameUpdate();
     ModLoader_FireOnPlayerUpdate(&gPlayers[gStageData.playerIndex]);
-    LUA_GATE_CHECK(gStageData.rings == ringsBefore, "stage state changed after the mod was disabled");
+    LUA_GATE_CHECK(gStageData.ringCount == ringsBefore, "stage state changed after the mod was disabled");
 
     char storagePath[1024];
     Platform_BuildPrefFilePath(storagePath, sizeof(storagePath), "mod_data/" LUA_GATE_MOD_ID ".json");
@@ -4507,15 +4896,15 @@ static bool32 RunHeadlessVerbsCheck(void)
     ok &= Verbs_ExpectStorage("verbs.b", kKeysB, (int)ARRAY_COUNT(kKeysB));
 
     /* what the engine holds: both folders' fields of Sonic, the later one's where both changed one */
-    sonic = ModChar_Get(CHARACTER_SONIC);
+    sonic = ModChar_Get(PLAYABLE_SONIC);
     VERBS_EXPECT(sonic != NULL && sonic->physics.maxSpeed == 8.0f && sonic->physics.jumpForce == 5.5f && strcmp(sonic->name, "VERBSONIC") == 0,
                  "Sonic is not verbs.a's max_speed 8 with verbs.b's name and jump_force 5.5 (max_speed %g, jump_force %g, name %s)",
                  sonic ? (double)sonic->physics.maxSpeed : 0.0, sonic ? (double)sonic->physics.jumpForce : 0.0, sonic ? sonic->name : "?");
     VERBS_EXPECT(sonic != NULL && sonic->physics.accel == 12.0f / 256.0f && sonic->physics.gravity == 0.1640625f,
                  "Sonic's fields no folder changed are not the game's");
-    VERBS_EXPECT(!ModChar_IsOffered(CHARACTER_AMY, 0xFFFFFFFFu, CHARACTER_BIT(CHARACTER_AMY)) && ModChar_IsDisabled(CHARACTER_AMY),
+    VERBS_EXPECT(!ModChar_IsOffered(PLAYABLE_AMY, 0xFFFFFFFFu, PLAYABLE_BIT(PLAYABLE_AMY)) && ModChar_IsDisabled(PLAYABLE_AMY),
                  "Amy, disabled by verbs.b, is still offered");
-    VERBS_EXPECT(ModChar_IsOffered(CHARACTER_CREAM, 0xFFFFFFFFu, CHARACTER_BIT(CHARACTER_CREAM)), "Cream is no longer offered");
+    VERBS_EXPECT(ModChar_IsOffered(PLAYABLE_CREAM, 0xFFFFFFFFu, PLAYABLE_BIT(PLAYABLE_CREAM)), "Cream is no longer offered");
     VERBS_EXPECT(ModAudio_IsDisabled(ModAudio_FindCue("se.ring_old")) && !ModAudio_IsDisabled(ModAudio_FindCue("se.jump")),
                  "se.ring_old (disabled by verbs.a) / se.jump are not as the folders left them");
     VERBS_EXPECT(!ModPlayerState_CanResolve("verbs.gone") && ModPlayerState_CanResolve("verbs.hover"), "the disabled move verbs.gone can be entered");
@@ -4536,10 +4925,10 @@ static bool32 RunHeadlessVerbsCheck(void)
     Verbs_RemoveFiles();
     ModConsole_Clear();
     Check_ApplyOnly(NULL);
-    sonic = ModChar_Get(CHARACTER_SONIC);
+    sonic = ModChar_Get(PLAYABLE_SONIC);
     VERBS_EXPECT(sonic != NULL && sonic->physics.maxSpeed == 7.5f && sonic->physics.jumpForce == 4.875f && strcmp(sonic->name, "SONIC") == 0,
                  "Sonic is not the game's after a reset without the folders");
-    VERBS_EXPECT(ModChar_IsOffered(CHARACTER_AMY, 0xFFFFFFFFu, CHARACTER_BIT(CHARACTER_AMY)) && ModChar_Find("verbs.runner") < 0,
+    VERBS_EXPECT(ModChar_IsOffered(PLAYABLE_AMY, 0xFFFFFFFFu, PLAYABLE_BIT(PLAYABLE_AMY)) && ModChar_Find("verbs.runner") < 0,
                  "verbs.b's disabling of Amy or verbs.a's character outlived the reset");
     VERBS_EXPECT(!ModAudio_IsDisabled(ModAudio_FindCue("se.ring_old")) && ModAudio_FindCue("verbs.beep") == MOD_AUDIO_NO_CUE,
                  "verbs.a's sound changes outlived the reset");
@@ -4886,45 +5275,45 @@ static bool32 RunHeadlessAudioR4(void)
         static float reference[R4_RATE * 2];
         float base, turnedDown;
         u32 n;
-        R4_CaptureGameCue(VOICE__SONIC__WHOA, 40);
+        R4_CaptureGameCue(SFX_VOICE_SONIC_WHOA, 40);
         n = sR4Count;
         memcpy(reference, sR4Buf, n * sizeof(float));
         base = R4_Rms(0, (int)(n / 2), 0);
         AUDIOAPI_EXPECT(base > 1e-4f, "voice.sonic.whoa is silent");
-        R4_CaptureGameCue(VOICE__SONIC__WHOA, 40);
+        R4_CaptureGameCue(SFX_VOICE_SONIC_WHOA, 40);
         AUDIOAPI_EXPECT(sR4Count == n && memcmp(reference, sR4Buf, n * sizeof(float)) == 0, "the same game cue twice does not give the same samples");
         ModAudio_SetBusVolume(MOD_AUDIO_BUS_SFX, 0.5f);
         ModAudio_SetBusVolume(MOD_AUDIO_BUS_MUSIC, 0.25f);
         ModAudio_SetBusMuted(MOD_AUDIO_BUS_JINGLE, TRUE);
-        R4_CaptureGameCue(VOICE__SONIC__WHOA, 40);
+        R4_CaptureGameCue(SFX_VOICE_SONIC_WHOA, 40);
         AUDIOAPI_EXPECT(sR4Count == n && memcmp(reference, sR4Buf, n * sizeof(float)) == 0, "other buses changed a game cue on the voice bus");
         ModAudio_SetBusVolume(MOD_AUDIO_BUS_SFX, 1.0f);
         ModAudio_SetBusVolume(MOD_AUDIO_BUS_MUSIC, 1.0f);
         ModAudio_SetBusMuted(MOD_AUDIO_BUS_JINGLE, FALSE);
         ModAudio_SetBusVolume(MOD_AUDIO_BUS_VOICE, 0.5f);
-        R4_CaptureGameCue(VOICE__SONIC__WHOA, 40);
+        R4_CaptureGameCue(SFX_VOICE_SONIC_WHOA, 40);
         turnedDown = R4_Rms(0, (int)(sR4Count / 2), 0);
         AUDIOAPI_EXPECT(R4_Near(turnedDown, base * 0.5f, 0.01f), "voice bus at 0.5 on a game cue: level %.6f, expected %.6f", turnedDown, base * 0.5f);
         ModAudio_SetBusMuted(MOD_AUDIO_BUS_VOICE, TRUE);
-        R4_CaptureGameCue(VOICE__SONIC__WHOA, 40);
+        R4_CaptureGameCue(SFX_VOICE_SONIC_WHOA, 40);
         t = R4_Measure();
         AUDIOAPI_EXPECT(t.peak < 1e-6f, "a muted voice bus lets a game cue through (peak %g)", (double)t.peak);
         ModAudio_SetBusMuted(MOD_AUDIO_BUS_VOICE, FALSE);
         ModAudio_SetBusVolume(MOD_AUDIO_BUS_VOICE, 1.0f);
         ModAudio_SetBusVolume(MOD_AUDIO_BUS_MASTER, 0.5f);
-        R4_CaptureGameCue(VOICE__SONIC__WHOA, 40);
+        R4_CaptureGameCue(SFX_VOICE_SONIC_WHOA, 40);
         turnedDown = R4_Rms(0, (int)(sR4Count / 2), 0);
         AUDIOAPI_EXPECT(R4_Near(turnedDown, base * 0.5f, 0.01f), "master at 0.5 on a game cue: level %.6f, expected %.6f", turnedDown, base * 0.5f);
         ModAudio_SetBusVolume(MOD_AUDIO_BUS_MASTER, 1.0f);
 
-        R4_CaptureGameCue(SE_SELECT, 40);
+        R4_CaptureGameCue(SFX_SELECT, 40);
         base = R4_Rms(0, (int)(sR4Count / 2), 0);
         ModAudio_SetBusVolume(MOD_AUDIO_BUS_SFX, 0.5f);
-        R4_CaptureGameCue(SE_SELECT, 40);
+        R4_CaptureGameCue(SFX_SELECT, 40);
         turnedDown = R4_Rms(0, (int)(sR4Count / 2), 0);
         ModAudio_SetBusVolume(MOD_AUDIO_BUS_SFX, 1.0f);
         AUDIOAPI_EXPECT(base > 1e-4f && R4_Near(turnedDown, base * 0.5f, 0.03f), "sfx bus at 0.5 on game cue %d (%s): level %.6f, expected %.6f",
-                        SE_SELECT, ModAudio_CueName(SE_SELECT), turnedDown, base * 0.5f);
+                        SFX_SELECT, ModAudio_CueName(SFX_SELECT), turnedDown, base * 0.5f);
     }
 
     /* bus settings go through the settings file */
@@ -5104,25 +5493,25 @@ static bool32 RunHeadlessAudioApi(void)
         Json_Free(stored);
     }
     /* same_as by overwrite and by replace; refused ones change nothing */
-    AUDIOAPI_EXPECT(ModAudio_Resolve(SE_SPRING) == ModAudio_FindCueByRomIndex(SE_DASH_RING), "overwrite same_as: se.spring plays cue %d",
-                    ModAudio_Resolve(SE_SPRING));
+    AUDIOAPI_EXPECT(ModAudio_Resolve(SFX_SPRING) == ModAudio_FindCueByRomIndex(SFX_DASH_RING), "overwrite same_as: se.spring plays cue %d",
+                    ModAudio_Resolve(SFX_SPRING));
     AUDIOAPI_EXPECT(ModAudio_Resolve(117) == ModAudio_FindCueByRomIndex(106) && ModAudio_Resolve(118) == ModAudio_FindCueByRomIndex(106),
                     "replace same_as: se.ring_old_2 plays %d, se.lost_rings plays %d", ModAudio_Resolve(117), ModAudio_Resolve(118));
-    AUDIOAPI_EXPECT(ModAudio_Resolve(SE_GOAL_RING) == ModAudio_FindCueByRomIndex(SE_GOAL_RING)
-                        && ModAudio_Resolve(SE_JUMP) == ModAudio_FindCueByRomIndex(SE_JUMP),
+    AUDIOAPI_EXPECT(ModAudio_Resolve(SFX_GOAL_RING) == ModAudio_FindCueByRomIndex(SFX_GOAL_RING)
+                        && ModAudio_Resolve(SFX_JUMP) == ModAudio_FindCueByRomIndex(SFX_JUMP),
                     "a refused same_as changed something");
     {
         /* the player acts on the replacing cue, for start and for stop */
-        int springCue = ModAudio_FindCueByRomIndex(SE_SPRING);
-        int dashCue = ModAudio_FindCueByRomIndex(SE_DASH_RING);
+        int springCue = ModAudio_FindCueByRomIndex(SFX_SPRING);
+        int dashCue = ModAudio_FindCueByRomIndex(SFX_DASH_RING);
         ModAudioCueInfo springInfo;
         ModAudioPlayerState pl;
         bool32 haveInfo = ModAudio_GetCueInfo(springCue, &springInfo);
         m4aMPlayAllStop();
-        m4aSongNumStart(SE_SPRING);
+        m4aSongNumStart(SFX_SPRING);
         AUDIOAPI_EXPECT(haveInfo && dashCue != MOD_AUDIO_NO_CUE && ModAudio_GetPlayer(springInfo.player, &pl) && pl.playing && pl.cue == dashCue,
                         "starting se.spring did not start se.dash_ring");
-        m4aSongNumStop(SE_SPRING);
+        m4aSongNumStop(SFX_SPRING);
         AUDIOAPI_EXPECT(haveInfo && ModAudio_GetPlayer(springInfo.player, &pl) && !pl.playing, "stopping se.spring did not stop se.dash_ring");
         m4aMPlayAllStop();
     }
@@ -5138,22 +5527,22 @@ static bool32 RunHeadlessAudioApi(void)
                         "a character with a sound that cannot be a cue was added");
         AUDIOAPI_EXPECT(ModChar_Find("audiotest.bad") >= 0, "a character whose voice is not added yet was refused");
         if (def != NULL && quiet != NULL) {
-            AUDIOAPI_EXPECT(CHAR_SOUND(def, VOICE_HURT) == ModAudio_FindCueByRomIndex(VOICE__TAILS__UARGH)
+            AUDIOAPI_EXPECT(CHAR_SOUND(def, VOICE_HURT) == ModAudio_FindCueByRomIndex(SFX_VOICE_TAILS_UARGH)
                                 && CHAR_SOUND(def, VOICE_DEATH) == ModAudio_FindCueByRomIndex(616)
-                                && CHAR_SOUND(def, VOICE_TRICK) == ModAudio_FindCueByRomIndex(VOICE__KNUCKLES__COOL)
+                                && CHAR_SOUND(def, VOICE_TRICK) == ModAudio_FindCueByRomIndex(SFX_VOICE_KNUCKLES_COOL)
                                 && CHAR_SOUND(def, VOICE_VICTORY) == ModAudio_FindCueByRomIndex(618)
-                                && CHAR_SOUND(def, VOICE_VICTORY_GOLD) == ModAudio_FindCueByRomIndex(VOICE__SONIC__YEAH)
-                                && CHAR_SOUND(def, VOICE_SELECT) == ModAudio_FindCueByRomIndex(SE_SELECT)
-                                && CHAR_SOUND(def, VOICE_ANNOUNCER_1) == ModAudio_FindCueByRomIndex(SE_JUMP)
+                                && CHAR_SOUND(def, VOICE_VICTORY_GOLD) == ModAudio_FindCueByRomIndex(SFX_VOICE_SONIC_YEAH)
+                                && CHAR_SOUND(def, VOICE_SELECT) == ModAudio_FindCueByRomIndex(SFX_SELECT)
+                                && CHAR_SOUND(def, VOICE_ANNOUNCER_1) == ModAudio_FindCueByRomIndex(SFX_JUMP)
                                 && CHAR_SOUND(def, VOICE_ANNOUNCER_2) == 0,
                             "voices by name: %d %d %d %d %d %d %d %d", CHAR_SOUND(def, VOICE_HURT), CHAR_SOUND(def, VOICE_DEATH), CHAR_SOUND(def, VOICE_TRICK),
                             CHAR_SOUND(def, VOICE_VICTORY), CHAR_SOUND(def, VOICE_VICTORY_GOLD), CHAR_SOUND(def, VOICE_SELECT), CHAR_SOUND(def, VOICE_ANNOUNCER_1),
                             CHAR_SOUND(def, VOICE_ANNOUNCER_2));
-            AUDIOAPI_EXPECT(CHAR_SOUND(def, FLY) == ModAudio_FindCueByRomIndex(SE_SPRING)
-                                && CHAR_SOUND(def, TRICK_DOWN_FOLLOWUP) == ModAudio_FindCueByRomIndex(SE_DASH_RING),
+            AUDIOAPI_EXPECT(CHAR_SOUND(def, FLY) == ModAudio_FindCueByRomIndex(SFX_SPRING)
+                                && CHAR_SOUND(def, TRICK_DOWN_FOLLOWUP) == ModAudio_FindCueByRomIndex(SFX_DASH_RING),
                             "ability sounds by name: %d %d", CHAR_SOUND(def, FLY), CHAR_SOUND(def, TRICK_DOWN_FOLLOWUP));
-            AUDIOAPI_EXPECT(CHAR_ENGINE_SOUND(named, VOICE_HURT) == ModAudio_FindCueByRomIndex(VOICE__TAILS__UARGH)
-                                && CHAR_ENGINE_SOUND(named, VOICE_TRICK) == ModAudio_FindCueByRomIndex(VOICE__KNUCKLES__COOL),
+            AUDIOAPI_EXPECT(CHAR_ENGINE_SOUND(named, VOICE_HURT) == ModAudio_FindCueByRomIndex(SFX_VOICE_TAILS_UARGH)
+                                && CHAR_ENGINE_SOUND(named, VOICE_TRICK) == ModAudio_FindCueByRomIndex(SFX_VOICE_KNUCKLES_COOL),
                             "the engine does not read the named voices");
             AUDIOAPI_EXPECT(CHAR_SOUND(quiet, VOICE_HURT) == 0 && CHAR_SOUND(quiet, VOICE_DEATH) == 0 && CHAR_SOUND(quiet, FLY) == 0,
                             "false is not explicit silence: %d %d %d", CHAR_SOUND(quiet, VOICE_HURT), CHAR_SOUND(quiet, VOICE_DEATH), CHAR_SOUND(quiet, FLY));
@@ -5176,11 +5565,11 @@ static bool32 RunHeadlessAudioApi(void)
             listedMissing = listedMissing || (m != NULL && strcmp(m->id, "audiotest.main") == 0 && m->missing && m->loadedOk);
         }
         AUDIOAPI_EXPECT(listedMissing && ModLua_FindMod("audiotest.main") == fixtureMod && ModAudio_FindCue("audiotest.u8") != MOD_AUDIO_NO_CUE
-                            && ModAudio_Resolve(SE_SPRING) == ModAudio_FindCueByRomIndex(SE_DASH_RING) && ModChar_Find("audiotest.named") >= 0,
+                            && ModAudio_Resolve(SFX_SPRING) == ModAudio_FindCueByRomIndex(SFX_DASH_RING) && ModChar_Find("audiotest.named") >= 0,
                         "rereading the mods folder changed a loaded mod (listed missing %d)", (int)listedMissing);
     }
     Check_ApplyOnly(NULL);
-    AUDIOAPI_EXPECT(ModAudio_Resolve(SE_SPRING) == ModAudio_FindCueByRomIndex(SE_SPRING)
+    AUDIOAPI_EXPECT(ModAudio_Resolve(SFX_SPRING) == ModAudio_FindCueByRomIndex(SFX_SPRING)
                         && ModAudio_Resolve(117) == ModAudio_FindCueByRomIndex(117)
                         && ModAudio_Resolve(118) == ModAudio_FindCueByRomIndex(118)
                         && ModAudio_ReplacementCount() == 0,
@@ -5226,9 +5615,9 @@ static bool32 RunHeadlessAudioApi(void)
 #define API_GATE_END_FRAME 1050
 #define API_GATE_Y         70 /* top of the fixture's HUD test pattern */
 
-extern void AddLives(u16 count);
-extern void AddRings(s16 count);
-#ifndef FLAGS_PAUSE_GAME
+extern void StageStats_AddLives(u16 count);
+extern void StageStats_AddRings(s16 count);
+#ifndef SYS_FLAG_GAME_PAUSED
 #include "flags.h"
 #endif
 
@@ -5304,62 +5693,62 @@ static int sApiFails[API_G_COUNT];
 static int sApiGroup = API_G_EVENTS;
 
 /* Returns -1 while running, else 1 (pass) / 0 (fail). */
-static struct Task *TestSpawn_Checkpoint(MapEntity *me, u16 regionX, u16 regionY, u8 id)
+static struct TaskNode *TestSpawn_Checkpoint(EntityPlacement *me, u16 regionX, u16 regionY, u8 id)
 {
     return ModObjects_SpawnFromMapEntityEx("checkpoint", me, regionX, regionY, me->x, id, NULL, NULL, FALSE);
 }
-static struct Task *TestSpawn_ItemBox(MapEntity *me, u16 regionX, u16 regionY, u8 id)
+static struct TaskNode *TestSpawn_ItemBox(EntityPlacement *me, u16 regionX, u16 regionY, u8 id)
 {
-    return ModObjects_SpawnFromItemBox("itembox", (MapEntity_Itembox *)me, regionX, regionY, me->x, id);
+    return ModObjects_SpawnFromItemBox("itembox", (EntityPlacementIndexed *)me, regionX, regionY, me->x, id);
 }
-static struct Task *TestSpawn_Spinner(MapEntity *me, u16 regionX, u16 regionY, u8 id)
+static struct TaskNode *TestSpawn_Spinner(EntityPlacement *me, u16 regionX, u16 regionY, u8 id)
 {
     return ModEnemies_Spawn("spinner", me, regionX, regionY, id);
 }
-static struct Task *TestSpawn_Buzzer(MapEntity *me, u16 regionX, u16 regionY, u8 id)
+static struct TaskNode *TestSpawn_Buzzer(EntityPlacement *me, u16 regionX, u16 regionY, u8 id)
 {
     return ModEnemies_Spawn("buzzer", me, regionX, regionY, id);
 }
-static struct Task *TestSpawn_SpringUp(MapEntity *me, u16 regionX, u16 regionY, u8 id)
+static struct TaskNode *TestSpawn_SpringUp(EntityPlacement *me, u16 regionX, u16 regionY, u8 id)
 {
     return ModObjects_SpawnFromMapEntityEx("spring", me, regionX, regionY, me->x, id, "direction", "spring_up", FALSE);
 }
-static struct Task *TestSpawn_SpikesUp(MapEntity *me, u16 regionX, u16 regionY, u8 id)
+static struct TaskNode *TestSpawn_SpikesUp(EntityPlacement *me, u16 regionX, u16 regionY, u8 id)
 {
     return ModObjects_SpawnFromMapEntityEx("spikes", me, regionX, regionY, me->x, id, "kind", "spikes_up", FALSE);
 }
-static struct Task *TestSpawn_Ramp(MapEntity *me, u16 regionX, u16 regionY, u8 id)
+static struct TaskNode *TestSpawn_Ramp(EntityPlacement *me, u16 regionX, u16 regionY, u8 id)
 {
     return ModObjects_SpawnFromMapEntityEx("ramp", me, regionX, regionY, me->x, id, NULL, NULL, FALSE);
 }
-static struct Task *TestSpawn_GrindRail0(MapEntity *me, u16 regionX, u16 regionY, u8 id)
+static struct TaskNode *TestSpawn_GrindRail0(EntityPlacement *me, u16 regionX, u16 regionY, u8 id)
 {
     return ModObjects_SpawnFromMapEntityEx("grind_rail", me, regionX, regionY, me->x, id, "kind", "start", FALSE);
 }
-static struct Task *TestSpawn_Seesaw(MapEntity *me, u16 regionX, u16 regionY, u8 id)
+static struct TaskNode *TestSpawn_Seesaw(EntityPlacement *me, u16 regionX, u16 regionY, u8 id)
 {
     return ModObjects_SpawnFromMapEntityEx("seesaw", me, regionX, regionY, me->x, id, NULL, NULL, FALSE);
 }
-static struct Task *TestSpawn_SunsetBridge(MapEntity *me, u16 regionX, u16 regionY, u8 id)
+static struct TaskNode *TestSpawn_SunsetBridge(EntityPlacement *me, u16 regionX, u16 regionY, u8 id)
 {
     return ModObjects_SpawnFromMapEntityEx("sunset_bridge", me, regionX, regionY, me->x, id, NULL, NULL, FALSE);
 }
-static struct Task *TestSpawn_AirBubbles(MapEntity *me, u16 regionX, u16 regionY, u8 id)
+static struct TaskNode *TestSpawn_AirBubbles(EntityPlacement *me, u16 regionX, u16 regionY, u8 id)
 {
     return ModObjects_SpawnFromMapEntityEx("air_bubbles", me, regionX, regionY, me->x, id, NULL, NULL, FALSE);
 }
-extern void Player_800D944(Player *p);
+extern void PlayerState_GoalVictoryPose(PlayerActor *p);
 static s32 sApiCheckX, sApiCheckY;
 
 /* A map entity record for the spot the player is at (tile-aligned, as stage data is). */
-static void ApiPlaceEntity(MapEntity *me, const Player *p, int dy, u16 *regionX, u16 *regionY)
+static void ApiPlaceEntity(EntityPlacement *me, const PlayerActor *p, int dy, u16 *regionX, u16 *regionY)
 {
     s32 x = I(p->qWorldX), y = I(p->qWorldY) + dy;
     memset(me, 0, sizeof(*me));
-    *regionX = (u16)(x / CAM_REGION_WIDTH);
-    *regionY = (u16)(y / CAM_REGION_WIDTH);
-    me->x = (u8)((x % CAM_REGION_WIDTH) / TILE_WIDTH);
-    me->y = (u8)((y % CAM_REGION_WIDTH) / TILE_WIDTH);
+    *regionX = (u16)(x / STAGE_REGION_PX);
+    *regionY = (u16)(y / STAGE_REGION_PX);
+    me->x = (u8)((x % STAGE_REGION_PX) / TILE_WIDTH);
+    me->y = (u8)((y % STAGE_REGION_PX) / TILE_WIDTH);
 }
 
 static int RunHeadlessApiStep(int frame, u16 *outKeys)
@@ -5367,7 +5756,7 @@ static int RunHeadlessApiStep(int frame, u16 *outKeys)
     static bool8 sCaptureLeak = FALSE;
     static bool8 sCaptureSeen = FALSE;
     static bool8 sInjectSeen = FALSE;
-    Player *p = &gPlayers[gStageData.playerIndex];
+    PlayerActor *p = &gPlayers[gStageData.playerIndex];
     const u16 kRed = (u16)(UI_DRAW_RGB(248, 0, 0) | UI_DRAW_OPAQUE);
     const u16 kGreen = (u16)(UI_DRAW_RGB(0, 248, 0) | UI_DRAW_OPAQUE);
     const u16 kBlue = (u16)(UI_DRAW_RGB(0, 0, 248) | UI_DRAW_OPAQUE);
@@ -5381,29 +5770,29 @@ static int RunHeadlessApiStep(int frame, u16 *outKeys)
             ApiGateRestore();
             return 0;
         }
-        PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_16_9, 1.0f);
+        PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f);
         return -1;
     }
 
     sApiGroup = API_G_EVENTS;
     /* --- events driven from the engine side --- */
     if (frame == 60) {
-        u16 before = gStageData.rings;
-        AddRings(3);
-        API_CHECK(before == 5 && gStageData.rings == 11, "ring_gain hook should turn +3 into +6 (rings %u -> %u)", (unsigned)before,
-                  (unsigned)gStageData.rings);
+        u16 before = gStageData.ringCount;
+        StageStats_AddRings(3);
+        API_CHECK(before == 5 && gStageData.ringCount == 11, "ring_gain hook should turn +3 into +6 (rings %u -> %u)", (unsigned)before,
+                  (unsigned)gStageData.ringCount);
     }
     if (frame == 70) {
         u8 before = gStageData.lives;
-        AddLives(1);
+        StageStats_AddLives(1);
         API_CHECK(gStageData.lives == before, "life_gain hook should cancel the extra life (lives %u -> %u)", (unsigned)before,
                   (unsigned)gStageData.lives);
     }
     if (frame == 80) {
-        gFlags |= FLAGS_PAUSE_GAME;
+        gCoreFlags |= SYS_FLAG_GAME_PAUSED;
     }
     if (frame == 82) {
-        gFlags &= ~FLAGS_PAUSE_GAME;
+        gCoreFlags &= ~SYS_FLAG_GAME_PAUSED;
     }
     if (frame == 200) {
         /* No boss in this stage: the dispatch is checked here, the engine sites by reading. */
@@ -5415,51 +5804,51 @@ static int RunHeadlessApiStep(int frame, u16 *outKeys)
     /* --- events from the real engine sites: a checkpoint, two item boxes and an enemy are created
      * where the player stands, and their own tasks do the rest --- */
     {
-        static MapEntity sMe[4];
+        static EntityPlacement sMe[4];
         static s32 sCheckX, sCheckY;
         static u16 sRings;
         static int sEnemyFrame = -1;
         static bool8 sBoxPlaced = FALSE;
         u16 rx, ry;
         if (frame == 705) {
-            API_CHECK(!(p->moveState & MOVESTATE_DEAD) && p->callback != NULL, "the player should be back in play by frame 705");
-            gStageData.rings = 20;
+            API_CHECK(!(p->moveState & MOVE_FLAG_DEAD) && p->stateFn != NULL, "the player should be back in play by frame 705");
+            gStageData.ringCount = 20;
             ApiPlaceEntity(&sMe[0], p, 0, &rx, &ry);
-            sMe[0].d.uData[4] = 1;
-            sCheckX = TO_WORLD_POS(sMe[0].x, rx);
-            sCheckY = TO_WORLD_POS(sMe[0].y, ry);
+            sMe[0].params.rawParams[4] = 1;
+            sCheckX = WORLD_FROM_REGION_TILE(sMe[0].x, rx);
+            sCheckY = WORLD_FROM_REGION_TILE(sMe[0].y, ry);
             TestSpawn_Checkpoint(&sMe[0], rx, ry, 0);
         }
         if (frame == 725) {
             /* first box: where the player stands; the fixture's hook cancels it */
-            sRings = gStageData.rings;
+            sRings = gStageData.ringCount;
             ApiPlaceEntity(&sMe[1], p, 0, &rx, &ry);
             sMe[1].index = 2; /* 10 rings */
             TestSpawn_ItemBox(&sMe[1], rx, ry, 0);
         }
         if (frame == 810) {
-            API_CHECK(gStageData.rings == sRings, "a cancelled item box must give nothing (rings %u -> %u)", (unsigned)sRings,
-                      (unsigned)gStageData.rings);
+            API_CHECK(gStageData.ringCount == sRings, "a cancelled item box must give nothing (rings %u -> %u)", (unsigned)sRings,
+                      (unsigned)gStageData.ringCount);
         }
         if (frame >= 810 && frame < 814) {
             *outKeys |= A_BUTTON;
         }
-        if (frame >= 814 && frame < 860 && !sBoxPlaced && (p->moveState & MOVESTATE_IN_AIR) && p->qSpeedAirY > 0) {
+        if (frame >= 814 && frame < 860 && !sBoxPlaced && (p->moveState & MOVE_FLAG_IN_AIR) && p->qSpeedAirY > 0) {
             /* second box: under the player as they come down from a spin jump */
             sBoxPlaced = TRUE;
-            sRings = gStageData.rings;
+            sRings = gStageData.ringCount;
             ApiPlaceEntity(&sMe[2], p, 30, &rx, &ry);
             sMe[2].index = 2;
             TestSpawn_ItemBox(&sMe[2], rx, ry, 0);
         }
         if (frame == 899) {
-            API_CHECK(gStageData.rings == sRings + 10, "the second item box should give 10 rings (rings %u -> %u)", (unsigned)sRings,
-                      (unsigned)gStageData.rings);
+            API_CHECK(gStageData.ringCount == sRings + 10, "the second item box should give 10 rings (rings %u -> %u)", (unsigned)sRings,
+                      (unsigned)gStageData.ringCount);
         }
         if (frame >= 900 && frame < 904) {
             *outKeys |= A_BUTTON; /* a spin jump */
         }
-        if (frame >= 904 && frame < 950 && sEnemyFrame < 0 && (p->moveState & MOVESTATE_IN_AIR) && p->qSpeedAirY > 0) {
+        if (frame >= 904 && frame < 950 && sEnemyFrame < 0 && (p->moveState & MOVE_FLAG_IN_AIR) && p->qSpeedAirY > 0) {
             /* the player is coming down in a spin: an enemy right under them gets bounced on */
             sEnemyFrame = frame;
             ApiPlaceEntity(&sMe[3], p, 30, &rx, &ry);
@@ -5467,8 +5856,8 @@ static int RunHeadlessApiStep(int frame, u16 *outKeys)
         }
         if (frame == 965) {
             API_CHECK(sEnemyFrame >= 0, "the player never left the ground for the enemy test");
-            API_CHECK(p->callback == Player_800D944, "player:set_state did not install the engine state");
-            p->idleAndCamCounter = 2;
+            API_CHECK(p->stateFn == PlayerState_GoalVictoryPose, "player:set_state did not install the engine state");
+            p->idleLookTimer = 2;
         }
         if (frame == API_GATE_END_FRAME) {
             sApiCheckX = sCheckX;
@@ -5485,12 +5874,12 @@ static int RunHeadlessApiStep(int frame, u16 *outKeys)
         *outKeys |= B_BUTTON;
         if (frame >= 338) {
             sCaptureSeen = sCaptureSeen || ModInput_IsCaptured();
-            if (gInput & B_BUTTON) {
+            if (gHeldKeys & B_BUTTON) {
                 sCaptureLeak = TRUE;
             }
         }
     }
-    if (frame >= 355 && frame <= 380 && (gInput & L_BUTTON)) {
+    if (frame >= 355 && frame <= 380 && (gHeldKeys & L_BUTTON)) {
         sInjectSeen = TRUE;
     }
 
@@ -5683,7 +6072,7 @@ static int RunHeadlessApiStep(int frame, u16 *outKeys)
         API_CHECK(Json_GetInt(r, "n_boss_hit", 0) == 2 && Json_GetInt(r, "boss_hits_left", -1) == 0 && Json_GetInt(r, "n_boss_defeated", 0) == 1,
                   "boss events: boss_hit fired %d times, boss_defeated %d times", Json_GetInt(r, "n_boss_hit", 0),
                   Json_GetInt(r, "n_boss_defeated", 0));
-        API_CHECK(Json_GetInt(r, "n_stage_clear", 0) == 1 && Json_GetInt(r, "clear_level", -1) == LEVEL_INDEX(ZONE_1, ACT_1)
+        API_CHECK(Json_GetInt(r, "n_stage_clear", 0) == 1 && Json_GetInt(r, "clear_level", -1) == LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1)
                       && Json_GetBool(r, "clear_time_ok", FALSE) && Json_GetBool(r, "state_change_seen", FALSE),
                   "stage_clear from the engine's end-of-act state: fired %d times (level %d, time ok %d, state change seen %d)",
                   Json_GetInt(r, "n_stage_clear", 0), Json_GetInt(r, "clear_level", -1), Json_GetBool(r, "clear_time_ok", FALSE),
@@ -5735,25 +6124,26 @@ static int RunHeadlessApiStep(int frame, u16 *outKeys)
  * sprite and colour API (sa3.sprites, sa3.colors) and its sprites are found on the screen and the HUD.
  */
 typedef struct {
-    Sprite s;
+    SpriteInstance s;
+    HitboxSlot extraHitboxes[15];
     u32 framesSeen; /* bit per frame number shown */
     u32 updates;
     u8 maxSubFrames;
 } SpriteTestTask;
 
-static struct Task *sSpriteTestTask = NULL;
+static struct TaskNode *sSpriteTestTask = NULL;
 
 static void Task_SpriteTest(void)
 {
-    SpriteTestTask *t = TASK_DATA(gCurTask);
-    UpdateSpriteAnimation(&t->s);
-    DisplaySprite(&t->s);
+    SpriteTestTask *t = TASK_PAYLOAD(gRunningTask);
+    SpriteAnim_Step(&t->s);
+    SpriteDraw_Emit(&t->s);
     t->updates++;
-    if (t->s.frameNum >= 0 && t->s.frameNum < 32) {
-        t->framesSeen |= 1u << t->s.frameNum;
+    if (t->s.frameIdx >= 0 && t->s.frameIdx < 32) {
+        t->framesSeen |= 1u << t->s.frameIdx;
     }
-    if (t->s.numSubFrames > t->maxSubFrames) {
-        t->maxSubFrames = t->s.numSubFrames;
+    if (t->s.subFrameCount > t->maxSubFrames) {
+        t->maxSubFrames = t->s.subFrameCount;
     }
 }
 
@@ -5935,7 +6325,7 @@ static int RunHeadlessSpriteStep(int frame)
             SpriteGateRestore();
             return 0;
         }
-        PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_3_2, 1.0f);
+        PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_3_2, 1.0f);
         return -1;
     }
     if (frame == 10) {
@@ -5948,11 +6338,11 @@ static int RunHeadlessSpriteStep(int frame)
             return 0;
         }
 
-        sSpriteTestTask = TaskCreate(Task_SpriteTest, sizeof(SpriteTestTask), 0x2000, 0, NULL);
-        SpriteTestTask *t = TASK_DATA(sSpriteTestTask);
+        sSpriteTestTask = Tasks_Spawn(Task_SpriteTest, sizeof(SpriteTestTask), 0x2000, 0, NULL);
+        SpriteTestTask *t = TASK_PAYLOAD(sSpriteTestTask);
         memset(t, 0, sizeof(*t));
-        Sprite *s = &t->s;
-        SPRITE_INIT(s, sAnim, 0, 2, 0);
+        SpriteInstance *s = &t->s;
+        SPRITE_SETUP_FULL(s, sAnim, 0, 2, 0);
         s->x = sprX;
         s->y = sprY;
         return -1;
@@ -5961,7 +6351,7 @@ static int RunHeadlessSpriteStep(int frame)
         return -1;
     }
     if (frame == 100) {
-        SpriteTestTask *t = TASK_DATA(sSpriteTestTask);
+        SpriteTestTask *t = TASK_PAYLOAD(sSpriteTestTask);
         const SpriteFrame *first = NULL;
         int firstFrame = -1;
         SPRITE_TEST_CHECK(sInfo.frameCount == 4 && sInfo.variantCount == 1, "info frames=%u variants=%u", sInfo.frameCount, sInfo.variantCount);
@@ -5970,7 +6360,7 @@ static int RunHeadlessSpriteStep(int frame)
                           "the emblem's first pose is not a 48x48 picture with its origin at 24,24");
         SPRITE_TEST_CHECK(t->updates >= 80, "sprite task ran %u times", (unsigned)t->updates);
         SPRITE_TEST_CHECK(t->framesSeen == 0xF, "animation did not cycle through all 4 frames (mask 0x%X)", (unsigned)t->framesSeen);
-        SPRITE_TEST_CHECK(t->s.hitboxes[0].index == -1 || t->s.hitboxes[0].b.right == 16, "generated hitbox command is wrong");
+        SPRITE_TEST_CHECK(t->s.hitboxSlots[0].index == -1 || t->s.hitboxSlots[0].bounds.xMax == 16, "generated hitbox command is wrong");
 
         DrawFrame(gameImage);
         const u16 orange = (u16)UI_DRAW_RGB(248, 144, 48);
@@ -5990,7 +6380,7 @@ static int RunHeadlessSpriteStep(int frame)
         sLegacyFrames = sInfo.frameCount;
         sLegacyPixels = orangePixels;
 
-        TaskDestroy(sSpriteTestTask);
+        Tasks_Kill(sSpriteTestTask);
         sSpriteTestTask = NULL;
         ModSprite_ResetForReload();
 
@@ -6000,7 +6390,7 @@ static int RunHeadlessSpriteStep(int frame)
             SpriteGateRestore();
             return 0;
         }
-        PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_3_2, 1.0f);
+        PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_3_2, 1.0f);
         return -1;
     }
 
@@ -6080,7 +6470,7 @@ static int RunHeadlessSpriteStep(int frame)
             DumpHeadlessNamedPng("sprites_3a_act1.png");
         }
 
-        PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_2), ASPECT_3_2, 1.0f);
+        PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_2), ASPECT_3_2, 1.0f);
         return -1;
     }
 
@@ -6123,7 +6513,7 @@ static int RunHeadlessSpriteStep(int frame)
         size_t cycleBytes = 0;
         for (int cyc = 0; cyc < 5; cyc++) {
             SPRITE_TEST_CHECK(SpriteGateInstallFiles() && Check_ApplyOnly("spritetest.main"), "reload cycle %d: the fixture did not load", cyc);
-            ModLoader_FireOnStageLoad(LEVEL_INDEX(ZONE_1, ACT_1));
+            ModLoader_FireOnStageLoad(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1));
             ModLoader_FireOnFrameUpdate();
             ModSprite_UpdateInstances();
             ModSpriteStats stIn;
@@ -6188,7 +6578,7 @@ static void PicturesArmWaterLine(void)
 {
     gSpriteUnderwaterNow = FALSE;
     gVCountCompare = PICTURES_WATER_LINE;
-    gIntrTable[INTR_INDEX_VCOUNT] = PicturesVCount;
+    gIrqVectorTable[INTR_INDEX_VCOUNT] = PicturesVCount;
     REG_IME = 1;
     REG_IE |= INTR_FLAG_VCOUNT;
     REG_DISPSTAT |= DISPSTAT_VCOUNT_INTR;
@@ -6243,7 +6633,7 @@ static int RunHeadlessPicturesStep(int frame)
             PicturesRemoveFiles();
             return 0;
         }
-        PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_3_2, 1.0f);
+        PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_3_2, 1.0f);
         return -1;
     }
     if (frame == 20) {
@@ -6252,7 +6642,7 @@ static int RunHeadlessPicturesStep(int frame)
         Look_AddOp(sWaterLook, LOOK_OP_DARKEN, 128, 0);
         gSpriteWaterLook = sWaterLook;
         gVCountCompare = PICTURES_WATER_LINE;
-        gIntrTable[INTR_INDEX_VCOUNT] = PicturesVCount;
+        gIrqVectorTable[INTR_INDEX_VCOUNT] = PicturesVCount;
         REG_IE |= INTR_FLAG_VCOUNT;
         REG_DISPSTAT |= DISPSTAT_VCOUNT_INTR;
         return -1;
@@ -6273,9 +6663,9 @@ static int RunHeadlessPicturesStep(int frame)
     }
 
     /* the sprites alone, over the backdrop: no background layers, no blending */
-    gDispCnt &= ~(DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_BG2_ON | DISPCNT_BG3_ON);
-    REG_DISPCNT = gDispCnt;
-    gBldRegs.bldCnt = 0;
+    gDisplayControl &= ~(DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_BG2_ON | DISPCNT_BG3_ON);
+    REG_DISPCNT = gDisplayControl;
+    gBlendRegs.ctrlBits = 0;
     REG_BLDCNT = 0;
     if (sHeadlessRender) {
         PicturesArmWaterLine();
@@ -6344,7 +6734,7 @@ static int RunHeadlessPicturesStep(int frame)
     PICTURES_CHECK(PicturesRgb(115, 150, &r, &g, &b) && PICTURES_NEAR(r, 124) && g < 20, "Z below the line: %d,%d,%d (want the zone's darker red)", r,
                       g, b);
 
-    gIntrTable[INTR_INDEX_VCOUNT] = gIntrTableTemplate[INTR_INDEX_VCOUNT];
+    gIrqVectorTable[INTR_INDEX_VCOUNT] = kIrqVectorTemplate[INTR_INDEX_VCOUNT];
     REG_DISPSTAT &= ~DISPSTAT_VCOUNT_INTR;
     gVCountCompare = 0;
     gSpriteWaterLook = LOOK_NONE;
@@ -6411,7 +6801,7 @@ static int RunHeadlessCharStep(int frame, u16 *outKeys)
     static s32 sFirstJumpPeak = 0; /* most negative vertical speed of the normal jump */
     static s32 sSecondJumpPeak = 0;
     static bool32 sOk = TRUE;
-    Player *p = &gPlayers[PLAYER_1];
+    PlayerActor *p = &gPlayers[PLAYER_SLOT_A];
     bool32 ok = TRUE;
 
     if (frame == 0) {
@@ -6421,8 +6811,8 @@ static int RunHeadlessCharStep(int frame, u16 *outKeys)
             CharTest_Restore();
             return 0;
         }
-        static const char *const kNames[NUM_CHARACTERS] = { "sonic", "cream", "tails", "knuckles", "amy" };
-        for (int i = 0; i < NUM_CHARACTERS; i++) {
+        static const char *const kNames[PLAYABLE_COUNT] = { "sonic", "cream", "tails", "knuckles", "amy" };
+        for (int i = 0; i < PLAYABLE_COUNT; i++) {
             const ModCharDef *vd = ModChar_Get(i);
             char idleName[48];
             s16 idle = -1;
@@ -6437,26 +6827,26 @@ static int RunHeadlessCharStep(int frame, u16 *outKeys)
                 return 0;
             }
         }
-        if (CHAR_ENGINE_SOUND(CHARACTER_SONIC, VOICE_HURT) != ModAudio_FindCueByRomIndex(VOICE__SONIC__WHOA)
-            || ModChar_KnockbackX(CHARACTER_SONIC) != 0x0160) {
+        if (CHAR_ENGINE_SOUND(PLAYABLE_SONIC, VOICE_HURT) != ModAudio_FindCueByRomIndex(SFX_VOICE_SONIC_WHOA)
+            || ModChar_KnockbackX(PLAYABLE_SONIC) != 0x0160) {
             printf("[CHAR_TEST] FAIL: Sonic Lua voices/knockback mismatch\n");
             CharTest_Restore();
             return 0;
         }
         sRosterId = ModChar_Find(CHAR_TEST_ID);
         const ModCharDef *info = ModChar_Get(sRosterId);
-        if (ModChar_GetCount() != NUM_CHARACTERS + 1 || info == NULL || sRosterId != NUM_CHARACTERS) {
+        if (ModChar_GetCount() != PLAYABLE_COUNT + 1 || info == NULL || sRosterId != PLAYABLE_COUNT) {
             printf("[CHAR_TEST] FAIL: roster has %d entries, '%s' is %d\n", ModChar_GetCount(), CHAR_TEST_ID, sRosterId);
             CharTest_Restore();
             return 0;
         }
-        PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_3_2, 1.0f);
-        ModChar_SetPlayerChar(PLAYER_1, sRosterId);
+        PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_3_2, 1.0f);
+        ModChar_SetPlayerChar(PLAYER_SLOT_A, sRosterId);
         return -1;
     }
 
     const ModCharDef *info = ModChar_Get(sRosterId);
-    const u16 jumpKey = gStageData.buttonConfig.jump;
+    const u16 jumpKey = gStageData.padLayout.keyJump;
     switch (sPhase) {
         case 0: /* wait until the stage intro hands over control */
             if (frame > 900) {
@@ -6465,17 +6855,17 @@ static int RunHeadlessCharStep(int frame, u16 *outKeys)
                 CharTest_Restore();
                 return 0;
             }
-            if (frame > 200 && gInGameplayStage && !(p->moveState & (MOVESTATE_IGNORE_INPUT | MOVESTATE_IN_AIR))) {
-                Sprite2 *s = &p->spriteInfoBody->s;
+            if (frame > 200 && gInGameplayStage && !(p->moveState & (MOVE_FLAG_IGNORE_INPUT | MOVE_FLAG_IN_AIR))) {
+                SpriteInstanceHb2 *s = &p->bodyDraw->s;
                 DrawFrame(gameImage);
-                CHAR_TEST_CHECK(ModChar_GetPlayerChar(p) == sRosterId && p->charFlags.character == (u16)sRosterId,
+                CHAR_TEST_CHECK(ModChar_GetPlayerChar(p) == sRosterId && p->identityBits.character == (u16)sRosterId,
                                 "player is roster %d / engine character %d (expected real id %d)", ModChar_GetPlayerChar(p),
-                                p->charFlags.character, sRosterId);
+                                p->identityBits.character, sRosterId);
                 /* a copy of Sonic's file: it shows the animations its slots name, Sonic's */
-                CHAR_TEST_CHECK(ModChar_PlayerSlotOfAnim(p, (s16)s->anim) >= 0 && ModChar_IsSlotAnim(p, MOD_SLOT_IDLE, (s16)SpriteStore_FindAnim("sonic.idle")),
-                                "player sprite shows %s, not an animation one of its slots names", SpriteStore_AnimName(s->anim));
+                CHAR_TEST_CHECK(ModChar_PlayerSlotOfAnim(p, (s16)s->animId) >= 0 && ModChar_IsSlotAnim(p, MOD_SLOT_IDLE, (s16)SpriteStore_FindAnim("sonic.idle")),
+                                "player sprite shows %s, not an animation one of its slots names", SpriteStore_AnimName(s->animId));
                 CHAR_TEST_CHECK(p->limbCount == 0, "template limb sprites still attached");
-                CHAR_TEST_CHECK(p->unk8C == (s32)(6.5f * 256.0f), "max_speed not applied (0x%X)", (unsigned)p->unk8C);
+                CHAR_TEST_CHECK(p->qTopSpeed == (s32)(6.5f * 256.0f), "max_speed not applied (0x%X)", (unsigned)p->qTopSpeed);
                 if (sHeadlessRender) {
                     DumpHeadlessNamedPng("char_test.png");
                 }
@@ -6499,7 +6889,7 @@ static int RunHeadlessCharStep(int frame, u16 *outKeys)
                 sFirstJumpPeak = p->qSpeedAirY;
             }
             if (++sTimer >= 16) {
-                CHAR_TEST_CHECK(p->moveState & MOVESTATE_IN_AIR, "player did not leave the ground");
+                CHAR_TEST_CHECK(p->moveState & MOVE_FLAG_IN_AIR, "player did not leave the ground");
                 sOk = sOk && ok;
                 sPhase = 3;
                 sTimer = 0;
@@ -6530,26 +6920,26 @@ static int RunHeadlessCharStep(int frame, u16 *outKeys)
             ModLoader_RemoveFixtureMod(CHAR_TEST_MOD_DIR);
             Check_ApplyOnly(NULL);
             ok = TRUE;
-            CHAR_TEST_CHECK(ModChar_GetCount() == NUM_CHARACTERS, "roster still has %d entries after a reload without the mod", ModChar_GetCount());
+            CHAR_TEST_CHECK(ModChar_GetCount() == PLAYABLE_COUNT, "roster still has %d entries after a reload without the mod", ModChar_GetCount());
             CHAR_TEST_CHECK(ModChar_Find(CHAR_TEST_ID) < 0 && ModLua_FindMod(CHAR_TEST_MOD_ID) < 0, "the custom character or its mod outlived the reload");
-            CHAR_TEST_CHECK(p->charFlags.character == CHARACTER_SONIC && ModChar_GetForPlayer(p) == ModChar_Get(CHARACTER_SONIC)
+            CHAR_TEST_CHECK(p->identityBits.character == PLAYABLE_SONIC && ModChar_GetForPlayer(p) == ModChar_Get(PLAYABLE_SONIC)
                                 && ModChar_IsSlotAnim(p, MOD_SLOT_IDLE, (s16)SpriteStore_FindAnim("sonic.idle")),
-                            "player still bound to the character of the mod that is gone (char=%u)", p->charFlags.character);
+                            "player still bound to the character of the mod that is gone (char=%u)", p->identityBits.character);
             sOk = sOk && ok;
 
             /* sa3.characters.overwrite("sonic", ...): the fixture is installed and applied before the stage starts */
             ok = TRUE;
             CHAR_TEST_CHECK(CharReplace_InstallFiles() && Check_ApplyOnly("charreplace.test"), "failed to install char_replace_test fixture");
-            const ModCharDef *rep = ModChar_Get(CHARACTER_SONIC);
+            const ModCharDef *rep = ModChar_Get(PLAYABLE_SONIC);
             CHAR_TEST_CHECK(rep != NULL && rep->modified && strcmp(rep->name, "MODSONIC") == 0,
                             "overwrite('sonic') did not update Sonic name (%s)", rep ? rep->name : "<null>");
-            CHAR_TEST_CHECK(CHAR_ENGINE_SOUND(CHARACTER_SONIC, VOICE_HURT) == ModAudio_FindCueByRomIndex(0x266),
-                            "overwrite('sonic') hurt voice=0x%X", CHAR_ENGINE_SOUND(CHARACTER_SONIC, VOICE_HURT));
+            CHAR_TEST_CHECK(CHAR_ENGINE_SOUND(PLAYABLE_SONIC, VOICE_HURT) == ModAudio_FindCueByRomIndex(0x266),
+                            "overwrite('sonic') hurt voice=0x%X", CHAR_ENGINE_SOUND(PLAYABLE_SONIC, VOICE_HURT));
             CHAR_TEST_CHECK(rep != NULL && rep->physics.jumpForce == 4.875f && rep->physics.accel == 12.0f / 256.0f,
                             "overwrite('sonic') changed fields it did not name (jump_force %g)", rep ? rep->physics.jumpForce : 0.0);
             sOk = sOk && ok;
-            PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_3_2, 1.0f);
-            ModChar_SetPlayerChar(PLAYER_1, CHARACTER_SONIC);
+            PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_3_2, 1.0f);
+            ModChar_SetPlayerChar(PLAYER_SLOT_A, PLAYABLE_SONIC);
             sPhase = 6;
             sTimer = 0;
             break;
@@ -6562,15 +6952,15 @@ static int RunHeadlessCharStep(int frame, u16 *outKeys)
                 CharTest_Restore();
                 return 0;
             }
-            if (sTimer > 200 && gInGameplayStage && !(p->moveState & (MOVESTATE_IGNORE_INPUT | MOVESTATE_IN_AIR))) {
-                CHAR_TEST_CHECK(p->unk8C == (s32)(8.25f * 256.0f), "overwrite('sonic') max_speed not applied (0x%X)", (unsigned)p->unk8C);
+            if (sTimer > 200 && gInGameplayStage && !(p->moveState & (MOVE_FLAG_IGNORE_INPUT | MOVE_FLAG_IN_AIR))) {
+                CHAR_TEST_CHECK(p->qTopSpeed == (s32)(8.25f * 256.0f), "overwrite('sonic') max_speed not applied (0x%X)", (unsigned)p->qTopSpeed);
                 CharReplace_RemoveFiles();
                 Check_ApplyOnly(NULL);
-                const ModCharDef *restored = ModChar_Get(CHARACTER_SONIC);
+                const ModCharDef *restored = ModChar_Get(PLAYABLE_SONIC);
                 CHAR_TEST_CHECK(restored != NULL && !restored->modified && strcmp(restored->name, "SONIC") == 0
-                                    && CHAR_ENGINE_SOUND(CHARACTER_SONIC, VOICE_HURT) == ModAudio_FindCueByRomIndex(VOICE__SONIC__WHOA),
+                                    && CHAR_ENGINE_SOUND(PLAYABLE_SONIC, VOICE_HURT) == ModAudio_FindCueByRomIndex(SFX_VOICE_SONIC_WHOA),
                                 "a reload without the replace mod did not restore Sonic cleanly (%s)", restored ? restored->name : "<null>");
-                CHAR_TEST_CHECK(ModLua_FindMod("charreplace.test") < 0 && ModChar_GetCount() == NUM_CHARACTERS,
+                CHAR_TEST_CHECK(ModLua_FindMod("charreplace.test") < 0 && ModChar_GetCount() == PLAYABLE_COUNT,
                                 "the replace mod outlived the reload (roster %d)", ModChar_GetCount());
                 {
                     long growth = 0;
@@ -6582,7 +6972,7 @@ static int RunHeadlessCharStep(int frame, u16 *outKeys)
                 sOk = sOk && ok;
                 if (sOk) {
                     printf("[CHAR_TEST] PASS (roster=%d, id=%d, jump_peak=%d, double_jump_peak=%d, replace_sonic=OK, reload_without=clean)\n",
-                           NUM_CHARACTERS + 1, sRosterId, (int)sFirstJumpPeak, (int)sSecondJumpPeak);
+                           PLAYABLE_COUNT + 1, sRosterId, (int)sFirstJumpPeak, (int)sSecondJumpPeak);
                 }
                 return sOk ? 1 : 0;
             }
@@ -6627,24 +7017,24 @@ typedef struct {
  * The vanilla cast's button bindings, as the original per-character switches in player.c had them
  * (index = pair-ability variant). Guards data/lua/characters against drifting from the game.
  */
-static bool32 Char3CCheckVanillaBindings(Player *p)
+static bool32 Char3CCheckVanillaBindings(PlayerActor *p)
 {
-    static const char *const kNames[NUM_CHARACTERS] = { "sonic", "cream", "tails", "knuckles", "amy" };
-    static const char *const kGround[NUM_CHARACTERS][4] = {
+    static const char *const kNames[PLAYABLE_COUNT] = { "sonic", "cream", "tails", "knuckles", "amy" };
+    static const char *const kGround[PLAYABLE_COUNT][4] = {
         { "sonic.somersault", "sonic.skid_attack_strong", NULL, "shared.tag_attack" },
         { "cream.cheese_attack", "cream.cheese_attack_alt", "cream.cheese_attack_variant_c", "shared.tag_attack" },
         { "tails.tail_swipe", "tails.tail_spin", NULL, "shared.tag_attack" },
         { "knuckles.punch", "knuckles.uppercut", NULL, "shared.tag_attack" },
         { "amy.hammer_attack", NULL, NULL, "shared.tag_attack" },
     };
-    static const char *const kAir[NUM_CHARACTERS][4] = {
+    static const char *const kAir[PLAYABLE_COUNT][4] = {
         { NULL, "shared.air_spin", "sonic.air_attack", NULL },
         { NULL, "cream.cheese_attack_air", "cream.cheese_attack_air_alt", "cream.cheese_attack_air_variant_c" },
         { NULL, "shared.air_spin", "tails.air_attack", NULL },
         { NULL, "shared.air_spin", NULL, NULL },
         { NULL, "amy.hammer_attack_air", "amy.hammer_spin_air", NULL },
     };
-    static const char *const kJump[NUM_CHARACTERS][4] = {
+    static const char *const kJump[PLAYABLE_COUNT][4] = {
         { NULL, NULL, "sonic.air_dash", NULL },
         { NULL, "cream.umbrella_glide", "cream.fly", "cream.fly" },
         { "tails.fly", "tails.hover", "tails.high_fly", "tails.attack_fly" },
@@ -6652,16 +7042,16 @@ static bool32 Char3CCheckVanillaBindings(Player *p)
         { NULL, "amy.air_hang_jump", "amy.air_dash", "amy.float_fall" },
     };
     /* jump in the air under water, by variant; Tails depends on two other bits instead */
-    static const char *const kJumpWater[NUM_CHARACTERS][4] = {
+    static const char *const kJumpWater[PLAYABLE_COUNT][4] = {
         { NULL, NULL, "sonic.air_dash", NULL },
         { NULL, "cream.umbrella_glide", NULL, NULL },
         { NULL, NULL, NULL, NULL },
         { "knuckles.swim", "knuckles.swim", "knuckles.swim", "knuckles.swim" },
         { NULL, "amy.air_hang_jump", "amy.air_dash", "amy.float_fall" },
     };
-    Player saved = *p;
-    Player *partner = &gPlayers[p->charFlags.partnerIndex];
-    Player savedPartner = *partner;
+    PlayerActor saved = *p;
+    PlayerActor *partner = &gPlayers[p->identityBits.partnerIndex];
+    PlayerActor savedPartner = *partner;
     bool32 ok = TRUE;
 
 #define CHARS3C_SAME(got, want) (((got) == NULL) ? ((want) == NULL) : ((want) != NULL && strcmp((got), (want)) == 0))
@@ -6673,23 +7063,23 @@ static bool32 Char3CCheckVanillaBindings(Player *p)
                       w_ ? w_ : "<none>");                                                                                             \
     } while (0)
 
-    for (int c = 0; c < NUM_CHARACTERS; c++) {
-        p->charFlags.character = c;
-        p->unk54 = 0;
-        p->keyInput = 0;
-        for (int pr = 0; pr < NUM_CHARACTERS; pr++) {
+    for (int c = 0; c < PLAYABLE_COUNT; c++) {
+        p->identityBits.character = c;
+        p->cheeseLendTimer = 0;
+        p->heldKeys = 0;
+        for (int pr = 0; pr < PLAYABLE_COUNT; pr++) {
             u32 bits = ModChar_GetPairAbilityFlags(c, pr);
             int vg = (int)((bits >> 3) & 3u);
             int va = (int)((bits >> 14) & 3u);
             int vj = (int)((bits >> 7) & 3u);
-            partner->charFlags.character = pr;
-            p->unkC = bits;
-            p->moveState = saved.moveState & ~(MOVESTATE_80 | MOVESTATE_2);
+            partner->identityBits.character = pr;
+            p->teamAbilities = bits;
+            p->moveState = saved.moveState & ~(MOVE_FLAG_UNDERWATER | MOVE_FLAG_SPINNING);
             CHARS3C_BIND(ModChar_SelectGroundAttack(p), kGround[c][vg], "ground attack", pr);
             CHARS3C_BIND(ModChar_SelectAirAttack(p), kAir[c][va], "air attack", pr);
             CHARS3C_BIND(ModChar_SelectAirJump(p), kJump[c][vj], "air jump", pr);
-            p->moveState |= MOVESTATE_80;
-            if (c == TAILS) {
+            p->moveState |= MOVE_FLAG_UNDERWATER;
+            if (c == CHARACTER_TAILS) {
                 const char *wantWater = (bits & 0x400000u) ? "tails.swim_dash" : (bits & 0x200000u) ? "tails.swim" : NULL;
                 CHARS3C_BIND(ModChar_SelectAirJump(p), wantWater, "underwater air jump", pr);
             } else {
@@ -6698,33 +7088,33 @@ static bool32 Char3CCheckVanillaBindings(Player *p)
         }
     }
     /* directional attacks (with partners that grant those flags) */
-    p->moveState = saved.moveState & ~(MOVESTATE_80 | MOVESTATE_2);
-    p->charFlags.character = SONIC;
-    partner->charFlags.character = KNUCKLES;
-    p->unkC = ModChar_GetPairAbilityFlags(SONIC, KNUCKLES);
-    p->keyInput = DPAD_UP;
+    p->moveState = saved.moveState & ~(MOVE_FLAG_UNDERWATER | MOVE_FLAG_SPINNING);
+    p->identityBits.character = CHARACTER_SONIC;
+    partner->identityBits.character = CHARACTER_KNUCKLES;
+    p->teamAbilities = ModChar_GetPairAbilityFlags(CHARACTER_SONIC, CHARACTER_KNUCKLES);
+    p->heldKeys = DPAD_UP;
     CHARS3C_CHECK(CHARS3C_SAME(ModChar_SelectAirAttack(p), "sonic.trick_up"), "sonic+knuckles attack+up is not sonic.trick_up");
-    p->keyInput = DPAD_DOWN;
+    p->heldKeys = DPAD_DOWN;
     CHARS3C_CHECK(CHARS3C_SAME(ModChar_SelectAirAttack(p), "sonic.bound_attack"), "sonic+knuckles attack+down is not sonic.bound_attack");
-    p->charFlags.character = CREAM;
-    partner->charFlags.character = AMY;
-    p->unkC = ModChar_GetPairAbilityFlags(CREAM, AMY);
+    p->identityBits.character = CHARACTER_CREAM;
+    partner->identityBits.character = CHARACTER_AMY;
+    p->teamAbilities = ModChar_GetPairAbilityFlags(CHARACTER_CREAM, CHARACTER_AMY);
     CHARS3C_CHECK(CHARS3C_SAME(ModChar_SelectAirAttack(p), "cream.trick_down"), "cream+amy attack+down is not cream.trick_down");
-    p->charFlags.character = KNUCKLES;
-    partner->charFlags.character = AMY;
-    p->unkC = ModChar_GetPairAbilityFlags(KNUCKLES, AMY);
+    p->identityBits.character = CHARACTER_KNUCKLES;
+    partner->identityBits.character = CHARACTER_AMY;
+    p->teamAbilities = ModChar_GetPairAbilityFlags(CHARACTER_KNUCKLES, CHARACTER_AMY);
     CHARS3C_CHECK(CHARS3C_SAME(ModChar_SelectAirAttack(p), "knuckles.drill_claw"), "knuckles+amy attack+down is not knuckles.drill_claw");
-    p->charFlags.character = AMY;
-    partner->charFlags.character = SONIC;
-    p->unkC = ModChar_GetPairAbilityFlags(AMY, SONIC);
+    p->identityBits.character = CHARACTER_AMY;
+    partner->identityBits.character = CHARACTER_SONIC;
+    p->teamAbilities = ModChar_GetPairAbilityFlags(CHARACTER_AMY, CHARACTER_SONIC);
     CHARS3C_CHECK(CHARS3C_SAME(ModChar_SelectAirAttack(p), "amy.hammer_dive"), "amy+sonic attack+down is not amy.hammer_dive");
-    partner->charFlags.character = KNUCKLES;
-    p->unkC = ModChar_GetPairAbilityFlags(AMY, KNUCKLES);
+    partner->identityBits.character = CHARACTER_KNUCKLES;
+    p->teamAbilities = ModChar_GetPairAbilityFlags(CHARACTER_AMY, CHARACTER_KNUCKLES);
     CHARS3C_CHECK(CHARS3C_SAME(ModChar_SelectGroundAttack(p), "amy.hammer_jump"), "amy+knuckles ground attack+down is not amy.hammer_jump");
     *partner = savedPartner;
     /* the R-button tricks */
     {
-        static const char *const kTrick[NUM_CHARACTERS][3] = {
+        static const char *const kTrick[PLAYABLE_COUNT][3] = {
             { "sonic.air_trick_up", "sonic.bound_attack", "sonic.trick_neutral" },
             { "cream.trick_up", "cream.trick_down", "cream.trick_forward" },
             { "cream.trick_up", "cream.trick_down", "cream.trick_forward" },
@@ -6732,10 +7122,10 @@ static bool32 Char3CCheckVanillaBindings(Player *p)
             { "sonic.air_trick_up", "amy.hammer_dive", "sonic.trick_neutral" },
         };
         static const u16 kKeys[3] = { DPAD_UP, DPAD_DOWN, 0 };
-        for (int c = 0; c < NUM_CHARACTERS; c++) {
-            p->charFlags.character = c;
+        for (int c = 0; c < PLAYABLE_COUNT; c++) {
+            p->identityBits.character = c;
             for (int v = 0; v < 3; v++) {
-                p->keyInput = kKeys[v];
+                p->heldKeys = kKeys[v];
                 CHARS3C_BIND(ModChar_SelectAirTrick(p), kTrick[c][v], "trick", v);
             }
         }
@@ -6747,9 +7137,9 @@ static bool32 Char3CCheckVanillaBindings(Player *p)
             "cream.trick_down", "amy.hammer_dive",
         };
         for (size_t i = 0; i < ARRAY_COUNT(kIds); i++) {
-            p->callback = NULL;
+            p->stateFn = NULL;
             p->moveState = saved.moveState;
-            CHARS3C_CHECK(ModPlayerState_Enter(p, kIds[i]) && p->callback == Player_LuaStateTrampoline
+            CHARS3C_CHECK(ModPlayerState_Enter(p, kIds[i]) && p->stateFn == Player_LuaStateTrampoline
                               && ModPlayerState_IsActive(p, kIds[i]),
                           "move '%s' did not enter as a Lua state", kIds[i]);
         }
@@ -6761,7 +7151,7 @@ static bool32 Char3CCheckVanillaBindings(Player *p)
 }
 
 /* returns 1 when done, 0 on a timeout, -1 while running */
-static int Char3CSpindashStep(Player *p, Char3CSpindash *sd, u16 *outKeys)
+static int Char3CSpindashStep(PlayerActor *p, Char3CSpindash *sd, u16 *outKeys)
 {
     const char *name = ModPlayerState_ActiveName(p);
     /* the entry state only sets the callback; the charge is valid once its update has run */
@@ -6772,7 +7162,7 @@ static int Char3CSpindashStep(Player *p, Char3CSpindash *sd, u16 *outKeys)
     }
     sd->timer++;
     if (charging) {
-        sd->lastVel = p->Spindash_Velocity;
+        sd->lastVel = p->qSpinRevSpeed;
     }
     switch (sd->stage) {
         case 0: /* hold down until the crouch has settled */
@@ -6789,7 +7179,7 @@ static int Char3CSpindashStep(Player *p, Char3CSpindash *sd, u16 *outKeys)
         case 1: /* jump while crouching starts the charge */
             *outKeys = DPAD_DOWN | A_BUTTON;
             if (charging) {
-                sd->firstVel = p->Spindash_Velocity;
+                sd->firstVel = p->qSpinRevSpeed;
                 sd->stage = 2;
                 sd->timer = 0;
             } else if (sd->timer > 60) {
@@ -6805,8 +7195,8 @@ static int Char3CSpindashStep(Player *p, Char3CSpindash *sd, u16 *outKeys)
             break;
         case 3: /* one more tap */
             *outKeys = (sd->timer <= 3) ? (DPAD_DOWN | A_BUTTON) : DPAD_DOWN;
-            if (charging && p->Spindash_Velocity > sd->tapVel) {
-                sd->tapVel = p->Spindash_Velocity;
+            if (charging && p->qSpinRevSpeed > sd->tapVel) {
+                sd->tapVel = p->qSpinRevSpeed;
             }
             if (sd->timer >= 8) {
                 sd->stage = 4;
@@ -6834,7 +7224,7 @@ static int Char3CSpindashStep(Player *p, Char3CSpindash *sd, u16 *outKeys)
  * in a stage. Run from the repository root through scripts/run_checks.sh (it makes the tones).
  *  - sound/samples/sample_NNN: a generated tone is put in place of the sample of one voice clip; the
  *    clip then plays the tone, and the original again once the mod is gone.
- *  - The ring cue: real rings of Zone 1 Act 1 are collected (the player is put on one for a
+ *  - The ring cue: real rings of ZONE_LOOP_VAR 1 ACT_LOOP_VAR 1 are collected (the player is put on one for a
  *    frame) with the fixture tests/mods/audio_sfx, which makes the ring play a tone (same_as, at
  *    load), in each state of its "audio_play" handler: the cue that was asked for, the tone,
  *    cancelled, a choice by the start (no, then yes), another cue, the cue asked for, the tone
@@ -6847,7 +7237,7 @@ static int Char3CSpindashStep(Player *p, Char3CSpindash *sd, u16 *outKeys)
  */
 #define SFX_FIXTURE_DIR "zz_audiosfx_main"
 #define SFX_FIXTURE_ID  "audiosfx.main"
-#define SFX_VOICE_CUE   VOICE__SONIC__WHOA
+#define SFX_VOICE_CUE   SFX_VOICE_SONIC_WHOA
 #define SFX_TONE_PERIOD 16 /* samples per cycle of the tone that replaces the voice clip's sample */
 #define SFX_EXPECT(cond, ...)                                                                                                              \
     do {                                                                                                                                   \
@@ -6859,8 +7249,8 @@ static int Char3CSpindashStep(Player *p, Char3CSpindash *sd, u16 *outKeys)
         }                                                                                                                                  \
     } while (0)
 
-extern void Task_RingsMgrStage(void);
-extern void Call__Player_8014550(Player *p);
+extern void Rings_TaskStageScan(void);
+extern void Player_InflictDamage(PlayerActor *p);
 
 static bool32 sSfxOk = TRUE;
 static ModEnabledSnapshot sSfxSaved; /* the user's mods as they were (shared by the sound checks) */
@@ -6903,7 +7293,7 @@ static float Sfx_Fit(float hz)
 }
 
 /* ---- which cue sounded on which sequencer player ---- */
-static const u16 kSfxWatch[] = { SE_JUMP, SE_SPIN_ATTACK, SE_SPIN_RELEASE, SE_SPRING, SE_POOF, SE_ITEMBOX, SE_LOST_RINGS, SE_CHECKPOINT, MUS_1_UP };
+static const u16 kSfxWatch[] = { SFX_JUMP, SFX_SPIN_ATTACK, SFX_SPIN_RELEASE, SFX_SPRING, SFX_POOF, SFX_ITEMBOX, SFX_LOST_RINGS, SFX_CHECKPOINT, BGM_1_UP };
 static u8 sSfxSeenOn[ARRAY_COUNT(kSfxWatch)];
 
 static void Sfx_Watch(void)
@@ -6934,7 +7324,7 @@ static void Sfx_ExpectCue(u16 cue, const char *what)
 
 /* ---- the stage's rings ---- */
 typedef struct {
-    Sprite s;
+    SpriteInstance s;
     void *rings;
 } SfxRingsManager; /* as RingsManager in rings_manager.c */
 
@@ -6945,13 +7335,13 @@ static int sSfxRingCount;
 
 static void Sfx_FindRings(void)
 {
-    struct Task *t = gTaskPtrs[0];
+    struct TaskNode *t = gTaskSlotOrder[0];
     u32 *rings = NULL;
     u32 h, v;
     sSfxRingCount = 0;
-    for (; TASK_IS_NOT_NULL(t); t = TASK_NEXT(t)) {
-        if (t->main == Task_RingsMgrStage) {
-            rings = (u32 *)((SfxRingsManager *)TASK_DATA(t))->rings;
+    for (; TASK_REF_IS_SET(t); t = TASK_FOLLOWING(t)) {
+        if (t->entryFn == Rings_TaskStageScan) {
+            rings = (u32 *)((SfxRingsManager *)TASK_PAYLOAD(t))->rings;
         }
     }
     if (rings == NULL) {
@@ -6962,14 +7352,14 @@ static void Sfx_FindRings(void)
     for (u32 ry = 0; ry < v; ry++) {
         for (u32 rx = 0; rx < h; rx++) {
             u32 offset = rings[3 + ry * h + rx];
-            const MapEntity_Ring *me;
+            const RingPlacement *me;
             if (offset == 0) {
                 continue;
             }
-            for (me = (const MapEntity_Ring *)((const u8 *)&rings[1] + offset); me->x != (u8)MAP_ENTITY_STATE_ARRAY_END; me++) {
-                if (me->x != (u8)MAP_ENTITY_STATE_INITIALIZED && sSfxRingCount < SFX_MAX_RINGS) {
-                    sSfxRingX[sSfxRingCount] = (s16)TO_WORLD_POS(me->x, rx);
-                    sSfxRingY[sSfxRingCount] = (s16)TO_WORLD_POS(me->y, ry);
+            for (me = (const RingPlacement *)((const u8 *)&rings[1] + offset); me->x != (u8)PLACEMENT_MARK_LIST_END; me++) {
+                if (me->x != (u8)PLACEMENT_MARK_SPAWNED && sSfxRingCount < SFX_MAX_RINGS) {
+                    sSfxRingX[sSfxRingCount] = (s16)WORLD_FROM_REGION_TILE(me->x, rx);
+                    sSfxRingY[sSfxRingCount] = (s16)WORLD_FROM_REGION_TILE(me->y, ry);
                     sSfxRingUsed[sSfxRingCount++] = FALSE;
                 }
             }
@@ -6978,7 +7368,7 @@ static void Sfx_FindRings(void)
 }
 
 /* The nearest ring that has no other ring within 40 pixels (so that one ring is collected, not two). */
-static int Sfx_PickRing(const Player *p)
+static int Sfx_PickRing(const PlayerActor *p)
 {
     int best = -1;
     s32 bestDistance = 0;
@@ -7026,13 +7416,13 @@ static const SfxTrial kSfxTrials[] = {
 static const float kSfxTones[] = { 1320.0f, 660.0f, 440.0f };
 
 /* tt: frames since the trial began. TRUE when it is over. */
-static bool32 Sfx_TrialStep(int tt, const SfxTrial *trial, Player *p)
+static bool32 Sfx_TrialStep(int tt, const SfxTrial *trial, PlayerActor *p)
 {
-    static Player sSavedPlayer, sSavedPartner;
-    static struct Camera sSavedCamera;
+    static PlayerActor sSavedPlayer, sSavedPartner;
+    static struct CameraState sSavedCamera;
     static u16 sRingsBefore;
     static bool8 sAway, sRingSong, sVoices;
-    Player *partner = &gPlayers[p->charFlags.partnerIndex];
+    PlayerActor *partner = &gPlayers[p->identityBits.partnerIndex];
     static int sRingPlayer;
     if (tt == 0) {
         int ring;
@@ -7041,13 +7431,13 @@ static bool32 Sfx_TrialStep(int tt, const SfxTrial *trial, Player *p)
         }
         ring = Sfx_PickRing(p);
         SFX_EXPECT(ring >= 0, "%s: the stage has no ring left that stands alone (%d rings found)", trial->what, sSfxRingCount);
-        sRingsBefore = gStageData.rings;
+        sRingsBefore = gStageData.ringCount;
         sSavedPartner = *partner;
         sRingSong = sVoices = sAway = FALSE;
         sRingPlayer = -1;
         if (ring >= 0) {
             sSavedPlayer = *p;
-            sSavedCamera = gCamera;
+            sSavedCamera = gCameraState;
             p->qWorldX = Q(sSfxRingX[ring]);
             p->qWorldY = Q(sSfxRingY[ring] - 8);
             sAway = TRUE;
@@ -7059,14 +7449,14 @@ static bool32 Sfx_TrialStep(int tt, const SfxTrial *trial, Player *p)
     /* The partner runs after a player who is suddenly far away and picks up rings on the way:
      * for the length of the trial they stay where they stood. */
     *partner = sSavedPartner;
-    if (sAway && (gStageData.rings != sRingsBefore || tt >= 4)) {
+    if (sAway && (gStageData.ringCount != sRingsBefore || tt >= 4)) {
         *p = sSavedPlayer;
-        gCamera = sSavedCamera;
+        gCameraState = sSavedCamera;
         sAway = FALSE;
     }
     if (tt <= SFX_CAPTURE_FRAMES) {
         for (int player = 0; player < NUM_MUSIC_PLAYERS; player++) {
-            if (Sfx_Sounding(player, SE_RING_OLD_2)) {
+            if (Sfx_Sounding(player, SFX_RING_OLD_2)) {
                 sRingSong = TRUE;
                 sRingPlayer = player;
             }
@@ -7078,13 +7468,13 @@ static bool32 Sfx_TrialStep(int tt, const SfxTrial *trial, Player *p)
     if (tt == SFX_CAPTURE_FRAMES) {
         R4Tone t;
         float loud, quiet, fit = 0.0f;
-        bool32 odd = (gStageData.rings & 1) != 0; /* odd count: the game plays it on SE2, panned left */
+        bool32 odd = (gStageData.ringCount & 1) != 0; /* odd count: the game plays it on SE2, panned left */
         Platform_SetAudioCapture(NULL, 0, NULL);
         t = R4_Measure();
         loud = (t.ampL > t.ampR) ? t.ampL : t.ampR;
         quiet = (t.ampL > t.ampR) ? t.ampR : t.ampL;
-        SFX_EXPECT(gStageData.rings == sRingsBefore + 1, "%s: collecting one ring took the count from %u to %u", trial->what, (unsigned)sRingsBefore,
-                   (unsigned)gStageData.rings);
+        SFX_EXPECT(gStageData.ringCount == sRingsBefore + 1, "%s: collecting one ring took the count from %u to %u", trial->what, (unsigned)sRingsBefore,
+                   (unsigned)gStageData.ringCount);
         for (u32 i = 0; i < ARRAY_COUNT(kSfxTones); i++) {
             float f = Sfx_Fit(kSfxTones[i]);
             if (trial->kind == SFX_TONE && kSfxTones[i] == trial->hz) {
@@ -7119,21 +7509,21 @@ static bool32 Sfx_TrialStep(int tt, const SfxTrial *trial, Player *p)
 }
 
 /* A jump, and on the way down something is put 30 pixels under the player. */
-static void Sfx_JumpOnto(int t, Player *p, u16 *outKeys, bool8 *placed, struct Task *(*create)(MapEntity *, u16, u16, u8), MapEntity *me, u8 index,
-                         struct Task **task)
+static void Sfx_JumpOnto(int t, PlayerActor *p, u16 *outKeys, bool8 *placed, struct TaskNode *(*create)(EntityPlacement *, u16, u16, u8), EntityPlacement *me, u8 index,
+                         struct TaskNode **task)
 {
     if (t == 0) {
         *placed = FALSE;
     }
     if (t < 4) {
         *outKeys |= A_BUTTON;
-    } else if (!*placed && t < 60 && (p->moveState & MOVESTATE_IN_AIR) && p->qSpeedAirY > 0) {
+    } else if (!*placed && t < 60 && (p->moveState & MOVE_FLAG_IN_AIR) && p->qSpeedAirY > 0) {
         u16 rx, ry;
-        struct Task *spawned;
+        struct TaskNode *spawned;
         *placed = TRUE;
         ApiPlaceEntity(me, p, 30, &rx, &ry);
         me->index = index;
-        me->d.uData[4] = 1;
+        me->params.rawParams[4] = 1;
         spawned = create(me, rx, ry, 0);
         if (task != NULL) {
             *task = spawned;
@@ -7149,14 +7539,14 @@ static double Sfx_Stored(const JsonValue *root, const char *table, const char *k
 
 static void Sfx_CheckStorage(const char *path)
 {
-    static const u16 kOnce[] = { SE_JUMP, SE_SPIN_ATTACK, SE_SPIN_RELEASE, SE_SPRING, SE_POOF, SE_LOST_RINGS, SE_CHECKPOINT, MUS_1_UP };
+    static const u16 kOnce[] = { SFX_JUMP, SFX_SPIN_ATTACK, SFX_SPIN_RELEASE, SFX_SPRING, SFX_POOF, SFX_LOST_RINGS, SFX_CHECKPOINT, BGM_1_UP };
     JsonValue *root = Json_ParseFile(path);
     const JsonValue *fails = (root != NULL) ? Json_Get(root, "fails") : NULL;
     const JsonValue *sources = (root != NULL) ? Json_Get(root, "sources") : NULL;
     const JsonValue *at7 = (root != NULL) ? Json_Get(root, "at7") : NULL;
     const JsonValue *music = (root != NULL) ? Json_Get(root, "music") : NULL;
     const JsonValue *requested = (at7 != NULL) ? Json_Get(at7, "requested") : NULL;
-    const char *oneUp = ModAudio_CueName(MUS_1_UP);
+    const char *oneUp = ModAudio_CueName(BGM_1_UP);
     bool32 toJingle = FALSE, fromJingle = FALSE;
     char key[128];
     SFX_EXPECT(root != NULL && Json_Get(root, "ran") != NULL, "the fixture did not report (no result in %s)", path);
@@ -7169,8 +7559,8 @@ static void Sfx_CheckStorage(const char *path)
         SFX_EXPECT(Sfx_Stored(root, "plays", name) >= 1.0 && source != NULL && source->type == JSON_STRING && strcmp(source->strVal, "game") == 0,
                    "audio_play was not reported for '%s' from the game (%d times)", name, (int)Sfx_Stored(root, "plays", name));
     }
-    SFX_EXPECT(Sfx_Stored(root, "plays", ModAudio_CueName(SE_ITEMBOX)) == 2.0, "audio_play for the item box cue: %d times, two boxes were opened",
-               (int)Sfx_Stored(root, "plays", ModAudio_CueName(SE_ITEMBOX)));
+    SFX_EXPECT(Sfx_Stored(root, "plays", ModAudio_CueName(SFX_ITEMBOX)) == 2.0, "audio_play for the item box cue: %d times, two boxes were opened",
+               (int)Sfx_Stored(root, "plays", ModAudio_CueName(SFX_ITEMBOX)));
     /* the ring trials, counted when the fixture was told step 7. e.cue was the tone (the ring's
      * same_as) all seven times: what a handler returns in its place is not reported again; the
      * choosing handler was asked twice */
@@ -7182,11 +7572,11 @@ static void Sfx_CheckStorage(const char *path)
     SFX_EXPECT(requested != NULL && requested->type == JSON_STRING && strcmp(requested->strVal, "audiosfx.tone") == 0,
                "e.requested / e.cue of a replaced ring: '%s'", (requested != NULL && requested->type == JSON_STRING) ? requested->strVal : "?");
     /* audio_stop: a sound that ran out, one that was stopped, for mod cues and game cues */
-    snprintf(key, sizeof(key), "%s:end", ModAudio_CueName(SE_RING_OLD_2));
+    snprintf(key, sizeof(key), "%s:end", ModAudio_CueName(SFX_RING_OLD_2));
     SFX_EXPECT(Sfx_Stored(root, "stopped", key) >= 1.0, "no audio_stop with reason \"end\" for the ring sound");
     SFX_EXPECT(Sfx_Stored(root, "stopped", "audiosfx.tone:end") >= 1.0, "no audio_stop with reason \"end\" for the tone");
     SFX_EXPECT(Sfx_Stored(root, "stopped", "audiosfx.loop:stop") >= 1.0, "no audio_stop with reason \"stop\" for the stopped mod sound");
-    snprintf(key, sizeof(key), "%s:stop", ModAudio_CueName(SE_SELECT));
+    snprintf(key, sizeof(key), "%s:stop", ModAudio_CueName(SFX_SELECT));
     SFX_EXPECT(Sfx_Stored(root, "stopped", key) >= 1.0, "no audio_stop with reason \"stop\" for a stopped game cue");
     /* the handler that tried to give rings ran once, raised, and only it was disabled */
     SFX_EXPECT(Json_GetNumber(root, "guard_calls", -1) == 1.0 && Json_GetNumber(root, "stop_total", 0) > 1.0,
@@ -7225,10 +7615,10 @@ static bool32 Sfx_Setup(void)
     int found = 0;
     R4Tone t;
 
-    TasksDestroyAll();
-    PAUSE_BACKGROUNDS_QUEUE();
-    gBgSpritesCount = 0;
-    PAUSE_GRAPHICS_QUEUE();
+    TASKS_DESTROY_EVERY();
+    BG_UPDATE_QUEUE_STALL();
+    gBgSpriteListCount = 0;
+    VRAM_COPY_QUEUE_STALL();
     m4aMPlayAllStop();
     ModLoader_SnapshotEnabled(&sSfxSaved);
     memcpy(sSfxKeptBusVolume, gUserSettings.audioBusVolume, sizeof(sSfxKeptBusVolume));
@@ -7280,16 +7670,16 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
     enum { ST_MUSIC, ST_JUMP, ST_DASH, ST_SPRING, ST_ENEMY, ST_ONE_UP, ST_MUSIC_BACK, ST_SPEED, ST_HURT, ST_CHECKPOINT, ST_DONE };
     static int sPhase = PH_WAIT, sT = 0, sTrial = 0, sStage = ST_MUSIC;
     static int sStageSong = 0;
-    static MapEntity sMe[6];
-    static Player sSavedPlayer;
-    static struct Camera sSavedCamera;
+    static EntityPlacement sMe[6];
+    static PlayerActor sSavedPlayer;
+    static struct CameraState sSavedCamera;
     static Char3CSpindash sDash;
-    static struct Task *sSpring;
+    static struct TaskNode *sSpring;
     static bool8 sPlaced;
     static u16 sRingsLast;
     static u8 sLivesBefore;
     static char sStorage[1024];
-    Player *p = &gPlayers[gStageData.playerIndex];
+    PlayerActor *p = &gPlayers[gStageData.playerIndex];
     int t;
 
     if (frame < 30) {
@@ -7301,22 +7691,22 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
             return 0;
         }
         Platform_BuildPrefFilePath(sStorage, sizeof(sStorage), "mod_data/" SFX_FIXTURE_ID ".json");
-        PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_16_9, 1.0f);
-        sRingsLast = gStageData.rings;
+        PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f);
+        sRingsLast = gStageData.ringCount;
         return -1;
     }
     Sfx_Watch();
     /* no audio handler may change the game: the fixture has one that tries to add 50 rings */
-    SFX_EXPECT((int)gStageData.rings - (int)sRingsLast < 50, "the ring count jumped from %u to %u in one frame", (unsigned)sRingsLast,
-               (unsigned)gStageData.rings);
-    sRingsLast = gStageData.rings;
+    SFX_EXPECT((int)gStageData.ringCount - (int)sRingsLast < 50, "the ring count jumped from %u to %u in one frame", (unsigned)sRingsLast,
+               (unsigned)gStageData.ringCount);
+    sRingsLast = gStageData.ringCount;
     t = sT++;
     switch (sPhase) {
         case PH_WAIT: /* the stage starts; then the music bus is muted for the ring trials */
             if (frame == 350) {
-                sStageSong = MUS_ROUTE_99__ACT_1;
+                sStageSong = BGM_ROUTE_99_ACT_1;
                 SFX_EXPECT(Sfx_Sounding(0, sStageSong), "no stage music is playing at frame 350");
-                SFX_EXPECT(!(p->moveState & MOVESTATE_IN_AIR) && !(p->moveState & MOVESTATE_DEAD), "the player is not standing at frame 350");
+                SFX_EXPECT(!(p->moveState & MOVE_FLAG_IN_AIR) && !(p->moveState & MOVE_FLAG_DEAD), "the player is not standing at frame 350");
                 ModAudio_SetBusMuted(MOD_AUDIO_BUS_MUSIC, TRUE);
                 Sfx_FindRings();
                 SFX_EXPECT(sSfxRingCount > 20, "found %d rings in the stage", sSfxRingCount);
@@ -7364,7 +7754,7 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
                         *outKeys |= A_BUTTON;
                     }
                     if (t == 70) {
-                        Sfx_ExpectCue(SE_JUMP, "jump");
+                        Sfx_ExpectCue(SFX_JUMP, "jump");
                         sStage++;
                         sT = 0;
                     }
@@ -7375,15 +7765,15 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
                         Sfx_ClearSeen();
                         memset(&sDash, 0, sizeof(sDash));
                         sSavedPlayer = *p;
-                        sSavedCamera = gCamera;
+                        sSavedCamera = gCameraState;
                     }
                     r = Char3CSpindashStep(p, &sDash, outKeys);
                     if (r >= 0) {
                         SFX_EXPECT(r == 1, "the player never finished a spin dash (stage %d)", sDash.stage);
-                        Sfx_ExpectCue(SE_SPIN_ATTACK, "spin dash charge");
-                        Sfx_ExpectCue(SE_SPIN_RELEASE, "spin dash release");
+                        Sfx_ExpectCue(SFX_SPIN_ATTACK, "spin dash charge");
+                        Sfx_ExpectCue(SFX_SPIN_RELEASE, "spin dash release");
                         *p = sSavedPlayer; /* back to where the dash began, standing */
-                        gCamera = sSavedCamera;
+                        gCameraState = sSavedCamera;
                         *outKeys = 0;
                         sStage++;
                         sT = 0;
@@ -7394,7 +7784,7 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
                     if (t == 30) {
                         Sfx_ClearSeen();
                         sSavedPlayer = *p;
-                        sSavedCamera = gCamera;
+                        sSavedCamera = gCameraState;
                         sSpring = NULL;
                     }
                     if (t >= 30) {
@@ -7402,12 +7792,12 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
                     }
                     if (t == 120) {
                         SFX_EXPECT(sPlaced, "the player never left the ground for the spring");
-                        Sfx_ExpectCue(SE_SPRING, "spring");
+                        Sfx_ExpectCue(SFX_SPRING, "spring");
                         if (sSpring != NULL) {
-                            TaskDestroy(sSpring);
+                            Tasks_Kill(sSpring);
                         }
                         *p = sSavedPlayer;
-                        gCamera = sSavedCamera;
+                        gCameraState = sSavedCamera;
                         sStage++;
                         sT = 0;
                     }
@@ -7421,7 +7811,7 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
                     }
                     if (t == 130) {
                         SFX_EXPECT(sPlaced, "the player never left the ground for the enemy");
-                        Sfx_ExpectCue(SE_POOF, "enemy defeated");
+                        Sfx_ExpectCue(SFX_POOF, "enemy defeated");
                         sStage++;
                         sT = 0;
                     }
@@ -7437,8 +7827,8 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
                     if (t == 130) {
                         SFX_EXPECT(sPlaced && gStageData.lives == sLivesBefore + 1, "the 1-up box was not opened (lives %u -> %u)", (unsigned)sLivesBefore,
                                    (unsigned)gStageData.lives);
-                        Sfx_ExpectCue(SE_ITEMBOX, "item box (1-up)");
-                        Sfx_ExpectCue(MUS_1_UP, "1-up jingle");
+                        Sfx_ExpectCue(SFX_ITEMBOX, "item box (1-up)");
+                        Sfx_ExpectCue(BGM_1_UP, "1-up jingle");
                         sStage++;
                         sT = 0;
                     }
@@ -7462,8 +7852,8 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
                     }
                     if (t == 130) {
                         /* speed shoes have no cue of their own in this game: the box sound, and the music plays on faster */
-                        SFX_EXPECT(sPlaced && p->timerSpeedup > 0, "the speed shoes box was not opened (timer %d)", (int)p->timerSpeedup);
-                        Sfx_ExpectCue(SE_ITEMBOX, "item box (speed shoes)");
+                        SFX_EXPECT(sPlaced && p->speedShoesFrames > 0, "the speed shoes box was not opened (timer %d)", (int)p->speedShoesFrames);
+                        Sfx_ExpectCue(SFX_ITEMBOX, "item box (speed shoes)");
                         SFX_EXPECT(Sfx_Sounding(0, sStageSong), "the stage music is not playing with speed shoes on");
                         sStage++;
                         sT = 0;
@@ -7472,11 +7862,11 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
                 case ST_HURT:
                     if (t == 30) {
                         Sfx_ClearSeen();
-                        SFX_EXPECT(gStageData.rings > 0, "no rings to lose");
-                        Call__Player_8014550(p);
+                        SFX_EXPECT(gStageData.ringCount > 0, "no rings to lose");
+                        Player_InflictDamage(p);
                     }
                     if (t == 60) {
-                        Sfx_ExpectCue(SE_LOST_RINGS, "hurt with rings");
+                        Sfx_ExpectCue(SFX_LOST_RINGS, "hurt with rings");
                     }
                     if (t == 240) {
                         sStage++;
@@ -7488,11 +7878,11 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
                         u16 rx, ry;
                         Sfx_ClearSeen();
                         ApiPlaceEntity(&sMe[4], p, 0, &rx, &ry);
-                        sMe[4].d.uData[4] = 1;
+                        sMe[4].params.rawParams[4] = 1;
                         TestSpawn_Checkpoint(&sMe[4], rx, ry, 0);
                     }
                     if (t == 60) {
-                        Sfx_ExpectCue(SE_CHECKPOINT, "checkpoint");
+                        Sfx_ExpectCue(SFX_CHECKPOINT, "checkpoint");
                         sStage++;
                         sT = 0;
                     }
@@ -7512,12 +7902,12 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
             } else if (t == 1) {
                 long growth = 0;
                 Sfx_CheckStorage(sStorage);
-                SFX_EXPECT(ModAudio_Resolve(SE_RING_OLD_2) == ModAudio_FindCue("audiosfx.tone") && ModAudio_ReplacementCount() == 2,
+                SFX_EXPECT(ModAudio_Resolve(SFX_RING_OLD_2) == ModAudio_FindCue("audiosfx.tone") && ModAudio_ReplacementCount() == 2,
                            "before the reload the ring cue should be replaced by its tone (%d replacements)", ModAudio_ReplacementCount());
                 /* the mod goes as a user's does: its folder out, then a reload with no stage and no sound running */
                 Sfx_RemoveFiles();
                 Check_ApplyOnly(NULL);
-                SFX_EXPECT(ModAudio_ReplacementCount() == 0 && ModAudio_Resolve(SE_RING_OLD_2) == ModAudio_FindCueByRomIndex(SE_RING_OLD_2),
+                SFX_EXPECT(ModAudio_ReplacementCount() == 0 && ModAudio_Resolve(SFX_RING_OLD_2) == ModAudio_FindCueByRomIndex(SFX_RING_OLD_2),
                            "a replacement outlived its mod (%d left)", ModAudio_ReplacementCount());
                 SFX_EXPECT(ModAudio_FindCue("audiosfx.tone") == MOD_AUDIO_NO_CUE && !ModLua_HasHooks("audio_play") && ModAudio_VoiceCount() == 0
                                && ModLua_FindMod(SFX_FIXTURE_ID) < 0 && ModAudio_CueCount() == ModAudio_RomCueCount(),
@@ -7526,7 +7916,7 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
                     sSfxOk = FALSE;
                 }
                 /* the stage again, without the mod, for the last ring */
-                PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_16_9, 1.0f);
+                PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f);
             } else if (t == 330) {
                 SFX_EXPECT(Sfx_Sounding(0, sStageSong), "the stage without the mod plays no stage music");
                 ModAudio_SetBusMuted(MOD_AUDIO_BUS_MUSIC, TRUE);
@@ -7547,10 +7937,10 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
             if (t == 30) {
                 float worst = 0.0f;
                 SFX_EXPECT(Sfx_Sounding(0, sStageSong), "the stage music is not playing at the end");
-                TasksDestroyAll();
-                PAUSE_BACKGROUNDS_QUEUE();
-                gBgSpritesCount = 0;
-                PAUSE_GRAPHICS_QUEUE();
+                TASKS_DESTROY_EVERY();
+                BG_UPDATE_QUEUE_STALL();
+                gBgSpriteListCount = 0;
+                VRAM_COPY_QUEUE_STALL();
                 m4aMPlayAllStop();
                 Sfx_Restore(); /* a full reload: the replaced sample is freed */
                 SFX_EXPECT(ModAudio_CueCount() == ModAudio_RomCueCount() && ModAudio_ReplacementCount() == 0, "%d cues and %d replacements after the reload",
@@ -7584,7 +7974,7 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
  * seek), the exact loop of a .wav (every output sample against the file) and of an .ogg (every
  * pass of the loop the same samples), 50 start / stop cycles (no decoder and no memory left),
  * the Sound Test's list, and a stream registered from the archive after the unpacked copies of
- * the sound files were deleted. Then Zone 1 Act 1 with its song replaced by the .ogg: start,
+ * the sound files were deleted. Then ZONE_LOOP_VAR 1 ACT_LOOP_VAR 1 with its song replaced by the .ogg: start,
  * sa3.audio.music (volume, tempo, position, pause / resume, push / pop, stop / play with a
  * fade-in), the port's pause (the hold), the game's fade-out and restart, a 1-up box whose jingle
  * is the .wav of the sound files and one whose jingle is a sequenced song, speed shoes with a
@@ -7592,8 +7982,8 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
  * out and the mods reloaded with no stage running: nothing of the mod is left, a second cycle does
  * not grow memory, and the stage plays its own song again.
  * What sounds is read from the captured mixer output, with the sfx and voice buses muted.
- * Act clear and death are started by calling the game's own routines for them (the goal's
- * Player_8005E80, Player_HitWithoutRings); pause is the port's sound hold, set as the main loop
+ * ACT_LOOP_VAR clear and death are started by calling the game's own routines for them (the goal's
+ * Player_EnterGoalVictoryPose, PlayerDeath_EnterDying); pause is the port's sound hold, set as the main loop
  * sets it.
  */
 #define STR_ZIP_NAME   "zz_audiostream.zip"
@@ -7610,8 +8000,8 @@ static int RunHeadlessAudioSfxStep(int frame, u16 *outKeys)
 
 #include "game/shared/stage/music_manager.h"
 
-extern void Player_HitWithoutRings(Player *p);
-extern void Player_8005E80(Player *p);
+extern void PlayerDeath_EnterDying(PlayerActor *p);
+extern void Player_EnterGoalVictoryPose(PlayerActor *p);
 
 static bool32 sStrOk = TRUE;
 static char sStrCacheDir[1024];
@@ -7731,10 +8121,10 @@ static bool32 Str_Setup(u16 stageSong)
     u8 *data;
     R4Tone t;
 
-    TasksDestroyAll();
-    PAUSE_BACKGROUNDS_QUEUE();
-    gBgSpritesCount = 0;
-    PAUSE_GRAPHICS_QUEUE();
+    TASKS_DESTROY_EVERY();
+    BG_UPDATE_QUEUE_STALL();
+    gBgSpriteListCount = 0;
+    VRAM_COPY_QUEUE_STALL();
     m4aMPlayAllStop();
     ModLoader_SnapshotEnabled(&sSfxSaved);
     memcpy(sSfxKeptBusVolume, gUserSettings.audioBusVolume, sizeof(sSfxKeptBusVolume));
@@ -7769,7 +8159,7 @@ static bool32 Str_Setup(u16 stageSong)
     if (!sStrOk) {
         return FALSE;
     }
-    STR_EXPECT(ModAudio_Resolve(MUS_1_UP) != ModAudio_FindCueByRomIndex(MUS_1_UP),
+    STR_EXPECT(ModAudio_Resolve(BGM_1_UP) != ModAudio_FindCueByRomIndex(BGM_1_UP),
                "the 1-up jingle is not overwritten by the fixture");
 
     /* the Sound Test's list: the mod's cues that can sound, in number order */
@@ -7915,7 +8305,7 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
 {
     enum { PH_START, PH_API, PH_HOLD, PH_FADE, PH_ONE_UP, PH_ONE_UP_BACK, PH_ONE_UP_SEQ, PH_ONE_UP_SEQ_BACK, PH_SPEED, PH_DEATH, PH_CLEAR, PH_GAME_OVER, PH_END };
     static int sPhase = PH_START, sT = 0;
-    static MapEntity sMe[4];
+    static EntityPlacement sMe[4];
     static bool8 sPlaced, sSawJingle, sSawBoth, sSawInvincible, sMeasured, sSawDead, sSawOver;
     static int sJingleFrames, sJingleAt, sOverAt;
     static u8 sLivesBefore;
@@ -7923,7 +8313,7 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
     static char sStorage[1024];
     static u16 sStageSong;
     static int sStage;
-    Player *p = &gPlayers[gStageData.playerIndex];
+    PlayerActor *p = &gPlayers[gStageData.playerIndex];
     bool32 streaming;
     int t;
 
@@ -7931,7 +8321,7 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
         return -1;
     }
     if (frame == 30) {
-        sStageSong = MUS_ROUTE_99__ACT_1; /* the song of Zone 1 Act 1; frame 350 checks that the stage agrees */
+        sStageSong = BGM_ROUTE_99_ACT_1; /* the song of ZONE_LOOP_VAR 1 ACT_LOOP_VAR 1; frame 350 checks that the stage agrees */
         if (!Str_Setup(sStageSong)) {
             Str_Restore();
             return 0;
@@ -7940,11 +8330,11 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
         Platform_BuildPrefFilePath(sStorage, sizeof(sStorage), "mod_data/" STR_FIXTURE_ID ".json");
         ModAudio_SetBusMuted(MOD_AUDIO_BUS_SFX, TRUE); /* only the music and the jingles are in the capture */
         ModAudio_SetBusMuted(MOD_AUDIO_BUS_VOICE, TRUE);
-        PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_16_9, 1.0f);
+        PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f);
         return -1;
     }
     streaming = ModAudio_IsPlaying(sStageSong);
-    sSawInvincible = sSawInvincible || m4aSongNumIsOn(&gMPlayInfo_BGM, MUS_INVINCIBILITY);
+    sSawInvincible = sSawInvincible || m4aSongNumIsOn(&gMPlayInfo_BGM, BGM_INVINCIBILITY);
     t = sT++;
 #define STR_NEXT()                                                                                                                         \
     do {                                                                                                                                   \
@@ -7954,11 +8344,11 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
     switch (sPhase) {
         case PH_START: /* the stage begins with the .ogg as its song */
             if (frame == 350) {
-                STR_EXPECT(gMusicManagerState.song == sStageSong && ModAudio_MusicCurrent() == sStage && streaming
+                STR_EXPECT(gMusManagerRequests.song == sStageSong && ModAudio_MusicCurrent() == sStage && streaming
                                && m4aSongNumIsOn(&gMPlayInfo_BGM, sStageSong) && ModAudio_OpenStreamCount() == 1 && ModAudio_VoiceCount() == 1,
                            "frame 350: the stage's song is not the stream (current %d, stream %d, playing %d, decoders %d, sounds %d)",
                            ModAudio_MusicCurrent(), sStage, (int)streaming, ModAudio_OpenStreamCount(), ModAudio_VoiceCount());
-                STR_EXPECT(!(p->moveState & MOVESTATE_IN_AIR) && !(p->moveState & MOVESTATE_DEAD), "the player is not standing at frame 350");
+                STR_EXPECT(!(p->moveState & MOVE_FLAG_IN_AIR) && !(p->moveState & MOVE_FLAG_DEAD), "the player is not standing at frame 350");
                 STR_EXPECT(ModAudio_MusicPosition() >= 1.0f && ModAudio_MusicPosition() < 3.0f, "5 s into a song that loops 1 s .. 3 s the position is %.3f",
                            ModAudio_MusicPosition());
                 Str_Begin();
@@ -8039,7 +8429,7 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
                 STR_EXPECT(later.first >= 0 && R4_Near(later.hz, 440.0f, 0.02f) && sPos < kStrFull * 0.5f && loud > sPos * 1.5f,
                            "music.play with fade_in: %.1f Hz, level %.5f in the first 0.1 s and %.5f after (full is %.5f)", later.hz, sPos, loud, kStrFull);
             } else if (t == 520) {
-                STR_EXPECT(streaming && gMusicManagerState.song == sStageSong && gMusicManagerState.unk0 == 0, "after music.play the stage does not have its song");
+                STR_EXPECT(streaming && gMusManagerRequests.song == sStageSong && gMusManagerRequests.suspended == 0, "after music.play the stage does not have its song");
                 STR_NEXT();
             }
             break;
@@ -8070,7 +8460,7 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
             break;
         case PH_FADE: /* the game fades its music out (as before a boss), then starts the song again */
             if (t == 0) {
-                gMusicManagerState.fadeoutSpeed = 0x140; /* 16 steps of 20 frames */
+                gMusManagerRequests.fadeRequestSpeed = 0x140; /* 16 steps of 20 frames */
             } else if (t == 40) {
                 Str_Begin();
             } else if (t == 70) {
@@ -8089,8 +8479,8 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
                 Str_Begin();
             } else if (t == 370) {
                 Str_ExpectSilence("after the fade-out");
-                STR_EXPECT(!streaming && gMusicManagerState.unk0 != 0 && ModAudio_MusicPaused(), "after the fade-out the stage's song still counts as playing");
-                sub_80299D4(gMusicManagerState.song); /* what the game calls to start the stage's song again */
+                STR_EXPECT(!streaming && gMusManagerRequests.suspended != 0 && ModAudio_MusicPaused(), "after the fade-out the stage's song still counts as playing");
+                MusManager_RequestSong(gMusManagerRequests.song); /* what the game calls to start the stage's song again */
             } else if (t == 380) {
                 Str_Begin();
             } else if (t == 410) {
@@ -8103,7 +8493,7 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
         case PH_ONE_UP: /* a 1-up box; the jingle is the overwritten .wav stream (880 Hz, 0.6 s) */
         case PH_ONE_UP_SEQ: { /* again, with another vanilla game cue as the jingle */
             bool32 seq = (sPhase == PH_ONE_UP_SEQ);
-            bool32 jingle = seq ? Sfx_Sounding(0, MUS_STAGE_CLEAR) : ModAudio_IsPlaying(MUS_1_UP);
+            bool32 jingle = seq ? Sfx_Sounding(0, BGM_STAGE_CLEAR) : ModAudio_IsPlaying(BGM_1_UP);
             if (t == 0) {
                 sJingleFrames = sJingleAt = 0;
                 sSawJingle = sSawBoth = sMeasured = FALSE;
@@ -8121,7 +8511,7 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
                 if (!sSawJingle) {
                     sSawJingle = TRUE;
                     sJingleAt = t;
-                    STR_EXPECT(m4aSongNumIsOn(&gMPlayInfo_BGM, MUS_1_UP), "the jingle plays, but \"is the 1-up song on the music player\" says no");
+                    STR_EXPECT(m4aSongNumIsOn(&gMPlayInfo_BGM, BGM_1_UP), "the jingle plays, but \"is the 1-up song on the music player\" says no");
                 }
                 sJingleFrames++;
                 sSawBoth = sSawBoth || streaming;
@@ -8143,7 +8533,7 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
         case PH_ONE_UP_BACK: /* the jingle ends and the music manager brings the stage's song back */
         case PH_ONE_UP_SEQ_BACK: {
             bool32 seq = (sPhase == PH_ONE_UP_SEQ_BACK);
-            bool32 jingle = seq ? Sfx_Sounding(0, MUS_STAGE_CLEAR) : ModAudio_IsPlaying(MUS_1_UP);
+            bool32 jingle = seq ? Sfx_Sounding(0, BGM_STAGE_CLEAR) : ModAudio_IsPlaying(BGM_1_UP);
             sJingleFrames += jingle ? 1 : 0;
             sSawBoth = sSawBoth || (jingle && streaming);
             if (streaming && sOverAt == 0) {
@@ -8171,10 +8561,10 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
                 Sfx_JumpOnto(t - 90, p, outKeys, &sPlaced, TestSpawn_ItemBox, &sMe[2], 4 /* speed shoes */, NULL);
             }
             if (t >= 190 && t < 560) {
-                p->timerSpeedup = 600; /* they stay on until the check takes them off */
+                p->speedShoesFrames = 600; /* they stay on until the check takes them off */
             }
             if (t == 190) {
-                STR_EXPECT(sPlaced && p->timerSpeedup > 0, "the speed shoes box was not opened");
+                STR_EXPECT(sPlaced && p->speedShoesFrames > 0, "the speed shoes box was not opened");
             } else if (t == 260) { /* by now the song is inside its loop, whatever it was doing */
                 ModAudioPlayerState pl;
                 STR_EXPECT(ModAudio_MusicSpeed() == 2.0f && ModAudio_GetPlayer(0, &pl) && fabsf(pl.tempo - 2.0f) < 1e-4f,
@@ -8198,7 +8588,7 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
                            "speed_up = { cue }: current %d, position %.3f, %d decoders", ModAudio_MusicCurrent(), ModAudio_MusicPosition(), ModAudio_OpenStreamCount());
             } else if (t == 560) {
                 sPos = ModAudio_MusicPosition();
-                p->timerSpeedup = 1; /* the shoes run out */
+                p->speedShoesFrames = 1; /* the shoes run out */
             } else if (t == 580) {
                 Str_Begin();
             } else if (t == 610) {
@@ -8218,16 +8608,16 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
             if (t == 0) {
                 sLivesBefore = gStageData.lives;
                 sSawDead = FALSE;
-                gStageData.rings = 0;
-                p->framesInvulnerable = 0;
-                Player_HitWithoutRings(p);
+                gStageData.ringCount = 0;
+                p->hurtGraceFrames = 0;
+                PlayerDeath_EnterDying(p);
             }
-            sSawDead = sSawDead || (p->moveState & MOVESTATE_DEAD) != 0;
-            if (t > 30 && gStageData.lives == sLivesBefore - 1 && !(p->moveState & MOVESTATE_DEAD) && streaming && ModAudio_MusicPosition() < 0.5f && sJingleAt == 0) {
+            sSawDead = sSawDead || (p->moveState & MOVE_FLAG_DEAD) != 0;
+            if (t > 30 && gStageData.lives == sLivesBefore - 1 && !(p->moveState & MOVE_FLAG_DEAD) && streaming && ModAudio_MusicPosition() < 0.5f && sJingleAt == 0) {
                 sJingleAt = t; /* the restart */
             }
             if (sJingleAt != 0 && t == sJingleAt + 120) {
-                STR_EXPECT(sSawDead && streaming && ModAudio_OpenStreamCount() == 1 && ModAudio_VoiceCount() == 1 && gMusicManagerState.song == sStageSong,
+                STR_EXPECT(sSawDead && streaming && ModAudio_OpenStreamCount() == 1 && ModAudio_VoiceCount() == 1 && gMusManagerRequests.song == sStageSong,
                            "after death and restart: playing %d, %d decoders, %d sounds", (int)streaming, ModAudio_OpenStreamCount(), ModAudio_VoiceCount());
                 STR_EXPECT(fabsf(ModAudio_MusicPosition() - 2.0f) < 0.6f, "2 s after the restart the song is at %.3f s", ModAudio_MusicPosition());
                 Str_Begin();
@@ -8245,10 +8635,10 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
             if (t == 200) {
                 STR_EXPECT(streaming, "the stage's song is not playing before the act is cleared");
                 sSawJingle = sSawBoth = FALSE;
-                Player_8005E80(p);
+                Player_EnterGoalVictoryPose(p);
             }
             if (t > 200 && t <= 500) {
-                sSawJingle = sSawJingle || Sfx_Sounding(0, MUS_STAGE_CLEAR) || Sfx_Sounding(0, MUS_STAGE_CLEAR_GOLD);
+                sSawJingle = sSawJingle || Sfx_Sounding(0, BGM_STAGE_CLEAR) || Sfx_Sounding(0, BGM_STAGE_CLEAR_GOLD);
                 sSawBoth = sSawBoth || streaming;
             }
             if (t == 500) {
@@ -8258,18 +8648,18 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
             break;
         case PH_GAME_OVER: /* the stage once more; the last life is lost */
             if (t == 0) {
-                PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_16_9, 1.0f);
+                PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f);
                 sSawOver = FALSE;
                 sOverAt = 0;
             } else if (t == 330) {
                 STR_EXPECT(streaming && ModAudio_OpenStreamCount() == 1 && ModAudio_VoiceCount() == 1, "the stage entered again: playing %d, %d decoders, %d sounds",
                            (int)streaming, ModAudio_OpenStreamCount(), ModAudio_VoiceCount());
                 gStageData.lives = 0;
-                gStageData.rings = 0;
-                p->framesInvulnerable = 0;
-                Player_HitWithoutRings(p);
+                gStageData.ringCount = 0;
+                p->hurtGraceFrames = 0;
+                PlayerDeath_EnterDying(p);
             } else if (t > 330) {
-                if (!sSawOver && Sfx_Sounding(0, MUS_GAME_OVER)) {
+                if (!sSawOver && Sfx_Sounding(0, BGM_GAME_OVER)) {
                     sSawOver = TRUE;
                     sOverAt = t;
                     sSawBoth = FALSE;
@@ -8316,9 +8706,9 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
                     }
                 }
                 /* the stage a last time, without the mod: it plays its own song */
-                PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_16_9, 1.0f);
+                PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f);
             } else if (t == 420) {
-                STR_EXPECT(Sfx_Sounding(0, sStageSong) && gMusicManagerState.song == sStageSong
+                STR_EXPECT(Sfx_Sounding(0, sStageSong) && gMusManagerRequests.song == sStageSong
                                && ModAudio_MusicCurrent() == ModAudio_FindCueByRomIndex(sStageSong),
                            "after a reload without the mod the stage is not playing its own song (music player has cue %d)", ModAudio_MusicCurrent());
                 STR_EXPECT(ModAudio_OpenStreamCount() == 1 && ModAudio_VoiceCount() == 1, "the stage without the mod: %d decoders, %d sounds",
@@ -8347,10 +8737,10 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
  * scripts/run_checks.sh makes the tones (scripts/audio/gen_r8_test.py) and runs the game with
  * HEADLESS_AUDIO_TONES=build/audio_r8. The fixture tests/mods/audio_r8 is installed as a folder
  * before the first stage and as a .zip before the second (each time with no stage running, as
- * Reset Game applies a mod). In Zone 1 Act 1, with the game held, the game's own code paths are
- * run on player 1: jump (sub_80063B4), hurt (Player_8008CD0), ring loss (sub_802AE64), death
- * (Player_HitWithoutRings), victory and gold victory (Player_8005E80), the three air tricks
- * (sub_800C3AC) and the tag action on the ground and in the air (Lua tag dispatch). What sounds is read
+ * Reset Game applies a mod). In ZONE_LOOP_VAR 1 ACT_LOOP_VAR 1, with the game held, the game's own code paths are
+ * run on player 1: jump (Player_ApplyJumpImpulse), hurt (Player_StartHurtKnockback), ring loss (RingBurst_ScatterFromPlayer), death
+ * (PlayerDeath_EnterDying), victory and gold victory (Player_EnterGoalVictoryPose), the three air tricks
+ * (Player_TryStartAirTrick) and the tag action on the ground and in the air (Lua tag dispatch). What sounds is read
  * from the captured mixer output:
  *  - vanilla Sonic (partner Tails): the output is the same, sample for sample, as the game's own
  *    cues started directly; Sonic's resolver answers are the game's cues for every event;
@@ -8380,10 +8770,10 @@ static int RunHeadlessAudioStreamStep(int frame, u16 *outKeys)
         }                                                                                                                                  \
     } while (0)
 
-extern void Player_HitWithoutRings(Player *p);
-extern void sub_802AE64(Player *p, s16 rings);
-extern bool32 Player_PlaySong(Player *p, u16 songId);
-extern void SetPlayerCallback(Player *p, void (*callback)(Player *));
+extern void PlayerDeath_EnterDying(PlayerActor *p);
+extern void RingBurst_ScatterFromPlayer(PlayerActor *p, s16 rings);
+extern bool32 PlayerSfx_Start(PlayerActor *p, u16 songId);
+extern void PlayerState_AssignHandler(PlayerActor *p, void (*callback)(PlayerActor *));
 
 static bool32 sR8Ok = TRUE;
 static int sR8Pass; /* 0: installed as a folder, 1: as a .zip */
@@ -8393,8 +8783,8 @@ static int sR8Tone[R8_TONES]; /* the cue of tone k */
 static char sR8CacheDir[1024];
 static float sR8Ref[R4_RATE * 2 * R4_MAX_SECS];
 static u32 sR8RefCount;
-static Player sR8KeptPlayers[NUM_MULTI_PLAYER_CHARS];
-static StageData sR8KeptStage;
+static PlayerActor sR8KeptPlayers[MULTI_ROSTER_SIZE];
+static StageSession sR8KeptStage;
 
 static float R8_Hz(int k) { return 400.0f + 50.0f * (float)k; }
 
@@ -8421,67 +8811,67 @@ static float R8_Level(float hz)
 /* From rest. */
 static void R8_Start(void) { R4_Quiet(); }
 
-typedef void (*R8Path)(Player *p);
-static void R8_Jump(Player *p)
+typedef void (*R8Path)(PlayerActor *p);
+static void R8_Jump(PlayerActor *p)
 {
     ModPlayerState_Enter(p, "shared.jump");
-    if (p->callback != NULL) {
-        p->callback(p);
+    if (p->stateFn != NULL) {
+        p->stateFn(p);
     }
 }
-static void R8_Hurt(Player *p)
+static void R8_Hurt(PlayerActor *p)
 {
     ModPlayerState_Enter(p, "shared.hurt_knockback");
-    if (p->callback != NULL) {
-        p->callback(p);
+    if (p->stateFn != NULL) {
+        p->stateFn(p);
     }
 }
-static void R8_RingLoss(Player *p) { sub_802AE64(p, 5); }
-static void R8_Death(Player *p) { Player_HitWithoutRings(p); }
-static void R8_Victory(Player *p)
+static void R8_RingLoss(PlayerActor *p) { RingBurst_ScatterFromPlayer(p, 5); }
+static void R8_Death(PlayerActor *p) { PlayerDeath_EnterDying(p); }
+static void R8_Victory(PlayerActor *p)
 {
-    gStageData.levelTimer = 0xFFFF;
-    Player_8005E80(p);
+    gStageData.stageClock = 0xFFFF;
+    Player_EnterGoalVictoryPose(p);
 }
-static void R8_VictoryGold(Player *p)
+static void R8_VictoryGold(PlayerActor *p)
 {
-    gStageData.levelTimer = 0;
-    gStageData.unk20 = 0;
-    Player_8005E80(p);
+    gStageData.stageClock = 0;
+    gStageData.hadTimeOver = 0;
+    Player_EnterGoalVictoryPose(p);
 }
-static void R8_Trick(Player *p, u16 dpad)
+static void R8_Trick(PlayerActor *p, u16 dpad)
 {
-    p->moveState |= MOVESTATE_IN_AIR;
-    p->unkC |= 0x800000;
-    p->charFlags.unk2C_04 = 1;
-    p->timeSinceTagActionDelay = 1;
-    p->keyInput = dpad;
-    p->keyInput2 = 0;
+    p->moveState |= MOVE_FLAG_IN_AIR;
+    p->teamAbilities |= 0x800000;
+    p->identityBits.launchedIntoAir = 1;
+    p->tagInputElapsed = 1;
+    p->heldKeys = dpad;
+    p->newKeys = 0;
     ModPlayerState_Enter(p, "shared.spin_jump_rise");
-    if (p->callback != NULL) {
-        p->callback(p);
+    if (p->stateFn != NULL) {
+        p->stateFn(p);
     }
 }
-static void R8_TrickUp(Player *p) { R8_Trick(p, DPAD_UP); }
-static void R8_TrickDown(Player *p) { R8_Trick(p, DPAD_DOWN); }
-static void R8_TrickNeutral(Player *p) { R8_Trick(p, 0); }
-static void R8_ReleaseTagAction(Player *p, bool32 inAir)
+static void R8_TrickUp(PlayerActor *p) { R8_Trick(p, DPAD_UP); }
+static void R8_TrickDown(PlayerActor *p) { R8_Trick(p, DPAD_DOWN); }
+static void R8_TrickNeutral(PlayerActor *p) { R8_Trick(p, 0); }
+static void R8_ReleaseTagAction(PlayerActor *p, bool32 inAir)
 {
-    Player *partner = &gPlayers[p->charFlags.partnerIndex];
+    PlayerActor *partner = &gPlayers[p->identityBits.partnerIndex];
     int leaderId = ModChar_GetPlayerChar(p);
     int partnerId = ModChar_GetPlayerChar(partner);
     u16 cue;
     if (inAir) {
-        p->moveState |= MOVESTATE_IN_AIR;
+        p->moveState |= MOVE_FLAG_IN_AIR;
     } else {
-        p->moveState &= ~MOVESTATE_IN_AIR;
+        p->moveState &= ~MOVE_FLAG_IN_AIR;
     }
     cue = ModChar_SoundCue(p, inAir ? MOD_SND_TAG_AIR : MOD_SND_TAG_GROUND, 0);
     if (cue != 0) {
-        Player_PlaySong(p, cue);
+        PlayerSfx_Start(p, cue);
     }
     partner->layer = p->layer;
-    partner->moveState = (partner->moveState & ~MOVESTATE_GRAVITY_SWITCHED) | (p->moveState & MOVESTATE_GRAVITY_SWITCHED);
+    partner->moveState = (partner->moveState & ~MOVE_FLAG_GRAVITY_FLIPPED) | (p->moveState & MOVE_FLAG_GRAVITY_FLIPPED);
     if (ModChar_PairTagActionIsFn(leaderId, partnerId, inAir)) {
         ModChar_InvokePairTagActionFn(p, partner, inAir);
     } else {
@@ -8491,8 +8881,8 @@ static void R8_ReleaseTagAction(Player *p, bool32 inAir)
         }
     }
 }
-static void R8_TagGround(Player *p) { R8_ReleaseTagAction(p, FALSE); }
-static void R8_TagAir(Player *p) { R8_ReleaseTagAction(p, TRUE); }
+static void R8_TagGround(PlayerActor *p) { R8_ReleaseTagAction(p, FALSE); }
+static void R8_TagAir(PlayerActor *p) { R8_ReleaseTagAction(p, TRUE); }
 
 typedef struct {
     const char *name;
@@ -8518,13 +8908,13 @@ enum { R8P_JUMP, R8P_HURT, R8P_RING_LOSS, R8P_DEATH, R8P_VICTORY, R8P_GOLD, R8P_
  * the stage back as they were. */
 static void R8_CapturePath(R8Path path)
 {
-    Player *p = &gPlayers[PLAYER_1];
+    PlayerActor *p = &gPlayers[PLAYER_SLOT_A];
     memcpy(sR8KeptPlayers, gPlayers, sizeof(sR8KeptPlayers));
     sR8KeptStage = gStageData;
     R8_Start();
     path(p);
     R4_Capture(R8_FRAMES);
-    if (p->callback == Player_LuaStateTrampoline) {
+    if (p->stateFn == Player_LuaStateTrampoline) {
         ModPlayerState_Enter(p, "shared.ground"); /* leave a Lua state the path entered the engine's way */
     }
     R4_Quiet();
@@ -8545,8 +8935,8 @@ static void R8_CaptureCues(const u16 *cues, int count)
 
 static void R8_SetTeam(int leaderId, int partnerId)
 {
-    ModChar_SetPlayerChar(PLAYER_1, leaderId);
-    ModChar_SetPlayerChar(PLAYER_2, partnerId);
+    ModChar_SetPlayerChar(PLAYER_SLOT_A, leaderId);
+    ModChar_SetPlayerChar(PLAYER_SLOT_B, partnerId);
 }
 
 /* Sonic's path sounds the game's own cues: its output has the level of the cues started directly,
@@ -8577,7 +8967,7 @@ static void R8_ExpectGameCues(int path, const u16 *cues, int count)
         }
     }
     R8_EXPECT(sR4Count == sR8RefCount && worst < 0, "%s of %s: at %.3f s the level is %.5f, the game's own cues give %.5f",
-              kR8Paths[path].name, ModChar_Get(ModChar_GetPlayerChar(&gPlayers[PLAYER_1]))->id, (float)worst / R4_RATE, worstA, worstB);
+              kR8Paths[path].name, ModChar_Get(ModChar_GetPlayerChar(&gPlayers[PLAYER_SLOT_A]))->id, (float)worst / R4_RATE, worstA, worstB);
 }
 
 /* The path sounds exactly the fixture tones in `want` (and maybe sounds of the game), no other tone. */
@@ -8610,7 +9000,7 @@ static void R8_RunAll(void)
 {
     const int sonic = ModChar_Find("sonic"), tails = ModChar_Find("tails"), knuckles = ModChar_Find("knuckles"), amy = ModChar_Find("amy");
     const int tone = ModChar_Find("r8.tone"), quiet = ModChar_Find("r8.quiet");
-    Player *p = &gPlayers[PLAYER_1];
+    PlayerActor *p = &gPlayers[PLAYER_SLOT_A];
     char name[16];
 
     for (int k = 0; k < R8_TONES; k++) {
@@ -8621,16 +9011,16 @@ static void R8_RunAll(void)
     R8_EXPECT(tone >= 0 && quiet >= 0 && ModChar_Find("r8.bad") < 0, "the fixture characters: r8.tone %d, r8.quiet %d, r8.bad %d", tone,
               quiet, ModChar_Find("r8.bad"));
     /* the four team-ups written in r8.tone's file (interactions), each from its own side */
-    R8_EXPECT(tone >= 0 && ModChar_SoundCueForPair(tone, tails, FALSE, MOD_SND_JUMP, SE_JUMP) == sR8Tone[27]
+    R8_EXPECT(tone >= 0 && ModChar_SoundCueForPair(tone, tails, FALSE, MOD_SND_JUMP, SFX_JUMP) == sR8Tone[27]
                   && ModChar_SoundCueForPair(tone, tails, FALSE, MOD_SND_HURT, 123) == 0
-                  && ModChar_SoundCueForPair(tone, knuckles, FALSE, MOD_SND_DEATH, SE_HIT_WITH_NO_RINGS) == sR8Tone[28]
-                  && ModChar_SoundCueForPair(sonic, tone, TRUE, MOD_SND_JUMP, SE_JUMP) == sR8Tone[34]
-                  && ModChar_SoundCueForPair(tone, amy, FALSE, MOD_SND_SKID, SE_STOPPING) == sR8Tone[29],
+                  && ModChar_SoundCueForPair(tone, knuckles, FALSE, MOD_SND_DEATH, SFX_HIT_WITH_NO_RINGS) == sR8Tone[28]
+                  && ModChar_SoundCueForPair(sonic, tone, TRUE, MOD_SND_JUMP, SFX_JUMP) == sR8Tone[34]
+                  && ModChar_SoundCueForPair(tone, amy, FALSE, MOD_SND_SKID, SFX_STOPPING) == sR8Tone[29],
               "r8.tone's interactions are not in force: with Tails jump %d / hurt %d, with Knuckles death %d, as Sonic's partner "
               "jump %d, with Amy (anyone) skid %d",
-              ModChar_SoundCueForPair(tone, tails, FALSE, MOD_SND_JUMP, SE_JUMP), ModChar_SoundCueForPair(tone, tails, FALSE, MOD_SND_HURT, 123),
-              ModChar_SoundCueForPair(tone, knuckles, FALSE, MOD_SND_DEATH, SE_HIT_WITH_NO_RINGS),
-              ModChar_SoundCueForPair(sonic, tone, TRUE, MOD_SND_JUMP, SE_JUMP), ModChar_SoundCueForPair(tone, amy, FALSE, MOD_SND_SKID, SE_STOPPING));
+              ModChar_SoundCueForPair(tone, tails, FALSE, MOD_SND_JUMP, SFX_JUMP), ModChar_SoundCueForPair(tone, tails, FALSE, MOD_SND_HURT, 123),
+              ModChar_SoundCueForPair(tone, knuckles, FALSE, MOD_SND_DEATH, SFX_HIT_WITH_NO_RINGS),
+              ModChar_SoundCueForPair(sonic, tone, TRUE, MOD_SND_JUMP, SFX_JUMP), ModChar_SoundCueForPair(tone, amy, FALSE, MOD_SND_SKID, SFX_STOPPING));
     if (!sR8Ok) {
         return;
     }
@@ -8638,14 +9028,14 @@ static void R8_RunAll(void)
     /* vanilla Sonic with Tails: what the game itself plays */
     R8_SetTeam(sonic, tails);
     {
-        static const u16 kJump[] = { SE_JUMP }, kRingLoss[] = { SE_LOST_RINGS }, kDeath[] = { SE_HIT_WITH_NO_RINGS, VOICE__SONIC__WHOA },
-                         kVictory[] = { VOICE__SONIC__ALRIGHT, MUS_STAGE_CLEAR },
-                         kGold[] = { VOICE__SONIC__ALRIGHT, MUS_STAGE_CLEAR_GOLD }, kTrick[] = { VOICE__SONIC__YEAH };
+        static const u16 kJump[] = { SFX_JUMP }, kRingLoss[] = { SFX_LOST_RINGS }, kDeath[] = { SFX_HIT_WITH_NO_RINGS, SFX_VOICE_SONIC_WHOA },
+                         kVictory[] = { SFX_VOICE_SONIC_ALRIGHT, BGM_STAGE_CLEAR },
+                         kGold[] = { SFX_VOICE_SONIC_ALRIGHT, BGM_STAGE_CLEAR_GOLD }, kTrick[] = { SFX_VOICE_SONIC_YEAH };
         R8_ExpectGameCues(R8P_JUMP, kJump, 1);
         R8_ExpectGameCues(R8P_HURT, NULL, 0);
         R8_ExpectGameCues(R8P_RING_LOSS, kRingLoss, 1);
         R8_ExpectGameCues(R8P_DEATH, kDeath, 2);
-        R8_ExpectGameCues(R8P_VICTORY, kVictory, 2); /* the voice, and the stage-clear song Player_8005E80 starts */
+        R8_ExpectGameCues(R8P_VICTORY, kVictory, 2); /* the voice, and the stage-clear song Player_EnterGoalVictoryPose starts */
         R8_ExpectGameCues(R8P_GOLD, kGold, 2);
         R8_ExpectGameCues(R8P_TRICK_UP, kTrick, 1);
         R8_ExpectGameCues(R8P_TRICK_DOWN, kTrick, 1);
@@ -8659,15 +9049,15 @@ static void R8_RunAll(void)
         u16 got = ModChar_SoundCue(p, ev, 123);
         R8_EXPECT(got == want, "Sonic with Tails, %s: the resolver answers %d, expected %d", ModAudio_PlayerEventName(ev), got, want);
     }
-    R8_EXPECT(ModChar_AnimStepCue(&p->spriteInfoBody->s, SE_JUMP) == SE_JUMP, "Sonic's animation steps are not the game's");
+    R8_EXPECT(ModChar_AnimStepCue(&p->bodyDraw->s, SFX_JUMP) == SFX_JUMP, "Sonic's animation steps are not the game's");
     /* Sonic leads, r8.tone is the partner: the pair (sonic, r8.tone) names only the partner's side */
     R8_SetTeam(sonic, tone);
-    R8_EXPECT(ModChar_SoundCue(p, MOD_SND_JUMP, SE_JUMP) == ModAudio_FindCueByRomIndex(SE_JUMP),
+    R8_EXPECT(ModChar_SoundCue(p, MOD_SND_JUMP, SFX_JUMP) == ModAudio_FindCueByRomIndex(SFX_JUMP),
               "Sonic's jump changed with r8.tone as partner");
-    R8_EXPECT(ModChar_SoundCue(&gPlayers[PLAYER_2], MOD_SND_JUMP, SE_JUMP) == sR8Tone[34],
-              "the partner side of (sonic, r8.tone): r8.tone's jump is %d, expected tone 34", ModChar_SoundCue(&gPlayers[PLAYER_2], MOD_SND_JUMP, SE_JUMP));
-    R8_EXPECT(ModChar_SoundCueForPair(sonic, tone, TRUE, MOD_SND_JUMP, SE_JUMP) == sR8Tone[34]
-                  && ModChar_SoundCueForPair(sonic, tone, FALSE, MOD_SND_JUMP, SE_JUMP) == ModAudio_FindCueByRomIndex(SE_JUMP),
+    R8_EXPECT(ModChar_SoundCue(&gPlayers[PLAYER_SLOT_B], MOD_SND_JUMP, SFX_JUMP) == sR8Tone[34],
+              "the partner side of (sonic, r8.tone): r8.tone's jump is %d, expected tone 34", ModChar_SoundCue(&gPlayers[PLAYER_SLOT_B], MOD_SND_JUMP, SFX_JUMP));
+    R8_EXPECT(ModChar_SoundCueForPair(sonic, tone, TRUE, MOD_SND_JUMP, SFX_JUMP) == sR8Tone[34]
+                  && ModChar_SoundCueForPair(sonic, tone, FALSE, MOD_SND_JUMP, SFX_JUMP) == ModAudio_FindCueByRomIndex(SFX_JUMP),
               "ModChar_SoundCueForPair does not answer the pair's sides");
 
     /* r8.tone with Amy: its own tones */
@@ -8678,8 +9068,8 @@ static void R8_RunAll(void)
         R8_EXPECT(got == want, "r8.tone with Amy, %s: the resolver answers %d, expected %d", ModAudio_PlayerEventName(ev), got, want);
         R8_EXPECT(ModChar_OwnSound(tone, ev) == sR8Tone[ev], "r8.tone's own %s is %d", ModAudio_PlayerEventName(ev), ModChar_OwnSound(tone, ev));
     }
-    R8_EXPECT(ModChar_AnimStepCue(&p->spriteInfoBody->s, SE_JUMP) == sR8Tone[26] && ModChar_AnimStepCue(&p->spriteInfoBody->s, SE_SPRING) == SE_SPRING,
-              "r8.tone's anim_step: the jump cue of an animation step is %d, expected tone 26", ModChar_AnimStepCue(&p->spriteInfoBody->s, SE_JUMP));
+    R8_EXPECT(ModChar_AnimStepCue(&p->bodyDraw->s, SFX_JUMP) == sR8Tone[26] && ModChar_AnimStepCue(&p->bodyDraw->s, SFX_SPRING) == SFX_SPRING,
+              "r8.tone's anim_step: the jump cue of an animation step is %d, expected tone 26", ModChar_AnimStepCue(&p->bodyDraw->s, SFX_JUMP));
     {
         static const int kJump[] = { MOD_SND_JUMP }, kHurt[] = { MOD_SND_HURT }, kRingLoss[] = { MOD_SND_RING_LOSS },
                          kDeath[] = { MOD_SND_DEATH, MOD_SND_VOICE_DEATH }, kVictory[] = { MOD_SND_VOICE_VICTORY },
@@ -8713,13 +9103,13 @@ static void R8_RunAll(void)
             float level = R8_Level(R8_Hz(k));
             R8_EXPECT(wanted[k] ? (level > 0.06f) : (level < 0.015f), "entering r8.state: tone %d is at %.4f", k, level);
         }
-        R8_EXPECT(ModChar_SoundCue(p, MOD_SND_JUMP, SE_JUMP) == sR8Tone[32] && ModPlayerState_NamedSound(p, "r8_event") == sR8Tone[33]
-                      && ModChar_SoundCue(p, MOD_SND_DEATH, SE_HIT_WITH_NO_RINGS) == sR8Tone[MOD_SND_DEATH],
+        R8_EXPECT(ModChar_SoundCue(p, MOD_SND_JUMP, SFX_JUMP) == sR8Tone[32] && ModPlayerState_NamedSound(p, "r8_event") == sR8Tone[33]
+                      && ModChar_SoundCue(p, MOD_SND_DEATH, SFX_HIT_WITH_NO_RINGS) == sR8Tone[MOD_SND_DEATH],
                   "while r8.state is active: jump %d (tone 32 expected), r8_event %d (tone 33), death %d (the character's own)",
-                  ModChar_SoundCue(p, MOD_SND_JUMP, SE_JUMP), ModPlayerState_NamedSound(p, "r8_event"),
-                  ModChar_SoundCue(p, MOD_SND_DEATH, SE_HIT_WITH_NO_RINGS));
+                  ModChar_SoundCue(p, MOD_SND_JUMP, SFX_JUMP), ModPlayerState_NamedSound(p, "r8_event"),
+                  ModChar_SoundCue(p, MOD_SND_DEATH, SFX_HIT_WITH_NO_RINGS));
         ModPlayerState_Enter(p, "shared.ground");
-        R8_EXPECT(!ModAudio_IsPlaying(sR8Tone[31]) && ModChar_SoundCue(p, MOD_SND_JUMP, SE_JUMP) == sR8Tone[MOD_SND_JUMP],
+        R8_EXPECT(!ModAudio_IsPlaying(sR8Tone[31]) && ModChar_SoundCue(p, MOD_SND_JUMP, SFX_JUMP) == sR8Tone[MOD_SND_JUMP],
                   "after leaving r8.state its loop still sounds or its jump still applies");
         R4_Quiet();
         memcpy(gPlayers, sR8KeptPlayers, sizeof(sR8KeptPlayers));
@@ -8732,7 +9122,7 @@ static void R8_RunAll(void)
         static const int kPairJump[] = { 27 };
         R8_ExpectTones("r8.tone with Tails", R8P_JUMP, kPairJump, 1);
         R8_ExpectSilent("r8.tone with Tails", R8P_HURT);
-        R8_EXPECT(ModChar_SoundCue(p, MOD_SND_SKID, SE_STOPPING) == sR8Tone[29],
+        R8_EXPECT(ModChar_SoundCue(p, MOD_SND_SKID, SFX_STOPPING) == sR8Tone[29],
                   "r8.tone with Tails: skid, which interactions.tails leaves out, is not its `anyone` entry's");
     }
     /* r8.tone with Knuckles: interactions.knuckles */
@@ -8744,7 +9134,7 @@ static void R8_RunAll(void)
     /* r8.quiet: explicit silence on the character */
     R8_SetTeam(quiet, tails);
     {
-        static const u16 kDeathOnly[] = { SE_HIT_WITH_NO_RINGS };
+        static const u16 kDeathOnly[] = { SFX_HIT_WITH_NO_RINGS };
         R8_ExpectSilent("r8.quiet", R8P_JUMP);
         R8_ExpectGameCues(R8P_DEATH, kDeathOnly, 1);
     }
@@ -8811,7 +9201,7 @@ static bool32 R8_ApplyAndStart(bool32 (*install)(void))
     if (!sR8Ok) {
         return FALSE;
     }
-    PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_3_2, 1.0f);
+    PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_3_2, 1.0f);
     sR8StageFrames = 0;
     return TRUE;
 }
@@ -8843,7 +9233,7 @@ static void R8_Restore(void)
 
 static int RunHeadlessAudioR8Step(int frame, u16 *outKeys)
 {
-    Player *p = &gPlayers[PLAYER_1];
+    PlayerActor *p = &gPlayers[PLAYER_SLOT_A];
     (void)outKeys;
     if (frame == 0) {
         ModLoader_SnapshotEnabled(&sSfxSaved);
@@ -8868,7 +9258,7 @@ static int RunHeadlessAudioR8Step(int frame, u16 *outKeys)
         R8_Restore();
         return 0;
     }
-    if (sR8StageFrames < 200 || !gInGameplayStage || (p->moveState & (MOVESTATE_IGNORE_INPUT | MOVESTATE_IN_AIR))) {
+    if (sR8StageFrames < 200 || !gInGameplayStage || (p->moveState & (MOVE_FLAG_IGNORE_INPUT | MOVE_FLAG_IN_AIR))) {
         return -1;
     }
     R8_RunAll();
@@ -8887,7 +9277,7 @@ static int RunHeadlessAudioR8Step(int frame, u16 *outKeys)
     R8_RemoveFiles();
     Check_ApplyOnly(NULL);
     R8_EXPECT(ModChar_Find("r8.tone") < 0 && ModChar_Find("r8.quiet") < 0 && ModLua_FindMod(R8_FIXTURE_ID) < 0
-                  && ModAudio_ModCueCount() == 0 && ModChar_GetCount() == NUM_CHARACTERS,
+                  && ModAudio_ModCueCount() == 0 && ModChar_GetCount() == PLAYABLE_COUNT,
               "after a reload without the fixture: characters %d, mod cues %d", ModChar_GetCount(),
               ModAudio_ModCueCount());
     R8_Restore();
@@ -8901,8 +9291,8 @@ static int RunHeadlessAudioR8Step(int frame, u16 *outKeys)
 /*
  * HEADLESS_TEST_SOUNDFILES=1 (check SOUNDFILES), run with SA3_SOUND_DIR pointing at the copy of
  * the game's sound files that scripts/audio/make_sound_test_dir.py makes: the game's sound is
- * what those files hold. In the copy the song of SE_SELECT is a .wav (660 Hz, 0.25 s) and the
- * sample of the voice clip VOICE__SONIC__WHOA is an .ogg (1000 Hz at 44100 Hz); every other
+ * what those files hold. In the copy the song of SFX_SELECT is a .wav (660 Hz, 0.25 s) and the
+ * sample of the voice clip SFX_VOICE_SONIC_WHOA is an .ogg (1000 Hz at 44100 Hz); every other
  * file is the extracted one.
  */
 /* ---- AUDIO (AUDIO_PLAN R2'): numbers measured from a fixed list of the game's cues, compared
@@ -9636,7 +10026,7 @@ static bool32 RunHeadlessAudioOut(void)
         }
 
         /* 2b. music, a sample voice (the kind a mod's sound is) and a menu cue */
-        R4_CaptureGameCue(SE_SELECT, 30);
+        R4_CaptureGameCue(SFX_SELECT, 30);
         alone = R4_Rms(0, (int)(sR4Count / 2), 0);
         {
             const u32 frames = R4_RATE * 3;
@@ -9665,7 +10055,7 @@ static bool32 RunHeadlessAudioOut(void)
             tone = ModAudio_FindCue("audioout.tone");
         }
         R4_Quiet();
-        m4aSongNumStart(MUS_CYBER_TRACK__ACT_1);
+        m4aSongNumStart(BGM_CYBER_TRACK_ACT_1);
         if (tone != MOD_AUDIO_NO_CUE) {
             ModAudio_Play(tone, NULL);
         }
@@ -9681,7 +10071,7 @@ static bool32 RunHeadlessAudioOut(void)
         R4_Run(20, FALSE);
         {
             float posMid = ModAudio_MusicPosition();
-            m4aSongNumStart(SE_SELECT);
+            m4aSongNumStart(SFX_SELECT);
             R4_Run(40, FALSE);
             posHeld = ModAudio_MusicPosition();
             AO_EXPECT(fabsf(posHeld - posAtHold) <= 0.025f && fabsf(posHeld - posMid) < 1e-4f,
@@ -9858,7 +10248,7 @@ static bool32 RunHeadlessAudioThread(void)
         }
 
         m4aMPlayAllStop();
-        m4aSongNumStart(MUS_CYBER_TRACK__ACT_1);
+        m4aSongNumStart(BGM_CYBER_TRACK_ACT_1);
 
         for (int f = 0; f < totalFrames && ok; f++) {
             int phase = f % 360; /* 6-second repeating exercise cycle */
@@ -9873,27 +10263,27 @@ static bool32 RunHeadlessAudioThread(void)
                     ok = FALSE;
                     break;
                 }
-                m4aSongNumStart((f == resetFrame1) ? MUS_ROUTE_99__ACT_1 : MUS_SUNSET_HILL__ACT_1);
+                m4aSongNumStart((f == resetFrame1) ? BGM_ROUTE_99_ACT_1 : BGM_SUNSET_HILL_ACT_1);
             } else if (phase == 0) {
                 /* Vanilla .ogg music stream */
                 m4aSoundSetFrozen(FALSE);
                 speedUp = false;
                 m4aMPlayTempoControl(&gMPlayInfo_BGM, 0x100);
-                m4aSongNumStart(((f / 360) % 2 == 0) ? MUS_CYBER_TRACK__ACT_1 : MUS_ROUTE_99__ACT_1);
+                m4aSongNumStart(((f / 360) % 2 == 0) ? BGM_CYBER_TRACK_ACT_1 : BGM_ROUTE_99_ACT_1);
             } else if (phase == 45) {
                 /* Vanilla .wav SFX + synthetic .wav sample */
-                m4aSongNumStart(SE_RING_OLD);
+                m4aSongNumStart(SFX_RING_OLD);
                 if (sfxCue != MOD_AUDIO_NO_CUE) {
                     ModAudio_Play(sfxCue, NULL);
                 }
             } else if (phase == 90) {
                 /* Seek inside .ogg stream */
                 ModAudio_SetMusicPosition(1.5f);
-                m4aSongNumStart(SE_JUMP);
+                m4aSongNumStart(SFX_JUMP);
             } else if (phase == 135) {
                 /* Pause/freeze hold + menu SFX while frozen */
                 m4aSoundSetFrozen(TRUE);
-                m4aSongNumStart(SE_SELECT);
+                m4aSongNumStart(SFX_SELECT);
             } else if (phase == 165) {
                 m4aSoundSetFrozen(FALSE);
             } else if (phase == 180) {
@@ -10057,8 +10447,8 @@ static bool32 RunHeadlessSoundFiles(void)
     FILES_EXPECT(vanillaCount >= 309 && ModAudio_CueCount() == vanillaCount, "%d vanilla cues, %d total (expected >= 309)", vanillaCount,
                  ModAudio_CueCount());
     {
-        int sel = ModAudio_FindCueByRomIndex(SE_SELECT);
-        int mus = ModAudio_FindCueByRomIndex(MUS_ROUTE_99__ACT_1);
+        int sel = ModAudio_FindCueByRomIndex(SFX_SELECT);
+        int mus = ModAudio_FindCueByRomIndex(BGM_ROUTE_99_ACT_1);
         FILES_EXPECT(sel != MOD_AUDIO_NO_CUE && ModAudio_GetCueInfo(sel, &info) && info.ownerMod == -1 && info.kind == MOD_AUDIO_KIND_SAMPLE
                          && info.bus == MOD_AUDIO_BUS_SFX && info.file != NULL && strstr(info.file, ".wav") != NULL && !info.loops,
                      "se.select is not a vanilla sample cue");
@@ -10111,20 +10501,20 @@ static bool32 RunHeadlessSoundFiles(void)
         FILES_EXPECT(v != NULL && v->type == JSON_BOOL && v->boolVal, "fixture Lua assertions failed");
         Json_Free(root);
     }
-    FILES_EXPECT(ModAudio_GetCueInfo(ModAudio_Resolve(SE_SELECT), &info) && fabsf(info.volume - 0.5f) < 1e-4f,
+    FILES_EXPECT(ModAudio_GetCueInfo(ModAudio_Resolve(SFX_SELECT), &info) && fabsf(info.volume - 0.5f) < 1e-4f,
                  "overwrite on vanilla se.select did not set volume 0.5");
 
     /* Overwritten vanilla cue still plays vanilla audio; replaced .wav & .ogg cues play mod audio via exact same path. */
-    R4_CaptureGameCue(SE_SELECT, 40);
+    R4_CaptureGameCue(SFX_SELECT, 40);
     t = R4_Measure();
     FILES_EXPECT(t.first >= 0 && t.peak > 0.005f, "overwritten vanilla se.select is silent (peak %.5f)", t.peak);
 
-    R4_CaptureGameCue(SE_JUMP, 40);
+    R4_CaptureGameCue(SFX_JUMP, 40);
     t = R4_Measure();
     FILES_EXPECT(t.first >= 0 && R4_Near(t.hz, 660.0f, 0.01f) && fabsf(t.seconds - 0.25f) <= 0.02f,
                  "mod .wav replacing vanilla se.jump: %.1f Hz for %.3f s, expected 660 Hz for 0.25 s", t.hz, t.seconds);
 
-    R4_CaptureGameCue(VOICE__SONIC__WHOA, 45);
+    R4_CaptureGameCue(SFX_VOICE_SONIC_WHOA, 45);
     t = R4_Measure();
     FILES_EXPECT(t.first >= 0 && R4_Near(t.hz, 1000.0f, 0.015f), "mod .ogg replacing vanilla voice.sonic.whoa: %.1f Hz, expected 1000 Hz", t.hz);
 
@@ -10132,11 +10522,11 @@ static bool32 RunHeadlessSoundFiles(void)
     FILES_EXPECT(ModAudio_IsDisabled(ModAudio_FindCue("se.ring_old")) && !ModAudio_CuePlayable(ModAudio_FindCue("se.ring_old"))
                      && ModAudio_IsDisabled(ModAudio_FindCue("mus.route_99.act_1")),
                  "disabled vanilla cues still marked playable");
-    R4_CaptureGameCue(SE_RING_OLD, 20);
+    R4_CaptureGameCue(SFX_RING_OLD, 20);
     t = R4_Measure();
     FILES_EXPECT(t.first < 0, "disabled vanilla se.ring_old produced sound (peak %.5f)", t.peak);
     R4_Quiet();
-    m4aSongNumStart(MUS_ROUTE_99__ACT_1);
+    m4aSongNumStart(BGM_ROUTE_99_ACT_1);
     R4_Capture(10);
     t = R4_Measure();
     FILES_EXPECT(t.first < 0, "disabled vanilla mus.route_99.act_1 produced sound (peak %.5f)", t.peak);
@@ -10147,7 +10537,7 @@ static bool32 RunHeadlessSoundFiles(void)
     FILES_EXPECT(ModAudio_CueCount() == vanillaCount && ModAudio_ReplacementCount() == 0
                      && !ModAudio_IsDisabled(ModAudio_FindCue("se.ring_old")) && ModAudio_CuePlayable(ModAudio_FindCue("se.ring_old")),
                  "vanilla cues not cleanly restored (%d cues, %d replacements)", ModAudio_CueCount(), ModAudio_ReplacementCount());
-    R4_CaptureGameCue(SE_RING_OLD_2, 45);
+    R4_CaptureGameCue(SFX_RING_OLD_2, 45);
     t = R4_Measure();
     FILES_EXPECT(t.first >= 0 && t.peak > 0.01f, "restored vanilla ring cue is silent (peak %.5f)", t.peak);
     R4_Quiet();
@@ -10210,8 +10600,8 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
     static int sDasherId = -1;
     static Char3CSpindash sDash;
     static Char3CSpindash sVanillaDash;
-    static MapEntity sMe;
-    Player *p = &gPlayers[PLAYER_1];
+    static EntityPlacement sMe;
+    PlayerActor *p = &gPlayers[PLAYER_SLOT_A];
     bool32 ok = TRUE;
 
     if (frame > 20000) {
@@ -10236,16 +10626,16 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
                 sHybridId = ModChar_Find(CHARS3C_HYBRID);
                 sLuaStateId = ModChar_Find(CHARS3C_LUASTATE);
                 sTankId = ModChar_Find(CHARS3C_TANK);
-                CHARS3C_CHECK(sHybridId >= NUM_CHARACTERS && sLuaStateId >= NUM_CHARACTERS && sTankId >= NUM_CHARACTERS,
+                CHARS3C_CHECK(sHybridId >= PLAYABLE_COUNT && sLuaStateId >= PLAYABLE_COUNT && sTankId >= PLAYABLE_COUNT,
                               "fixture characters not registered (hybrid=%d luastate=%d tank=%d)", sHybridId, sLuaStateId, sTankId);
                 if (!ok) {
                     return 0;
                 }
-                PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_16_9, 1.0f);
-                ModChar_SetPlayerChar(PLAYER_1, sHybridId);
+                PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_16_9, 1.0f);
+                ModChar_SetPlayerChar(PLAYER_SLOT_A, sHybridId);
                 return -1;
             }
-            if (gInGameplayStage && !(p->moveState & (MOVESTATE_IGNORE_INPUT | MOVESTATE_IN_AIR))) {
+            if (gInGameplayStage && !(p->moveState & (MOVE_FLAG_IGNORE_INPUT | MOVE_FLAG_IN_AIR))) {
                 CHARS3C_CHECK(ModChar_GetPlayerChar(p) == sHybridId, "player is not char3c.hybrid");
                 sStartX = p->qWorldX;
                 sStartY = p->qWorldY;
@@ -10256,7 +10646,7 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
 
         case 1: /* (a) composed vanilla move: jump into the air; jump stays held, as the glide needs it */
             *outKeys = A_BUTTON;
-            if (sTimer > 3 && (p->moveState & MOVESTATE_IN_AIR)) {
+            if (sTimer > 3 && (p->moveState & MOVE_FLAG_IN_AIR)) {
                 sPhase = 2;
                 sTimer = 0;
             } else if (sTimer > 600) {
@@ -10293,7 +10683,7 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
                     DumpHeadlessNamedPng("chars3c_glide.png");
                 }
             }
-            if (sTimer > 12 && !(p->moveState & MOVESTATE_IN_AIR)) {
+            if (sTimer > 12 && !(p->moveState & MOVE_FLAG_IN_AIR)) {
                 sPhase = 4;
                 sTimer = 0;
             } else if (sTimer > 900) {
@@ -10305,7 +10695,7 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
             if ((sTimer % 12) < 3) {
                 *outKeys = A_BUTTON;
             }
-            if (sTimer > 3 && (p->moveState & MOVESTATE_IN_AIR)) {
+            if (sTimer > 3 && (p->moveState & MOVE_FLAG_IN_AIR)) {
                 sPhase = 5;
                 sTimer = 0;
             } else if (sTimer > 600) {
@@ -10340,8 +10730,8 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
                     DumpHeadlessNamedPng("chars3c_fly.png");
                 }
             }
-            if (sTimer > 2 && !(p->moveState & MOVESTATE_IN_AIR)) {
-                ModChar_SetPlayerChar(PLAYER_1, sLuaStateId);
+            if (sTimer > 2 && !(p->moveState & MOVE_FLAG_IN_AIR)) {
+                ModChar_SetPlayerChar(PLAYER_SLOT_A, sLuaStateId);
                 sPhase = 7;
                 sTimer = 0;
             } else if (sTimer > 900) {
@@ -10376,13 +10766,13 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
             if (sTimer == 1) {
                 /* an enemy in front of the player: inside the hover state's attack box (which reaches
                  * 44px ahead) but clear of the player's body, which the enemy's own attack box would hurt */
-                s32 ex = I(p->qWorldX) + ((p->moveState & MOVESTATE_FACING_LEFT) ? -32 : 32);
+                s32 ex = I(p->qWorldX) + ((p->moveState & MOVE_FLAG_FACING_LEFT) ? -32 : 32);
                 s32 ey = I(p->qWorldY);
                 memset(&sMe, 0, sizeof(sMe));
-                rx = (u16)(ex / CAM_REGION_WIDTH);
-                ry = (u16)(ey / CAM_REGION_WIDTH);
-                sMe.x = (u8)((ex % CAM_REGION_WIDTH) / TILE_WIDTH);
-                sMe.y = (u8)((ey % CAM_REGION_WIDTH) / TILE_WIDTH);
+                rx = (u16)(ex / STAGE_REGION_PX);
+                ry = (u16)(ey / STAGE_REGION_PX);
+                sMe.x = (u8)((ex % STAGE_REGION_PX) / TILE_WIDTH);
+                sMe.y = (u8)((ey % STAGE_REGION_PX) / TILE_WIDTH);
                 TestSpawn_Buzzer(&sMe, rx, ry, 0);
             }
             if (sTimer == 3) {
@@ -10449,7 +10839,7 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
                 if (name != NULL && strcmp(name, "char3c.hover_attack") == 0) {
                     /* on to (c): the movement-replacement character, from where the stage began */
                     sTankId = ModChar_Find(CHARS3C_TANK);
-                    ModChar_SetPlayerChar(PLAYER_1, sTankId);
+                    ModChar_SetPlayerChar(PLAYER_SLOT_A, sTankId);
                     p->qWorldX = sStartX;
                     p->qWorldY = sStartY;
                     p->qSpeedGround = 0;
@@ -10467,7 +10857,7 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
         case 10: /* (c) movement replacement via Lua moves: hold right, speed must lock to exactly 3.0 px/frame */
             if (sTimer >= 4 && sTimer <= 90) {
                 *outKeys = DPAD_RIGHT;
-                s32 speed = (p->moveState & MOVESTATE_IN_AIR) ? p->qSpeedAirX : p->qSpeedGround;
+                s32 speed = (p->moveState & MOVE_FLAG_IN_AIR) ? p->qSpeedAirX : p->qSpeedGround;
                 if (ABS(speed) > sTankMaxSpeed) {
                     sTankMaxSpeed = ABS(speed);
                 }
@@ -10483,7 +10873,7 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
                 if (sHeadlessRender) {
                     DumpHeadlessNamedPng("chars3c_tank.png");
                 }
-                ModChar_SetPlayerChar(PLAYER_1, CHARACTER_SONIC);
+                ModChar_SetPlayerChar(PLAYER_SLOT_A, PLAYABLE_SONIC);
                 p->qWorldX = sStartX;
                 p->qWorldY = sStartY;
                 p->qSpeedGround = 0;
@@ -10497,7 +10887,7 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
         case 11: /* switch to vanilla Sonic and prove the vanilla solver ramps differently */
             if (sTimer >= 4 && sTimer <= 150) {
                 *outKeys = DPAD_RIGHT;
-                s32 speed = (p->moveState & MOVESTATE_IN_AIR) ? p->qSpeedAirX : p->qSpeedGround;
+                s32 speed = (p->moveState & MOVE_FLAG_IN_AIR) ? p->qSpeedAirX : p->qSpeedGround;
                 if (ABS(speed) > sVanillaMaxSpeed) {
                     sVanillaMaxSpeed = ABS(speed);
                 }
@@ -10506,18 +10896,18 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
                 CHARS3C_CHECK(sVanillaMaxSpeed > (s32)Q(3.0), "vanilla Sonic only reached speed %d; the vanilla solver did not run",
                               (int)sVanillaMaxSpeed);
                 sDasherId = ModChar_Find(CHARS3C_DASHER);
-                CHARS3C_CHECK(sDasherId >= NUM_CHARACTERS, "char3c.dasher not registered (id %d)", sDasherId);
+                CHARS3C_CHECK(sDasherId >= PLAYABLE_COUNT, "char3c.dasher not registered (id %d)", sDasherId);
                 if (!ok) {
                     sPhase = 99;
                     break;
                 }
-                ModChar_SetPlayerChar(PLAYER_1, sDasherId);
+                ModChar_SetPlayerChar(PLAYER_SLOT_A, sDasherId);
                 p->qWorldX = sStartX;
                 p->qWorldY = sStartY;
                 p->qSpeedGround = 0;
                 p->qSpeedAirX = 0;
                 p->qSpeedAirY = 0;
-                p->moveState &= ~MOVESTATE_FACING_LEFT;
+                p->moveState &= ~MOVE_FLAG_FACING_LEFT;
                 ModPlayerState_Enter(p, "shared.ground");
                 sPhase = 12;
                 sTimer = 0;
@@ -10541,13 +10931,13 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
                 if (sHeadlessRender) {
                     DumpHeadlessNamedPng("chars3c_spindash.png");
                 }
-                ModChar_SetPlayerChar(PLAYER_1, CHARACTER_SONIC);
+                ModChar_SetPlayerChar(PLAYER_SLOT_A, PLAYABLE_SONIC);
                 p->qWorldX = sStartX;
                 p->qWorldY = sStartY;
                 p->qSpeedGround = 0;
                 p->qSpeedAirX = 0;
                 p->qSpeedAirY = 0;
-                p->moveState &= ~MOVESTATE_FACING_LEFT;
+                p->moveState &= ~MOVE_FLAG_FACING_LEFT;
                 ModPlayerState_Enter(p, "shared.ground");
                 sPhase = 13;
                 sTimer = 0;
@@ -10575,11 +10965,11 @@ static int RunHeadlessChar3CStep(int frame, u16 *outKeys)
                 Char3C_RemoveFiles();
                 Check_ApplyOnly(NULL);
                 CHARS3C_CHECK(ModChar_Find(CHARS3C_HYBRID) < 0 && ModChar_Find(CHARS3C_LUASTATE) < 0 && ModChar_Find(CHARS3C_TANK) < 0
-                                  && ModChar_Find(CHARS3C_DASHER) < 0 && ModChar_GetCount() == NUM_CHARACTERS,
+                                  && ModChar_Find(CHARS3C_DASHER) < 0 && ModChar_GetCount() == PLAYABLE_COUNT,
                               "a fixture character outlived a reload without the mod (roster %d)", ModChar_GetCount());
                 CHARS3C_CHECK(!ModPlayerState_CanResolve("char3c.hover_attack") && ModLua_FindMod("char3c.test") < 0,
                               "the fixture's Lua state or Lua side outlived a reload without the mod");
-                CHARS3C_CHECK(ModChar_GetForPlayer(p) == ModChar_Get(CHARACTER_SONIC) && !ModPlayerState_IsActive(p, "char3c.hover_attack"),
+                CHARS3C_CHECK(ModChar_GetForPlayer(p) == ModChar_Get(PLAYABLE_SONIC) && !ModPlayerState_IsActive(p, "char3c.hover_attack"),
                               "after a reload without the mod the player is still on a mod character or mod move");
                 {
                     long growth = 0;
@@ -10936,7 +11326,7 @@ static void CharLooks_CheckNumbers(void)
     if (dir != NULL) {
         closedir(dir);
     }
-    CL_EXPECT(files >= NUM_CHARACTERS, "(c) %d character files read in data/lua/characters, expected the game's %d", files, NUM_CHARACTERS);
+    CL_EXPECT(files >= PLAYABLE_COUNT, "(c) %d character files read in data/lua/characters, expected the game's %d", files, PLAYABLE_COUNT);
 }
 
 /* ---- the fixtures ---- */
@@ -11072,7 +11462,7 @@ enum {
     CL_SEEN_AIRDASH = 1 << 7,
 };
 
-static bool32 CharLooks_StateIs(const Player *p, const char *prefix)
+static bool32 CharLooks_StateIs(const PlayerActor *p, const char *prefix)
 {
     const char *name = ModPlayerState_ActiveName(p);
     return name != NULL && strncmp(name, prefix, strlen(prefix)) == 0;
@@ -11103,46 +11493,46 @@ static void CharLooks_StartRun(int run, int rosterId, int partnerId)
     sClDurationCount = 0;
     sClPose = 0xFFFFFFFF;
     sClPoseT = 0;
-    PrepareTestStageWithPair(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_3_2, 1.0f, (u8)rosterId, (u8)(partnerId >= 0 ? partnerId : TAILS));
-    ModChar_SetPlayerChar(PLAYER_1, rosterId);
-    ModChar_SetPlayerChar(PLAYER_2, partnerId >= 0 ? partnerId : ModChar_Find("tails"));
-    gPseudoRandom = 0x5A3C3; /* the same stage the same way for the runs that are compared */
+    PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_3_2, 1.0f, (u8)rosterId, (u8)(partnerId >= 0 ? partnerId : CHARACTER_TAILS));
+    ModChar_SetPlayerChar(PLAYER_SLOT_A, rosterId);
+    ModChar_SetPlayerChar(PLAYER_SLOT_B, partnerId >= 0 ? partnerId : ModChar_Find("tails"));
+    gRngState = 0x5A3C3; /* the same stage the same way for the runs that are compared */
 }
 
 /* Every frame of a run: the body sprite shows only the character's own animations. */
-static void CharLooks_CheckOwn(Player *p)
+static void CharLooks_CheckOwn(PlayerActor *p)
 {
-    const Sprite2 *s = &p->spriteInfoBody->s;
-    bool32 own = (s->anim == 0xFFFF);
+    const SpriteInstanceHb2 *s = &p->bodyDraw->s;
+    bool32 own = (s->animId == 0xFFFF);
     for (int i = 0; i < sClOwnCount; i++) {
-        own |= (s->anim == (u16)sClOwn[i]);
+        own |= (s->animId == (u16)sClOwn[i]);
     }
     if (!own && !sClForeign) {
         int slot = ModChar_PlayerCurrentSlot(p);
         const char *state = ModPlayerState_ActiveName(p);
         sClForeign = TRUE;
         CL_EXPECT(FALSE, "%s run, frame %d: the player shows %s (slot %s, state %s), not one of its own poses", kClRunNames[sClRun], sClT,
-                  SpriteStore_AnimName(s->anim), slot >= 0 ? ModChar_SlotName(slot) : "none", state ? state : "none");
+                  SpriteStore_AnimName(s->animId), slot >= 0 ? ModChar_SlotName(slot) : "none", state ? state : "none");
     }
 }
 
 /* Pose durations of the animation `anim` on the body sprite (up to 8, the first change on). */
-static void CharLooks_TimePoses(const Player *p, s16 anim)
+static void CharLooks_TimePoses(const PlayerActor *p, s16 anim)
 {
-    const Sprite2 *s = &p->spriteInfoBody->s;
-    if (s->anim != (u16)anim) {
+    const SpriteInstanceHb2 *s = &p->bodyDraw->s;
+    if (s->animId != (u16)anim) {
         sClPose = 0xFFFFFFFF;
         return;
     }
     if (sClPose == 0xFFFFFFFF) {
         /* the pose shown when timing starts may be partly over: it is not timed */
-        sClPose = s->frameNum;
+        sClPose = s->frameIdx;
         sClPoseT = -100000;
-    } else if (s->frameNum != sClPose) {
+    } else if (s->frameIdx != sClPose) {
         if (sClPoseT > 0 && sClDurationCount < (int)ARRAY_COUNT(sClDurations)) {
             sClDurations[sClDurationCount++] = sClPoseT;
         }
-        sClPose = s->frameNum;
+        sClPose = s->frameIdx;
         sClPoseT = 0;
     }
     sClPoseT++;
@@ -11158,10 +11548,10 @@ static void CharLooks_Dump(const char *what)
 }
 
 /* One frame of the hero's run (a): idle, run, jump, roll, spring, hurt, glide. TRUE when done. */
-static bool32 CharLooks_HeroStep(Player *p, u16 *keys)
+static bool32 CharLooks_HeroStep(PlayerActor *p, u16 *keys)
 {
-    const u16 jump = gStageData.buttonConfig.jump;
-    bool32 air = (p->moveState & MOVESTATE_IN_AIR) != 0;
+    const u16 jump = gStageData.padLayout.keyJump;
+    bool32 air = (p->moveState & MOVE_FLAG_IN_AIR) != 0;
     sClPhaseT++;
     sClSeen |= CharLooks_StateIs(p, "shared.stand_idle") ? CL_SEEN_IDLE : 0;
     sClSeen |= CharLooks_StateIs(p, "shared.run") ? CL_SEEN_RUN : 0;
@@ -11222,7 +11612,7 @@ static bool32 CharLooks_HeroStep(Player *p, u16 *keys)
                 CharLooks_Dump("spring");
             }
             if (sClPhaseT > 20 && !air) {
-                gStageData.rings = 10;
+                gStageData.ringCount = 10;
                 ModPlayerState_Enter(p, "shared.hurt_knockback");
                 sClPhase++, sClPhaseT = 0;
             }
@@ -11231,10 +11621,10 @@ static bool32 CharLooks_HeroStep(Player *p, u16 *keys)
             if (sClPhaseT == 4) {
                 CharLooks_Dump("hurt");
             }
-            if (sClPhaseT > 30 && !air && p->framesInvulnerable == 0) {
+            if (sClPhaseT > 30 && !air && p->hurtGraceFrames == 0) {
                 sClPhase++, sClPhaseT = 0;
             } else if (sClPhaseT > 30 && !air) {
-                p->framesInvulnerable = 0;
+                p->hurtGraceFrames = 0;
             }
             break;
         case 7: /* jump, let go, then jump held: Knuckles' glide, with the hero's poses */
@@ -11255,7 +11645,7 @@ static bool32 CharLooks_HeroStep(Player *p, u16 *keys)
 }
 
 /* (f): the folk's idle timings, then the dance: wave, then twirl (the PNG-only spin). TRUE when done. */
-static bool32 CharLooks_FolkStep(Player *p, u16 *keys)
+static bool32 CharLooks_FolkStep(PlayerActor *p, u16 *keys)
 {
     static s16 sIdle, sWave, sSpin;
     sClPhaseT++;
@@ -11286,8 +11676,8 @@ static bool32 CharLooks_FolkStep(Player *p, u16 *keys)
             }
             break;
         case 2: /* attack on the ground: the move charlooks.dance */
-            *keys = (sClPhaseT <= 3) ? gStageData.buttonConfig.attack : 0;
-            if (CharLooks_StateIs(p, "charlooks.dance") || (p->callback == Player_LuaStateTrampoline)) {
+            *keys = (sClPhaseT <= 3) ? gStageData.padLayout.attack : 0;
+            if (CharLooks_StateIs(p, "charlooks.dance") || (p->stateFn == Player_LuaStateTrampoline)) {
                 sClPhase++, sClPhaseT = 0;
             } else if (sClPhaseT > 30) {
                 CL_EXPECT(FALSE, "(f) attack did not enter charlooks.dance (state %s)", ModPlayerState_ActiveName(p) ? ModPlayerState_ActiveName(p) : "none");
@@ -11296,16 +11686,16 @@ static bool32 CharLooks_FolkStep(Player *p, u16 *keys)
             break;
         case 3: /* wave, then the twirl from the PNGs alone */
             if (sClPhaseT == 15) {
-                CL_EXPECT(p->spriteInfoBody->s.anim == (u16)sWave, "(f) the dance's slot wave shows %s, not charlooks.folk.wave",
-                          SpriteStore_AnimName(p->spriteInfoBody->s.anim));
+                CL_EXPECT(p->bodyDraw->s.animId == (u16)sWave, "(f) the dance's slot wave shows %s, not charlooks.folk.wave",
+                          SpriteStore_AnimName(p->bodyDraw->s.animId));
                 CharLooks_Dump("wave");
             }
             if (sClPhaseT > 32) {
                 CharLooks_TimePoses(p, sSpin);
             }
             if (sClPhaseT == 60) {
-                CL_EXPECT(p->spriteInfoBody->s.anim == (u16)sSpin, "(f) the dance's slot twirl shows %s, not charlooks.folk.spin",
-                          SpriteStore_AnimName(p->spriteInfoBody->s.anim));
+                CL_EXPECT(p->bodyDraw->s.animId == (u16)sSpin, "(f) the dance's slot twirl shows %s, not charlooks.folk.spin",
+                          SpriteStore_AnimName(p->bodyDraw->s.animId));
                 CharLooks_Dump("twirl");
             }
             if (sClPhaseT >= 140) {
@@ -11327,7 +11717,7 @@ static u16 CharLooks_TwinKeys(int t)
 {
     u16 keys = (t >= 100) ? DPAD_RIGHT : 0;
     if ((t >= 140 && t < 146) || (t >= 240 && t < 260) || (t >= 340 && t < 343)) {
-        keys |= gStageData.buttonConfig.jump;
+        keys |= gStageData.padLayout.keyJump;
     }
     if (t >= 290 && t < 310) {
         keys |= DPAD_DOWN;
@@ -11342,10 +11732,10 @@ static void CharLooks_Begin(void)
                                          "mono_loaded", "folk_loaded", "twin_is_sonic", "no_register_interaction", "tails_pair_sound" };
     static const char *const kFields[] = { "unlocked", "select_order", "limbs", "physics", "animations", "effects",
                                            "sounds", "abilities", "ui", "colors", "looks", "interactions" };
-    const int sonic = CHARACTER_SONIC, tails = ModChar_Find("tails"), knuckles = ModChar_Find("knuckles");
-    const u16 pairBefore[3] = { ModChar_SoundCueForPair(sonic, tails, FALSE, MOD_SND_JUMP, SE_JUMP),
-                                ModChar_SoundCueForPair(knuckles, tails, TRUE, MOD_SND_JUMP, SE_JUMP),
-                                ModChar_SoundCueForPair(tails, sonic, FALSE, MOD_SND_JUMP, SE_JUMP) };
+    const int sonic = PLAYABLE_SONIC, tails = ModChar_Find("tails"), knuckles = ModChar_Find("knuckles");
+    const u16 pairBefore[3] = { ModChar_SoundCueForPair(sonic, tails, FALSE, MOD_SND_JUMP, SFX_JUMP),
+                                ModChar_SoundCueForPair(knuckles, tails, TRUE, MOD_SND_JUMP, SFX_JUMP),
+                                ModChar_SoundCueForPair(tails, sonic, FALSE, MOD_SND_JUMP, SFX_JUMP) };
     int hero, mono, twin, folk;
     s16 a, b;
     u16 va, vb;
@@ -11363,7 +11753,7 @@ static void CharLooks_Begin(void)
     mono = ModChar_Find("charlooks.mono");
     twin = ModChar_Find("charlooks.twin");
     folk = ModChar_Find("charlooks.folk");
-    CL_EXPECT(hero >= NUM_CHARACTERS && mono >= NUM_CHARACTERS && twin >= NUM_CHARACTERS && folk >= NUM_CHARACTERS,
+    CL_EXPECT(hero >= PLAYABLE_COUNT && mono >= PLAYABLE_COUNT && twin >= PLAYABLE_COUNT && folk >= PLAYABLE_COUNT,
               "the fixture's characters: hero %d, mono %d, twin %d, folk %d", hero, mono, twin, folk);
 
     /* (a) every slot any of the five fills, the hero fills with its own */
@@ -11374,7 +11764,7 @@ static void CharLooks_Begin(void)
         CharLooks_Own(kPoses, CL_HERO_POSES);
         for (int slot = 0; hero >= 0 && slot < ModChar_SlotCount(); slot++) {
             bool32 anyFills = FALSE;
-            for (int c = 0; c < NUM_CHARACTERS; c++) {
+            for (int c = 0; c < PLAYABLE_COUNT; c++) {
                 anyFills |= ModChar_SlotAnim(c, slot, &b, &vb) && b >= 0;
             }
             if (!anyFills) {
@@ -11392,7 +11782,7 @@ static void CharLooks_Begin(void)
         }
         CL_EXPECT(filled > 100, "(a) the hero fills only %d slots of the game's characters", filled);
         for (int e = 0; hero >= 0 && e < ModChar_EffectCount(); e++) {
-            if (ModChar_EffectAnim(CHARACTER_SONIC, e, &b, &vb) || ModChar_EffectAnim(CHARACTER_AMY, e, &b, &vb)) {
+            if (ModChar_EffectAnim(PLAYABLE_SONIC, e, &b, &vb) || ModChar_EffectAnim(PLAYABLE_AMY, e, &b, &vb)) {
                 CL_EXPECT(ModChar_EffectAnim(hero, e, &a, &va) && a == sClOwn[CL_HERO_POSES - 1], "(a) the hero's effect %s is not its own",
                           ModChar_EffectName(e));
             }
@@ -11458,11 +11848,11 @@ static void CharLooks_Begin(void)
     }
 
     /* (h) Tails' team-up sound with Sonic, and nothing else */
-    CL_EXPECT(ModChar_SoundCueForPair(sonic, tails, TRUE, MOD_SND_JUMP, SE_JUMP) == ModAudio_FindCueByRomIndex(SE_SPRING),
-              "(h) Tails as Sonic's partner jumps with %d, not se.spring", ModChar_SoundCueForPair(sonic, tails, TRUE, MOD_SND_JUMP, SE_JUMP));
-    CL_EXPECT(ModChar_SoundCueForPair(sonic, tails, FALSE, MOD_SND_JUMP, SE_JUMP) == pairBefore[0]
-                  && ModChar_SoundCueForPair(knuckles, tails, TRUE, MOD_SND_JUMP, SE_JUMP) == pairBefore[1]
-                  && ModChar_SoundCueForPair(tails, sonic, FALSE, MOD_SND_JUMP, SE_JUMP) == pairBefore[2],
+    CL_EXPECT(ModChar_SoundCueForPair(sonic, tails, TRUE, MOD_SND_JUMP, SFX_JUMP) == ModAudio_FindCueByRomIndex(SFX_SPRING),
+              "(h) Tails as Sonic's partner jumps with %d, not se.spring", ModChar_SoundCueForPair(sonic, tails, TRUE, MOD_SND_JUMP, SFX_JUMP));
+    CL_EXPECT(ModChar_SoundCueForPair(sonic, tails, FALSE, MOD_SND_JUMP, SFX_JUMP) == pairBefore[0]
+                  && ModChar_SoundCueForPair(knuckles, tails, TRUE, MOD_SND_JUMP, SFX_JUMP) == pairBefore[1]
+                  && ModChar_SoundCueForPair(tails, sonic, FALSE, MOD_SND_JUMP, SFX_JUMP) == pairBefore[2],
               "(h) the overwrite of Tails' interactions.sonic.as_partner changed another pair's sound");
 }
 
@@ -11500,7 +11890,7 @@ static bool32 CharLooks_NextRun(void)
                       "(f) player.animation during the dance is '%s' then '%s', expected wave then twirl", Json_GetString(root, "dance_first", ""),
                       Json_GetString(root, "dance_second", ""));
             Json_Free(root);
-            CharLooks_StartRun(CL_RUN_SONIC, CHARACTER_SONIC, -1);
+            CharLooks_StartRun(CL_RUN_SONIC, PLAYABLE_SONIC, -1);
             sClOwnCount = 0;
             return TRUE;
         }
@@ -11531,7 +11921,7 @@ static bool32 CharLooks_NextRun(void)
                 static const char *const kTrue[] = { "sonic_off_roster" };
                 int leader = -1, partner = -1, want[2] = { -1, -1 };
                 CharLooks_ExpectTrue(CL_DISABLE_ID, kTrue, 1);
-                CL_EXPECT(ModChar_IsDisabled(CHARACTER_SONIC) && !ModChar_IsOffered(CHARACTER_SONIC, 0xFFFFFFFFu, CHARACTER_BIT(CHARACTER_SONIC)),
+                CL_EXPECT(ModChar_IsDisabled(PLAYABLE_SONIC) && !ModChar_IsOffered(PLAYABLE_SONIC, 0xFFFFFFFFu, PLAYABLE_BIT(PLAYABLE_SONIC)),
                           "(e) Sonic is still on the roster");
                 CL_EXPECT(ModPlayerState_CanResolve("sonic.air_dash") && SpriteStore_FindAnim("sonic.idle") >= 0,
                           "(e) Sonic's moves or animations are gone with him");
@@ -11548,7 +11938,7 @@ static bool32 CharLooks_NextRun(void)
                     }
                 }
                 ModChar_StartingTeam(&leader, &partner);
-                CL_EXPECT(leader == want[0] && partner == want[1] && leader != CHARACTER_SONIC,
+                CL_EXPECT(leader == want[0] && partner == want[1] && leader != PLAYABLE_SONIC,
                           "(e) with Sonic disabled a new game starts with %d and %d, expected %d and %d (first two in select order)", leader, partner,
                           want[0], want[1]);
             }
@@ -11574,7 +11964,7 @@ static bool32 CharLooks_NextRun(void)
             CL_EXPECT(one >= 0 && two >= 0 && leader == one && partner == two,
                       "(e) with the five disabled a new game starts with %d and %d, expected charlooks.one %d and charlooks.two %d", leader, partner,
                       one, two);
-            for (int c = 0; c < NUM_CHARACTERS; c++) {
+            for (int c = 0; c < PLAYABLE_COUNT; c++) {
                 CL_EXPECT(ModChar_IsDisabled(c), "(e) character %d is not disabled by charlooks.cast", c);
             }
             CharLooks_StartRun(CL_RUN_CAST, leader >= 0 ? leader : one, partner >= 0 ? partner : two);
@@ -11598,21 +11988,21 @@ static bool32 CharLooks_NextRun(void)
             ModConsole_Clear();
             Check_ApplyOnly(NULL);
             {
-                const int sonic = CHARACTER_SONIC, tails = ModChar_Find("tails");
+                const int sonic = PLAYABLE_SONIC, tails = ModChar_Find("tails");
                 int idleSlot = ModChar_FindSlot("idle"), file = SpriteStore_FindFile("sprites/sonic/idle/1");
                 s16 a;
                 u16 v;
                 bool32 noneOff = TRUE;
-                for (int c = 0; c < NUM_CHARACTERS; c++) {
+                for (int c = 0; c < PLAYABLE_COUNT; c++) {
                     noneOff &= !ModChar_IsDisabled(c);
                 }
-                CL_EXPECT(ModChar_GetCount() == NUM_CHARACTERS && ModChar_Find("charlooks.hero") < 0 && ModChar_Find("charlooks.one") < 0
+                CL_EXPECT(ModChar_GetCount() == PLAYABLE_COUNT && ModChar_Find("charlooks.hero") < 0 && ModChar_Find("charlooks.one") < 0
                               && ModChar_Find("charlooks.borrow") < 0 && noneOff,
                           "after a reset without the fixtures: %d characters, or a fixture's character or disabling is left", ModChar_GetCount());
                 CL_EXPECT(idleSlot >= 0 && ModChar_SlotAnim(sonic, idleSlot, &a, &v) && a == SpriteStore_FindAnim("sonic.idle"),
                           "after a reset without the fixtures Sonic's idle is not sonic.idle");
                 CL_EXPECT(file >= 0 && SpriteStore_FileMod(file) == NULL, "after a reset without the fixtures Sonic's first idle pose is still the fixture's");
-                CL_EXPECT(ModChar_SoundCueForPair(sonic, tails, TRUE, MOD_SND_JUMP, SE_JUMP) != ModAudio_FindCueByRomIndex(SE_SPRING),
+                CL_EXPECT(ModChar_SoundCueForPair(sonic, tails, TRUE, MOD_SND_JUMP, SFX_JUMP) != ModAudio_FindCueByRomIndex(SFX_SPRING),
                           "after a reset without the fixtures Tails' team-up sound with Sonic is still the fixture's");
                 CL_EXPECT(SpriteStore_FindAnim("charlooks.folk.spin") < 0 && ModChar_FindSlot("twirl") < 0,
                           "after a reset without the fixtures the fixture's animations or slots are left");
@@ -11627,7 +12017,7 @@ static bool32 CharLooks_NextRun(void)
 /* Returns -1 while running, else 1 (pass) / 0 (fail). */
 static int RunHeadlessCharLooksStep(int frame, u16 *outKeys)
 {
-    Player *p = &gPlayers[PLAYER_1];
+    PlayerActor *p = &gPlayers[PLAYER_SLOT_A];
     bool32 control;
 
     if (frame == 0) {
@@ -11644,8 +12034,8 @@ static int RunHeadlessCharLooksStep(int frame, u16 *outKeys)
     }
 
     sClT++;
-    control = sClT > 150 && gInGameplayStage && !(p->moveState & MOVESTATE_IGNORE_INPUT);
-    if (sClControl < 0 && control && !(p->moveState & MOVESTATE_IN_AIR)) {
+    control = sClT > 150 && gInGameplayStage && !(p->moveState & MOVE_FLAG_IGNORE_INPUT);
+    if (sClControl < 0 && control && !(p->moveState & MOVE_FLAG_IN_AIR)) {
         sClControl = sClT;
         CL_EXPECT(ModChar_GetPlayerChar(p) == sClRoster, "%s run: player 1 is character %d, expected %d", kClRunNames[sClRun], ModChar_GetPlayerChar(p),
                   sClRoster);
@@ -11655,7 +12045,7 @@ static int RunHeadlessCharLooksStep(int frame, u16 *outKeys)
          * is loading and the player still holds what the run before left */
         int t = sClT - sClControl;
         ClTrace *tr;
-        const Sprite2 *s = &p->spriteInfoBody->s;
+        const SpriteInstanceHb2 *s = &p->bodyDraw->s;
         if (sClControl < 0) {
             if (sClT > 900) {
                 CL_EXPECT(FALSE, "%s run: never got control of the player", kClRunNames[sClRun]);
@@ -11668,10 +12058,10 @@ static int RunHeadlessCharLooksStep(int frame, u16 *outKeys)
         *outKeys = CharLooks_TwinKeys(t);
         tr->x = p->qWorldX;
         tr->y = p->qWorldY;
-        tr->anim = s->anim;
+        tr->anim = s->animId;
         tr->variant = s->variant;
-        tr->pose = s->frameNum;
-        if (t < 100 && s->anim == (u16)SpriteStore_FindAnim("sonic.idle")) {
+        tr->pose = s->frameIdx;
+        if (t < 100 && s->animId == (u16)SpriteStore_FindAnim("sonic.idle")) {
             int n = CharLooks_CountColor(0x00, 0xC0, 0xA0);
             sClMaxPixels = MAX(sClMaxPixels, n);
             if (t == 40) {
@@ -11702,7 +12092,7 @@ static int RunHeadlessCharLooksStep(int frame, u16 *outKeys)
             case CL_RUN_MONO:
                 sClPhaseT++;
                 *outKeys = (sClPhaseT >= 40 && sClPhaseT < 100) ? DPAD_RIGHT : 0;
-                *outKeys |= (sClPhaseT >= 80 && sClPhaseT < 84) ? gStageData.buttonConfig.jump : 0;
+                *outKeys |= (sClPhaseT >= 80 && sClPhaseT < 84) ? gStageData.padLayout.keyJump : 0;
                 if (sClPhaseT == 30) {
                     sClMaxPixels = CharLooks_CountColor(0x80, 0x40, 0xF8);
                     CharLooks_Dump("idle");
@@ -11723,13 +12113,13 @@ static int RunHeadlessCharLooksStep(int frame, u16 *outKeys)
             case CL_RUN_BORROW:
                 sClPhaseT++;
                 if (sClPhaseT < 30) {
-                    sClSeen |= (p->spriteInfoBody->s.anim == (u16)sClOwn[0]) ? CL_SEEN_IDLE : 0;
+                    sClSeen |= (p->bodyDraw->s.animId == (u16)sClOwn[0]) ? CL_SEEN_IDLE : 0;
                 } else if (sClPhaseT == 30) {
                     CharLooks_Dump("idle");
                     sClOwnCount = 0; /* from here it shows any of Sonic's poses: the air dash */
                 }
-                *outKeys = (sClPhaseT >= 40 && sClPhaseT < 44) ? gStageData.buttonConfig.jump : 0;
-                *outKeys |= (sClPhaseT >= 56 && sClPhaseT < 60) ? gStageData.buttonConfig.jump : 0;
+                *outKeys = (sClPhaseT >= 40 && sClPhaseT < 44) ? gStageData.padLayout.keyJump : 0;
+                *outKeys |= (sClPhaseT >= 56 && sClPhaseT < 60) ? gStageData.padLayout.keyJump : 0;
                 sClSeen |= CharLooks_StateIs(p, "sonic.air_dash") ? CL_SEEN_AIRDASH : 0;
                 if (sClPhaseT == 62) {
                     CharLooks_Dump("air_dash");
@@ -11741,7 +12131,7 @@ static int RunHeadlessCharLooksStep(int frame, u16 *outKeys)
             case CL_RUN_CAST:
                 sClPhaseT++;
                 if (sClPhaseT == 1) {
-                    const Player *q = &gPlayers[PLAYER_2];
+                    const PlayerActor *q = &gPlayers[PLAYER_SLOT_B];
                     CL_EXPECT(gInGameplayStage && ModChar_GetPlayerChar(p) == ModChar_Find("charlooks.one")
                                   && ModChar_GetPlayerChar(q) == ModChar_Find("charlooks.two"),
                               "(e) the stage did not start with charlooks.one and charlooks.two (%d, %d)", ModChar_GetPlayerChar(p),
@@ -12094,11 +12484,11 @@ static void Limits_Begin(void)
     Limits_ReportMemory("with the fixture loaded");
 
     /* characters and their team-ups */
-    LIM_EXPECT(ModChar_GetCount() == NUM_CHARACTERS + LIM_CHARACTERS, "(a) %d characters, expected %d", ModChar_GetCount(),
-               NUM_CHARACTERS + LIM_CHARACTERS);
+    LIM_EXPECT(ModChar_GetCount() == PLAYABLE_COUNT + LIM_CHARACTERS, "(a) %d characters, expected %d", ModChar_GetCount(),
+               PLAYABLE_COUNT + LIM_CHARACTERS);
     sLimLeader = ModChar_Find("limits.c300");
     sLimPartner = ModChar_Find("limits.c299");
-    LIM_EXPECT(sLimLeader == NUM_CHARACTERS + LIM_CHARACTERS - 1 && sLimPartner == sLimLeader - 1, "(a) limits.c300 is %d and limits.c299 %d",
+    LIM_EXPECT(sLimLeader == PLAYABLE_COUNT + LIM_CHARACTERS - 1 && sLimPartner == sLimLeader - 1, "(a) limits.c300 is %d and limits.c299 %d",
                sLimLeader, sLimPartner);
     LIM_EXPECT(ModChar_InteractionCount() >= LIM_PAIR_ENTRIES, "(a) %d team-up entries, expected at least %d", ModChar_InteractionCount(),
                LIM_PAIR_ENTRIES);
@@ -12113,11 +12503,11 @@ static void Limits_Begin(void)
             ra = ModChar_Find(a);
             rb = ModChar_Find(b);
             want = ModAudio_FindCue(cue);
-            LIM_EXPECT(ra >= 0 && rb >= 0 && want != MOD_AUDIO_NO_CUE && ModChar_SoundCueForPair(ra, rb, FALSE, MOD_SND_JUMP, SE_JUMP) == want,
-                       "(a) %s leading %s jumps with %d, not its team-up sound %s", a, b, ra >= 0 && rb >= 0 ? ModChar_SoundCueForPair(ra, rb, FALSE, MOD_SND_JUMP, SE_JUMP) : -1,
+            LIM_EXPECT(ra >= 0 && rb >= 0 && want != MOD_AUDIO_NO_CUE && ModChar_SoundCueForPair(ra, rb, FALSE, MOD_SND_JUMP, SFX_JUMP) == want,
+                       "(a) %s leading %s jumps with %d, not its team-up sound %s", a, b, ra >= 0 && rb >= 0 ? ModChar_SoundCueForPair(ra, rb, FALSE, MOD_SND_JUMP, SFX_JUMP) : -1,
                        cue);
             /* written from the character's own side: the other way round is its `anyone` (Sonic's jump) */
-            LIM_EXPECT(ra >= 0 && rb >= 0 && ModChar_SoundCueForPair(rb, ra, FALSE, MOD_SND_JUMP, SE_JUMP) == ModAudio_FindCueByRomIndex(SE_JUMP),
+            LIM_EXPECT(ra >= 0 && rb >= 0 && ModChar_SoundCueForPair(rb, ra, FALSE, MOD_SND_JUMP, SFX_JUMP) == ModAudio_FindCueByRomIndex(SFX_JUMP),
                        "(a) %s leading %s does not jump with Sonic's sound", b, a);
         }
     }
@@ -12252,7 +12642,7 @@ static void Limits_End(void)
     /* (d) colour lists, looks, and animations keep stable entry pointers across growth */
     {
         SpriteStoreAnim animAfter;
-        const SpriteTables *tables = SpriteStore_Tables();
+        const SpriteAssetSet *tables = SpriteStore_Tables();
         LIM_EXPECT(Colors_Get(sLimStableColorId) == sLimStableColorPtr, "(d) colour list pointer moved during play");
         LIM_EXPECT(Look_Get(sLimStableLookId) == sLimStableLookPtr, "(d) look pointer moved during play");
         LIM_EXPECT(SpriteStore_GetAnim(sLimStableAnimId, &animAfter) && animAfter.variants == sLimStableAnim.variants
@@ -12286,7 +12676,7 @@ static void Limits_End(void)
 
     /* a reset without the fixtures: the game's content as it was */
     Limits_Restore();
-    LIM_EXPECT(ModChar_GetCount() == NUM_CHARACTERS && ModChar_Find("limits.c001") < 0 && SpriteStore_FindAnim("limits.a00001") < 0
+    LIM_EXPECT(ModChar_GetCount() == PLAYABLE_COUNT && ModChar_Find("limits.c001") < 0 && SpriteStore_FindAnim("limits.a00001") < 0
                    && Colors_Find("limits.col00001") == COLORS_NONE && Look_Find("limits.look00001") == LOOK_NONE
                    && ModAudio_FindCue("limits.s001") == MOD_AUDIO_NO_CUE && !ModPlayerState_CanResolve("limits.m001")
                    && ModAudio_FindPlayerEvent("limits_ev1") < 0 && ModChar_FindSlot("limits_slot1") < 0,
@@ -12296,7 +12686,7 @@ static void Limits_End(void)
 /* Returns -1 while running, else 1 (pass) / 0 (fail). */
 static int RunHeadlessLimitsStep(int frame, u16 *outKeys)
 {
-    Player *p = &gPlayers[PLAYER_1];
+    PlayerActor *p = &gPlayers[PLAYER_SLOT_A];
     int t;
 
     if (frame == 0) {
@@ -12307,8 +12697,8 @@ static int RunHeadlessLimitsStep(int frame, u16 *outKeys)
         sLimMaxSprites = sLimMaxVoices = 0;
         Limits_SaveUserMods();
         Check_StopGame();
-        SetDefaultDisplaySettings();
-        CreateTitleScreen(1);
+        Game_ResetDisplayState();
+        TitleScreen_Create(1);
         sLimPhase = LIM_PHASE_TITLE;
         sLimT = 0;
         return -1;
@@ -12336,10 +12726,10 @@ static int RunHeadlessLimitsStep(int frame, u16 *outKeys)
             Limits_Restore();
             return 0;
         }
-        PrepareTestStageWithPair(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_3_2, 1.0f, (u16)sLimLeader, (u16)sLimPartner);
-        ModChar_SetPlayerChar(PLAYER_1, sLimLeader);
-        ModChar_SetPlayerChar(PLAYER_2, sLimPartner);
-        gPseudoRandom = 0x5A3C3;
+        PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_3_2, 1.0f, (u16)sLimLeader, (u16)sLimPartner);
+        ModChar_SetPlayerChar(PLAYER_SLOT_A, sLimLeader);
+        ModChar_SetPlayerChar(PLAYER_SLOT_B, sLimPartner);
+        gRngState = 0x5A3C3;
         sLimFrozenBefore = GrowList_FrozenAddAttempts();
         sLimPhase = LIM_PHASE_STAGE;
         sLimT = 0;
@@ -12349,11 +12739,11 @@ static int RunHeadlessLimitsStep(int frame, u16 *outKeys)
 
     /* the stage */
     if (sLimControl < 0) {
-        if (sLimT > 150 && gInGameplayStage && !(p->moveState & MOVESTATE_IGNORE_INPUT) && !(p->moveState & MOVESTATE_IN_AIR)) {
+        if (sLimT > 150 && gInGameplayStage && !(p->moveState & MOVE_FLAG_IGNORE_INPUT) && !(p->moveState & MOVE_FLAG_IN_AIR)) {
             sLimControl = sLimT;
-            LIM_EXPECT(ModChar_GetPlayerChar(p) == sLimLeader && ModChar_GetPlayerChar(&gPlayers[PLAYER_2]) == sLimPartner,
+            LIM_EXPECT(ModChar_GetPlayerChar(p) == sLimLeader && ModChar_GetPlayerChar(&gPlayers[PLAYER_SLOT_B]) == sLimPartner,
                        "(a) the players are characters %d and %d, expected limits.c300 (%d) and limits.c299 (%d)", ModChar_GetPlayerChar(p),
-                       ModChar_GetPlayerChar(&gPlayers[PLAYER_2]), sLimLeader, sLimPartner);
+                       ModChar_GetPlayerChar(&gPlayers[PLAYER_SLOT_B]), sLimLeader, sLimPartner);
         } else if (sLimT > 900) {
             LIM_EXPECT(FALSE, "never got control of the player in 1-1");
             Limits_Restore();
@@ -12371,16 +12761,16 @@ static int RunHeadlessLimitsStep(int frame, u16 *outKeys)
     }
 
     if (t == 30) { /* standing: its own pose */
-        if (p->spriteInfoBody->s.anim == (u16)SpriteStore_FindAnim("limits.a10000")) {
+        if (p->bodyDraw->s.animId == (u16)SpriteStore_FindAnim("limits.a10000")) {
             sLimPosePixels = CharLooks_CountColor(0xF8, 0x20, 0xC8);
         }
         if (sHeadlessDumpDir != NULL) {
             DumpHeadlessNamedPng("limits_idle.png");
         }
     } else if (t >= 40 && t < 44) { /* the jump: the team-up's sound */
-        *outKeys = gStageData.buttonConfig.jump;
+        *outKeys = gStageData.padLayout.keyJump;
     } else if (t >= 100 && t < 104) { /* attack: the bound move */
-        *outKeys = gStageData.buttonConfig.attack;
+        *outKeys = gStageData.padLayout.attack;
     } else if (t == 140) {
         ModPlayerState_Enter(p, "limits.m001");
     } else if (t == 145) {
@@ -12411,7 +12801,7 @@ static int RunHeadlessLimitsStep(int frame, u16 *outKeys)
     if (t >= 100 && t < 135) {
         const char *state = ModPlayerState_ActiveName(p);
         sLimMoveEntered |= (state != NULL && strcmp(state, "limits.m200") == 0);
-        sLimMoveShown |= (p->spriteInfoBody->s.anim == (u16)SpriteStore_FindAnim("limits.a09999"));
+        sLimMoveShown |= (p->bodyDraw->s.animId == (u16)SpriteStore_FindAnim("limits.a09999"));
         sLimMoveSound |= (ModAudio_InstanceCount(ModAudio_FindCue("limits.short")) > 0);
     }
     if (t < 180) {
@@ -12534,9 +12924,9 @@ static int RunHeadlessLimitsStep(int frame, u16 *outKeys)
     } while (0)
 
 /* CharBoxes test uses TestSpawn_* helpers declared above. */
-extern bool32 sub_8010184(Sprite *s, s32 offsetX, s32 offsetY, s16 hbIndex, Player *p);
-extern void sub_800BBA0(Player *p);
-extern const u8 *const gSpritePosData_rings[NUM_LEVEL_IDS];
+extern bool32 Player_CheckBodyHitboxOverlap(SpriteInstance *s, s32 offsetX, s32 offsetY, s16 hbIndex, PlayerActor *p);
+extern void PlayerGimmick_StartBreathingAirBubble(PlayerActor *p);
+extern const u8 *const kRingsLayoutByLevel[LEVEL_ID_COUNT];
 
 static bool32 sCbOk = TRUE;
 static u8 sCbLayer; /* the player's layer when the run got control: put back by CharBoxes_Put (a rail changes it) */
@@ -12549,10 +12939,10 @@ static bool32 CharBoxes_SolidIn(s32 x, s32 y, u32 layer)
 {
     u8 rot = 0;
     s32 h;
-    if (gRefCollision == NULL || x < 0 || y < 0 || x >= (s32)gRefCollision->pxWidth || y >= (s32)gRefCollision->pxHeight) {
+    if (gTerrainActiveCollision == NULL || x < 0 || y < 0 || x >= (s32)gTerrainActiveCollision->widthPx || y >= (s32)gTerrainActiveCollision->heightPx) {
         return TRUE;
     }
-    h = SA2_LABEL(sub_801EE64)(y, x, (s32)(layer | 0x80), &rot);
+    h = Terrain_ProbeTileAngleAlongY(y, x, (s32)(layer | 0x80), &rot);
     if (h == 0) {
         return FALSE;
     }
@@ -12634,7 +13024,7 @@ static bool32 CharBoxes_FlatAround(s32 x, s32 y, s32 r, s32 air)
 /* Calls fn(x, y) for every floor top in the stage, columns `step` apart, until it returns TRUE. */
 static bool32 CharBoxes_ForFloors(s32 margin, s32 step, bool32 (*fn)(s32 x, s32 y, void *ud), void *ud)
 {
-    s32 w = (s32)gRefCollision->pxWidth, h = (s32)gRefCollision->pxHeight;
+    s32 w = (s32)gTerrainActiveCollision->widthPx, h = (s32)gTerrainActiveCollision->heightPx;
     for (s32 x = margin; x < w - margin; x += step) {
         bool32 above = CharBoxes_Solid(x, 7);
         for (s32 y = 8; y < h - 16; y++) {
@@ -12855,7 +13245,7 @@ static bool32 CharBoxes_FindGap(s32 x, s32 y, void *ud)
 /* A ring of the level's ring layout (rings_manager.c's format) with air above it. */
 static void CharBoxes_FindRing(u16 level, CbSpot *out)
 {
-    const u8 *src = gSpritePosData_rings[level];
+    const u8 *src = kRingsLayoutByLevel[level];
     u32 size;
     u32 *data;
     u32 h, v;
@@ -12879,8 +13269,8 @@ static void CharBoxes_FindRing(u16 level, CbSpot *out)
             if (offset == 0 || offset >= size) {
                 continue;
             }
-            for (; (const u8 *)r + 1 < (const u8 *)data + size && r[0] != (u8)MAP_ENTITY_STATE_ARRAY_END; r += 2) {
-                s32 x = (s32)(rx * CAM_REGION_WIDTH + r[0] * TILE_WIDTH), y = (s32)(ry * CAM_REGION_WIDTH + r[1] * TILE_WIDTH);
+            for (; (const u8 *)r + 1 < (const u8 *)data + size && r[0] != (u8)PLACEMENT_MARK_LIST_END; r += 2) {
+                s32 x = (s32)(rx * STAGE_REGION_PX + r[0] * TILE_WIDTH), y = (s32)(ry * STAGE_REGION_PX + r[1] * TILE_WIDTH);
                 bool32 clear = y > 140;
                 for (s32 k = -8; clear && k < 112; k += 2) {
                     clear = !CharBoxes_Solid(x - 8, y - k) && !CharBoxes_Solid(x, y - k) && !CharBoxes_Solid(x + 8, y - k);
@@ -12895,7 +13285,7 @@ static void CharBoxes_FindRing(u16 level, CbSpot *out)
     free(data);
 }
 
-/* Every spot in the level whose collision gRefCollision is; returns how many were found. */
+/* Every spot in the level whose collision gTerrainActiveCollision is; returns how many were found. */
 static int CharBoxes_FindSpots(u16 level)
 {
     int n = 0;
@@ -12947,24 +13337,24 @@ static int CharBoxes_FindSpots(u16 level)
 /* The levels in order, 1-1 first: the first with every spot is played (else the one with the most). */
 static void CharBoxes_ChooseLevel(void)
 {
-    const Collision *was = gRefCollision;
+    const TerrainCollisionData *was = gTerrainActiveCollision;
     int n = 0;
     memset(sCbSpots, 0, sizeof(sCbSpots));
-    for (int zone = ZONE_1; zone <= ZONE_7 && n < CB_SPOT_COUNT; zone++) {
-        for (int act = ACT_1; act <= ACT_3 && n < CB_SPOT_COUNT; act++) {
-            u16 level = (u16)LEVEL_INDEX(zone, act);
-            if (gCollisionTable[level] == NULL || gCollisionTable[level]->pxWidth < 512) {
+    for (int zone = ZONE_INDEX_0; zone <= ZONE_INDEX_6 && n < CB_SPOT_COUNT; zone++) {
+        for (int act = ACT_SLOT_STAGE_1; act <= ACT_SLOT_STAGE_3 && n < CB_SPOT_COUNT; act++) {
+            u16 level = (u16)LEVEL_ID_OF(zone, act);
+            if (kTerrainCollisionByLevel[level] == NULL || kTerrainCollisionByLevel[level]->widthPx < 512) {
                 continue;
             }
-            gRefCollision = gCollisionTable[level];
+            gTerrainActiveCollision = kTerrainCollisionByLevel[level];
             n = CharBoxes_FindSpots(level);
         }
     }
-    gRefCollision = was;
+    gTerrainActiveCollision = was;
     printf("[CHARBOXES] spots:");
     for (int i = 0; i < CB_SPOT_COUNT; i++) {
         if (sCbSpots[i].found) {
-            printf(" %s %d-%d (%d, %d)", kCbSpotNames[i], sCbSpots[i].level / ACT_SLOTS_PER_ZONE + 1, sCbSpots[i].level % ACT_SLOTS_PER_ZONE - ACT_1 + 1,
+            printf(" %s %d-%d (%d, %d)", kCbSpotNames[i], sCbSpots[i].level / ZONE_ACT_SLOT_STRIDE + 1, sCbSpots[i].level % ZONE_ACT_SLOT_STRIDE - ACT_SLOT_STAGE_1 + 1,
                    (int)sCbSpots[i].x, (int)sCbSpots[i].y);
         }
     }
@@ -12972,21 +13362,21 @@ static void CharBoxes_ChooseLevel(void)
     for (int i = 0; i < CB_SPOT_COUNT; i++) {
         CB_EXPECT(sCbSpots[i].found, "no level has a '%s' spot (the check's terrain finder; see the comment above it)", kCbSpotNames[i]);
     }
-    sCbLevel = sCbSpots[CB_SPOT_FLAT].found ? sCbSpots[CB_SPOT_FLAT].level : (u16)LEVEL_INDEX(ZONE_1, ACT_1);
+    sCbLevel = sCbSpots[CB_SPOT_FLAT].found ? sCbSpots[CB_SPOT_FLAT].level : (u16)LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1);
 }
 
 /* ---- the players ---- */
 
-static s32 CharBoxes_Feet(const Player *p)
+static s32 CharBoxes_Feet(const PlayerActor *p)
 {
-    return (p->moveState & MOVESTATE_GRAVITY_SWITCHED) ? I(p->qWorldY) - p->spriteOffsetY : I(p->qWorldY) + p->spriteOffsetY;
+    return (p->moveState & MOVE_FLAG_GRAVITY_FLIPPED) ? I(p->qWorldY) - p->spriteOffsetY : I(p->qWorldY) + p->spriteOffsetY;
 }
-static s32 CharBoxes_Head(const Player *p)
+static s32 CharBoxes_Head(const PlayerActor *p)
 {
-    return (p->moveState & MOVESTATE_GRAVITY_SWITCHED) ? I(p->qWorldY) + p->spriteOffsetY : I(p->qWorldY) - p->spriteOffsetY;
+    return (p->moveState & MOVE_FLAG_GRAVITY_FLIPPED) ? I(p->qWorldY) + p->spriteOffsetY : I(p->qWorldY) - p->spriteOffsetY;
 }
-static bool32 CharBoxes_OnGround(const Player *p) { return !(p->moveState & MOVESTATE_IN_AIR); }
-static bool32 CharBoxes_StateIs(const Player *p, const char *prefix)
+static bool32 CharBoxes_OnGround(const PlayerActor *p) { return !(p->moveState & MOVE_FLAG_IN_AIR); }
+static bool32 CharBoxes_StateIs(const PlayerActor *p, const char *prefix)
 {
     const char *name = ModPlayerState_ActiveName(p);
     return name != NULL && strncmp(name, prefix, strlen(prefix)) == 0;
@@ -12994,39 +13384,39 @@ static bool32 CharBoxes_StateIs(const Player *p, const char *prefix)
 
 /* Puts p in the air at x with the bottom of its box (the top with gravity switched) at feet, still,
  * facing right; the camera follows the leader. */
-static void CharBoxes_Put(Player *p, s32 x, s32 feet, bool32 switched)
+static void CharBoxes_Put(PlayerActor *p, s32 x, s32 feet, bool32 switched)
 {
     if (switched) {
-        p->moveState |= MOVESTATE_GRAVITY_SWITCHED;
+        p->moveState |= MOVE_FLAG_GRAVITY_FLIPPED;
     } else {
-        p->moveState &= ~MOVESTATE_GRAVITY_SWITCHED;
+        p->moveState &= ~MOVE_FLAG_GRAVITY_FLIPPED;
     }
-    p->moveState &= ~(MOVESTATE_FACING_LEFT | MOVESTATE_COLLIDING_ENT | MOVESTATE_GRINDING);
-    p->sprColliding = NULL;
+    p->moveState &= ~(MOVE_FLAG_FACING_LEFT | MOVE_FLAG_ON_ENTITY | MOVE_FLAG_GRINDING);
+    p->touchedSprite = NULL;
     p->layer = sCbLayer;
     ModPlayerState_Enter(p, "shared.airborne_keep_anim");
-    p->moveState |= MOVESTATE_IN_AIR;
+    p->moveState |= MOVE_FLAG_IN_AIR;
     p->qWorldX = Q(x);
     p->qWorldY = Q(switched ? feet + p->spriteOffsetY : feet - p->spriteOffsetY);
     p->qSpeedAirX = 0;
     p->qSpeedAirY = 0;
     p->qSpeedGround = 0;
     if (p == &gPlayers[gStageData.playerIndex]) {
-        gCamera.x = x - DISPLAY_CENTER_X;
-        gCamera.SA2_LABEL(unk10) = gCamera.x;
-        gCamera.y = I(p->qWorldY) - DISPLAY_CENTER_Y;
-        gCamera.SA2_LABEL(unk14) = gCamera.y;
+        gCameraState.x = x - DISPLAY_CENTER_X;
+        gCameraState.targetX = gCameraState.x;
+        gCameraState.y = I(p->qWorldY) - DISPLAY_CENTER_Y;
+        gCameraState.targetY = gCameraState.y;
     }
 }
 
 /* Terrain inside p's box, above its step depth (the band at the feet where a slope under a corner is
  * floor): sampled every 4 px, 2 px in from each side. Upright (in the air or on the floor) only. */
-static int CharBoxes_Inside(const Player *p)
+static int CharBoxes_Inside(const PlayerActor *p)
 {
     s32 x = I(p->qWorldX), y = I(p->qWorldY), hw = p->spriteOffsetX, hh = p->spriteOffsetY;
     s32 depth = MAX(14, hw + 8);
     int n = 0;
-    if (!(p->moveState & MOVESTATE_IN_AIR) && ((u8)(p->unk26 + 0x20) >> 6) != 0) {
+    if (!(p->moveState & MOVE_FLAG_IN_AIR) && ((u8)(p->rotation + 0x20) >> 6) != 0) {
         return 0;
     }
     for (s32 yy = y - hh + 2; yy < y + hh - depth; yy += 4) {
@@ -13038,18 +13428,18 @@ static int CharBoxes_Inside(const Player *p)
 }
 
 /* The bottom of the picture the body sprite shows, in the world (no flip). */
-static s32 CharBoxes_PictureBottom(const Player *p)
+static s32 CharBoxes_PictureBottom(const PlayerActor *p)
 {
-    const Sprite *s = (const Sprite *)&p->spriteInfoBody->s;
+    const SpriteInstance *s = (const SpriteInstance *)&p->bodyDraw->s;
     const SpriteFrame *f = SpriteGetFrame(s);
     if (f == NULL) {
         return -100000;
     }
-    return gCamera.y + s->y - f->originY + f->height;
+    return gCameraState.y + s->y - f->originY + f->height;
 }
 
 /* The box in force against a size (and a shape of the player's own character by name, NULL: any). */
-static bool32 CharBoxes_BoxIs(const Player *p, u16 w, u16 h, const char *shape, int from)
+static bool32 CharBoxes_BoxIs(const PlayerActor *p, u16 w, u16 h, const char *shape, int from)
 {
     u16 bw, bh;
     int idx, bfrom;
@@ -13182,10 +13572,10 @@ static int sCbPhT;     /* frames in the phase */
 static int sCbSub, sCbSubT, sCbSettle;
 static s32 sCbA, sCbB, sCbC, sCbPrevFeet;
 static int sCbInside;  /* frames a big box had terrain inside */
-static MapEntity sCbMe;
-static struct Task *sCbTask;
-static WaterRange sCbWater;
-static WaterRange *sCbWaterWas;
+static EntityPlacement sCbMe;
+static struct TaskNode *sCbTask;
+static WaterBox sCbWater;
+static WaterBox *sCbWaterWas;
 static u8 sCbWaterCountWas;
 static bool8 sCbWaterOn;
 static s32 sCbStartX, sCbStartFeet;
@@ -13254,7 +13644,7 @@ static void CharBoxes_Record(s32 v) { sCbM[sCbRun][CharBoxes_PhaseId()] = v; }
 static void CharBoxes_Record2(s32 v) { sCbM2[sCbRun][CharBoxes_PhaseId()] = v; }
 
 /* Counts frames on the ground in a row; TRUE once there `frames` frames. */
-static bool32 CharBoxes_Settled(const Player *p, int frames)
+static bool32 CharBoxes_Settled(const PlayerActor *p, int frames)
 {
     sCbSettle = CharBoxes_OnGround(p) ? sCbSettle + 1 : 0;
     return sCbSettle >= frames;
@@ -13268,29 +13658,29 @@ static void CharBoxes_NextSub(void)
 }
 
 /* The task a create function made, for taking the object away later. */
-static struct Task *CharBoxes_Spawn(struct Task *(*create)(MapEntity *, u16, u16, u8), s32 x, s32 y)
+static struct TaskNode *CharBoxes_Spawn(struct TaskNode *(*create)(EntityPlacement *, u16, u16, u8), s32 x, s32 y)
 {
-    u16 rx = (u16)(x / CAM_REGION_WIDTH), ry = (u16)(y / CAM_REGION_WIDTH);
-    sCbMe.x = (u8)((x % CAM_REGION_WIDTH) / TILE_WIDTH);
-    sCbMe.y = (u8)((y % CAM_REGION_WIDTH) / TILE_WIDTH);
+    u16 rx = (u16)(x / STAGE_REGION_PX), ry = (u16)(y / STAGE_REGION_PX);
+    sCbMe.x = (u8)((x % STAGE_REGION_PX) / TILE_WIDTH);
+    sCbMe.y = (u8)((y % STAGE_REGION_PX) / TILE_WIDTH);
     return create(&sCbMe, rx, ry, 0);
 }
 
 /* Takes away the live task spawned by CharBoxes_Spawn (and any C task holding a pointer to sCbMe). */
 static void CharBoxes_Unspawn(void)
 {
-    struct Task *mine[16];
+    struct TaskNode *mine[16];
     int n = 0;
-    const MapEntity *me = &sCbMe;
-    for (struct Task *t = gTaskPtrs[0]; !TASK_IS_NULL(t) && n < (int)ARRAY_COUNT(mine); t = TASK_NEXT(t)) {
+    const EntityPlacement *me = &sCbMe;
+    for (struct TaskNode *t = gTaskSlotOrder[0]; !TASK_REF_IS_EMPTY(t) && n < (int)ARRAY_COUNT(mine); t = TASK_FOLLOWING(t)) {
         if (sCbTask != NULL && t == sCbTask) {
             mine[n++] = t;
             continue;
         }
-        const u8 *d = (const u8 *)TASK_DATA(t);
+        const u8 *d = (const u8 *)TASK_PAYLOAD(t);
         u32 size = MIN(t->dataSize, 32u);
         for (u32 k = 0; d != NULL && k + sizeof(void *) <= size; k += sizeof(void *)) {
-            const MapEntity *v;
+            const EntityPlacement *v;
             memcpy(&v, d + k, sizeof(v));
             if (v == me) {
                 mine[n++] = t;
@@ -13299,28 +13689,28 @@ static void CharBoxes_Unspawn(void)
         }
     }
     for (int i = 0; i < n; i++) {
-        TaskDestroy(mine[i]);
+        Tasks_Kill(mine[i]);
     }
     sCbTask = NULL;
     if (sCbWaterOn) {
-        gStageData.waterRanges = sCbWaterWas;
-        gStageData.waterRangesCount = sCbWaterCountWas;
+        gStageData.waterBoxes = sCbWaterWas;
+        gStageData.waterBoxCount = sCbWaterCountWas;
         sCbWaterOn = FALSE;
     }
 }
 
-static s32 CharBoxes_WorldY(s32 spawnY) { return (spawnY / CAM_REGION_WIDTH) * CAM_REGION_WIDTH + ((spawnY % CAM_REGION_WIDTH) / TILE_WIDTH) * TILE_WIDTH; }
+static s32 CharBoxes_WorldY(s32 spawnY) { return (spawnY / STAGE_REGION_PX) * STAGE_REGION_PX + ((spawnY % STAGE_REGION_PX) / TILE_WIDTH) * TILE_WIDTH; }
 
 /* A fake attacker or enemy: a sprite with box 0 at (l, t, r, b). */
-static Sprite *CharBoxes_FakeSprite(s16 l, s16 t, s16 r, s16 b)
+static SpriteInstance *CharBoxes_FakeSprite(s16 l, s16 t, s16 r, s16 b)
 {
-    static Sprite s;
+    static SpriteInstance s;
     memset(&s, 0, sizeof(s));
-    s.hitboxes[0].index = 0;
-    s.hitboxes[0].b.left = l;
-    s.hitboxes[0].b.top = t;
-    s.hitboxes[0].b.right = r;
-    s.hitboxes[0].b.bottom = b;
+    s.hitboxSlots[0].index = 0;
+    s.hitboxSlots[0].bounds.xMin = l;
+    s.hitboxSlots[0].bounds.yMin = t;
+    s.hitboxSlots[0].bounds.xMax = r;
+    s.hitboxSlots[0].bounds.yMax = b;
     return &s;
 }
 
@@ -13334,19 +13724,19 @@ static bool32 CharBoxes_OnOutline(s32 x, s32 y, s32 l, s32 t, s32 r, s32 b)
 /* What colour the view gives the screen pixel (x, y) from player p alone (computed here, not from
  * box_view.c): the collision box, then the hurtbox and attack box, then the test points over them.
  * 0xFFFF: none of them. */
-static u16 CharBoxes_ViewColour(const Player *p, s32 x, s32 y)
+static u16 CharBoxes_ViewColour(const PlayerActor *p, s32 x, s32 y)
 {
-    s32 px = I(p->qWorldX) - gCamera.x, py = I(p->qWorldY) - gCamera.y, hw = p->spriteOffsetX, hh = p->spriteOffsetY;
-    const Sprite2 *s = &p->spriteInfoBody->s;
+    s32 px = I(p->qWorldX) - gCameraState.x, py = I(p->qWorldY) - gCameraState.y, hw = p->spriteOffsetX, hh = p->spriteOffsetY;
+    const SpriteInstanceHb2 *s = &p->bodyDraw->s;
     static const s32 kPts[6][2] = { { -1, 1 }, { 1, 1 }, { -1, -1 }, { 1, -1 }, { -1, 0 }, { 1, 0 } };
     u16 c = 0xFFFF;
     if (CharBoxes_OnOutline(x, y, px - hw, py - hh, px + hw - 1, py + hh - 1)) {
         c = BOX_VIEW_COLOR_COLLISION;
     }
     for (int k = 0; k < 2; k++) {
-        const Hitbox *hb = &s->hitboxes[k];
-        if (HITBOX_IS_ACTIVE(*hb)
-            && CharBoxes_OnOutline(x, y, px + gCamera.unk6A + hb->b.left, py + hb->b.top, px + gCamera.unk6A + hb->b.right, py + hb->b.bottom)) {
+        const HitboxSlot *hb = &s->hitboxSlots[k];
+        if (HITBOX_SLOT_IN_USE(*hb)
+            && CharBoxes_OnOutline(x, y, px + gCameraState.wrapDeltaX + hb->bounds.xMin, py + hb->bounds.yMin, px + gCameraState.wrapDeltaX + hb->bounds.xMax, py + hb->bounds.yMax)) {
             c = k == 0 ? BOX_VIEW_COLOR_HURTBOX : BOX_VIEW_COLOR_ATTACK;
         }
     }
@@ -13359,10 +13749,10 @@ static u16 CharBoxes_ViewColour(const Player *p, s32 x, s32 y)
     return c;
 }
 
-static void CharBoxes_CheckView(const Player *p)
+static void CharBoxes_CheckView(const PlayerActor *p)
 {
-    s32 px = I(p->qWorldX) - gCamera.x, py = I(p->qWorldY) - gCamera.y, hw = p->spriteOffsetX, hh = p->spriteOffsetY;
-    const Sprite2 *s = &p->spriteInfoBody->s;
+    s32 px = I(p->qWorldX) - gCameraState.x, py = I(p->qWorldY) - gCameraState.y, hw = p->spriteOffsetX, hh = p->spriteOffsetY;
+    const SpriteInstanceHb2 *s = &p->bodyDraw->s;
     int checked = 0, wrong = 0;
     s32 pts[64][2];
     int n = 0;
@@ -13375,14 +13765,14 @@ static void CharBoxes_CheckView(const Player *p)
         pts[n][0] = px - hw, pts[n++][1] = y;
         pts[n][0] = px + hw - 1, pts[n++][1] = y;
     }
-    if (HITBOX_IS_ACTIVE(s->hitboxes[0]) && n + 4 <= 64) {
-        const Rect16 *b = &s->hitboxes[0].b;
-        pts[n][0] = px + gCamera.unk6A + b->left, pts[n++][1] = py + b->top;
-        pts[n][0] = px + gCamera.unk6A + b->right, pts[n++][1] = py + b->top;
-        pts[n][0] = px + gCamera.unk6A + b->left, pts[n++][1] = py + b->bottom;
-        pts[n][0] = px + gCamera.unk6A + b->right, pts[n++][1] = py + b->bottom;
+    if (HITBOX_SLOT_IN_USE(s->hitboxSlots[0]) && n + 4 <= 64) {
+        const Rect16 *b = &s->hitboxSlots[0].bounds;
+        pts[n][0] = px + gCameraState.wrapDeltaX + b->xMin, pts[n++][1] = py + b->yMin;
+        pts[n][0] = px + gCameraState.wrapDeltaX + b->xMax, pts[n++][1] = py + b->yMin;
+        pts[n][0] = px + gCameraState.wrapDeltaX + b->xMin, pts[n++][1] = py + b->yMax;
+        pts[n][0] = px + gCameraState.wrapDeltaX + b->xMax, pts[n++][1] = py + b->yMax;
     }
-    CB_EXPECT(HITBOX_IS_ACTIVE(s->hitboxes[0]), "(k) the short character has no hurtbox standing");
+    CB_EXPECT(HITBOX_SLOT_IN_USE(s->hitboxSlots[0]), "(k) the short character has no hurtbox standing");
     DrawFrame(gameImage);
     for (int i = 0; i < n; i++) {
         u16 want = CharBoxes_ViewColour(p, pts[i][0], pts[i][1]), got = 0;
@@ -13411,9 +13801,9 @@ static void CharBoxes_CheckView(const Player *p)
 
 /* ---- one frame of a phase; TRUE when it is over ---- */
 
-static bool32 CharBoxes_Phase(Player *p, u16 *keys)
+static bool32 CharBoxes_Phase(PlayerActor *p, u16 *keys)
 {
-    const u16 jump = gStageData.buttonConfig.jump;
+    const u16 jump = gStageData.padLayout.keyJump;
     const int ph = CharBoxes_PhaseId();
     const CbSpot *flat = &sCbSpots[(sCbRun == CB_RUN_BIG || sCbRun == CB_RUN_GLIDER) ? CB_SPOT_FLAT_BIG : sCbRun == CB_RUN_HUGE ? CB_SPOT_FLAT_HUGE : CB_SPOT_FLAT];
     const CbSpot *cl = &sCbSpots[CB_SPOT_CEIL], *wall = &sCbSpots[CB_SPOT_WALL], *slope = &sCbSpots[CB_SPOT_SLOPE];
@@ -13572,13 +13962,13 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
         case CB_PH_RING: { /* dropped slowly onto a ring of the stage: the bottom of the box when it is taken */
             const CbSpot *r = &sCbSpots[CB_SPOT_RING];
             if (sCbPhT == 0) {
-                sCbA = gStageData.rings;
+                sCbA = gStageData.ringCount;
                 CharBoxes_Put(p, r->x, r->y - 40, FALSE);
             } else {
                 if (p->qSpeedAirY > Q(1)) {
                     p->qSpeedAirY = Q(1);
                 }
-                if (gStageData.rings != sCbA) {
+                if (gStageData.ringCount != sCbA) {
                     CharBoxes_Record(feet - r->y);
                     done = TRUE;
                 } else if (sCbPhT > 200) {
@@ -13601,7 +13991,7 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
             if (sCbPhT == 0) {
                 CharBoxes_Unspawn();
                 memset(&sCbMe, 0, sizeof(sCbMe));
-                sCbMe.d.uData[4] = 1;
+                sCbMe.params.rawParams[4] = 1;
                 switch (ph) {
                     case CB_PH_SPRING:
                         sCbTask = CharBoxes_Spawn(TestSpawn_SpringUp, flat->x, oy);
@@ -13614,19 +14004,19 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
                         sCbTask = CharBoxes_Spawn(TestSpawn_ItemBox, flat->x, oy);
                         break;
                     case CB_PH_RAMP:
-                        sCbMe.d.uData[4] = 0;
+                        sCbMe.params.rawParams[4] = 0;
                         sCbTask = CharBoxes_Spawn(TestSpawn_Ramp, flat->x, oy);
                         break;
                     case CB_PH_RAIL: /* a rail area 64 px wide from 64 px above the floor to it */
-                        sCbMe.d.sData[0] = -4, sCbMe.d.sData[1] = -8, sCbMe.d.uData[2] = 8, sCbMe.d.uData[3] = 9;
+                        sCbMe.params.signedParams[0] = -4, sCbMe.params.signedParams[1] = -8, sCbMe.params.rawParams[2] = 8, sCbMe.params.rawParams[3] = 9;
                         sCbTask = CharBoxes_Spawn(TestSpawn_GrindRail0, flat->x, oy);
                         break;
                     case CB_PH_SEESAW:
-                        sCbMe.d.uData[4] = 0;
+                        sCbMe.params.rawParams[4] = 0;
                         sCbTask = CharBoxes_Spawn(TestSpawn_Seesaw, flat->x, oy);
                         break;
                     case CB_PH_BRIDGE: /* 96 px long, sagging 8 */
-                        sCbMe.d.sData[0] = -6, sCbMe.d.sData[1] = 0, sCbMe.d.uData[2] = 12, sCbMe.d.uData[3] = 1;
+                        sCbMe.params.signedParams[0] = -6, sCbMe.params.signedParams[1] = 0, sCbMe.params.rawParams[2] = 12, sCbMe.params.rawParams[3] = 1;
                         sCbTask = CharBoxes_Spawn(TestSpawn_SunsetBridge, flat->x, oy);
                         break;
                 }
@@ -13639,10 +14029,10 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
                     contact = p->qSpeedAirY < -Q(2);
                     break;
                 case CB_PH_RAIL:
-                    contact = (p->moveState & MOVESTATE_GRINDING) != 0;
+                    contact = (p->moveState & MOVE_FLAG_GRINDING) != 0;
                     break;
                 default:
-                    contact = (p->moveState & MOVESTATE_COLLIDING_ENT) != 0 || CharBoxes_OnGround(p);
+                    contact = (p->moveState & MOVE_FLAG_ON_ENTITY) != 0 || CharBoxes_OnGround(p);
                     break;
             }
             if (contact) {
@@ -13669,19 +14059,19 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
             s32 oy = flat->y - 8;
             if (sCbPhT == 0) {
                 CharBoxes_Unspawn();
-                sCbWater.minX = (u16)(flat->x - 160), sCbWater.minY = (u16)(flat->y - 200);
-                sCbWater.maxX = (u16)(flat->x + 160), sCbWater.maxY = (u16)(flat->y + 16);
-                sCbWaterWas = gStageData.waterRanges;
-                sCbWaterCountWas = gStageData.waterRangesCount;
-                gStageData.waterRanges = &sCbWater;
-                gStageData.waterRangesCount = 1;
+                sCbWater.leftEdge = (u16)(flat->x - 160), sCbWater.topEdge = (u16)(flat->y - 200);
+                sCbWater.maxX = (u16)(flat->x + 160), sCbWater.bottomEdge = (u16)(flat->y + 16);
+                sCbWaterWas = gStageData.waterBoxes;
+                sCbWaterCountWas = gStageData.waterBoxCount;
+                gStageData.waterBoxes = &sCbWater;
+                gStageData.waterBoxCount = 1;
                 sCbWaterOn = TRUE;
                 memset(&sCbMe, 0, sizeof(sCbMe));
                 sCbTask = CharBoxes_Spawn(TestSpawn_AirBubbles, flat->x, oy);
-                p->unk56 = 10; /* the breath left (seconds); a bubble puts it back to 14 */
+                p->airLeft = 10; /* the breath left (seconds); a bubble puts it back to 14 */
                 sCbC = CB_NONE;
-            } else if (p->unk56 == 14 || p->callback == sub_800BBA0) {
-                /* taken (sub_8016D04 puts the breath back to 14 seconds): the bubble is gone this
+            } else if (p->airLeft == 14 || p->stateFn == PlayerGimmick_StartBreathingAirBubble) {
+                /* taken (Player_InhaleAirBubble puts the breath back to 14 seconds): the bubble is gone this
                  * frame, so the one seen the frame before, nearest the feet */
                 CB_EXPECT(sCbC != CB_NONE, "(e) %s run: the air bubble taken was not among the sprites drawn", kCbRunNames[sCbRun]);
                 if (sCbC != CB_NONE) {
@@ -13703,8 +14093,8 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
                 /* the rising bubble nearest the feet now (its hurtbox top), for the frame it is taken */
                 s16 bx, by;
                 Rect16 hb;
-                sCbC = (BoxView_FindNoted(ANIM_AIR_BUBBLES, flat->x - gCamera.x, sCbPrevFeet - gCamera.y, &bx, &by, &hb) == 2)
-                    ? by + gCamera.y + hb.top
+                sCbC = (BoxView_FindNoted(ANIMATION_AIR_BUBBLES, flat->x - gCameraState.x, sCbPrevFeet - gCameraState.y, &bx, &by, &hb) == 2)
+                    ? by + gCameraState.y + hb.yMin
                     : CB_NONE;
             }
             break;
@@ -13724,9 +14114,9 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
                 for (int i = 0; i < BoxView_NotedCount() && sCbA == CB_NONE; i++) {
                     u16 anim;
                     s16 sx, sy;
-                    if (BoxView_NotedSprite(i, &anim, &sx, &sy) && anim == ANIM_SMALL_DUST_PARTICLE && ABS(sx + gCamera.x - x) <= 48
-                        && ABS(sy + gCamera.y - feet) <= 24) {
-                        sCbA = sy + gCamera.y - feet;
+                    if (BoxView_NotedSprite(i, &anim, &sx, &sy) && anim == ANIMATION_SMALL_DUST_PARTICLE && ABS(sx + gCameraState.x - x) <= 48
+                        && ABS(sy + gCameraState.y - feet) <= 24) {
+                        sCbA = sy + gCameraState.y - feet;
                         CharBoxes_Dump("dust");
                     }
                 }
@@ -13742,9 +14132,9 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
             if (sCbPhT == 0) {
                 CharBoxes_Put(p, flat->x, flat->y - 4, FALSE);
             } else if (CharBoxes_Settled(p, 30)) {
-                const Hitbox *hb = &p->spriteInfoBody->s.hitboxes[0];
+                const HitboxSlot *hb = &p->bodyDraw->s.hitboxSlots[0];
                 s32 y = I(p->qWorldY);
-                bool32 active = HITBOX_IS_ACTIVE(*hb);
+                bool32 active = HITBOX_SLOT_IN_USE(*hb);
                 CB_EXPECT(active, "(f) %s run: no hurtbox standing", kCbRunNames[sCbRun]);
                 if (!active) {
                     done = TRUE;
@@ -13752,34 +14142,34 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
                 }
                 switch (sCbRun) {
                     case CB_RUN_VAN: /* the reference: an attack just touching the top of Sonic's hurtbox hits him */
-                        sCbSonicTop = y + hb->b.top - feet;
-                        CB_EXPECT(sub_8010184(CharBoxes_FakeSprite(-4, -6, 4, 0), x, y + hb->b.top, 0, p),
+                        sCbSonicTop = y + hb->bounds.yMin - feet;
+                        CB_EXPECT(Player_CheckBodyHitboxOverlap(CharBoxes_FakeSprite(-4, -6, 4, 0), x, y + hb->bounds.yMin, 0, p),
                                   "(f) an attack just touching the top of vanilla Sonic's hurtbox does not hit him");
                         break;
                     case CB_RUN_SHORT:
-                        CB_EXPECT(sCbSonicTop != CB_NONE && !sub_8010184(CharBoxes_FakeSprite(-4, -6, 4, 0), x, feet + sCbSonicTop, 0, p),
+                        CB_EXPECT(sCbSonicTop != CB_NONE && !Player_CheckBodyHitboxOverlap(CharBoxes_FakeSprite(-4, -6, 4, 0), x, feet + sCbSonicTop, 0, p),
                                   "(f) the short character (12 x 22, Sonic's animations) is hit by an attack that just touches the top of vanilla "
                                   "Sonic (its hurtbox top %d above the feet, Sonic's %d)",
-                                  (int)(feet - (y + hb->b.top)), (int)-sCbSonicTop);
+                                  (int)(feet - (y + hb->bounds.yMin)), (int)-sCbSonicTop);
                         break;
                     case CB_RUN_AMY: /* the reference: 4 px above vanilla Amy's hurtbox passes over her */
-                        sCbAmyTop = y + hb->b.top - feet;
-                        sCbAmyHurt = hb->b;
-                        CB_EXPECT(!sub_8010184(CharBoxes_FakeSprite(-4, -6, 4, 0), x, feet + sCbAmyTop - 4, 0, p),
+                        sCbAmyTop = y + hb->bounds.yMin - feet;
+                        sCbAmyHurt = hb->bounds;
+                        CB_EXPECT(!Player_CheckBodyHitboxOverlap(CharBoxes_FakeSprite(-4, -6, 4, 0), x, feet + sCbAmyTop - 4, 0, p),
                                   "(f) an attack 4 px above vanilla Amy's hurtbox hits her");
                         break;
                     case CB_RUN_TALL:
-                        CB_EXPECT(sCbAmyTop != CB_NONE && sub_8010184(CharBoxes_FakeSprite(-4, -6, 4, 0), x, feet + sCbAmyTop - 4, 0, p),
+                        CB_EXPECT(sCbAmyTop != CB_NONE && Player_CheckBodyHitboxOverlap(CharBoxes_FakeSprite(-4, -6, 4, 0), x, feet + sCbAmyTop - 4, 0, p),
                                   "(f) the tall character (12 x 36, Amy's animations) is not hit by an attack 4 px above vanilla Amy's hurtbox "
                                   "(its hurtbox top %d above the feet, Amy's %d)",
-                                  (int)(feet - (y + hb->b.top)), (int)-sCbAmyTop);
+                                  (int)(feet - (y + hb->bounds.yMin)), (int)-sCbAmyTop);
                         break;
                     case CB_RUN_TALLFIX:
-                        CB_EXPECT(hb->b.left == sCbAmyHurt.left && hb->b.top == sCbAmyHurt.top && hb->b.right == sCbAmyHurt.right
-                                      && hb->b.bottom == sCbAmyHurt.bottom,
+                        CB_EXPECT(hb->bounds.xMin == sCbAmyHurt.xMin && hb->bounds.yMin == sCbAmyHurt.yMin && hb->bounds.xMax == sCbAmyHurt.xMax
+                                      && hb->bounds.yMax == sCbAmyHurt.yMax,
                                   "(f) boxes_follow_collision = false: the hurtbox is (%d, %d, %d, %d), Amy's as written is (%d, %d, %d, %d)",
-                                  hb->b.left, hb->b.top, hb->b.right, hb->b.bottom, sCbAmyHurt.left, sCbAmyHurt.top, sCbAmyHurt.right,
-                                  sCbAmyHurt.bottom);
+                                  hb->bounds.xMin, hb->bounds.yMin, hb->bounds.xMax, hb->bounds.yMax, sCbAmyHurt.xMin, sCbAmyHurt.yMin, sCbAmyHurt.xMax,
+                                  sCbAmyHurt.yMax);
                         break;
                 }
                 done = TRUE;
@@ -13796,7 +14186,7 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
                 } else {
                     CB_EXPECT(sCbSonicPic != CB_NONE && ABS(gap - sCbSonicPic) <= 1,
                               "(g) the short character's borrowed pose (%s) ends %d px below its feet, Sonic's on him %d",
-                              SpriteStore_AnimName(p->spriteInfoBody->s.anim), (int)gap, (int)sCbSonicPic);
+                              SpriteStore_AnimName(p->bodyDraw->s.animId), (int)gap, (int)sCbSonicPic);
                 }
                 CharBoxes_Dump("idle");
                 done = TRUE;
@@ -13825,7 +14215,7 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
             }
             {
                 s32 *tr = sCbLoopTrace[sCbPhT % 64];
-                u8 rot = p->unk26;
+                u8 rot = p->rotation;
                 bool32 upright = CharBoxes_OnGround(p) && (rot <= 8 || rot >= 0xF8);
                 tr[0] = x, tr[1] = feet, tr[2] = p->qSpeedGround, tr[3] = upright, tr[4] = p->layer;
                 if (CharBoxes_OnGround(p) && rot >= 0x60 && rot <= 0xA0) {
@@ -13952,7 +14342,7 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
                     p->qSpeedGround = sCbLoopSpeed;
                     sCbA = 1;
                 }
-                if (CharBoxes_OnGround(p) && p->unk26 >= 0x60 && p->unk26 <= 0xA0) {
+                if (CharBoxes_OnGround(p) && p->rotation >= 0x60 && p->rotation <= 0xA0) {
                     CharBoxes_Dump("loop");
                     done = TRUE;
                 } else if (sCbPhT > 300) {
@@ -14143,17 +14533,17 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
                     }
                     break;
                 case 4: { /* its own animation: hurt and attack boxes as written */
-                    const Sprite2 *s = &p->spriteInfoBody->s;
+                    const SpriteInstanceHb2 *s = &p->bodyDraw->s;
                     *keys = L_BUTTON | R_BUTTON | ((sCbSubT == 12) ? B_BUTTON : 0);
                     if (sCbSubT == 10) {
-                        const Rect16 *h = &s->hitboxes[0].b, *a = &s->hitboxes[1].b;
-                        CB_EXPECT(HITBOX_IS_ACTIVE(s->hitboxes[0]) && h->left == -9 && h->top == -20 && h->right == 9 && h->bottom == 18,
-                                  "(f) the crawler's own hurtbox is (%d, %d, %d, %d), written (-9, -20, 9, 18)", h->left, h->top, h->right, h->bottom);
+                        const Rect16 *h = &s->hitboxSlots[0].bounds, *a = &s->hitboxSlots[1].bounds;
+                        CB_EXPECT(HITBOX_SLOT_IN_USE(s->hitboxSlots[0]) && h->xMin == -9 && h->yMin == -20 && h->xMax == 9 && h->yMax == 18,
+                                  "(f) the crawler's own hurtbox is (%d, %d, %d, %d), written (-9, -20, 9, 18)", h->xMin, h->yMin, h->xMax, h->yMax);
                         /* written (-16, -6, -4, 6), as the pose is drawn (facing left); facing right the game mirrors it */
-                        s16 wl = (s->frameFlags & SPRITE_FLAG_MASK_X_FLIP) ? 4 : -16, wr = (s->frameFlags & SPRITE_FLAG_MASK_X_FLIP) ? 16 : -4;
-                        CB_EXPECT(HITBOX_IS_ACTIVE(s->hitboxes[1]) && a->left == wl && a->top == -6 && a->right == wr && a->bottom == 6,
-                                  "(f) the crawler's own attack box is (%d, %d, %d, %d), written (-16, -6, -4, 6): (%d, -6, %d, 6) facing %s", a->left,
-                                  a->top, a->right, a->bottom, wl, wr, (s->frameFlags & SPRITE_FLAG_MASK_X_FLIP) ? "right" : "left");
+                        s16 wl = (s->frameFlags & FRAME_BIT_MASK_X_FLIP) ? 4 : -16, wr = (s->frameFlags & FRAME_BIT_MASK_X_FLIP) ? 16 : -4;
+                        CB_EXPECT(HITBOX_SLOT_IN_USE(s->hitboxSlots[1]) && a->xMin == wl && a->yMin == -6 && a->xMax == wr && a->yMax == 6,
+                                  "(f) the crawler's own attack box is (%d, %d, %d, %d), written (-16, -6, -4, 6): (%d, -6, %d, 6) facing %s", a->xMin,
+                                  a->yMin, a->xMax, a->yMax, wl, wr, (s->frameFlags & FRAME_BIT_MASK_X_FLIP) ? "right" : "left");
                     }
                     if (sCbSubT == 30) {
                         JsonValue *root = CharBoxes_Storage();
@@ -14175,12 +14565,12 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
                     if (sCbSubT == 6) {
                         s32 ex = x + 290, ey = I(p->qWorldY);
                         sCbC = (s32)CharBoxes_StoredNumber("enemies_defeated", 0);
-                        CB_EXPECT(sub_8010288(CharBoxes_FakeSprite(-4, -4, 4, 4), ex + 4, ey, 0, p),
+                        CB_EXPECT(Player_CheckAttackHitboxOverlap(CharBoxes_FakeSprite(-4, -4, 4, 4), ex + 4, ey, 0, p),
                                   "(f) the attack box reaching 300 px does not touch a box 290..298 px ahead");
                         memset(&sCbMe, 0, sizeof(sCbMe));
-                        sCbMe.x = (u8)((ex % CAM_REGION_WIDTH) / TILE_WIDTH);
-                        sCbMe.y = (u8)((ey % CAM_REGION_WIDTH) / TILE_WIDTH);
-                        TestSpawn_Buzzer(&sCbMe, (u16)(ex / CAM_REGION_WIDTH), (u16)(ey / CAM_REGION_WIDTH), 0);
+                        sCbMe.x = (u8)((ex % STAGE_REGION_PX) / TILE_WIDTH);
+                        sCbMe.y = (u8)((ey % STAGE_REGION_PX) / TILE_WIDTH);
+                        TestSpawn_Buzzer(&sCbMe, (u16)(ex / STAGE_REGION_PX), (u16)(ey / STAGE_REGION_PX), 0);
                     }
                     if (sCbSubT == 40) {
                         CharBoxes_Dump("reach");
@@ -14276,7 +14666,7 @@ static bool32 CharBoxes_Phase(Player *p, u16 *keys)
             break;
 
         case CB_PH_PAIR: { /* the tall partner follows the short leader, both on the ground */
-            Player *q = &gPlayers[p->charFlags.partnerIndex];
+            PlayerActor *q = &gPlayers[p->identityBits.partnerIndex];
             const CbSpot *f = &sCbSpots[CB_SPOT_FLAT_BIG];
             if (sCbPhT == 0) {
                 CharBoxes_Put(p, f->x - 30, f->y - 4, FALSE);
@@ -14474,7 +14864,7 @@ static void CharBoxes_Begin(void)
     CB_EXPECT(Check_ApplyOnly(CB_MAIN_ID), "charboxes.main is not in the mods folder");
     CB_EXPECT(ModLua_FindMod(CB_MAIN_ID) >= 0 && ModLua_IsModActive(ModLua_FindMod(CB_MAIN_ID)), "charboxes.main did not load");
     for (size_t i = 0; i < ARRAY_COUNT(kChars); i++) {
-        CB_EXPECT(ModChar_Find(kChars[i]) >= NUM_CHARACTERS, "the fixture's character %s was not added", kChars[i]);
+        CB_EXPECT(ModChar_Find(kChars[i]) >= PLAYABLE_COUNT, "the fixture's character %s was not added", kChars[i]);
     }
 
     /* (h) the move without its shape; (j) the refusals and the warning */
@@ -14516,9 +14906,9 @@ static void CharBoxes_StartRun(int run, int rosterId, int partnerId)
     sCbTask = NULL;
     CB_EXPECT(rosterId >= 0, "%s run: its character is not there", kCbRunNames[run]);
     PrepareTestStageWithPair(sCbLevel, ASPECT_3_2, 1.0f, (u8)MAX(rosterId, 0), (u8)sCbPartner);
-    ModChar_SetPlayerChar(PLAYER_1, MAX(rosterId, 0));
-    ModChar_SetPlayerChar(PLAYER_2, sCbPartner);
-    gPseudoRandom = 0x5A3C3;
+    ModChar_SetPlayerChar(PLAYER_SLOT_A, MAX(rosterId, 0));
+    ModChar_SetPlayerChar(PLAYER_SLOT_B, sCbPartner);
+    gRngState = 0x5A3C3;
 }
 
 /* The checks between the runs and after the last; FALSE when the check is over. */
@@ -14527,14 +14917,14 @@ static bool32 CharBoxes_NextRun(void)
     switch (sCbRun) {
         case -1:
             CharBoxes_Begin();
-            CharBoxes_StartRun(CB_RUN_VAN, CHARACTER_SONIC, -1);
+            CharBoxes_StartRun(CB_RUN_VAN, PLAYABLE_SONIC, -1);
             return TRUE;
         case CB_RUN_VAN:
             CharBoxes_StartRun(CB_RUN_SHORT, ModChar_Find("charboxes.short"), -1);
             return TRUE;
         case CB_RUN_SHORT:
             CharBoxes_CompareRun(CB_RUN_SHORT);
-            CharBoxes_StartRun(CB_RUN_AMY, CHARACTER_AMY, -1);
+            CharBoxes_StartRun(CB_RUN_AMY, PLAYABLE_AMY, -1);
             return TRUE;
         case CB_RUN_AMY:
             CharBoxes_StartRun(CB_RUN_TALL, ModChar_Find("charboxes.tall"), -1);
@@ -14574,7 +14964,7 @@ static bool32 CharBoxes_NextRun(void)
             Check_StopGame();
             CB_EXPECT(CharBoxes_InstallTaller(), "(a) could not make charboxes.taller from data/lua/characters/sonic.lua (no \"standing = { 12, 28 }\")");
             CB_EXPECT(Check_ApplyOnly(CB_TALLER_ID), "(a) charboxes.taller is not in the mods folder");
-            CharBoxes_StartRun(CB_RUN_TALLER, CHARACTER_SONIC, -1);
+            CharBoxes_StartRun(CB_RUN_TALLER, PLAYABLE_SONIC, -1);
             return TRUE;
         case CB_RUN_TALLER:
             CharBoxes_Compare(CB_RUN_TALLER, CB_PH_LAND, 0, "(a) Sonic 12 x 34 landing: the floor below the bottom of the box");
@@ -14585,9 +14975,9 @@ static bool32 CharBoxes_NextRun(void)
             ModConsole_Clear();
             Check_ApplyOnly(NULL);
             {
-                const ModCharDef *sonic = ModChar_Get(CHARACTER_SONIC);
+                const ModCharDef *sonic = ModChar_Get(PLAYABLE_SONIC);
                 int idx = (sonic != NULL) ? ModChar_FindShape(sonic, "standing") : -1;
-                CB_EXPECT(ModChar_GetCount() == NUM_CHARACTERS && ModChar_Find("charboxes.short") < 0,
+                CB_EXPECT(ModChar_GetCount() == PLAYABLE_COUNT && ModChar_Find("charboxes.short") < 0,
                           "after a reset without the fixtures: %d characters, or a fixture's character is left", ModChar_GetCount());
                 CB_EXPECT(idx >= 0 && sonic->shapes[idx].w == 12 && sonic->shapes[idx].h == 28, "after a reset without the fixtures Sonic is not 12 x 28 standing");
                 CB_EXPECT(ModChar_FindShapeName("crawl") < 0 && SpriteStore_FindAnim("charboxes.crawler.crawl") < 0 && ModChar_FindSlot("walk_crawl") < 0,
@@ -14602,7 +14992,7 @@ static bool32 CharBoxes_NextRun(void)
 /* Returns -1 while running, else 1 (pass) / 0 (fail). */
 static int RunHeadlessCharBoxesStep(int frame, u16 *outKeys)
 {
-    Player *p = &gPlayers[PLAYER_1];
+    PlayerActor *p = &gPlayers[PLAYER_SLOT_A];
     bool32 control;
 
     if (frame == 0) {
@@ -14619,14 +15009,14 @@ static int RunHeadlessCharBoxesStep(int frame, u16 *outKeys)
     }
 
     sCbT++;
-    control = sCbT > 150 && gInGameplayStage && !(p->moveState & MOVESTATE_IGNORE_INPUT);
+    control = sCbT > 150 && gInGameplayStage && !(p->moveState & MOVE_FLAG_IGNORE_INPUT);
     if (sCbControl < 0) {
         if (control && CharBoxes_OnGround(p)) {
             sCbControl = sCbT;
             sCbStartX = I(p->qWorldX);
             sCbStartFeet = CharBoxes_Feet(p);
             sCbLayer = p->layer;
-            gStageData.rings = 10;
+            gStageData.ringCount = 10;
             CB_EXPECT(ModChar_GetPlayerChar(p) == sCbRoster, "%s run: player 1 is character %d, expected %d", kCbRunNames[sCbRun], ModChar_GetPlayerChar(p),
                       sCbRoster);
         } else if (sCbT > 900) {
@@ -14638,14 +15028,14 @@ static int RunHeadlessCharBoxesStep(int frame, u16 *outKeys)
     }
 
     /* the stage's enemies leave the players alone; the partner waits out of the way (but in case i) */
-    p->framesInvulnerable = 60;
+    p->hurtGraceFrames = 60;
     if (sCbRun != CB_RUN_PAIR) {
-        Player *q = &gPlayers[p->charFlags.partnerIndex];
+        PlayerActor *q = &gPlayers[p->identityBits.partnerIndex];
         q->qWorldX = p->qWorldX - Q(320);
         q->qWorldY = p->qWorldY - Q(200);
         q->qSpeedAirX = q->qSpeedAirY = q->qSpeedGround = 0;
     } else {
-        gPlayers[p->charFlags.partnerIndex].framesInvulnerable = 60;
+        gPlayers[p->identityBits.partnerIndex].hurtGraceFrames = 60;
     }
     if (sCbRun == CB_RUN_BIG || sCbRun == CB_RUN_HUGE) {
         int n = CharBoxes_Inside(p);
@@ -14662,7 +15052,7 @@ static int RunHeadlessCharBoxesStep(int frame, u16 *outKeys)
     {
         /* each spot is in its own level: a phase on another level starts the run's stage there */
         int ph = CharBoxes_PhaseId(), spot = CharBoxes_PhaseSpot(ph);
-        u16 want = (ph == CB_PH_LOOPFIND) ? (u16)LEVEL_INDEX(ZONE_1, ACT_1)
+        u16 want = (ph == CB_PH_LOOPFIND) ? (u16)LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1)
                    : (ph == CB_PH_LOOP)   ? (sCbLoopFound ? sCbLoopLevel : sCbLevel)
                    : sCbSpots[spot].found ? sCbSpots[spot].level
                                           : sCbLevel;
@@ -14681,11 +15071,11 @@ static int RunHeadlessCharBoxesStep(int frame, u16 *outKeys)
      * stageFlags is set; those already out despawn as the camera leaves them), except while running
      * the level for its loop, which needs them (layer switches). */
     if (CharBoxes_PhaseId() == CB_PH_LOOPFIND || CharBoxes_PhaseId() == CB_PH_LOOP) {
-        gStageData.stageFlags &= ~1;
+        gStageData.stageStatusBits &= ~1;
     } else {
-        gStageData.stageFlags |= 1;
+        gStageData.stageStatusBits |= 1;
     }
-    if (p->moveState & MOVESTATE_DEAD) {
+    if (p->moveState & MOVE_FLAG_DEAD) {
         /* a death ends the phase: the run starts its stage again from the next phase */
         int next = sCbPhase + 1, run = sCbRun;
         CB_EXPECT(FALSE, "%s run: the player died in phase %s at (%d, %d)", kCbRunNames[sCbRun], kCbPhaseNames[CharBoxes_PhaseId()],
@@ -14708,7 +15098,7 @@ static int RunHeadlessCharBoxesStep(int frame, u16 *outKeys)
     if (getenv("CHARBOXES_TRACE") != NULL) {
         printf("[CB] %s %s t%d sub%d (%d,%d) feet %d off %d,%d air %d rot %d state %s ms %08X spd %d,%d,%d\n", kCbRunNames[sCbRun],
                kCbPhaseNames[CharBoxes_PhaseId()], sCbPhT, sCbSub, (int)I(p->qWorldX), (int)I(p->qWorldY), (int)CharBoxes_Feet(p),
-               p->spriteOffsetX, p->spriteOffsetY, (p->moveState & MOVESTATE_IN_AIR) ? 1 : 0, p->unk26,
+               p->spriteOffsetX, p->spriteOffsetY, (p->moveState & MOVE_FLAG_IN_AIR) ? 1 : 0, p->rotation,
                ModPlayerState_ActiveName(p) ? ModPlayerState_ActiveName(p) : "?", (unsigned)p->moveState, p->qSpeedAirX, p->qSpeedAirY,
                p->qSpeedGround);
     }
@@ -14765,7 +15155,7 @@ static int RunHeadlessCharBoxesStep(int frame, u16 *outKeys)
  * (attack), T (trick), "-" for none.
  *
  *   alone    the partner is held 320 px behind and 200 px above the leader every frame, out of the way
- *            and never recorded. A pair's ability variant (Player.unkC) decides which of the character's
+ *            and never recorded. A pair's ability variant (PlayerActor.unkC) decides which of the character's
  *            moves its buttons give, so each segment names the partner character whose variant it needs.
  *   partner  the partner follows (the game's partner AI), both players are recorded, and the leader
  *            dies once (the partner's death state).
@@ -14848,8 +15238,8 @@ enum { CM_OBJ_NONE, CM_OBJ_SPRING, CM_OBJ_SPIKES, CM_OBJ_ITEMBOX };
 /* One segment: a fresh stage, a spot, a script. */
 typedef struct {
     const char *name;
-    u8 partner;     /* the partner's character (SONIC..AMY) */
-    u8 level;       /* LEVEL_INDEX */
+    u8 partner;     /* the partner's character (CHARACTER_SONIC..CHARACTER_AMY) */
+    u8 level;       /* LEVEL_ID_OF */
     s16 x, feet;    /* the spot: the player is put in the air with the bottom of its box at feet; x < 0: where the stage starts it */
     u8 left;        /* facing left */
     s16 water;      /* not 0: a stretch of water 800 px wide whose surface is this many px above the spot's feet */
@@ -14867,13 +15257,13 @@ typedef struct {
     int count;
 } CmRun;
 
-#define L11 LEVEL_INDEX(ZONE_1, ACT_1)
+#define L11 LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1)
 
 /* Scripts: space-separated steps "<frames>:<inputs>" (inputs from R L U D J B T, or - for none) and
  * "!<move id or state name>" / "!2:<...>" (the recorder enters it on the leader / the partner this frame;
  * only for kCmUnreachable). */
 
-/* The spots, all in 1-1 (Route 99): FLAT a floor at y 1344 flat for 240 px right of x 1056; WALL a block
+/* The spots, all in 1-1 (Route 99): FLAT a floor at y 1344 flat for 240 px right of x 1056; BOOSTER_KIND_WALL a block
  * whose left face (x 5568) rises 56 px from the floor at y 2456 to its flat top at y 2400 (open air above). */
 #define FLAT_X   1104
 #define FLAT_F   1340 /* 4 px above the floor */
@@ -14886,102 +15276,102 @@ typedef struct {
 #define NO_OBJ   CM_OBJ_NONE, 0, 0
 
 static const CmSegment kCmSonicAlone[] = {
-    { "s_basics", TAILS, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1,
+    { "s_basics", CHARACTER_TAILS, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1,
       "40:- 50:U 20:- 50:D 20:- 70:R 6:L 30:- 4:J 60:- 20:D 4:DJ 4:D 4:DJ 10:D 60:- 40:L 10:LD 60:-" },
-    { "s_edge_fwd", TAILS, L11, LEDGE_X, LEDGE_F, 1, 0, NO_OBJ, -1, "60:- 30:L 40:-" },
-    { "s_edge_back", TAILS, L11, LEDGE_X, LEDGE_F, 0, 0, NO_OBJ, -1, "60:- 3:L 60:-" },
-    { "s_somersault", TAILS, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 3:B 120:-" },
-    { "s_strong", KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 3:B 120:-" },
-    { "s_air_attack", KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:B 60:-" },
-    { "s_trick_up_b", KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:UB 90:-" },
-    { "s_bound", KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:DB 120:-" },
-    { "s_air_dash", CREAM, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 10:- 3:J 70:-" },
-    { "s_homing", CREAM, L11, FLAT_X, FLAT_F, 0, 0, AHEAD(CM_OBJ_ITEMBOX, 64), -1, "10:- 4:J 8:- 3:J 60:-" },
-    { "s_amy", AMY, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 10:- 3:B 60:- 3:B 60:-" },
-    { "s_trick_up", TAILS, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:UT 1:U 80:-" },
-    { "s_trick_side", TAILS, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:T 1:- 80:-" },
-    { "s_spring_fast", TAILS, L11, FLAT_X, FLAT_F, 0, 0, AHEAD(CM_OBJ_SPRING, 96), -1, "10:- 20:D 3:DJ 10:D 60:-" },
-    { "s_hurt", TAILS, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, -1, "10:- 4:RJ 30:R 90:-" },
-    { "s_death", TAILS, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, 0, "10:- 4:RJ 30:R 150:-" },
+    { "s_edge_fwd", CHARACTER_TAILS, L11, LEDGE_X, LEDGE_F, 1, 0, NO_OBJ, -1, "60:- 30:L 40:-" },
+    { "s_edge_back", CHARACTER_TAILS, L11, LEDGE_X, LEDGE_F, 0, 0, NO_OBJ, -1, "60:- 3:L 60:-" },
+    { "s_somersault", CHARACTER_TAILS, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 3:B 120:-" },
+    { "s_strong", CHARACTER_KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 3:B 120:-" },
+    { "s_air_attack", CHARACTER_KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:B 60:-" },
+    { "s_trick_up_b", CHARACTER_KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:UB 90:-" },
+    { "s_bound", CHARACTER_KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:DB 120:-" },
+    { "s_air_dash", CHARACTER_CREAM, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 10:- 3:J 70:-" },
+    { "s_homing", CHARACTER_CREAM, L11, FLAT_X, FLAT_F, 0, 0, AHEAD(CM_OBJ_ITEMBOX, 64), -1, "10:- 4:J 8:- 3:J 60:-" },
+    { "s_amy", CHARACTER_AMY, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 10:- 3:B 60:- 3:B 60:-" },
+    { "s_trick_up", CHARACTER_TAILS, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:UT 1:U 80:-" },
+    { "s_trick_side", CHARACTER_TAILS, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:T 1:- 80:-" },
+    { "s_spring_fast", CHARACTER_TAILS, L11, FLAT_X, FLAT_F, 0, 0, AHEAD(CM_OBJ_SPRING, 96), -1, "10:- 20:D 3:DJ 10:D 60:-" },
+    { "s_hurt", CHARACTER_TAILS, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, -1, "10:- 4:RJ 30:R 90:-" },
+    { "s_death", CHARACTER_TAILS, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, 0, "10:- 4:RJ 30:R 150:-" },
 };
 static const CmSegment kCmSonicPartner[] = {
-    { "s_follow", TAILS, L11, -1, 0, 0, 0, NO_OBJ, -1, "60:R 4:RJ 60:R 30:- 4:J 60:- 60:R" },
-    { "s_partner_death", TAILS, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, 0, "10:- 4:RJ 32:R !2:partner_death_update 150:-" },
+    { "s_follow", CHARACTER_TAILS, L11, -1, 0, 0, 0, NO_OBJ, -1, "60:R 4:RJ 60:R 30:- 4:J 60:- 60:R" },
+    { "s_partner_death", CHARACTER_TAILS, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, 0, "10:- 4:RJ 32:R !2:partner_death_update 150:-" },
 };
 static const CmSegment kCmTailsAlone[] = {
-    { "t_sonic", SONIC, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 10:- 3:J 90:- 30:- 3:B 60:-" },
-    { "t_knuckles", KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1,
+    { "t_sonic", CHARACTER_SONIC, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 10:- 3:J 90:- 30:- 3:B 60:-" },
+    { "t_knuckles", CHARACTER_KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1,
       "10:- 4:J 10:- 30:J 40:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- "
       "3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 3:B 7:- 160:- 3:B 60:- 4:J 8:- 3:B 60:-" },
-    { "t_cream", CREAM, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 10:- 3:J 80:-" },
-    { "t_amy", AMY, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 10:- 3:J 20:- 3:B 40:- 60:- 4:J 8:- 3:B 60:-" },
-    { "t_swim", SONIC, L11, FLAT_X, FLAT_F, 0, 160, NO_OBJ, -1, "20:- 4:J 10:- 3:J 60:-" },
-    { "t_swim_dash", KNUCKLES, L11, FLAT_X, FLAT_F, 0, 160, NO_OBJ, -1, "20:- 4:J 10:- 3:J 20:R 3:RB 40:R 20:-" },
-    { "t_trick_up", SONIC, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:UT 1:U 80:-" },
-    { "t_trick_fwd", SONIC, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:T 1:- 80:-" },
-    { "t_trick_down", SONIC, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:DT 1:D 90:-" },
+    { "t_cream", CHARACTER_CREAM, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 10:- 3:J 80:-" },
+    { "t_amy", CHARACTER_AMY, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 10:- 3:J 20:- 3:B 40:- 60:- 4:J 8:- 3:B 60:-" },
+    { "t_swim", CHARACTER_SONIC, L11, FLAT_X, FLAT_F, 0, 160, NO_OBJ, -1, "20:- 4:J 10:- 3:J 60:-" },
+    { "t_swim_dash", CHARACTER_KNUCKLES, L11, FLAT_X, FLAT_F, 0, 160, NO_OBJ, -1, "20:- 4:J 10:- 3:J 20:R 3:RB 40:R 20:-" },
+    { "t_trick_up", CHARACTER_SONIC, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:UT 1:U 80:-" },
+    { "t_trick_fwd", CHARACTER_SONIC, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:T 1:- 80:-" },
+    { "t_trick_down", CHARACTER_SONIC, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:DT 1:D 90:-" },
 };
 static const CmSegment kCmTailsPartner[] = {
-    { "t_follow", KNUCKLES, L11, -1, 0, 0, 0, NO_OBJ, -1, "60:R 4:RJ 60:R 30:- 4:J 60:- 60:R" },
-    { "t_partner_death", KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, 0, "10:- 4:RJ 32:R !2:partner_death_update 150:-" },
+    { "t_follow", CHARACTER_KNUCKLES, L11, -1, 0, 0, 0, NO_OBJ, -1, "60:R 4:RJ 60:R 30:- 4:J 60:- 60:R" },
+    { "t_partner_death", CHARACTER_KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, 0, "10:- 4:RJ 32:R !2:partner_death_update 150:-" },
 };
 static const CmSegment kCmKnucklesAlone[] = {
-    { "k_glide", CREAM, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 40:J 40:- 4:J 3:- 60:J 30:- 3:B 60:-" },
-    { "k_wall", CREAM, L11, WALL_X, WALL_F, 0, 0, NO_OBJ, -1, "10:- 4:J 6:- 40:J 60:U 40:-" },
-    { "k_wall_jump", CREAM, L11, WALL_X, WALL_F, 0, 0, NO_OBJ, -1, "10:- 4:J 6:- 40:J 20:- 3:J 60:-" },
-    { "k_wall_spin", AMY, L11, WALL_X, WALL_F, 0, 0, NO_OBJ, -1, "10:- 4:J 6:- 40:J 20:- 3:RJ 10:R 3:RJ 10:R 40:-" },
-    { "k_head", SONIC, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:J 90:-" },
-    { "k_tails", TAILS, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:J 30:J 60:- 20:- 3:B 80:-" },
-    { "k_drill", AMY, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:DB 90:-" },
-    { "k_float", CREAM, L11, FLAT_X, FLAT_F - 150, 0, -100, NO_OBJ, -1, "60:- 50:U 60:-" },
-    { "k_swim", CREAM, L11, FLAT_X, FLAT_F, 0, 160, NO_OBJ, -1, "20:- 4:J 10:- 30:J 30:-" },
+    { "k_glide", CHARACTER_CREAM, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 40:J 40:- 4:J 3:- 60:J 30:- 3:B 60:-" },
+    { "k_wall", CHARACTER_CREAM, L11, WALL_X, WALL_F, 0, 0, NO_OBJ, -1, "10:- 4:J 6:- 40:J 60:U 40:-" },
+    { "k_wall_jump", CHARACTER_CREAM, L11, WALL_X, WALL_F, 0, 0, NO_OBJ, -1, "10:- 4:J 6:- 40:J 20:- 3:J 60:-" },
+    { "k_wall_spin", CHARACTER_AMY, L11, WALL_X, WALL_F, 0, 0, NO_OBJ, -1, "10:- 4:J 6:- 40:J 20:- 3:RJ 10:R 3:RJ 10:R 40:-" },
+    { "k_head", CHARACTER_SONIC, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:J 90:-" },
+    { "k_tails", CHARACTER_TAILS, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:J 30:J 60:- 20:- 3:B 80:-" },
+    { "k_drill", CHARACTER_AMY, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:DB 90:-" },
+    { "k_float", CHARACTER_CREAM, L11, FLAT_X, FLAT_F - 150, 0, -100, NO_OBJ, -1, "60:- 50:U 60:-" },
+    { "k_swim", CHARACTER_CREAM, L11, FLAT_X, FLAT_F, 0, 160, NO_OBJ, -1, "20:- 4:J 10:- 30:J 30:-" },
 };
 static const CmSegment kCmKnucklesPartner[] = {
-    { "k_follow", AMY, L11, -1, 0, 0, 0, NO_OBJ, -1, "60:R 4:RJ 60:R 30:- 4:J 60:- 60:R" },
-    { "k_partner_death", AMY, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, 0, "10:- 4:RJ 32:R !2:partner_death_update 150:-" },
+    { "k_follow", CHARACTER_AMY, L11, -1, 0, 0, 0, NO_OBJ, -1, "60:R 4:RJ 60:R 30:- 4:J 60:- 60:R" },
+    { "k_partner_death", CHARACTER_AMY, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, 0, "10:- 4:RJ 32:R !2:partner_death_update 150:-" },
 };
 static const CmSegment kCmCreamAlone[] = {
-    { "c_sonic", SONIC, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 3:B 50:- 4:J 8:- 3:B 60:- 4:J 10:- 3:J 60:- 3:B 60:-" },
-    { "c_tails", TAILS, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 40:J 30:- 3:B 50:- 4:J 8:- 3:B 60:-" },
-    { "c_knuckles", KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 3:B 50:- 4:J 8:- 3:B 60:-" },
-    { "c_amy", AMY, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:DB 90:- 3:B 60:-" },
-    { "c_trick_up", AMY, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:UT 1:U 80:-" },
-    { "c_trick_fwd", AMY, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:T 1:- 80:-" },
-    { "c_float", SONIC, L11, FLAT_X, FLAT_F - 150, 0, -100, NO_OBJ, -1, "60:- 50:U 60:-" },
+    { "c_sonic", CHARACTER_SONIC, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 3:B 50:- 4:J 8:- 3:B 60:- 4:J 10:- 3:J 60:- 3:B 60:-" },
+    { "c_tails", CHARACTER_TAILS, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 40:J 30:- 3:B 50:- 4:J 8:- 3:B 60:-" },
+    { "c_knuckles", CHARACTER_KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 3:B 50:- 4:J 8:- 3:B 60:-" },
+    { "c_amy", CHARACTER_AMY, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:DB 90:- 3:B 60:-" },
+    { "c_trick_up", CHARACTER_AMY, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:UT 1:U 80:-" },
+    { "c_trick_fwd", CHARACTER_AMY, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:T 1:- 80:-" },
+    { "c_float", CHARACTER_SONIC, L11, FLAT_X, FLAT_F - 150, 0, -100, NO_OBJ, -1, "60:- 50:U 60:-" },
 };
 static const CmSegment kCmCreamPartner[] = {
-    { "c_follow", SONIC, L11, -1, 0, 0, 0, NO_OBJ, -1, "60:R 4:RJ 60:R 30:- 4:J 60:- 60:R" },
-    { "c_partner_death", SONIC, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, 0, "10:- 4:RJ 32:R !2:partner_death_update 150:-" },
+    { "c_follow", CHARACTER_SONIC, L11, -1, 0, 0, 0, NO_OBJ, -1, "60:R 4:RJ 60:R 30:- 4:J 60:- 60:R" },
+    { "c_partner_death", CHARACTER_SONIC, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, 0, "10:- 4:RJ 32:R !2:partner_death_update 150:-" },
 };
 static const CmSegment kCmAmyAlone[] = {
-    { "a_sonic", SONIC, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:J 60:- 4:J 8:- 3:B 50:- 4:J 8:- 3:DB 90:- 3:B 60:-" },
-    { "a_cream", CREAM, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 40:J 40:- 20:D 3:DJ 10:- 3:B 80:-" },
-    { "a_tails", TAILS, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:B 60:-" },
-    { "a_hammer", KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 3:B 80:- 10:D 3:DB 60:-" },
-    { "a_spin_dash", KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 20:D 3:DJ 10:D 3:DJ 10:D 60:-" },
-    { "a_trick_up", CREAM, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:UT 1:U 80:-" },
-    { "a_trick_side", CREAM, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:T 1:- 80:-" },
-    { "a_hang", SONIC, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- !amy.air_hang_jump 60:-" },
+    { "a_sonic", CHARACTER_SONIC, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:J 60:- 4:J 8:- 3:B 50:- 4:J 8:- 3:DB 90:- 3:B 60:-" },
+    { "a_cream", CHARACTER_CREAM, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 40:J 40:- 20:D 3:DJ 10:- 3:B 80:-" },
+    { "a_tails", CHARACTER_TAILS, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- 3:B 60:-" },
+    { "a_hammer", CHARACTER_KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 3:B 80:- 10:D 3:DB 60:-" },
+    { "a_spin_dash", CHARACTER_KNUCKLES, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 20:D 3:DJ 10:D 3:DJ 10:D 60:-" },
+    { "a_trick_up", CHARACTER_CREAM, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:UT 1:U 80:-" },
+    { "a_trick_side", CHARACTER_CREAM, L11, FLAT_X, FLAT_F - 40, 0, 0, SPRING, -1, "20:- 2:T 1:- 80:-" },
+    { "a_hang", CHARACTER_SONIC, L11, FLAT_X, FLAT_F, 0, 0, NO_OBJ, -1, "10:- 4:J 8:- !amy.air_hang_jump 60:-" },
 };
 static const CmSegment kCmAmyPartner[] = {
-    { "a_follow", CREAM, L11, -1, 0, 0, 0, NO_OBJ, -1, "60:R 4:RJ 60:R 30:- 4:J 60:- 60:R" },
-    { "a_partner_death", CREAM, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, 0, "10:- 4:RJ 32:R !2:partner_death_update 150:-" },
+    { "a_follow", CHARACTER_CREAM, L11, -1, 0, 0, 0, NO_OBJ, -1, "60:R 4:RJ 60:R 30:- 4:J 60:- 60:R" },
+    { "a_partner_death", CHARACTER_CREAM, L11, FLAT_X, FLAT_F, 0, 0, CM_OBJ_SPIKES, 40, -4, 0, "10:- 4:RJ 32:R !2:partner_death_update 150:-" },
 };
 
 static const CmRun kCmRuns[] = {
-    { "sonic_alone", SONIC, FALSE, kCmSonicAlone, (int)ARRAY_COUNT(kCmSonicAlone) },
-    { "sonic_partner", SONIC, TRUE, kCmSonicPartner, (int)ARRAY_COUNT(kCmSonicPartner) },
-    { "tails_alone", TAILS, FALSE, kCmTailsAlone, (int)ARRAY_COUNT(kCmTailsAlone) },
-    { "tails_partner", TAILS, TRUE, kCmTailsPartner, (int)ARRAY_COUNT(kCmTailsPartner) },
-    { "knuckles_alone", KNUCKLES, FALSE, kCmKnucklesAlone, (int)ARRAY_COUNT(kCmKnucklesAlone) },
-    { "knuckles_partner", KNUCKLES, TRUE, kCmKnucklesPartner, (int)ARRAY_COUNT(kCmKnucklesPartner) },
-    { "cream_alone", CREAM, FALSE, kCmCreamAlone, (int)ARRAY_COUNT(kCmCreamAlone) },
-    { "cream_partner", CREAM, TRUE, kCmCreamPartner, (int)ARRAY_COUNT(kCmCreamPartner) },
-    { "amy_alone", AMY, FALSE, kCmAmyAlone, (int)ARRAY_COUNT(kCmAmyAlone) },
-    { "amy_partner", AMY, TRUE, kCmAmyPartner, (int)ARRAY_COUNT(kCmAmyPartner) },
+    { "sonic_alone", CHARACTER_SONIC, FALSE, kCmSonicAlone, (int)ARRAY_COUNT(kCmSonicAlone) },
+    { "sonic_partner", CHARACTER_SONIC, TRUE, kCmSonicPartner, (int)ARRAY_COUNT(kCmSonicPartner) },
+    { "tails_alone", CHARACTER_TAILS, FALSE, kCmTailsAlone, (int)ARRAY_COUNT(kCmTailsAlone) },
+    { "tails_partner", CHARACTER_TAILS, TRUE, kCmTailsPartner, (int)ARRAY_COUNT(kCmTailsPartner) },
+    { "knuckles_alone", CHARACTER_KNUCKLES, FALSE, kCmKnucklesAlone, (int)ARRAY_COUNT(kCmKnucklesAlone) },
+    { "knuckles_partner", CHARACTER_KNUCKLES, TRUE, kCmKnucklesPartner, (int)ARRAY_COUNT(kCmKnucklesPartner) },
+    { "cream_alone", CHARACTER_CREAM, FALSE, kCmCreamAlone, (int)ARRAY_COUNT(kCmCreamAlone) },
+    { "cream_partner", CHARACTER_CREAM, TRUE, kCmCreamPartner, (int)ARRAY_COUNT(kCmCreamPartner) },
+    { "amy_alone", CHARACTER_AMY, FALSE, kCmAmyAlone, (int)ARRAY_COUNT(kCmAmyAlone) },
+    { "amy_partner", CHARACTER_AMY, TRUE, kCmAmyPartner, (int)ARRAY_COUNT(kCmAmyPartner) },
 };
 #define CM_RUN_COUNT ((int)ARRAY_COUNT(kCmRuns))
-#define CM_SEED      0x5A3C3 /* gPseudoRandom at the start of every segment's script */
+#define CM_SEED      0x5A3C3 /* gRngState at the start of every segment's script */
 #define CM_LOAD_MAX  900     /* frames a stage may take to give the player control */
 
 static bool32 sCmOk = TRUE;
@@ -14994,9 +15384,9 @@ static u16 sCmPrevKeys;
 static char *sCmBuf;
 static size_t sCmLen, sCmCap;
 static u32 sCmSeen[CM_RUN_COUNT][(CM_MOVE_COUNT + 31) / 32];
-static MapEntity sCmMe;
-static WaterRange sCmWater;
-static const WaterRange *sCmWaterWas;
+static EntityPlacement sCmMe;
+static WaterBox sCmWater;
+static const WaterBox *sCmWaterWas;
 static u8 sCmWaterCountWas;
 static bool32 sCmWaterOn;
 
@@ -15032,7 +15422,7 @@ static bool32 CharMoves_LoadNames(void)
 }
 
 /* The name of p's state as the record writes it (its recorded name, state_names.txt). */
-static void CharMoves_StateName(const Player *p, char *out, size_t size)
+static void CharMoves_StateName(const PlayerActor *p, char *out, size_t size)
 {
     const char *name = ModPlayerState_ActiveName(p);
     if (name == NULL) {
@@ -15094,12 +15484,12 @@ static const struct {
 static char sCmPrevState[2][64];
 
 /* One player's part of a line. */
-static void CharMoves_Player(char *out, size_t size, const Player *p)
+static void CharMoves_Player(char *out, size_t size, const PlayerActor *p)
 {
     char state[64];
-    int pi = (p == &gPlayers[PLAYER_2]) ? 1 : 0;
-    const Sprite2 *s = &p->spriteInfoBody->s;
-    const char *anim = (s->anim == 0xFFFF) ? "" : SpriteStore_AnimName(s->anim);
+    int pi = (p == &gPlayers[PLAYER_SLOT_B]) ? 1 : 0;
+    const SpriteInstanceHb2 *s = &p->bodyDraw->s;
+    const char *anim = (s->animId == 0xFFFF) ? "" : SpriteStore_AnimName(s->animId);
     u16 w = 0, h = 0;
     Player_GetBox(p, &w, &h, NULL, NULL, NULL, NULL, NULL);
     CharMoves_StateName(p, state, sizeof(state));
@@ -15114,7 +15504,7 @@ static void CharMoves_Player(char *out, size_t size, const Player *p)
         snprintf(sCmPrevState[pi], sizeof(sCmPrevState[pi]), "%s", state);
     }
     snprintf(out, size, "%s %d %d %d %d %d %d %s/%d %dx%d", state, (int)p->qWorldX, (int)p->qWorldY, (int)p->qSpeedGround, (int)p->qSpeedAirX,
-             (int)p->qSpeedAirY, (int)p->unk26, (anim != NULL && anim[0] != '\0') ? anim : "none", (int)s->variant, (int)w, (int)h);
+             (int)p->qSpeedAirY, (int)p->rotation, (anim != NULL && anim[0] != '\0') ? anim : "none", (int)s->variant, (int)w, (int)h);
 }
 
 static void CharMoves_Keys(char *out, u16 keys)
@@ -15129,13 +15519,13 @@ static void CharMoves_Keys(char *out, u16 keys)
             out[n++] = kMap[i].c;
         }
     }
-    if (keys & gStageData.buttonConfig.jump) {
+    if (keys & gStageData.padLayout.keyJump) {
         out[n++] = 'J';
     }
-    if (keys & gStageData.buttonConfig.attack) {
+    if (keys & gStageData.padLayout.attack) {
         out[n++] = 'B';
     }
-    if (keys & gStageData.buttonConfig.trick) {
+    if (keys & gStageData.padLayout.keyTrick) {
         out[n++] = 'T';
     }
     if (n == 0) {
@@ -15150,9 +15540,9 @@ static void CharMoves_Line(void)
     const CmRun *run = &kCmRuns[sCmRun];
     char keys[16], a[256], b[256], line[640];
     CharMoves_Keys(keys, sCmPrevKeys);
-    CharMoves_Player(a, sizeof(a), &gPlayers[PLAYER_1]);
+    CharMoves_Player(a, sizeof(a), &gPlayers[PLAYER_SLOT_A]);
     if (run->partner) {
-        CharMoves_Player(b, sizeof(b), &gPlayers[PLAYER_2]);
+        CharMoves_Player(b, sizeof(b), &gPlayers[PLAYER_SLOT_B]);
         snprintf(line, sizeof(line), "%s %d %s P1 %s P2 %s\n", run->segs[sCmSeg].name, sCmScriptT, keys, a, b);
     } else {
         snprintf(line, sizeof(line), "%s %d %s P1 %s\n", run->segs[sCmSeg].name, sCmScriptT, keys, a);
@@ -15161,8 +15551,8 @@ static void CharMoves_Line(void)
         /* CHARMOVES_TRACE=1: every line; 2: the lines where a player's state changes */
         static char sLast[2][64];
         char s1[64], s2[64];
-        CharMoves_StateName(&gPlayers[PLAYER_1], s1, sizeof(s1));
-        CharMoves_StateName(&gPlayers[PLAYER_2], s2, sizeof(s2));
+        CharMoves_StateName(&gPlayers[PLAYER_SLOT_A], s1, sizeof(s1));
+        CharMoves_StateName(&gPlayers[PLAYER_SLOT_B], s2, sizeof(s2));
         if (!run->partner) {
             s2[0] = '\0';
         }
@@ -15176,33 +15566,33 @@ static void CharMoves_Line(void)
 }
 
 /* Puts p in the air at x with the bottom of its box at feet, still. */
-static void CharMoves_Put(Player *p, s32 x, s32 feet, bool32 left)
+static void CharMoves_Put(PlayerActor *p, s32 x, s32 feet, bool32 left)
 {
-    p->moveState &= ~(MOVESTATE_FACING_LEFT | MOVESTATE_COLLIDING_ENT | MOVESTATE_GRINDING | MOVESTATE_GRAVITY_SWITCHED);
-    p->moveState |= left ? MOVESTATE_FACING_LEFT : 0;
-    p->sprColliding = NULL;
+    p->moveState &= ~(MOVE_FLAG_FACING_LEFT | MOVE_FLAG_ON_ENTITY | MOVE_FLAG_GRINDING | MOVE_FLAG_GRAVITY_FLIPPED);
+    p->moveState |= left ? MOVE_FLAG_FACING_LEFT : 0;
+    p->touchedSprite = NULL;
     ModPlayerState_Enter(p, "shared.airborne_keep_anim");
-    p->moveState |= MOVESTATE_IN_AIR;
+    p->moveState |= MOVE_FLAG_IN_AIR;
     p->qWorldX = Q(x);
     p->qWorldY = Q(feet - p->spriteOffsetY);
     p->qSpeedAirX = 0;
     p->qSpeedAirY = 0;
     p->qSpeedGround = 0;
     if (p == &gPlayers[gStageData.playerIndex]) {
-        gCamera.x = x - DISPLAY_CENTER_X;
-        gCamera.SA2_LABEL(unk10) = gCamera.x;
-        gCamera.y = I(p->qWorldY) - DISPLAY_CENTER_Y;
-        gCamera.SA2_LABEL(unk14) = gCamera.y;
+        gCameraState.x = x - DISPLAY_CENTER_X;
+        gCameraState.targetX = gCameraState.x;
+        gCameraState.y = I(p->qWorldY) - DISPLAY_CENTER_Y;
+        gCameraState.targetY = gCameraState.y;
     }
 }
 
 static void CharMoves_Spawn(int kind, s32 x, s32 y)
 {
-    u16 rx = (u16)(x / CAM_REGION_WIDTH), ry = (u16)(y / CAM_REGION_WIDTH);
+    u16 rx = (u16)(x / STAGE_REGION_PX), ry = (u16)(y / STAGE_REGION_PX);
     memset(&sCmMe, 0, sizeof(sCmMe));
-    sCmMe.x = (u8)((x % CAM_REGION_WIDTH) / TILE_WIDTH);
-    sCmMe.y = (u8)((y % CAM_REGION_WIDTH) / TILE_WIDTH);
-    sCmMe.d.uData[4] = 1;
+    sCmMe.x = (u8)((x % STAGE_REGION_PX) / TILE_WIDTH);
+    sCmMe.y = (u8)((y % STAGE_REGION_PX) / TILE_WIDTH);
+    sCmMe.params.rawParams[4] = 1;
     switch (kind) {
         case CM_OBJ_SPRING:
             TestSpawn_SpringUp(&sCmMe, rx, ry, 0);
@@ -15222,8 +15612,8 @@ static void CharMoves_Spawn(int kind, s32 x, s32 y)
 static void CharMoves_WaterOff(void)
 {
     if (sCmWaterOn) {
-        gStageData.waterRanges = (WaterRange *)sCmWaterWas;
-        gStageData.waterRangesCount = sCmWaterCountWas;
+        gStageData.waterBoxes = (WaterBox *)sCmWaterWas;
+        gStageData.waterBoxCount = sCmWaterCountWas;
         sCmWaterOn = FALSE;
     }
 }
@@ -15235,9 +15625,9 @@ static void CharMoves_StartSegment(void)
     CharMoves_WaterOff();
     Check_StopGame();
     PrepareTestStageWithPair(seg->level, ASPECT_3_2, 1.0f, run->character, seg->partner);
-    ModChar_SetPlayerChar(PLAYER_1, run->character);
-    ModChar_SetPlayerChar(PLAYER_2, seg->partner);
-    gPseudoRandom = CM_SEED;
+    ModChar_SetPlayerChar(PLAYER_SLOT_A, run->character);
+    ModChar_SetPlayerChar(PLAYER_SLOT_B, seg->partner);
+    gRngState = CM_SEED;
     sCmT = 0;
     sCmScriptT = 0;
     sCmStep = 0;
@@ -15248,7 +15638,7 @@ static void CharMoves_StartSegment(void)
 }
 
 /* The segment's script from here: the inputs of this frame, or FALSE when it is over. */
-static bool32 CharMoves_Script(const CmSegment *seg, Player *p, u16 *keys)
+static bool32 CharMoves_Script(const CmSegment *seg, PlayerActor *p, u16 *keys)
 {
     const char *s = seg->script;
     for (;;) {
@@ -15273,10 +15663,10 @@ static bool32 CharMoves_Script(const CmSegment *seg, Player *p, u16 *keys)
         if (*tok == '!') {
             char id[64];
             int n = 0;
-            Player *who = p;
+            PlayerActor *who = p;
             tok++;
             if (tok[0] == '2' && tok[1] == ':') {
-                who = &gPlayers[PLAYER_2];
+                who = &gPlayers[PLAYER_SLOT_B];
                 tok += 2;
             }
             while (*tok != ' ' && *tok != '\0' && n < (int)sizeof(id) - 1) {
@@ -15290,10 +15680,10 @@ static bool32 CharMoves_Script(const CmSegment *seg, Player *p, u16 *keys)
                 }
             }
             if (strcmp(tok - n, "partner_death_update") == 0 || strncmp(tok - n, "partner_death_update ", 21) == 0) {
-                /* what the game's entry (Player_8009518, multiplayer only) sets before it: dead, still, 2 s */
-                who->moveState |= MOVESTATE_DEAD;
+                /* what the game's entry (Player_StartDeathWithLeader, multiplayer only) sets before it: dead, still, 2 s */
+                who->moveState |= MOVE_FLAG_DEAD;
                 who->qSpeedAirX = who->qSpeedAirY = who->qSpeedGround = 0;
-                who->framesInvulnerable = 120;
+                who->hurtGraceFrames = 120;
             }
             {
                 char rec[64];
@@ -15322,9 +15712,9 @@ static bool32 CharMoves_Script(const CmSegment *seg, Player *p, u16 *keys)
                     case 'L': k |= DPAD_LEFT; break;
                     case 'U': k |= DPAD_UP; break;
                     case 'D': k |= DPAD_DOWN; break;
-                    case 'J': k |= gStageData.buttonConfig.jump; break;
-                    case 'B': k |= gStageData.buttonConfig.attack; break;
-                    case 'T': k |= gStageData.buttonConfig.trick; break;
+                    case 'J': k |= gStageData.padLayout.keyJump; break;
+                    case 'B': k |= gStageData.padLayout.attack; break;
+                    case 'T': k |= gStageData.padLayout.keyTrick; break;
                     default: break;
                 }
             }
@@ -15552,7 +15942,7 @@ static bool32 CharMoves_ApplyTwo(const char *idA, const char *idB)
 /* Step 3C4 CHARMOVES cases (b)-(g) + Item 7 attack flags. */
 static void CharMoves_RunContractCases(void)
 {
-    Player *p = &gPlayers[PLAYER_1];
+    PlayerActor *p = &gPlayers[PLAYER_SLOT_A];
     bool32 ok = TRUE;
 #define CM_CHECK(cond, ...)                                                                                                                \
     do {                                                                                                                                   \
@@ -15578,11 +15968,11 @@ static void CharMoves_RunContractCases(void)
     } else {
         int gliderId = ModChar_Find("charmoves.glider");
         int dasherId = ModChar_Find("charmoves.dasher");
-        CM_CHECK(gliderId >= NUM_CHARACTERS && dasherId >= NUM_CHARACTERS,
+        CM_CHECK(gliderId >= PLAYABLE_COUNT && dasherId >= PLAYABLE_COUNT,
                  "(d)/(e) fixture characters missing (glider=%d dasher=%d)", gliderId, dasherId);
-        if (gliderId >= NUM_CHARACTERS) {
+        if (gliderId >= PLAYABLE_COUNT) {
             memset(p, 0, sizeof(*p));
-            p->charFlags.character = (u16)gliderId;
+            p->identityBits.character = (u16)gliderId;
             CM_CHECK(ModPlayerState_Enter(p, "knuckles.glide") && ModPlayerState_IsActive(p, "knuckles.glide"),
                      "(d) charmoves.glider could not enter knuckles.glide");
             CM_CHECK(CharMoves_TunableNum(ModPlayerState_GetTunable(p, "speed")) == 6.0,
@@ -15592,29 +15982,29 @@ static void CharMoves_RunContractCases(void)
                      "(d) charmoves.glider could not enter tails.fly");
 
             /* Vanilla Knuckles must keep its own default glide speed (3.0). */
-            p->charFlags.character = CHARACTER_KNUCKLES;
+            p->identityBits.character = PLAYABLE_KNUCKLES;
             CM_CHECK(ModPlayerState_Enter(p, "knuckles.glide"), "(d) vanilla Knuckles could not enter knuckles.glide");
             CM_CHECK(CharMoves_TunableNum(ModPlayerState_GetTunable(p, "speed")) == 3.0,
                      "(d) vanilla Knuckles glide speed changed to %g (expected 3.0)",
                      CharMoves_TunableNum(ModPlayerState_GetTunable(p, "speed")));
         }
-        if (dasherId >= NUM_CHARACTERS) {
+        if (dasherId >= PLAYABLE_COUNT) {
             memset(p, 0, sizeof(*p));
-            p->charFlags.character = (u16)dasherId;
+            p->identityBits.character = (u16)dasherId;
             CM_CHECK(ModPlayerState_Enter(p, "charmoves.fast_air_dash") && p->qSpeedAirX == (s16)Q(12.0),
                      "(e) charmoves.fast_air_dash did not set speed_x=12 (got %d)", (int)p->qSpeedAirX);
-            p->charFlags.character = CHARACTER_SONIC;
+            p->identityBits.character = PLAYABLE_SONIC;
             CM_CHECK(CharMoves_TunableNum(ModPlayerState_GetTunable(p, "sonic.air_dash.boost_x")) == 4.0,
                      "(e) vanilla sonic.air_dash.boost_x changed to %g (expected 4.0)",
                      CharMoves_TunableNum(ModPlayerState_GetTunable(p, "sonic.air_dash.boost_x")));
         }
         /* Item 7: move-driven no_itembox_bounce & break_tier */
         memset(p, 0, sizeof(*p));
-        p->charFlags.character = CHARACTER_SONIC;
+        p->identityBits.character = PLAYABLE_SONIC;
         CM_CHECK(ModPlayerState_Enter(p, "charmoves.heavy_strike") && ModPlayerState_NoItemBoxBounce(p) && ModPlayerState_BreakTier(p) == 3,
                  "(item7) charmoves.heavy_strike flags wrong (no_bounce=%d tier=%d)",
                  (int)ModPlayerState_NoItemBoxBounce(p), (int)ModPlayerState_BreakTier(p));
-        p->charFlags.character = CHARACTER_KNUCKLES;
+        p->identityBits.character = PLAYABLE_KNUCKLES;
         CM_CHECK(ModPlayerState_Enter(p, "knuckles.uppercut") && ModPlayerState_NoItemBoxBounce(p) && ModPlayerState_BreakTier(p) == 3,
                  "(item7) knuckles.uppercut flags wrong (no_bounce=%d tier=%d)",
                  (int)ModPlayerState_NoItemBoxBounce(p), (int)ModPlayerState_BreakTier(p));
@@ -15629,11 +16019,11 @@ static void CharMoves_RunContractCases(void)
         CM_CHECK(FALSE, "(c)/(f) failed to load tests/mods/charmoves_overwrite");
     } else {
         memset(p, 0, sizeof(*p));
-        p->charFlags.character = CHARACTER_KNUCKLES;
+        p->identityBits.character = PLAYABLE_KNUCKLES;
         CM_CHECK(CharMoves_TunableNum(ModPlayerState_GetTunable(p, "knuckles.glide.speed")) == 5.0,
                  "(c)/(f) overwrite of knuckles.glide.speed gave %g (expected 5.0)",
                  CharMoves_TunableNum(ModPlayerState_GetTunable(p, "knuckles.glide.speed")));
-        p->charFlags.character = CHARACTER_SONIC;
+        p->identityBits.character = PLAYABLE_SONIC;
         CM_CHECK(CharMoves_TunableNum(ModPlayerState_GetTunable(p, "shared.jump.impulse_q")) == (double)0x700,
                  "(c)/(f) overwrite of shared.jump.impulse_q gave %g (expected 1792)",
                  CharMoves_TunableNum(ModPlayerState_GetTunable(p, "shared.jump.impulse_q")));
@@ -15658,7 +16048,7 @@ static void CharMoves_RunContractCases(void)
         ModConsole_Clear();
         CM_CHECK(CharMoves_ApplyTwo("charmoves.deferred_a", "charmoves.deferred_b"),
                  "(g) failed to apply charmoves.deferred_a + charmoves.deferred_b");
-        CM_CHECK(ModChar_Find("charmoves.deferred_char") >= NUM_CHARACTERS && ModPlayerState_CanResolve("charmoves.later_move"),
+        CM_CHECK(ModChar_Find("charmoves.deferred_char") >= PLAYABLE_COUNT && ModPlayerState_CanResolve("charmoves.later_move"),
                  "(g) character binding a move from a later mod failed to resolve");
 
         ModConsole_Clear();
@@ -15681,8 +16071,8 @@ static void CharMoves_RunContractCases(void)
 
 static int RunHeadlessCharMovesStep(int frame, u16 *outKeys)
 {
-    Player *p = &gPlayers[PLAYER_1];
-    Player *q = &gPlayers[PLAYER_2];
+    PlayerActor *p = &gPlayers[PLAYER_SLOT_A];
+    PlayerActor *q = &gPlayers[PLAYER_SLOT_B];
     const CmRun *run;
     const CmSegment *seg;
 
@@ -15743,7 +16133,7 @@ static int RunHeadlessCharMovesStep(int frame, u16 *outKeys)
     seg = &run->segs[sCmSeg];
     sCmT++;
     if (!sCmPlaying) {
-        bool32 control = sCmT > 150 && gInGameplayStage && !(p->moveState & MOVESTATE_IGNORE_INPUT) && !(p->moveState & MOVESTATE_IN_AIR);
+        bool32 control = sCmT > 150 && gInGameplayStage && !(p->moveState & MOVE_FLAG_IGNORE_INPUT) && !(p->moveState & MOVE_FLAG_IN_AIR);
         if (!control) {
             if (sCmT > CM_LOAD_MAX) {
                 printf(CM_TAG " FAIL: %s, segment %s: never got control of the player\n", run->file, seg->name);
@@ -15753,8 +16143,8 @@ static int RunHeadlessCharMovesStep(int frame, u16 *outKeys)
             return -1;
         }
         /* the segment starts: its spot, objects and water, the same random seed */
-        gStageData.stageFlags |= 1; /* the stage's own objects stay away */
-        gStageData.rings = (seg->rings >= 0) ? seg->rings : 10;
+        gStageData.stageStatusBits |= 1; /* the stage's own objects stay away */
+        gStageData.ringCount = (seg->rings >= 0) ? seg->rings : 10;
         if (seg->x >= 0) {
             CharMoves_Put(p, seg->x, seg->feet, seg->left);
             CharMoves_Put(q, seg->x + (seg->left ? 24 : -24), seg->feet, seg->left);
@@ -15762,12 +16152,12 @@ static int RunHeadlessCharMovesStep(int frame, u16 *outKeys)
         if (seg->water != 0) {
             s32 wx = (seg->x >= 0) ? seg->x : I(p->qWorldX);
             s32 wy = ((seg->x >= 0) ? seg->feet : I(p->qWorldY)) - seg->water;
-            sCmWater.minX = (u16)(wx - 400), sCmWater.maxX = (u16)(wx + 400);
-            sCmWater.minY = (u16)wy, sCmWater.maxY = (u16)(wy + 600);
-            sCmWaterWas = gStageData.waterRanges;
-            sCmWaterCountWas = gStageData.waterRangesCount;
-            gStageData.waterRanges = &sCmWater;
-            gStageData.waterRangesCount = 1;
+            sCmWater.leftEdge = (u16)(wx - 400), sCmWater.maxX = (u16)(wx + 400);
+            sCmWater.topEdge = (u16)wy, sCmWater.bottomEdge = (u16)(wy + 600);
+            sCmWaterWas = gStageData.waterBoxes;
+            sCmWaterCountWas = gStageData.waterBoxCount;
+            gStageData.waterBoxes = &sCmWater;
+            gStageData.waterBoxCount = 1;
             sCmWaterOn = TRUE;
         }
         if (seg->obj != CM_OBJ_NONE) {
@@ -15791,7 +16181,7 @@ static int RunHeadlessCharMovesStep(int frame, u16 *outKeys)
             }
             }
         }
-        gPseudoRandom = CM_SEED;
+        gRngState = CM_SEED;
         sCmPlaying = TRUE;
         sCmScriptT = 0;
     } else {
@@ -15801,7 +16191,7 @@ static int RunHeadlessCharMovesStep(int frame, u16 *outKeys)
 
     /* a stretch of water: the water surface is on, as a stage with water has it (WaterEffects sets it there) */
     if (sCmWaterOn) {
-        gCamera.unk69 = 1;
+        gCameraState.waterVisible = 1;
     }
     /* the partner out of the way in the alone runs */
     if (!run->partner) {
@@ -15849,27 +16239,31 @@ next:
 static bool32 sTuOk = TRUE;
 static int sTuPhase = 0;
 static int sTuFrames = 0;
+static int sTuBoxSub = 0;
 static int sTuCharX = -1;
 static int sTuCharY = -1;
 static bool32 sTuCheeseAttacked = FALSE;
+static bool32 sTuCheeseNonLentAttack = FALSE;
+static EntityPlacementIndexed sTuBoxMe;
 
-extern void sub_801EBC0(s16 arg0, Player *p);
+extern void Player_OfferEnemyTarget(s32 x, s32 y);
+extern void Cheese_RequestAction(s16 requestedAction, PlayerActor *p);
 
 static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
 {
-    static const u32 kWantBits[NUM_CHARACTERS][NUM_CHARACTERS] = {
-        [SONIC]    = { 0x43u, 0x40343u, 0x800043u, 0x3804bu, 0x601bu },
-        [CREAM]    = { 0x8814bu, 0x43u, 0x40c2u, 0xc1d2u, 0x82611au },
-        [TAILS]    = { 0xa00043u, 0x200342u, 0x43u, 0x4080cau, 0x20619au },
-        [KNUCKLES] = { 0x100943u, 0x100cc2u, 0x1009cau, 0x43u, 0x12709au },
-        [AMY]      = { 0x2615bu, 0x80619cu, 0xa19cu, 0x26026u, 0x43u },
+    static const u32 kWantBits[PLAYABLE_COUNT][PLAYABLE_COUNT] = {
+        [CHARACTER_SONIC]    = { 0x43u, 0x40343u, 0x800043u, 0x3804bu, 0x601bu },
+        [CHARACTER_CREAM]    = { 0x8814bu, 0x43u, 0x40c2u, 0xc1d2u, 0x82611au },
+        [CHARACTER_TAILS]    = { 0xa00043u, 0x200342u, 0x43u, 0x4080cau, 0x20619au },
+        [CHARACTER_KNUCKLES] = { 0x100943u, 0x100cc2u, 0x1009cau, 0x43u, 0x12709au },
+        [CHARACTER_AMY]      = { 0x2615bu, 0x80619cu, 0xa19cu, 0x26026u, 0x43u },
     };
-    static const u8 kWantType[NUM_CHARACTERS][NUM_CHARACTERS] = {
-        [SONIC]    = { (u8)-1, 0, 0, 0, 0 },
-        [CREAM]    = { 0, (u8)-1, 2, 1, 2 },
-        [TAILS]    = { 0, 2, (u8)-1, 1, 2 },
-        [KNUCKLES] = { 0, 1, 1, (u8)-1, 1 },
-        [AMY]      = { 0, 2, 2, 1, (u8)-1 },
+    static const u8 kWantType[PLAYABLE_COUNT][PLAYABLE_COUNT] = {
+        [CHARACTER_SONIC]    = { (u8)-1, 0, 0, 0, 0 },
+        [CHARACTER_CREAM]    = { 0, (u8)-1, 2, 1, 2 },
+        [CHARACTER_TAILS]    = { 0, 2, (u8)-1, 1, 2 },
+        [CHARACTER_KNUCKLES] = { 0, 1, 1, (u8)-1, 1 },
+        [CHARACTER_AMY]      = { 0, 2, 2, 1, (u8)-1 },
     };
 #define TU_CHECK(cond, ...)                                                                                                                \
     do {                                                                                                                                   \
@@ -15886,8 +16280,8 @@ static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
     if (sTuPhase == 0) {
         (void)frame;
         /* 1. 25-pair ability_bits & team_type parity + vanilla partner_ai & companion */
-        for (int l = 0; l < NUM_CHARACTERS; l++) {
-            for (int pr = 0; pr < NUM_CHARACTERS; pr++) {
+        for (int l = 0; l < PLAYABLE_COUNT; l++) {
+            for (int pr = 0; pr < PLAYABLE_COUNT; pr++) {
                 u32 gotBits = ModChar_GetPairAbilityFlags(l, pr);
                 u8 gotType = ModChar_TeamTypeVariant(l, pr);
                 TU_CHECK(gotBits == kWantBits[l][pr], "pair (%d,%d) ability_bits=0x%x want 0x%x", l, pr, (unsigned)gotBits,
@@ -15896,12 +16290,12 @@ static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
                          (unsigned)kWantType[l][pr]);
             }
         }
-        TU_CHECK(ModChar_HasAttackCompanionById(CREAM) && strcmp(ModChar_GetCompanion(CREAM), "cheese") == 0,
+        TU_CHECK(ModChar_HasAttackCompanionById(CHARACTER_CREAM) && strcmp(ModChar_GetCompanion(CHARACTER_CREAM), "cheese") == 0,
                  "Cream companion should be 'cheese'");
-        TU_CHECK(!ModChar_HasAttackCompanionById(SONIC) && ModChar_GetCompanion(SONIC) == NULL, "Sonic should not have companion");
-        TU_CHECK(strcmp(ModChar_GetPartnerAI(SONIC, TAILS), "vanilla_close") == 0, "Sonic+Tails partner_ai should be vanilla_close");
-        TU_CHECK(strcmp(ModChar_GetPartnerAI(KNUCKLES, TAILS), "vanilla") == 0, "Knuckles+Tails partner_ai should be vanilla");
-        TU_CHECK(strcmp(ModChar_GetPartnerAI(SONIC, CREAM), "vanilla_close") == 0, "Sonic+Cream partner_ai should be vanilla_close");
+        TU_CHECK(!ModChar_HasAttackCompanionById(CHARACTER_SONIC) && ModChar_GetCompanion(CHARACTER_SONIC) == NULL, "Sonic should not have companion");
+        TU_CHECK(strcmp(ModChar_GetPartnerAI(CHARACTER_SONIC, CHARACTER_TAILS), "vanilla_close") == 0, "Sonic+Tails partner_ai should be vanilla_close");
+        TU_CHECK(strcmp(ModChar_GetPartnerAI(CHARACTER_KNUCKLES, CHARACTER_TAILS), "vanilla") == 0, "Knuckles+Tails partner_ai should be vanilla");
+        TU_CHECK(strcmp(ModChar_GetPartnerAI(CHARACTER_SONIC, CHARACTER_CREAM), "vanilla_close") == 0, "Sonic+Cream partner_ai should be vanilla_close");
 
         /* 2. Custom char X + Sonic (both orders) + unlisted char Y (anyone only) */
         ModConsole_Clear();
@@ -15911,52 +16305,52 @@ static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
         }
         sTuCharX = ModChar_Find("teamups.char_x");
         sTuCharY = ModChar_Find("teamups.char_y");
-        TU_CHECK(sTuCharX >= NUM_CHARACTERS && sTuCharY >= NUM_CHARACTERS, "fixture chars missing (X=%d Y=%d)", sTuCharX, sTuCharY);
+        TU_CHECK(sTuCharX >= PLAYABLE_COUNT && sTuCharY >= PLAYABLE_COUNT, "fixture chars missing (X=%d Y=%d)", sTuCharX, sTuCharY);
         TU_CHECK(!ModConsole_Has("nonexistent_ghost_partner"), "unknown partner in interactions should not log error");
 
-        if (sTuCharX >= NUM_CHARACTERS && sTuCharY >= NUM_CHARACTERS) {
+        if (sTuCharX >= PLAYABLE_COUNT && sTuCharY >= PLAYABLE_COUNT) {
             /* X + Sonic: ability_bits, team_type, team_name, tag_action, pair anims, pair sound, companion */
-            TU_CHECK(ModChar_TeamTypeVariant(sTuCharX, SONIC) == 1, "X+Sonic team_type=%u want 1 (power)",
-                     (unsigned)ModChar_TeamTypeVariant(sTuCharX, SONIC));
-            TU_CHECK(strcmp(ModChar_TeamName(sTuCharX, SONIC), "X-SONIC") == 0, "X+Sonic team_name wrong");
-            TU_CHECK(ModChar_GetPairAbilityFlags(sTuCharX, SONIC) == 0x800041u, "X+Sonic bits=0x%x want 0x800041",
-                     (unsigned)ModChar_GetPairAbilityFlags(sTuCharX, SONIC));
+            TU_CHECK(ModChar_TeamTypeVariant(sTuCharX, CHARACTER_SONIC) == 1, "X+Sonic team_type=%u want 1 (power)",
+                     (unsigned)ModChar_TeamTypeVariant(sTuCharX, CHARACTER_SONIC));
+            TU_CHECK(strcmp(ModChar_TeamName(sTuCharX, CHARACTER_SONIC), "X-SONIC") == 0, "X+Sonic team_name wrong");
+            TU_CHECK(ModChar_GetPairAbilityFlags(sTuCharX, CHARACTER_SONIC) == 0x800041u, "X+Sonic bits=0x%x want 0x800041",
+                     (unsigned)ModChar_GetPairAbilityFlags(sTuCharX, CHARACTER_SONIC));
             TU_CHECK(ModChar_HasAttackCompanionById(sTuCharX) && strcmp(ModChar_GetCompanion(sTuCharX), "cheese") == 0,
                      "char_x should have cheese companion");
 
-            const char *xGroundTag = ModChar_GetPairTagAction(SONIC, sTuCharX, FALSE);
+            const char *xGroundTag = ModChar_GetPairTagAction(CHARACTER_SONIC, sTuCharX, FALSE);
             TU_CHECK(xGroundTag != NULL && strcmp(xGroundTag, "teamups.x_tag_ground") == 0, "Sonic+X ground tag='%s'",
                      xGroundTag ? xGroundTag : "(null)");
-            TU_CHECK(ModChar_PairTagActionIsFn(SONIC, sTuCharX, TRUE), "Sonic+X air tag should be a Lua function");
+            TU_CHECK(ModChar_PairTagActionIsFn(CHARACTER_SONIC, sTuCharX, TRUE), "Sonic+X air tag should be a Lua function");
 
             s16 animA = -1, animB = -1;
             u16 varA = 0, varB = 0;
-            TU_CHECK(ModChar_ResolvePairSlot(sTuCharX, SONIC, TRUE, MOD_SLOT_IDLE, &animA, &varA)
+            TU_CHECK(ModChar_ResolvePairSlot(sTuCharX, CHARACTER_SONIC, TRUE, MOD_SLOT_IDLE, &animA, &varA)
                          && animA == (s16)SpriteStore_FindAnim("sonic.await_input_a"),
                      "X as partner of Sonic idle pair anim mismatch (got %d)", (int)animA);
-            TU_CHECK(ModChar_ResolvePairSlot(SONIC, sTuCharX, TRUE, MOD_SLOT_IDLE, &animB, &varB)
+            TU_CHECK(ModChar_ResolvePairSlot(CHARACTER_SONIC, sTuCharX, TRUE, MOD_SLOT_IDLE, &animB, &varB)
                          && animB == (s16)SpriteStore_FindAnim("sonic.await_input_b"),
                      "Sonic overwritten as partner of X idle pair anim mismatch (got %d)", (int)animB);
 
-            u16 tagSound = ModChar_SoundCueForPair(sTuCharX, SONIC, FALSE, MOD_SND_TAG_GROUND, 0);
+            u16 tagSound = ModChar_SoundCueForPair(sTuCharX, CHARACTER_SONIC, FALSE, MOD_SND_TAG_GROUND, 0);
             TU_CHECK(tagSound != 0 && tagSound == (u16)ModAudio_FindCue("se.spin_release"), "X+Sonic tag_ground sound=%u want se.spin_release",
                      (unsigned)tagSound);
 
             /* Unlisted Y (anyone only): as partner with Sonic & as leader with Tails */
-            const char *yTagG = ModChar_GetPairTagAction(SONIC, sTuCharY, FALSE);
-            const char *tailsTagG = ModChar_GetPairTagAction(sTuCharY, TAILS, FALSE);
+            const char *yTagG = ModChar_GetPairTagAction(CHARACTER_SONIC, sTuCharY, FALSE);
+            const char *tailsTagG = ModChar_GetPairTagAction(sTuCharY, CHARACTER_TAILS, FALSE);
             TU_CHECK(yTagG != NULL && strcmp(yTagG, "teamups.y_tag_ground") == 0, "Sonic+Y ground tag='%s'", yTagG ? yTagG : "(null)");
             TU_CHECK(tailsTagG != NULL && strcmp(tailsTagG, "tag.tails_ground") == 0, "Y+Tails ground tag='%s'",
                      tailsTagG ? tailsTagG : "(null)");
-            TU_CHECK(ModChar_GetPairAbilityFlags(sTuCharY, TAILS) == 0x800043u, "Y+Tails bits=0x%x want 0x800043",
-                     (unsigned)ModChar_GetPairAbilityFlags(sTuCharY, TAILS));
+            TU_CHECK(ModChar_GetPairAbilityFlags(sTuCharY, CHARACTER_TAILS) == 0x800043u, "Y+Tails bits=0x%x want 0x800043",
+                     (unsigned)ModChar_GetPairAbilityFlags(sTuCharY, CHARACTER_TAILS));
         }
 
         /* Enter live stage with X leading Sonic to verify on_pair_init/update, companion spawn & attack, tag fn */
         Check_StopGame();
-        PrepareTestStageWithPair(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_3_2, 1.0f, sTuCharX, SONIC);
-        ModChar_SetPlayerChar(PLAYER_1, sTuCharX);
-        ModChar_SetPlayerChar(PLAYER_2, SONIC);
+        PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_3_2, 1.0f, sTuCharX, CHARACTER_SONIC);
+        ModChar_SetPlayerChar(PLAYER_SLOT_A, sTuCharX);
+        ModChar_SetPlayerChar(PLAYER_SLOT_B, CHARACTER_SONIC);
         sTuPhase = 1;
         sTuFrames = 0;
         sTuCheeseAttacked = FALSE;
@@ -15966,21 +16360,21 @@ static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
     if (sTuPhase == 1) {
         sTuFrames++;
         if (sTuFrames == 25) {
-            Player *p1 = &gPlayers[PLAYER_1];
-            Player *p2 = &gPlayers[PLAYER_2];
+            PlayerActor *p1 = &gPlayers[PLAYER_SLOT_A];
+            PlayerActor *p2 = &gPlayers[PLAYER_SLOT_B];
             TU_CHECK(ModChar_HasAttackCompanion(p1), "live stage char_x p1 should have attack companion");
-            TU_CHECK(gStageData.taskCheese != NULL, "live stage char_x did not spawn Cheese companion task");
-            if (gStageData.taskCheese != NULL) {
-                p1->unkBC = 64;
-                p1->unkB0 = p1->qWorldX + Q(48);
-                p1->unkB4 = p1->qWorldY;
-                sub_801EBC0(9, p1);
+            TU_CHECK(gStageData.cheeseTask != NULL, "live stage char_x did not spawn Cheese companion task");
+            if (gStageData.cheeseTask != NULL) {
+                p1->moveState &= ~MOVE_FLAG_FACING_LEFT;
+                Player_OfferEnemyTarget(p1->qWorldX + Q(48), p1->qWorldY);
+                TU_CHECK(p1->frontTargetDistSq != (u32)-1, "sub_8004D68 did not register Cheese target on p1");
+                Cheese_RequestAction(9, p1);
             }
             /* Also test Lua tag-action function invocation (Sonic leading X, in air) */
             TU_CHECK(ModChar_InvokePairTagActionFn(p2, p1, TRUE), "Sonic+X Lua air tag fn invocation failed");
         } else if (sTuFrames == 28) {
-            if (gStageData.taskCheese != NULL) {
-                Cheese *c = (Cheese *)TASK_DATA(gStageData.taskCheese);
+            if (gStageData.cheeseTask != NULL) {
+                CheeseFollower *c = (CheeseFollower *)TASK_PAYLOAD(gStageData.cheeseTask);
                 sTuCheeseAttacked = ((c->moveState & 2) != 0);
             }
             TU_CHECK(sTuCheeseAttacked, "Cheese companion did not enter attacking state for custom char_x");
@@ -15993,9 +16387,9 @@ static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
         return -1;
     }
 
-    /* Phase 2: targeted overwrites, pair moves/tricks, no-rebuild tunables, disable-all-5, clean reset */
-    {
-        Player tmp[2];
+    if (sTuPhase == 2) {
+        /* Phase 2: targeted overwrites, pair moves/tricks, no-rebuild tunables, disable-all-5, clean reset */
+        PlayerActor tmp[2];
         if (!ModLoader_InstallFixtureMod("tests/mods/teamups_overwrite", "zz_tu_overwrite")
             || !CharMoves_ApplyTwo("teamups.main", "teamups.overwrite")) {
             TU_CHECK(FALSE, "failed to apply teamups.main + teamups.overwrite");
@@ -16005,16 +16399,16 @@ static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
             int charX = ModChar_Find("teamups.char_x");
             int charY = ModChar_Find("teamups.char_y");
             /* Targeted overwrite: Tails+Sonic changed, Tails+Knuckles untouched */
-            TU_CHECK(ModChar_ResolvePairSlot(TAILS, SONIC, TRUE, MOD_SLOT_IDLE, &animT, &varT)
+            TU_CHECK(ModChar_ResolvePairSlot(CHARACTER_TAILS, CHARACTER_SONIC, TRUE, MOD_SLOT_IDLE, &animT, &varT)
                          && animT == (s16)SpriteStore_FindAnim("tails.await_input_a"),
                      "Tails+Sonic targeted anim overwrite failed (got %d)", (int)animT);
-            TU_CHECK(strcmp(ModChar_GetPartnerAI(SONIC, TAILS), "vanilla") == 0, "Tails+Sonic partner_ai overwrite failed");
-            TU_CHECK(!ModChar_ResolvePairSlot(TAILS, KNUCKLES, TRUE, MOD_SLOT_IDLE, &animT, &varT),
+            TU_CHECK(strcmp(ModChar_GetPartnerAI(CHARACTER_SONIC, CHARACTER_TAILS), "vanilla") == 0, "Tails+Sonic partner_ai overwrite failed");
+            TU_CHECK(!ModChar_ResolvePairSlot(CHARACTER_TAILS, CHARACTER_KNUCKLES, TRUE, MOD_SLOT_IDLE, &animT, &varT),
                      "Tails+Knuckles should not get Tails+Sonic idle override");
 
             /* Knuckles anyone overwrite vs Sonic+Knuckles vanilla */
-            const char *kAnyTag = ModChar_GetPairTagAction(charY, KNUCKLES, FALSE);
-            const char *kSonTag = ModChar_GetPairTagAction(SONIC, KNUCKLES, FALSE);
+            const char *kAnyTag = ModChar_GetPairTagAction(charY, CHARACTER_KNUCKLES, FALSE);
+            const char *kSonTag = ModChar_GetPairTagAction(CHARACTER_SONIC, CHARACTER_KNUCKLES, FALSE);
             TU_CHECK(kAnyTag != NULL && strcmp(kAnyTag, "teamups.knux_anyone_tag") == 0, "Y+Knuckles anyone tag='%s'",
                      kAnyTag ? kAnyTag : "(null)");
             TU_CHECK(kSonTag != NULL && strcmp(kSonTag, "tag.knuckles_ground") == 0, "Sonic+Knuckles tag changed to '%s'",
@@ -16022,9 +16416,9 @@ static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
 
             /* Pair moves/tricks: Knuckles+char_x only, not Knuckles+Tails */
             memset(tmp, 0, sizeof(tmp));
-            gPlayers[0].charFlags.character = KNUCKLES;
-            gPlayers[0].charFlags.partnerIndex = 1;
-            gPlayers[1].charFlags.character = (u16)charX;
+            gPlayers[0].identityBits.character = CHARACTER_KNUCKLES;
+            gPlayers[0].identityBits.partnerIndex = 1;
+            gPlayers[1].identityBits.character = (u16)charX;
             bool32 spec = FALSE;
             const char *mTrick = ModChar_ResolvePairMove(&gPlayers[0], MOD_PAIR_MOVE_TRICK_UP, &spec);
             const char *mAtk = ModChar_ResolvePairMove(&gPlayers[0], MOD_PAIR_MOVE_ATTACK_AIR, &spec);
@@ -16032,13 +16426,13 @@ static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
                      mTrick ? mTrick : "(null)");
             TU_CHECK(mAtk != NULL && strcmp(mAtk, "teamups.pair_atk_air") == 0, "Knuckles+X attack_air='%s'",
                      mAtk ? mAtk : "(null)");
-            gPlayers[1].charFlags.character = TAILS;
+            gPlayers[1].identityBits.character = CHARACTER_TAILS;
             const char *mTailsTrick = ModChar_ResolvePairMove(&gPlayers[0], MOD_PAIR_MOVE_TRICK_UP, &spec);
             TU_CHECK(mTailsTrick == NULL || strcmp(mTailsTrick, "teamups.pair_trick_up") != 0,
                      "Knuckles+Tails should not get Knuckles+X pair trick_up");
 
             /* No-rebuild tunable edit on tag.hold_jump */
-            gPlayers[0].charFlags.character = SONIC;
+            gPlayers[0].identityBits.character = CHARACTER_SONIC;
             TU_CHECK(CharMoves_TunableNum(ModPlayerState_GetTunable(&gPlayers[0], "tag.hold_jump.impulse_q")) == (double)0x600,
                      "tag.hold_jump.impulse_q overwrite failed (got %g)",
                      CharMoves_TunableNum(ModPlayerState_GetTunable(&gPlayers[0], "tag.hold_jump.impulse_q")));
@@ -16052,10 +16446,10 @@ static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
         } else {
             int charX = ModChar_Find("teamups.char_x");
             int charY = ModChar_Find("teamups.char_y");
-            for (int c = 0; c < NUM_CHARACTERS; c++) {
+            for (int c = 0; c < PLAYABLE_COUNT; c++) {
                 TU_CHECK(ModChar_IsDisabled(c), "vanilla char %d should be disabled", c);
             }
-            TU_CHECK(charX >= NUM_CHARACTERS && charY >= NUM_CHARACTERS, "X/Y missing with all 5 vanilla disabled");
+            TU_CHECK(charX >= PLAYABLE_COUNT && charY >= PLAYABLE_COUNT, "X/Y missing with all 5 vanilla disabled");
             TU_CHECK(ModChar_GetPairAbilityFlags(charX, charY) != 0 && ModChar_GetPairAbilityFlags(charY, charX) != 0,
                      "X+Y / Y+X ability_bits should resolve with all 5 vanilla disabled");
             TU_CHECK(ModChar_GetPairTagAction(charX, charY, FALSE) != NULL && ModChar_GetPairTagAction(charY, charX, FALSE) != NULL,
@@ -16067,20 +16461,88 @@ static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
         Check_ApplyOnly(NULL);
 
         /* Clean reset check */
-        for (int c = 0; c < NUM_CHARACTERS; c++) {
+        for (int c = 0; c < PLAYABLE_COUNT; c++) {
             TU_CHECK(!ModChar_IsDisabled(c), "vanilla char %d still disabled after reset", c);
         }
-        TU_CHECK(strcmp(ModChar_GetPartnerAI(SONIC, TAILS), "vanilla_close") == 0, "Tails+Sonic partner_ai not restored after reset");
-        TU_CHECK(strcmp(ModChar_GetPairTagAction(SONIC, KNUCKLES, FALSE), "tag.knuckles_ground") == 0,
+        TU_CHECK(strcmp(ModChar_GetPartnerAI(CHARACTER_SONIC, CHARACTER_TAILS), "vanilla_close") == 0, "Tails+Sonic partner_ai not restored after reset");
+        TU_CHECK(strcmp(ModChar_GetPairTagAction(CHARACTER_SONIC, CHARACTER_KNUCKLES, FALSE), "tag.knuckles_ground") == 0,
                  "Sonic+Knuckles tag_action not restored after reset");
-        gPlayers[0].charFlags.character = SONIC;
+        gPlayers[0].identityBits.character = CHARACTER_SONIC;
         TU_CHECK(CharMoves_TunableNum(ModPlayerState_GetTunable(&gPlayers[0], "tag.hold_jump.impulse_q")) == (double)0x4E0,
                  "tag.hold_jump.impulse_q not restored after reset (got %g)",
                  CharMoves_TunableNum(ModPlayerState_GetTunable(&gPlayers[0], "tag.hold_jump.impulse_q")));
+
+        /* Phase 3: Cream's non-lent Cheese (moveState == 0x2) breaking a live Item Box via Player_OfferEnemyTarget */
+        Check_StopGame();
+        PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_3_2, 1.0f, CHARACTER_CREAM, CHARACTER_TAILS);
+        ModChar_SetPlayerChar(PLAYER_SLOT_A, CHARACTER_CREAM);
+        ModChar_SetPlayerChar(PLAYER_SLOT_B, CHARACTER_TAILS);
+        sTuPhase = 3;
+        sTuFrames = 0;
+        sTuBoxSub = 0;
+        sTuCheeseNonLentAttack = FALSE;
+        return -1;
+    }
+
+    if (sTuPhase == 3) {
+        PlayerActor *p1 = &gPlayers[PLAYER_SLOT_A];
+        sTuFrames++;
+        if (sTuBoxSub == 0) {
+            if (gStageData.stageState == STAGE_STATE_PLAYING && !(p1->moveState & MOVE_FLAG_IGNORE_INPUT) && !(p1->moveState & MOVE_FLAG_IN_AIR)) {
+                s32 bx = (I(p1->qWorldX) + 48) & ~7;
+                s32 by = I(p1->qWorldY) & ~7;
+                u16 rx = (u16)(bx / STAGE_REGION_PX);
+                u16 ry = (u16)(by / STAGE_REGION_PX);
+                memset(&sTuBoxMe, 0, sizeof(sTuBoxMe));
+                sTuBoxMe.x = (u8)((bx % STAGE_REGION_PX) / TILE_WIDTH);
+                sTuBoxMe.y = (u8)((by % STAGE_REGION_PX) / TILE_WIDTH);
+                sTuBoxMe.index = 1; /* 5 Rings */
+                gStageData.ringCount = 0;
+                p1->moveState &= ~MOVE_FLAG_FACING_LEFT;
+                TU_CHECK(ModObjects_SpawnFromItemBox("itembox", &sTuBoxMe, rx, ry, sTuBoxMe.x, 0) != NULL,
+                         "failed to spawn ItemBox for Cream Cheese break test");
+                sTuBoxSub = 1;
+                sTuFrames = 0;
+            } else if (sTuFrames > 400) {
+                TU_CHECK(FALSE, "Cream+Tails did not gain control in Zone 1 Act 1");
+                Check_StopGame();
+                sTuPhase = 4;
+            } else {
+                return -1;
+            }
+        }
+        if (sTuBoxSub == 1) {
+            if (sTuFrames == 2) {
+                *outKeys = B_BUTTON;
+                sTuBoxSub = 2;
+                sTuFrames = 0;
+            }
+            return -1;
+        }
+        if (sTuBoxSub == 2) {
+            if (gStageData.cheeseTask != NULL) {
+                CheeseFollower *c = (CheeseFollower *)TASK_PAYLOAD(gStageData.cheeseTask);
+                if ((c->moveState & 0x6) == 0x2) {
+                    sTuCheeseNonLentAttack = TRUE;
+                }
+            }
+            if (gStageData.ringCount >= 5) {
+                TU_CHECK(sTuCheeseNonLentAttack, "Cream Cheese never had non-lent moveState==0x2 during ItemBox break");
+                Check_StopGame();
+                sTuPhase = 4;
+            } else if (sTuFrames > 150) {
+                TU_CHECK(FALSE, "Cream non-lent Cheese (0x2) did not break 5-ring ItemBox (rings=%u nonLent=%d)",
+                         (unsigned)gStageData.ringCount, (int)sTuCheeseNonLentAttack);
+                Check_StopGame();
+                sTuPhase = 4;
+            } else {
+                return -1;
+            }
+        }
     }
 
     if (sTuOk) {
-        printf(TU_TAG " PASS all Step 3D team-up contract cases (25-pair parity, X+Sonic, Y anyone, overwrites, pair moves, disable-all-5, tunables, companion, reset)\n");
+        printf(TU_TAG " PASS all Step 3D team-up contract cases (25-pair parity, X+Sonic, Y anyone, overwrites, pair moves, disable-all-5, tunables, companion, cream_cheese_itembox, reset)\n");
     }
 #undef TU_CHECK
     return sTuOk ? 1 : 0;
@@ -16102,14 +16564,14 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
     static u32 sPrePauseTiles[OAM_ENTRY_COUNT];
     static bool sHasValidPreTile[OAM_ENTRY_COUNT];
     static const u16 kMatrixLevels[] = {
-        LEVEL_INDEX(ZONE_1, ACT_BOSS),
-        LEVEL_INDEX(ZONE_2, ACT_BOSS),
-        LEVEL_INDEX(ZONE_3, ACT_BOSS),
-        LEVEL_INDEX(ZONE_4, ACT_BOSS),
-        LEVEL_INDEX(ZONE_6, ACT_BOSS),
-        LEVEL_INDEX(ZONE_7, ACT_BOSS),
-        LEVEL_INDEX(ZONE_FINAL, ACT_ALTAR_EMERALD),
-        LEVEL_INDEX(ZONE_FINAL, ACT_NONAGGRESSION),
+        LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BOSS),
+        LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BOSS),
+        LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_BOSS),
+        LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_BOSS),
+        LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS),
+        LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_BOSS),
+        LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR),
+        LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE),
     };
     *outKeys = 0;
     if (frame < 30) {
@@ -16117,9 +16579,9 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
     }
 
     if (sPhase == 0) {
-        /* Phase 0: Twinkle Snow Boss (ZONE_5 ACT_BOSS) */
+        /* Phase 0: Twinkle Snow Boss (ZONE_INDEX_4 ACT_SLOT_BOSS) */
         if (sSub == 0) {
-            PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_5, ACT_BOSS), ASPECT_16_9, 0.50f);
+            PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_BOSS), ASPECT_16_9, 0.50f);
             sSub = 1;
             sTimer = 0;
             sWrapCount = 0;
@@ -16133,7 +16595,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 fprintf(stderr, "[BOSS_TEST] FAIL: ZONE_5 ACT_BOSS gParallaxBgMask=0x%x expected 0\n", (unsigned)gParallaxBgMask);
                 exit(1);
             }
-            if (gStageData.unk4 == 3) {
+            if (gStageData.stageState == STAGE_STATE_PLAYING) {
                 s32 px = I(gPlayers[0].qWorldX);
                 if (px < 1240) {
                     *outKeys = DPAD_RIGHT;
@@ -16144,14 +16606,14 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                     *outKeys |= A_BUTTON;
                 }
             }
-            if (gStageData.taskBoss != NULL) {
+            if (gStageData.bossTask != NULL) {
                 sSub = 2;
                 sTimer = 0;
                 printf("[BOSS_TEST] Boss5 triggered at frame=%d player=(%ld,%ld) cam=(%ld,%ld)\n", frame,
-                       (long)I(gPlayers[0].qWorldX), (long)I(gPlayers[0].qWorldY), (long)gCamera.x, (long)gCamera.y);
+                       (long)I(gPlayers[0].qWorldX), (long)I(gPlayers[0].qWorldY), (long)gCameraState.x, (long)gCameraState.y);
             } else if (sTimer > 900) {
                 fprintf(stderr, "[BOSS_TEST] FAIL: Boss5 did not trigger within 900 frames (playerX=%ld, taskBoss=%p)\n",
-                        (long)I(gPlayers[0].qWorldX), (void *)gStageData.taskBoss);
+                        (long)I(gPlayers[0].qWorldX), (void *)gStageData.bossTask);
                 exit(1);
             }
         } else if (sSub == 2) {
@@ -16167,15 +16629,15 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
             if (!Test_InspectEggChaser(&bossY, &maceY, chains, &platCount, &minPlatY, &maxPlatY, &unk1B, &inCombat)) {
                 fprintf(stderr,
                         "[BOSS_TEST] FAIL: Boss5 taskBoss became NULL during combat (t=%d player=%ld,%ld unk4=%u cam=(%ld..%ld,%ld..%ld))\n",
-                        sTimer, (long)I(gPlayers[0].qWorldX), (long)I(gPlayers[0].qWorldY), (unsigned)gStageData.unk4, (long)gCamera.minX,
-                        (long)gCamera.maxX, (long)gCamera.minY, (long)gCamera.maxY);
+                        sTimer, (long)I(gPlayers[0].qWorldX), (long)I(gPlayers[0].qWorldY), (unsigned)gStageData.stageState, (long)gCameraState.limitLeft,
+                        (long)gCameraState.maxX, (long)gCameraState.limitTop, (long)gCameraState.limitBottom);
                 exit(1);
             }
-            s32 levelMaxY = gCameraMaxCoords[gStageData.currentLevel][1];
+            s32 levelMaxY = kCameraMapLimits[gStageData.mapId][1];
             if (inCombat) {
-                gStageData.rings = 20;
-                gPlayers[0].framesInvulnerable = 10;
-                if (I(gPlayers[0].qWorldY) > gCamera.maxY - 40 || I(gPlayers[0].qWorldY) > bossY + 60) {
+                gStageData.ringCount = 20;
+                gPlayers[0].hurtGraceFrames = 10;
+                if (I(gPlayers[0].qWorldY) > gCameraState.limitBottom - 40 || I(gPlayers[0].qWorldY) > bossY + 60) {
                     gPlayers[0].qWorldY = Q(bossY);
                     gPlayers[0].qSpeedAirY = 0;
                     gPlayers[1].qWorldY = Q(bossY);
@@ -16185,7 +16647,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                     sWrapCount++;
                     printf("[BOSS_TEST] Boss5 vertical wrap #%d: bossY=%ld->%ld playerY=%ld maceY=%ld plats=%ld (%ld..%ld) cam=(%ld..%ld)\n",
                            sWrapCount, (long)sPrevBossY, (long)bossY, (long)I(gPlayers[0].qWorldY), (long)maceY, (long)platCount,
-                           (long)minPlatY, (long)maxPlatY, (long)gCamera.minY, (long)gCamera.maxY);
+                           (long)minPlatY, (long)maxPlatY, (long)gCameraState.limitTop, (long)gCameraState.limitBottom);
                 }
                 sPrevBossY = bossY;
                 if (bossY < -200 || bossY > levelMaxY + 300 || I(gPlayers[0].qWorldY) < -200 || I(gPlayers[0].qWorldY) > levelMaxY + 300) {
@@ -16222,7 +16684,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
             if (sTimer <= 2) {
                 *outKeys = START_BUTTON;
             } else if (sTimer == 12) {
-                if (gStageData.taskA0 == NULL) {
+                if (gStageData.taskPauseMenu == NULL) {
                     fprintf(stderr, "[BOSS_TEST] FAIL: Boss5 did not enter Pause (taskA0 == NULL)\n");
                     exit(1);
                 }
@@ -16231,7 +16693,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
             } else if (sTimer >= 16 && sTimer <= 18) {
                 *outKeys = START_BUTTON;
             } else if (sTimer == 28) {
-                if (gStageData.taskA0 != NULL) {
+                if (gStageData.taskPauseMenu != NULL) {
                     fprintf(stderr, "[BOSS_TEST] FAIL: Boss5 did not exit Pause\n");
                     exit(1);
                 }
@@ -16263,10 +16725,34 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 VideoConfig_RecalculateViewport();
             } else if (sTimer == 64) {
                 DumpHeadlessNamedPng("boss5_21_9_050x.png");
-                printf("[BOSS_TEST] Boss5 2 wraps + Pause/Unpause + 0.50x/1.00x/2.00x/21:9 PASSED\n");
+                VideoConfig_SetAspectRatio(ASPECT_16_9);
+                VideoConfig_SetCameraZoom(1.00f);
+                gCameraZoomCurrent = gCameraZoomTarget;
+                VideoConfig_RecalculateViewport();
+                if (!ModBosses_DefeatActiveForTest()) {
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Boss5 could not trigger defeat sequence\n");
+                    exit(1);
+                }
+                sSub = 4;
+                sTimer = 0;
+            }
+        } else if (sSub == 4) {
+            /* Step through the entire Boss 5 defeat fall -> bottom_explode -> platform cleanup -> Eggman/Gemerl escape! */
+            gPlayers[0].qWorldX = Q(1240);
+            gPlayers[0].qWorldY = Q(1425);
+            gPlayers[0].qSpeedAirY = 0;
+            if (ModConsole_ErrorCount() > 0) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: Boss5 defeat threw %d mod error(s)!\n", ModConsole_ErrorCount());
+                exit(1);
+            }
+            if (ModBosses_ActiveCount() == 0) {
+                printf("[BOSS_TEST] Boss5 2 wraps + Pause/Unpause + 0.50x/1.00x/2.00x/21:9 + full defeat/escape (0 mod errors) PASSED\n");
                 sPhase = 1;
                 sSub = 0;
                 sTimer = 0;
+            } else if (sTimer > 1500) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: Boss5 defeat/escape did not complete within 1500 frames\n");
+                exit(1);
             }
         }
         return;
@@ -16283,10 +16769,10 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
         }
         sTimer++;
         if (sSub == 1) {
-            if (lvl == LEVEL_INDEX(ZONE_FINAL, ACT_NONAGGRESSION)) {
-                gStageData.unkBA = 1;
+            if (lvl == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE)) {
+                gStageData.extraZoneIntroShown = 1;
             }
-            if (gStageData.unk4 == 3) {
+            if (gStageData.stageState == STAGE_STATE_PLAYING) {
                 s32 px = I(gPlayers[0].qWorldX);
                 if (px < 1240) {
                     *outKeys = DPAD_RIGHT;
@@ -16296,20 +16782,20 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 if ((sTimer % 45) == 0 && px < 1240) {
                     *outKeys |= A_BUTTON;
                 }
-            } else if (lvl == LEVEL_INDEX(ZONE_FINAL, ACT_NONAGGRESSION) && (sTimer % 4) == 0) {
+            } else if (lvl == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE) && (sTimer % 4) == 0) {
                 *outKeys |= A_BUTTON;
             }
-            if (lvl == LEVEL_INDEX(ZONE_FINAL, ACT_ALTAR_EMERALD) && (gParallaxBgMask & 1)) {
+            if (lvl == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR) && (gParallaxBgMask & 1)) {
                 fprintf(stderr, "[BOSS_TEST] FAIL: ACT_ALTAR_EMERALD gParallaxBgMask bit 0 set (0x%x)\n", (unsigned)gParallaxBgMask);
                 exit(1);
             }
-            if (gStageData.taskBoss != NULL) {
-                if (lvl == LEVEL_INDEX(ZONE_FINAL, ACT_NONAGGRESSION)) {
+            if (gStageData.bossTask != NULL) {
+                if (lvl == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE)) {
                     /* Wait for StageIntro (gStageData.unk4 == 3) to finish before running gameplay & laser checks */
-                    if (gStageData.unk4 == 3 && sTimer > 20) {
+                    if (gStageData.stageState == STAGE_STATE_PLAYING && sTimer > 20) {
                         /* Verify Super Sonic right boundary & non-teleport at screen y=160 */
-                        gPlayers[0].qWorldX = Q(gCamera.x + DISPLAY_WIDTH - 2);
-                        gPlayers[0].qWorldY = Q(gCamera.y + 160);
+                        gPlayers[0].qWorldX = Q(gCameraState.x + DISPLAY_WIDTH - 2);
+                        gPlayers[0].qWorldY = Q(gCameraState.y + 160);
                         sSub = 2;
                         sTimer = 0;
                     }
@@ -16322,7 +16808,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 exit(1);
             }
         } else if (sSub == 2) {
-            if (lvl == LEVEL_INDEX(ZONE_FINAL, ACT_NONAGGRESSION)) {
+            if (lvl == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE)) {
                 static bool sDumpedLaser = false;
                 static int sOrigTimer = 0;
                 if (sTimer == 1) {
@@ -16330,17 +16816,17 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                     sOrigTimer = 0;
                 }
                 if (sTimer == 2) {
-                    if (I(gPlayers[0].qWorldX) > gCamera.x + (s32)DISPLAY_WIDTH - 8) {
+                    if (I(gPlayers[0].qWorldX) > gCameraState.x + (s32)DISPLAY_WIDTH - 8) {
                         fprintf(stderr, "[BOSS_TEST] FAIL: Super Sonic right wall clamp broken (%ld > %ld)\n",
-                                (long)I(gPlayers[0].qWorldX), (long)(gCamera.x + DISPLAY_WIDTH - 8));
+                                (long)I(gPlayers[0].qWorldX), (long)(gCameraState.x + DISPLAY_WIDTH - 8));
                         exit(1);
                     }
-                    if (I(gPlayers[0].qWorldY) >= gCamera.y + (s32)DISPLAY_HEIGHT - 16) {
+                    if (I(gPlayers[0].qWorldY) >= gCameraState.y + (s32)DISPLAY_HEIGHT - 16) {
                         fprintf(stderr, "[BOSS_TEST] FAIL: Super Sonic teleported at y=160 to y=%ld (DISPLAY_HEIGHT=%u)\n",
                                 (long)I(gPlayers[0].qWorldY), (unsigned)DISPLAY_HEIGHT);
                         exit(1);
                     }
-                    gPlayers[0].qWorldY = Q(gCamera.y + 48);
+                    gPlayers[0].qWorldY = Q(gCameraState.y + 48);
                 }
                 if (sTimer == 30) {
                     DumpHeadlessNamedPng("nonaggression_050x.png");
@@ -16350,14 +16836,14 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                     if (sTimer == 1) {
                         sLaserWaitFrames = 0;
                     }
-                    gStageData.rings = 50;
+                    gStageData.ringCount = 50;
                     sOrigTimer++;
-                    if (gDispCnt & DISPCNT_WIN0_ON) {
+                    if (gDisplayControl & DISPCNT_WIN0_ON) {
                         sLaserWaitFrames++;
                         if (sLaserWaitFrames == 12) {
                             DumpHeadlessNamedPng("nonaggression_laser.png");
                             printf("[BOSS_TEST] ACT_NONAGGRESSION laser captured (WIN0=0x%X, DISPCNT=0x%X, hblankSize=%u)\n",
-                                   (unsigned)REG_WIN0H, (unsigned)gDispCnt, (unsigned)gHBlankCopySize);
+                                   (unsigned)REG_WIN0H, (unsigned)gDisplayControl, (unsigned)gHBlankDmaBytes);
                             sDumpedLaser = true;
                             sTimer = 35;
                         } else if (sTimer >= 34 && sOrigTimer < 900) {
@@ -16372,10 +16858,119 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                     }
                 }
             }
+            if (lvl == LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BOSS)) {
+                static bool sBoss1Checked050x = false;
+                if (sTimer == 1) {
+                    sBoss1Checked050x = false;
+                }
+                if (!sBoss1Checked050x) {
+                    if (gCameraState.limitLeft < 1552 && sTimer < 450) {
+                        /* Wait for goal_ring.lua trig_pan to finish panning into the Boss 1 arena at 0.50x */
+                        return;
+                    }
+                    if (gDisplayWidth != 852 || gDisplayHeight != 480) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: expected 852x480 at 16:9 0.50x, got %ux%u\n",
+                                gDisplayWidth, gDisplayHeight);
+                        exit(1);
+                    }
+                    if ((gCameraState.maxX - gCameraState.limitLeft) >= 852 || (gCameraState.limitBottom - gCameraState.limitTop) >= 480) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: 0.50x Boss1 arena blown out cam=(%ld..%ld,%ld..%ld)\n",
+                                (long)gCameraState.limitLeft, (long)gCameraState.maxX, (long)gCameraState.limitTop, (long)gCameraState.limitBottom);
+                        exit(1);
+                    }
+                    int hudEntries = 0;
+                    for (int i = 0; i < OAM_ENTRY_COUNT; i++) {
+                        if ((gOamHwExtFlags[i] & (OAM_EXT_FLAG_HAS_XY | OAM_EXT_FLAG_IS_HUD)) == (OAM_EXT_FLAG_HAS_XY | OAM_EXT_FLAG_IS_HUD)) {
+                            hudEntries++;
+                            if (gOamHwExtY[i] < 0 || gOamHwExtY[i] >= 240) {
+                                fprintf(stderr, "[BOSS_TEST] FAIL: 0.50x HUD OAM[%d] y=%d >= 240 (off hudImage)\n",
+                                        i, (int)gOamHwExtY[i]);
+                                exit(1);
+                            }
+                        }
+                    }
+                    if (hudEntries == 0) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: no active HUD OAM entries in Boss1 0.50x\n");
+                        exit(1);
+                    }
+                    printf("[BOSS_TEST] Boss1 0.50x arena=(%ld..%ld,%ld..%ld) hudEntries=%d (all y<240) PASSED\n",
+                           (long)gCameraState.limitLeft, (long)gCameraState.maxX, (long)gCameraState.limitTop, (long)gCameraState.limitBottom, hudEntries);
+                    sBoss1Checked050x = true;
+                    sTimer = 34;
+                }
+            }
+            if (lvl == LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BOSS)) {
+                static bool sBoss2CheckedWalls = false;
+                static int sBoss2Wait = 0;
+                if (sTimer == 1) {
+                    sBoss2CheckedWalls = false;
+                    sBoss2Wait = 0;
+                }
+                if (!sBoss2CheckedWalls) {
+                    sBoss2Wait++;
+                    /* Switch to 16:9 1.00x (426x240 > 400px arena) and walk players inside [1145..1544] so narrow_x pan & wall blocks are tested! */
+                    if (sBoss2Wait == 1) {
+                        VideoConfig_SetAspectRatio(ASPECT_16_9);
+                        VideoConfig_SetCameraZoom(1.00f);
+                        gCameraZoomCurrent = gCameraZoomTarget;
+                        VideoConfig_RecalculateViewport();
+                    }
+                    if (I(gPlayers[0].qWorldX) < 1220) {
+                        *outKeys = DPAD_RIGHT;
+                    }
+                    if (I(gPlayers[1].qWorldX) < 1180) {
+                        gPlayers[1].qWorldX = Q(1190);
+                    }
+                    /* Count breakable_wall_2 (24x48) world OAM entries at left & right tunnel heights */
+                    int leftWall = 0, rightWall = 0;
+                    s32 leftScreenX = -9999, rightScreenX = -9999, wallScreenY = -9999;
+                    s32 expectedWallScreenY = (400 - 80 - 25) - gCameraState.y; /* arena_floor_y(400) - 80 - 25 = 295 */
+                    s32 expectedLeftX = (1144 + 7 - 24) - gCameraState.x;       /* 1127 - cam.x (seals [1127..1151]) */
+                    s32 expectedRightX = (1544 - 8) - gCameraState.x;           /* 1536 - cam.x (seals [1536..1560]) */
+                    for (int i = 0; i < OAM_ENTRY_COUNT; i++) {
+                        bool isWorldPic = (gOamHwExtFlags[i] & OAM_EXT_FLAG_HAS_XY)
+                                          && !(gOamHwExtFlags[i] & OAM_EXT_FLAG_IS_HUD)
+                                          && (gOamHwExtFlags[i] & OAM_EXT_FLAG_PICTURE);
+                        if (!isWorldPic) {
+                            continue;
+                        }
+                        const Picture *pic = Picture_Get(gOamHwExtPic[i].picture);
+                        if (pic != NULL && pic->width == 24 && pic->height == 48) {
+                            if (abs((s32)gOamHwExtX[i] - expectedLeftX) <= 2 && abs((s32)gOamHwExtY[i] - expectedWallScreenY) <= 2) {
+                                leftWall++;
+                                leftScreenX = gOamHwExtX[i];
+                                wallScreenY = gOamHwExtY[i];
+                            } else if (abs((s32)gOamHwExtX[i] - expectedRightX) <= 2 && abs((s32)gOamHwExtY[i] - expectedWallScreenY) <= 2) {
+                                rightWall++;
+                                rightScreenX = gOamHwExtX[i];
+                            }
+                        }
+                    }
+                    if (leftWall >= 1 && rightWall >= 1 && gCameraState.limitLeft == 1144 && gCameraState.maxX == 1544) {
+                        printf("[BOSS_TEST] Boss2 16:9 1.00x (426x240) tunnel blocks verified: leftX=%d rightX=%d y=%d (worldY=295..343)\n",
+                               (int)leftScreenX, (int)rightScreenX, (int)wallScreenY);
+                        sBoss2CheckedWalls = true;
+                        VideoConfig_SetCameraZoom(0.50f);
+                        gCameraZoomCurrent = gCameraZoomTarget;
+                        VideoConfig_RecalculateViewport();
+                        sTimer = 34;
+                    } else if (sBoss2Wait > 300) {
+                        fprintf(stderr,
+                                "[BOSS_TEST] FAIL: Boss2 16:9 tunnel blocks missing or misaligned! left=%d right=%d cam=(%ld,%ld min=%ld..%ld)\n",
+                                leftWall, rightWall, (long)gCameraState.x, (long)gCameraState.y, (long)gCameraState.limitLeft, (long)gCameraState.maxX);
+                        exit(1);
+                    } else {
+                        if (sTimer >= 34) {
+                            sTimer = 33;
+                        }
+                        return;
+                    }
+                }
+            }
             if (sTimer == 35) {
-                if (lvl == LEVEL_INDEX(ZONE_2, ACT_BOSS)) {
+                if (lvl == LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BOSS)) {
                     DumpHeadlessNamedPng("boss2_050x.png");
-                } else if (lvl == LEVEL_INDEX(ZONE_FINAL, ACT_ALTAR_EMERALD)) {
+                } else if (lvl == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR)) {
                     DumpHeadlessNamedPng("altar_050x.png");
                 }
                 VideoConfig_SetAspectRatio(ASPECT_16_9);
@@ -16387,46 +16982,109 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 gCameraZoomCurrent = gCameraZoomTarget;
                 VideoConfig_RecalculateViewport();
             } else if (sTimer == 85) {
-                if (lvl == LEVEL_INDEX(ZONE_6, ACT_BOSS) && gCamera.maxY < 0x158) {
-                    fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 2.00x gCamera.maxY=%ld < 344\n", (long)gCamera.maxY);
+                if (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS) && gCameraState.limitBottom < 0x158) {
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 2.00x gCamera.maxY=%ld < 344\n", (long)gCameraState.limitBottom);
                     exit(1);
                 }
-                if (lvl == LEVEL_INDEX(ZONE_6, ACT_BOSS)) {
+                if (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS)) {
                     DumpHeadlessNamedPng("boss6_200x.png");
                 }
                 VideoConfig_SetAspectRatio(ASPECT_21_9);
                 VideoConfig_SetCameraZoom(0.50f);
                 gCameraZoomCurrent = gCameraZoomTarget;
                 VideoConfig_RecalculateViewport();
-            } else if (sTimer >= 105) {
+            } else if (sTimer == 105) {
+                if (lvl >= LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BOSS) && lvl <= LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_BOSS)) {
+                    VideoConfig_SetAspectRatio(ASPECT_16_9);
+                    VideoConfig_SetCameraZoom(1.00f);
+                    gCameraZoomCurrent = gCameraZoomTarget;
+                    VideoConfig_RecalculateViewport();
+                    if (!ModBosses_DefeatActiveForTest()) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: level=%u could not trigger defeat sequence\n", (unsigned)lvl);
+                        exit(1);
+                    }
+                    sSub = 3;
+                    sTimer = 0;
+                    return;
+                }
                 printf("[BOSS_TEST] Matrix step %d (level=%u) PASSED across 0.50x/1.00x/2.00x & 21:9\n", sPhase, (unsigned)lvl);
                 sPhase++;
                 sSub = 0;
                 sTimer = 0;
+            }
+        } else if (sSub == 3) {
+            /* Step through the entire defeat -> explosion -> escape -> destroy sequence for Bosses 1, 2, 3, 4, 6, 7! */
+            gStageData.ringCount = 20;
+            gPlayers[0].hurtGraceFrames = 10;
+            if (ModConsole_ErrorCount() > 0) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: level=%u defeat/escape threw %d mod error(s)!\n", (unsigned)lvl,
+                        ModConsole_ErrorCount());
+                exit(1);
+            }
+            bool bossCleared = (ModBosses_ActiveCount() == 0)
+                               || (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS) && gCameraState.maxX > 1800
+                                   && !(gPlayers[0].moveState & MOVE_FLAG_IGNORE_INPUT));
+            if (bossCleared) {
+                if (lvl == LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BOSS)) {
+                    /* After Gemerl mini-boss finishes, walk right to trigger Boss 1 (Egg Hammer Tank III) and defeat it too! */
+                    static bool sBoss1MainDone = false;
+                    if (!sBoss1MainDone) {
+                        sBoss1MainDone = true;
+                        sSub = 4;
+                        sTimer = 0;
+                        return;
+                    }
+                    sBoss1MainDone = false;
+                }
+                printf("[BOSS_TEST] Matrix step %d (level=%u) PASSED across 0.50x/1.00x/2.00x/21:9 + full defeat/escape (0 mod errors)\n",
+                       sPhase, (unsigned)lvl);
+                sPhase++;
+                sSub = 0;
+                sTimer = 0;
+            } else if (sTimer > 1800) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: level=%u defeat/escape did not complete within 1800 frames\n", (unsigned)lvl);
+                exit(1);
+            }
+        } else if (sSub == 4) {
+            /* Walk Sonic from Gemerl arena into Boss 1 arena [1552..1936] and trigger Boss 1 defeat/escape */
+            if (I(gPlayers[0].qWorldX) < 1620) {
+                *outKeys = DPAD_RIGHT;
+                gPlayers[1].qWorldX = gPlayers[0].qWorldX;
+            }
+            if (gCameraState.limitLeft >= 1552 && ModBosses_ActiveCount() > 0 && sTimer > 30) {
+                if (!ModBosses_DefeatActiveForTest()) {
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Boss 1 main could not trigger defeat sequence\n");
+                    exit(1);
+                }
+                sSub = 3;
+                sTimer = 0;
+            } else if (sTimer > 900) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: Boss 1 main did not spawn after Gemerl defeat\n");
+                exit(1);
             }
         }
         return;
     }
 
     if (sPhase == (int)ARRAY_COUNT(kMatrixLevels) + 1) {
-        /* Gemerl_State_35 overflow & exit test at 426x240 and 1024x480 + 2.00x activation */
-        static Task *sGemerlTask = NULL;
+        /* Gemerl_StateSweepFire overflow & exit test at 426x240 and 1024x480 + 2.00x activation */
+        static TaskNode *sGemerlTask = NULL;
         static u8 sDummyPhase = 2;
         if (sSub == 0) {
-            PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_BOSS), ASPECT_16_9, 1.00f);
+            PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BOSS), ASPECT_16_9, 1.00f);
             sSub = 1;
             sTimer = 0;
             return;
         }
         sTimer++;
         if (sSub == 1 && sTimer == 10) {
-            gCamera.minX = 0;
-            gCamera.maxX = 426;
-            gCamera.minY = 0;
-            gCamera.maxY = 240;
+            gCameraState.limitLeft = 0;
+            gCameraState.maxX = 426;
+            gCameraState.limitTop = 0;
+            gCameraState.limitBottom = 240;
             gPlayers[0].qWorldX = Q(1280);
             gPlayers[1].qWorldX = Q(1280);
-            sGemerlTask = CreateGemerl(&sDummyPhase, 120, 120);
+            sGemerlTask = Gemerl_Create(&sDummyPhase, 120, 120);
             if (!ModBosses_SetGemerlState35(sGemerlTask, 40, 80, Q(4), TRUE)) {
                 fprintf(stderr, "[BOSS_TEST] FAIL: CreateGemerl did not return Lua Gemerl task\n");
                 exit(1);
@@ -16453,10 +17111,10 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 VideoConfig_SetCameraZoom(0.50f);
                 gCameraZoomCurrent = gCameraZoomTarget;
                 VideoConfig_RecalculateViewport();
-                gCamera.minX = 0;
-                gCamera.maxX = 1024;
-                gCamera.minY = 0;
-                gCamera.maxY = 480;
+                gCameraState.limitLeft = 0;
+                gCameraState.maxX = 1024;
+                gCameraState.limitTop = 0;
+                gCameraState.limitBottom = 480;
                 gPlayers[0].qWorldX = Q(1280);
                 gPlayers[1].qWorldX = Q(1280);
                 ModBosses_SetGemerlState35(sGemerlTask, 984, 80, -Q(6), FALSE);
@@ -16491,42 +17149,97 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
     }
 
     if (sPhase == (int)ARRAY_COUNT(kMatrixLevels) + 2) {
-        /* Water test: ZONE_3 ACT_1 (Ocean Base) at 0.50x FOV (852x480) with waterline y = 320 > 256 */
+        /* ZONE_LOOP_VAR 1 Boss ACT_LOOP_VAR Goal Ring (goal_impl) must survive past frame 20 when 0 bosses are active */
+        static EntityPlacement sGoalImplMe;
         if (sSub == 0) {
-            PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_3, ACT_2), ASPECT_16_9, 0.50f);
+            PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BOSS), ASPECT_16_9, 1.00f);
             sSub = 1;
             sTimer = 0;
             return;
         }
         sTimer++;
-        if (sSub == 1 && gStageData.unk4 == 3 && gBldRegs.bldY == 0 && gStageData.waterRangesCount > 0) {
-            const WaterRange *chosen = &gStageData.waterRanges[0];
-            for (u8 w = 0; w < gStageData.waterRangesCount; w++) {
-                if (gStageData.waterRanges[w].minY >= 320) {
-                    chosen = &gStageData.waterRanges[w];
+        if (sSub == 1 && sTimer > 30 && gStageData.stageState == STAGE_STATE_PLAYING && gStageData.bossTask == NULL) {
+            s32 gx = (I(gPlayers[0].qWorldX) + 120) & ~7;
+            s32 gy = I(gPlayers[0].qWorldY) & ~7;
+            u16 rx = (u16)(gx / STAGE_REGION_PX);
+            u16 ry = (u16)(gy / STAGE_REGION_PX);
+            memset(&sGoalImplMe, 0, sizeof(sGoalImplMe));
+            sGoalImplMe.x = (u8)((gx % STAGE_REGION_PX) / TILE_WIDTH);
+            sGoalImplMe.y = (u8)((gy % STAGE_REGION_PX) / TILE_WIDTH);
+            sGoalImplMe.params.signedParams[0] = -20;
+            sGoalImplMe.params.signedParams[1] = -15;
+            sGoalImplMe.params.rawParams[2] = 40;
+            sGoalImplMe.params.rawParams[3] = 30;
+            sGoalImplMe.params.rawParams[4] = 17; /* goal_impl */
+            if (ModObjects_SpawnFromMapEntityEx("goal_ring", &sGoalImplMe, rx, ry, sGoalImplMe.x, 0, "kind",
+                                                "trigger_boss_or_goal", FALSE) == NULL
+                || ModObjects_Count("goal_ring") == 0) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: could not spawn Zone 1 Boss Act goal_impl trigger\n");
+                exit(1);
+            }
+            sSub = 2;
+            sTimer = 0;
+        } else if (sSub == 2) {
+            if (ModObjects_Count("goal_ring") == 0) {
+                fprintf(stderr,
+                        "[BOSS_TEST] FAIL: Zone 1 Boss Act goal_impl despawned at frame %d (<= 20) gx=%d gy=%d cam=(%ld,%ld) p=(%ld,%ld) unk4=%u\n",
+                        sTimer, (int)((sGoalImplMe.x * TILE_WIDTH) + ((I(gPlayers[0].qWorldX) + 120) / STAGE_REGION_PX) * STAGE_REGION_PX),
+                        (int)((sGoalImplMe.y * TILE_WIDTH) + (I(gPlayers[0].qWorldY) / STAGE_REGION_PX) * STAGE_REGION_PX),
+                        (long)gCameraState.x, (long)gCameraState.y, (long)I(gPlayers[0].qWorldX), (long)I(gPlayers[0].qWorldY),
+                        (unsigned)gStageData.stageState);
+                exit(1);
+            }
+            if (sTimer >= 25) {
+                printf("[BOSS_TEST] Zone 1 Boss Act goal_impl survived past frame 20 (count=%u at frame=%d) PASSED\n",
+                       (unsigned)ModObjects_Count("goal_ring"), sTimer);
+                sPhase++;
+                sSub = 0;
+                sTimer = 0;
+            }
+        } else if (sTimer > 600) {
+            fprintf(stderr, "[BOSS_TEST] FAIL: Zone 1 Boss Act goal_impl setup timed out\n");
+            exit(1);
+        }
+        return;
+    }
+
+    if (sPhase == (int)ARRAY_COUNT(kMatrixLevels) + 3) {
+        /* Water test: ZONE_INDEX_2 ACT_SLOT_STAGE_1 (Ocean Base) at 0.50x FOV (852x480) with waterline y = 320 > 256 */
+        if (sSub == 0) {
+            PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_2), ASPECT_16_9, 0.50f);
+            sSub = 1;
+            sTimer = 0;
+            return;
+        }
+        sTimer++;
+        if (sSub == 1 && gStageData.stageState == STAGE_STATE_PLAYING && gBlendRegs.fadeAmount == 0 && gStageData.waterBoxCount > 0) {
+            const WaterBox *chosen = &gStageData.waterBoxes[0];
+            for (u8 w = 0; w < gStageData.waterBoxCount; w++) {
+                if (gStageData.waterBoxes[w].topEdge >= 320) {
+                    chosen = &gStageData.waterBoxes[w];
                     break;
                 }
             }
-            s32 targetCamX = (s32)chosen->minX;
-            s32 targetCamY = (s32)chosen->minY - 320;
+            s32 targetCamX = (s32)chosen->leftEdge;
+            s32 targetCamY = (s32)chosen->topEdge - 320;
             if (targetCamY < 0)
                 targetCamY = 0;
-            gCamera.x = gCamera.SA2_LABEL(unk10) = gCamera.minX = targetCamX;
-            gCamera.maxX = targetCamX + DISPLAY_WIDTH;
-            gCamera.y = gCamera.SA2_LABEL(unk14) = gCamera.minY = targetCamY;
-            gCamera.maxY = targetCamY + DISPLAY_HEIGHT;
+            gCameraState.x = gCameraState.targetX = gCameraState.limitLeft = targetCamX;
+            gCameraState.maxX = targetCamX + DISPLAY_WIDTH;
+            gCameraState.y = gCameraState.targetY = gCameraState.limitTop = targetCamY;
+            gCameraState.limitBottom = targetCamY + DISPLAY_HEIGHT;
             gPlayers[0].qWorldX = Q(targetCamX + DISPLAY_CENTER_X);
-            gPlayers[0].qWorldY = Q(chosen->minY - 64);
+            gPlayers[0].qWorldY = Q(chosen->topEdge - 64);
             sSub = 2;
             sTimer = 0;
         } else if (sSub == 2 && sTimer == 5) {
-            const Water *water = (gCamera.task54 != NULL) ? (const Water *)TASK_DATA(gCamera.task54) : NULL;
-            s32 expectedY = (water != NULL) ? (water->currentWaterLevel - gCamera.y) : -1;
+            const WaterEffectState *water = (gCameraState.waterTask != NULL) ? (const WaterEffectState *)TASK_PAYLOAD(gCameraState.waterTask) : NULL;
+            s32 expectedY = (water != NULL) ? (water->surfaceY - gCameraState.y) : -1;
             DumpHeadlessNamedPng("water_oceanbase_050x.png");
-            if (water == NULL || !water->isActive || expectedY <= 255 || sa2__gUnknown_03002874 != (u16)(expectedY - 1)
+            if (water == NULL || !water->isActive || expectedY <= 255 || gVCountIntrLine != (u16)(expectedY - 1)
                 || gVCountCompare != (u16)(expectedY - 1) || (sHeadlessRender && sLastVCountWaterLine != expectedY - 1)) {
                 fprintf(stderr, "[WATER_TEST] FAIL: water=%p active=%d waterY=%ld unk2=%u cmp=%u vcountHit=%d\n", (const void *)water,
-                        water ? (int)water->isActive : 0, (long)expectedY, (unsigned)sa2__gUnknown_03002874, (unsigned)gVCountCompare,
+                        water ? (int)water->isActive : 0, (long)expectedY, (unsigned)gVCountIntrLine, (unsigned)gVCountCompare,
                         sLastVCountWaterLine);
                 exit(1);
             }
@@ -16540,7 +17253,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
             exit(0);
         } else if (sTimer > 600) {
             fprintf(stderr, "[WATER_TEST] FAIL: timed out in Ocean Base (waterRangesCount=%u unk4=%u DISPCNT=0x%X bldY=%u)\n",
-                    (unsigned)gStageData.waterRangesCount, (unsigned)gStageData.unk4, (unsigned)gDispCnt, (unsigned)gBldRegs.bldY);
+                    (unsigned)gStageData.waterBoxCount, (unsigned)gStageData.stageState, (unsigned)gDisplayControl, (unsigned)gBlendRegs.fadeAmount);
             exit(1);
         }
     }
@@ -16563,17 +17276,17 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
     }
 
     if (sPhase == 0 || sPhase == 1) {
-        s16 zone = (sPhase == 0) ? ZONE_1 : ZONE_5;
+        s16 zone = (sPhase == 0) ? ZONE_INDEX_0 : ZONE_INDEX_4;
         AspectRatioMode aspect = (sPhase == 0) ? ASPECT_16_9 : ASPECT_21_9;
         u16 expW = (sPhase == 0) ? 426 : 560;
         u16 expH = 240;
         if (sSub == 0) {
-            TasksDestroyAll();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
+            TASKS_DESTROY_EVERY();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
             VideoConfig_SetAspectRatio(aspect);
-            sub_80B1AF4(SONIC, zone, 0);
+            SpecialStage_Create(CHARACTER_SONIC, zone, 0);
             sSub = 1;
             sTimer = 0;
             printf("[SPECIAL_TEST] Entered Special Stage zone=%d aspect=%s (view=%ux%u)\n", (int)zone,
@@ -16607,9 +17320,9 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
         } else if (sSub == 2) {
             *outKeys = DPAD_RIGHT;
             if (sTimer == 120) {
-                if (gHBlankCopySize != 16 || nonZeroRows < DISPLAY_HEIGHT || samplePa == 0) {
+                if (gHBlankDmaBytes != 16 || nonZeroRows < DISPLAY_HEIGHT || samplePa == 0) {
                     fprintf(stderr, "[SPECIAL_TEST] FAIL: HBlank DMA invalid (size=%u nonZero=%u/%u samplePa=%d)\n",
-                            (unsigned)gHBlankCopySize, (unsigned)nonZeroRows, (unsigned)DISPLAY_HEIGHT, (int)samplePa);
+                            (unsigned)gHBlankDmaBytes, (unsigned)nonZeroRows, (unsigned)DISPLAY_HEIGHT, (int)samplePa);
                     exit(1);
                 }
                 if (sPhase == 0) {
@@ -16648,7 +17361,7 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
             if (sTimer <= 2) {
                 *outKeys = START_BUTTON;
             } else if (sTimer == 10) {
-                if (gStageData.taskA0 == NULL) {
+                if (gStageData.taskPauseMenu == NULL) {
                     fprintf(stderr, "[SPECIAL_TEST] FAIL: Special Stage Pause did not activate\n");
                     exit(1);
                 }
@@ -16658,7 +17371,7 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
             } else if (sTimer >= 14 && sTimer <= 16) {
                 *outKeys = START_BUTTON;
             } else if (sTimer == 26) {
-                if (gStageData.taskA0 != NULL) {
+                if (gStageData.taskPauseMenu != NULL) {
                     fprintf(stderr, "[SPECIAL_TEST] FAIL: Special Stage Pause did not dismiss\n");
                     exit(1);
                 }
@@ -16672,10 +17385,10 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
                     fprintf(stderr, "[SPECIAL_TEST] FAIL: Special Stage OAM pictures lost after Pause\n");
                     exit(1);
                 }
-                TasksDestroyAll();
-                PAUSE_BACKGROUNDS_QUEUE();
-                gBgSpritesCount = 0;
-                PAUSE_GRAPHICS_QUEUE();
+                TASKS_DESTROY_EVERY();
+                BG_UPDATE_QUEUE_STALL();
+                gBgSpriteListCount = 0;
+                VRAM_COPY_QUEUE_STALL();
                 if (gForceNativeViewport || gInSpecialStage) {
                     fprintf(stderr, "[SPECIAL_TEST] FAIL: viewport flags leaked after TaskDestructor (force=%d inSp=%d)\n",
                             (int)gForceNativeViewport, (int)gInSpecialStage);
@@ -16690,13 +17403,13 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
         return;
     } else if (sPhase == 2) {
         if (sSub == 0) {
-            TasksDestroyAll();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
+            TASKS_DESTROY_EVERY();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
             VideoConfig_SetAspectRatio(ASPECT_16_9);
-            gStageData.unkD = 0;
-            sub_80B1AF4(SONIC, ZONE_1, 0x05);
+            gStageData.specialStageFromMenu = 0;
+            SpecialStage_Create(CHARACTER_SONIC, ZONE_INDEX_0, 0x05);
             sSub = 1;
             sTimer = 0;
         } else {
@@ -16734,8 +17447,8 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
                     sSub = 4;
                     sTimer = 0;
                 } else if (sTimer > 800) {
-                    fprintf(stderr, "[SPECIAL_TEST] FAIL: Timed out waiting for fail result screen (numTasks=%d unk4=%u)\n", gNumTasks,
-                            (unsigned)gStageData.unk4);
+                    fprintf(stderr, "[SPECIAL_TEST] FAIL: Timed out waiting for fail result screen (numTasks=%d unk4=%u)\n", gTaskCount,
+                            (unsigned)gStageData.stageState);
                     exit(1);
                 }
             } else if (sSub == 4 && sTimer == 30) {
@@ -16744,10 +17457,10 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
                     exit(1);
                 }
                 DumpHeadlessNamedPng("spstage_fail_result.png");
-                TasksDestroyAll();
-                PAUSE_BACKGROUNDS_QUEUE();
-                gBgSpritesCount = 0;
-                PAUSE_GRAPHICS_QUEUE();
+                TASKS_DESTROY_EVERY();
+                BG_UPDATE_QUEUE_STALL();
+                gBgSpriteListCount = 0;
+                VRAM_COPY_QUEUE_STALL();
                 if (gInSpecialStage) {
                     fprintf(stderr, "[SPECIAL_TEST] FAIL: gInSpecialStage leaked after result screen\n");
                     exit(1);
@@ -16769,8 +17482,8 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
 
 /*
  * HEADLESS_TEST_RINGS=1 (check RINGS, RING_FIX_PLAN.md Section 2 item 3).
- * (a) Dropped rings on every view: in Zone 1 Act 1, Sonic (partner Tails) is hit holding 50 rings, so
- *     32 rings scatter (the game's cap). The scatter task (gTask_03001CFC) is wrapped for the
+ * (a) Dropped rings on every view: in ZONE_LOOP_VAR 1 ACT_LOOP_VAR 1, Sonic (partner Tails) is hit holding 50 rings, so
+ *     32 rings scatter (the game's cap). The scatter task (gRingBurstTask) is wrapped for the
  *     observation: before it runs, its rings, the camera, the view size and the stage timer are kept;
  *     after it, the OAM entries it made are the rings it drew. Every ring whose drawn position is
  *     inside the view with the game's margins (x -7..W+7, y -7..H+7) must be drawn, in ring order,
@@ -16780,17 +17493,17 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
  *     frames, so the view changes size on most frames. A ring counts as in the view when the game's
  *     margins hold and its picture overlaps the view (the renderer draws nothing else). Every run whose
  *     view is larger than 240x160 must draw rings outside it (else it proves nothing).
- * (b) The warp-ring sparkle: entering a warp ring (Player_800AD24) and a factory ring
- *     (Player_800AE14) from a stand starts the 12-piece burst with piece 0 at speed (0, 0) and
- *     piece 1 at (11, 0) (the GBA's: COS 2818 and SIN 0, read from ROM past gSineTable, shifted
+ * (b) The warp-ring sparkle: entering a warp ring (PlayerGimmick_EnterWarpRing) and a factory ring
+ *     (PlayerGimmick_EnterFactoryRingWarp) from a stand starts the 12-piece burst with piece 0 at speed (0, 0) and
+ *     piece 1 at (11, 0) (the GBA's: COS 2818 and SIN 0, read from ROM past kTrigSineSamples, shifted
  *     by 8); pieces 2-11 at the speeds of the spiral (angle 0xDF + 0xE0 per piece), and every piece
  *     moves by its speed each frame.
  */
 #define RINGS_PREFIX "[RINGS] "
-extern void Task_802B71C(void);
-extern void Player_8014550(Player *p);
-extern void Player_800AD24(Player *p);
-extern void Player_800AE14(Player *p);
+extern void RingBurst_TaskSinglePlayer(void);
+extern void Player_TakeDamage(PlayerActor *p);
+extern void PlayerGimmick_EnterWarpRing(PlayerActor *p);
+extern void PlayerGimmick_EnterFactoryRingWarp(PlayerActor *p);
 extern bool32 Test_GetWarpSparkle(s16 speeds[12][2], s16 offsets[12][2]);
 
 typedef struct {
@@ -16828,19 +17541,19 @@ static int sRgMismatchReports;
 /* Runs in place of the scatter task's own function while a run watches it. */
 static void Rings_WatchTask(void)
 {
-    Strc_3001CFC *strc = TASK_DATA(gCurTask);
-    Strc_3001CFC_sub pre[32];
-    const s32 camX = gCamera.x, camY = gCamera.y;
+    RingBurstContext *strc = TASK_PAYLOAD(gRunningTask);
+    RingBurstParticle pre[32];
+    const s32 camX = gCameraState.x, camY = gCameraState.y;
     const u32 timer = gStageData.timer;
     const s32 w = DISPLAY_WIDTH, h = DISPLAY_HEIGHT;
-    const int from = gOamFreeIndex;
+    const int from = gOamNodeNext;
     int to, k;
     bool32 any = FALSE;
 
     const SpriteFrame *f;
-    memcpy(pre, strc->unk28, sizeof(pre));
-    Task_802B71C();
-    to = gOamFreeIndex;
+    memcpy(pre, strc->particles, sizeof(pre));
+    RingBurst_TaskSinglePlayer();
+    to = gOamNodeNext;
     /* the ring's picture: drawn at (x - originX, y - originY), and only when it overlaps the view (the
      * renderer's cull, PlaceSprite in sprite.c); the scatter task's own test is the margins */
     f = SpriteGetFrame(&strc->s);
@@ -16858,17 +17571,17 @@ static void Rings_WatchTask(void)
     }
     k = from;
     for (int i = 0; i < 32; i++) {
-        const Strc_3001CFC_sub *post = &strc->unk28[i];
+        const RingBurstParticle *post = &strc->particles[i];
         s32 x, y;
         u16 drawC;
         bool32 inView, blink;
-        if (pre[i].unkC == 0) {
+        if (pre[i].framesLeft == 0) {
             continue;
         }
         any = TRUE;
-        x = I(pre[i].qWorldX + pre[i].unk8) - camX;
-        y = I(pre[i].qWorldY + pre[i].unkA) - camY;
-        drawC = (post->unkC == 0) ? 1 : pre[i].unkC; /* a ring collected this frame is drawn with timer 1 */
+        x = I(pre[i].qWorldX + pre[i].qVelX) - camX;
+        y = I(pre[i].qWorldY + pre[i].qVelY) - camY;
+        drawC = (post->framesLeft == 0) ? 1 : pre[i].framesLeft; /* a ring collected this frame is drawn with timer 1 */
         inView = (x >= -7) && (x <= w + 7) && (y >= -7) && (y <= h + 7) && (x + sRgDx + f->width >= 0) && (x + sRgDx <= w)
                  && (y + sRgDy + f->height >= 0) && (y + sRgDy <= h);
         blink = (drawC <= 0x1F) && (timer & 2);
@@ -16941,7 +17654,7 @@ static bool32 Rings_SparkleCheck(const char *what, int frames, s16 speeds[12][2]
 static int RunHeadlessRingsStep(int frame, u16 *outKeys)
 {
     static int sPhase = 0, sRun = 0, sStart = 0, sWatchStart = 0, sSparkle = 0;
-    Player *p = &gPlayers[PLAYER_1];
+    PlayerActor *p = &gPlayers[PLAYER_SLOT_A];
     const int nRuns = (int)ARRAY_COUNT(kRingsRuns);
     (void)outKeys;
 
@@ -16952,9 +17665,9 @@ static int RunHeadlessRingsStep(int frame, u16 *outKeys)
                 if (r->aspect == ASPECT_AUTO) {
                     VideoConfig_OnWindowResized(1280, 544);
                 }
-                PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), r->aspect, r->zoom);
+                PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), r->aspect, r->zoom);
             } else {
-                PrepareSinglePlayerTestStage(LEVEL_INDEX(ZONE_1, ACT_1), ASPECT_3_2, 1.0f);
+                PrepareSinglePlayerTestStage(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), ASPECT_3_2, 1.0f);
             }
             sStart = frame;
             sPhase = 1;
@@ -16964,15 +17677,15 @@ static int RunHeadlessRingsStep(int frame, u16 *outKeys)
                 RINGS_FAIL("run %d: never got control of the player", sRun);
                 return 0;
             }
-            if (frame - sStart < 200 || !gInGameplayStage || (p->moveState & (MOVESTATE_IGNORE_INPUT | MOVESTATE_IN_AIR))) {
+            if (frame - sStart < 200 || !gInGameplayStage || (p->moveState & (MOVE_FLAG_IGNORE_INPUT | MOVE_FLAG_IN_AIR))) {
                 return -1;
             }
             if (sRun >= nRuns) {
                 s16 speeds[12][2], offsets[12][2];
                 if (sSparkle == 0) {
-                    Player_800AD24(p);
+                    PlayerGimmick_EnterWarpRing(p);
                 } else {
-                    Player_800AE14(p);
+                    PlayerGimmick_EnterFactoryRingWarp(p);
                 }
                 if (!Test_GetWarpSparkle(speeds, offsets)) {
                     RINGS_FAIL("%s: no sparkle burst running after the entry", sSparkle == 0 ? "warp ring" : "factory ring");
@@ -16982,26 +17695,26 @@ static int RunHeadlessRingsStep(int frame, u16 *outKeys)
                 sPhase = 3;
                 return -1;
             }
-            if (gTask_03001CFC == NULL || gTask_03001CFC->main != Task_802B71C) {
+            if (gRingBurstTask == NULL || gRingBurstTask->entryFn != RingBurst_TaskSinglePlayer) {
                 RINGS_FAIL("run %d: the scatter task is missing or not the single-player one", sRun);
                 return 0;
             }
-            p->framesInvulnerable = 0;
-            p->framesInvincible = 0;
-            gStageData.rings = 50;
-            Player_8014550(p);
+            p->hurtGraceFrames = 0;
+            p->starPowerFrames = 0;
+            gStageData.ringCount = 50;
+            Player_TakeDamage(p);
             {
-                Strc_3001CFC *strc = TASK_DATA(gTask_03001CFC);
+                RingBurstContext *strc = TASK_PAYLOAD(gRingBurstTask);
                 int active = 0;
                 for (int i = 0; i < 32; i++) {
-                    active += strc->unk28[i].unkC != 0;
+                    active += strc->particles[i].framesLeft != 0;
                 }
                 if (active != 32) {
                     RINGS_FAIL("run %d: %d rings scattered, expected 32", sRun, active);
                     return 0;
                 }
             }
-            gTask_03001CFC->main = Rings_WatchTask;
+            gRingBurstTask->entryFn = Rings_WatchTask;
             sRgFrames = sRgExpected = sRgDrawn = sRgWide = sRgBlinkGaps = sRgSizes = 0;
             sRgLastW = sRgLastH = -1;
             sRgMismatchReports = 0;
@@ -17010,18 +17723,18 @@ static int RunHeadlessRingsStep(int frame, u16 *outKeys)
             return -1;
         case 2: { /* watch until every ring is gone */
             const RingsRun *r = &kRingsRuns[sRun];
-            Strc_3001CFC *strc = TASK_DATA(gTask_03001CFC);
+            RingBurstContext *strc = TASK_PAYLOAD(gRingBurstTask);
             int active = 0;
             if (r->swing && ((frame - sWatchStart) % 20) == 0) {
                 VideoConfig_SetCameraZoom((((frame - sWatchStart) / 20) % 2 == 0) ? 0.5f : 2.0f);
             }
             for (int i = 0; i < 32; i++) {
-                active += strc->unk28[i].unkC != 0;
+                active += strc->particles[i].framesLeft != 0;
             }
             if (active != 0 && frame - sWatchStart < 400) {
                 return -1;
             }
-            gTask_03001CFC->main = Task_802B71C;
+            gRingBurstTask->entryFn = RingBurst_TaskSinglePlayer;
             printf(RINGS_PREFIX "(a) %-18s view %ux%u: %d frames, %d view sizes, %d ring draws expected, %d drawn (%d outside 240x160), "
                                "%d blink gaps\n",
                    r->name, gDisplayWidth, gDisplayHeight, sRgFrames, sRgSizes, sRgExpected, sRgDrawn, sRgWide, sRgBlinkGaps);
@@ -17144,11 +17857,11 @@ static bool TasReplay_Load(const char *path)
 static void TasReplay_LogCheckpoint(const char *tag, u32 frame)
 {
     FILE *out = sTasLogFile != NULL ? sTasLogFile : stdout;
-    const Player *p = &gPlayers[gStageData.playerIndex];
+    const PlayerActor *p = &gPlayers[gStageData.playerIndex];
     fprintf(out, "[TAS] %-5s frame=%u level=%u x=%d y=%d rings=%u timer=%u flags=0x%04x rng=0x%08x\n",
-            tag, frame, (unsigned)gStageData.currentLevel, (int)I(p->qWorldX), (int)I(p->qWorldY),
-            (unsigned)gStageData.rings, (unsigned)gStageData.levelTimer, (unsigned)gStageData.stageFlags,
-            (unsigned)gPseudoRandom);
+            tag, frame, (unsigned)gStageData.mapId, (int)I(p->qWorldX), (int)I(p->qWorldY),
+            (unsigned)gStageData.ringCount, (unsigned)gStageData.stageClock, (unsigned)gStageData.stageStatusBits,
+            (unsigned)gRngState);
     fflush(out);
 }
 
@@ -17157,9 +17870,9 @@ static void TasReplay_Step(u16 *outKeys)
     if (sTasLevel >= 0 && !sTasStageLaunched && sHeadlessFrameCount >= 5) {
         Check_StopGame();
         PrepareTestStageWithPair((u16)sTasLevel, ASPECT_3_2, 1.0f, (u16)sTasLeader, (u16)sTasPartner);
-        ModChar_SetPlayerChar(PLAYER_1, (u16)sTasLeader);
-        ModChar_SetPlayerChar(PLAYER_2, (u16)sTasPartner);
-        gPseudoRandom = sTasSeed;
+        ModChar_SetPlayerChar(PLAYER_SLOT_A, (u16)sTasLeader);
+        ModChar_SetPlayerChar(PLAYER_SLOT_B, (u16)sTasPartner);
+        gRngState = sTasSeed;
         sTasStageLaunched = true;
         TasReplay_LogCheckpoint("start", 0);
     }
@@ -17187,29 +17900,25 @@ static void TasReplay_Step(u16 *outKeys)
 
 void VBlankIntrWait(void)
 {
-    // ((struct MultiSioPacket *)gMultiSioArea.nextSendBufp)
+    // ((struct MultiSioPacket *)gLinkSioState.nextSendBufp)
 #define HANDLE_VBLANK_INTRS()                                                                                                              \
     ({                                                                                                                                     \
         REG_DISPSTAT |= INTR_FLAG_VBLANK;                                                                                                  \
         RunDMAs(DMA_VBLANK);                                                                                                               \
         if ((REG_IME & 1) && (REG_IE & INTR_FLAG_VBLANK) && (REG_DISPSTAT & DISPSTAT_VBLANK_INTR))                                           \
-            gIntrTable[INTR_INDEX_VBLANK]();                                                                                               \
+            gIrqVectorTable[INTR_INDEX_VBLANK]();                                                                                               \
         REG_DISPSTAT &= ~INTR_FLAG_VBLANK;                                                                                                 \
     })
 
     if (headless) {
         if (sHeadlessTestVideo) {
-            if (sHeadlessFrameCount % 20 == 0) {
-                int step = (sHeadlessFrameCount / 20);
-                AspectRatioMode mode = (AspectRatioMode)(step % ASPECT_COUNT);
-                if (mode == ASPECT_AUTO) {
-                    VideoConfig_OnWindowResized(1280, 720);
-                }
-                VideoConfig_SetInGameplayStage((step >= ASPECT_COUNT) ? TRUE : FALSE);
-                VideoConfig_SetAspectRatio(mode);
-                printf("[VIDEO_TEST] step=%d mode=%s inStage=%d base=%ux%u active=%ux%u\n", step,
-                       VideoConfig_GetAspectRatioId(mode), (int)gInGameplayStage, gBaseDisplayWidth, gBaseDisplayHeight,
-                       gDisplayWidth, gDisplayHeight);
+            int result = RunHeadlessVideoStep(sHeadlessFrameCount);
+            if (result >= 0) {
+                Settings_Save();
+                StoreSaveFile();
+                ModLoader_Shutdown();
+                RomLoader_Shutdown();
+                exit(result ? 0 : 1);
             }
         }
         if (sHeadlessTestZoom) {
@@ -17242,14 +17951,6 @@ void VBlankIntrWait(void)
         }
         if (sHeadlessTestMods && sHeadlessFrameCount == 0) {
             bool32 ok = RunHeadlessModsSelfTest();
-            Settings_Save();
-            StoreSaveFile();
-            ModLoader_Shutdown();
-            RomLoader_Shutdown();
-            exit(ok ? 0 : 1);
-        }
-        if (sHeadlessTestSave && sHeadlessFrameCount == 0) {
-            bool32 ok = RunHeadlessSaveTest();
             Settings_Save();
             StoreSaveFile();
             ModLoader_Shutdown();
@@ -17305,32 +18006,32 @@ void VBlankIntrWait(void)
         if (sHeadlessTestFixes) {
             static int sBossSpawnFrame = -1;
             if (sHeadlessFrameCount == 30) {
-                TasksDestroyAll();
-                PAUSE_BACKGROUNDS_QUEUE();
-                gBgSpritesCount = 0;
-                PAUSE_GRAPHICS_QUEUE();
-                gStageData.gameMode = GAME_MODE_SINGLE_PLAYER;
-                gStageData.playerIndex = PLAYER_1;
-                gStageData.taskBoss = NULL;
-                gPlayers[PLAYER_1].charFlags.character = SONIC;
-                gPlayers[PLAYER_1].charFlags.playerIndex = PLAYER_1;
-                gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
-                gPlayers[PLAYER_1].charFlags.someIndex = 1;
-                gPlayers[PLAYER_2].charFlags.character = TAILS;
-                gPlayers[PLAYER_2].charFlags.playerIndex = PLAYER_2;
-                gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;
-                gPlayers[PLAYER_2].charFlags.someIndex = 2;
-                gPlayers[PLAYER_3].charFlags.someIndex = 0;
-                gPlayers[PLAYER_4].charFlags.someIndex = 0;
+                TASKS_DESTROY_EVERY();
+                BG_UPDATE_QUEUE_STALL();
+                gBgSpriteListCount = 0;
+                VRAM_COPY_QUEUE_STALL();
+                gStageData.playMode = PLAY_MODE_SOLO;
+                gStageData.playerIndex = PLAYER_SLOT_A;
+                gStageData.bossTask = NULL;
+                gPlayers[PLAYER_SLOT_A].identityBits.character = CHARACTER_SONIC;
+                gPlayers[PLAYER_SLOT_A].identityBits.playerIndex = PLAYER_SLOT_A;
+                gPlayers[PLAYER_SLOT_A].identityBits.partnerIndex = PLAYER_SLOT_B;
+                gPlayers[PLAYER_SLOT_A].identityBits.inputSource = 1;
+                gPlayers[PLAYER_SLOT_B].identityBits.character = CHARACTER_TAILS;
+                gPlayers[PLAYER_SLOT_B].identityBits.playerIndex = PLAYER_SLOT_B;
+                gPlayers[PLAYER_SLOT_B].identityBits.partnerIndex = PLAYER_SLOT_A;
+                gPlayers[PLAYER_SLOT_B].identityBits.inputSource = 2;
+                gPlayers[PLAYER_SLOT_C].identityBits.inputSource = 0;
+                gPlayers[PLAYER_SLOT_D].identityBits.inputSource = 0;
                 VideoConfig_SetAspectRatio(ASPECT_16_9);
                 VideoConfig_SetCameraZoom(0.50f);
                 gCameraZoomCurrent = gCameraZoomTarget;
-                WarpToMap(LEVEL_INDEX(ZONE_1, ACT_BOSS), 0);
+                StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BOSS), 0);
                 printf("[FIXES_TEST] Warped to ZONE_1 ACT_BOSS at 0.50x FOV\n");
             } else if (sHeadlessFrameCount > 30 && sHeadlessFrameCount < 650) {
                 /* Hold Right to walk into the boss trigger and spawn Egg Hammer Tank III */
                 REG_KEYINPUT = KEYS_MASK ^ DPAD_RIGHT;
-                if (sBossSpawnFrame < 0 && gStageData.taskBoss != NULL) {
+                if (sBossSpawnFrame < 0 && gStageData.bossTask != NULL) {
                     sBossSpawnFrame = sHeadlessFrameCount;
                     printf("[FIXES_TEST] Boss1 spawned at frame=%d (playerX=%ld)\n", sHeadlessFrameCount, (long)I(gPlayers[0].qWorldX));
                 }
@@ -17341,34 +18042,34 @@ void VBlankIntrWait(void)
                     printf("[FIXES_TEST] Switched Boss1 to 2.00x FOV (%ux%u)\n", gDisplayWidth, gDisplayHeight);
                 }
             } else if (sHeadlessFrameCount == 650) {
-                if (gStageData.currentLevel != LEVEL_INDEX(ZONE_1, ACT_BOSS) || gStageData.taskBoss == NULL) {
-                    fprintf(stderr, "[FIXES_TEST] FAIL: Boss1 state level=%u taskBoss=%p playerX=%ld\n", (unsigned)gStageData.currentLevel,
-                            (void *)gStageData.taskBoss, (long)I(gPlayers[0].qWorldX));
+                if (gStageData.mapId != LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BOSS) || gStageData.bossTask == NULL) {
+                    fprintf(stderr, "[FIXES_TEST] FAIL: Boss1 state level=%u taskBoss=%p playerX=%ld\n", (unsigned)gStageData.mapId,
+                            (void *)gStageData.bossTask, (long)I(gPlayers[0].qWorldX));
                     exit(1);
                 }
-                printf("[FIXES_TEST] ZONE_1 ACT_BOSS spawned & survived (taskBoss=%p, size=%ux%u)\n", (void *)gStageData.taskBoss,
+                printf("[FIXES_TEST] ZONE_1 ACT_BOSS spawned & survived (taskBoss=%p, size=%ux%u)\n", (void *)gStageData.bossTask,
                        gDisplayWidth, gDisplayHeight);
                 VideoConfig_SetCameraZoom(0.50f);
                 gCameraZoomCurrent = gCameraZoomTarget;
-                TasksDestroyAll();
-                PAUSE_BACKGROUNDS_QUEUE();
-                gBgSpritesCount = 0;
-                PAUSE_GRAPHICS_QUEUE();
-                WarpToMap(LEVEL_INDEX(ZONE_1, ACT_BONUS_CAPSULE), 0);
+                TASKS_DESTROY_EVERY();
+                BG_UPDATE_QUEUE_STALL();
+                gBgSpriteListCount = 0;
+                VRAM_COPY_QUEUE_STALL();
+                StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BONUS_CAPSULE), 0);
                 printf("[FIXES_TEST] Warped to ZONE_1 ACT_BONUS_CAPSULE at 0.50x FOV\n");
             } else if (sHeadlessFrameCount == 750 || sHeadlessFrameCount == 850) {
                 int uiOffX = 0, uiOffY = 0;
                 uint16_t testLine[MAX_DISPLAY_WIDTH];
                 VideoConfig_GetUiOverlayOffset(&uiOffX, &uiOffY);
-                if (gUiOverlayBgMask != (1 << 0) || !gUiOverlayCenterY || (gBgCntRegs[3] & 0xC000) != BGCNT_TXT256x256) {
+                if (gUiOverlayBgMask != (1 << 0) || !gUiOverlayCenterY || (gBgControlRegs[3] & 0xC000) != BGCNT_TXT256x256) {
                     fprintf(stderr, "[FIXES_TEST] FAIL: Minigame overlay cfg mask=0x%x centerY=%d bg3cnt=0x%x\n", (unsigned)gUiOverlayBgMask,
-                            (int)gUiOverlayCenterY, (unsigned)gBgCntRegs[3]);
+                            (int)gUiOverlayCenterY, (unsigned)gBgControlRegs[3]);
                     exit(1);
                 }
                 /* Verify RenderBGScanline leaves outside-of-240x160 region completely transparent */
                 for (int y = 0; y < (int)gDisplayHeight; y += 19) {
                     memset(testLine, 0, gDisplayWidth * sizeof(uint16_t));
-                    RenderBGScanline(0, gBgCntRegs[0], 0, 0, y, testLine, gDisplayWidth, (const uint16_t *)PLTT);
+                    RenderBGScanline(0, gBgControlRegs[0], 0, 0, y, testLine, gDisplayWidth, (const uint16_t *)PLTT);
                     bool outsideY = (y < uiOffY || y >= uiOffY + BG_NATIVE_HEIGHT);
                     for (int x = 0; x < (int)gDisplayWidth; x++) {
                         bool outsideX = (x < uiOffX || x >= uiOffX + BG_NATIVE_WIDTH);
@@ -17379,32 +18080,32 @@ void VBlankIntrWait(void)
                     }
                 }
                 printf("[FIXES_TEST] Minigame level=%u non-repeating UI passed (off=%d,%d size=%ux%u)\n",
-                       (unsigned)gStageData.currentLevel, uiOffX, uiOffY, gDisplayWidth, gDisplayHeight);
+                       (unsigned)gStageData.mapId, uiOffX, uiOffY, gDisplayWidth, gDisplayHeight);
                 if (sHeadlessFrameCount == 750) {
-                    TasksDestroyAll();
-                    PAUSE_BACKGROUNDS_QUEUE();
-                    gBgSpritesCount = 0;
-                    PAUSE_GRAPHICS_QUEUE();
-                    WarpToMap(LEVEL_INDEX(ZONE_1, ACT_BONUS_ENEMIES), 0);
+                    TASKS_DESTROY_EVERY();
+                    BG_UPDATE_QUEUE_STALL();
+                    gBgSpriteListCount = 0;
+                    VRAM_COPY_QUEUE_STALL();
+                    StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BONUS_ENEMIES), 0);
                     printf("[FIXES_TEST] Warped to ZONE_1 ACT_BONUS_ENEMIES at 0.50x FOV\n");
                 } else if (sHeadlessFrameCount == 850) {
-                    TasksDestroyAll();
-                    PAUSE_BACKGROUNDS_QUEUE();
-                    gBgSpritesCount = 0;
-                    PAUSE_GRAPHICS_QUEUE();
+                    TASKS_DESTROY_EVERY();
+                    BG_UPDATE_QUEUE_STALL();
+                    gBgSpriteListCount = 0;
+                    VRAM_COPY_QUEUE_STALL();
                     VideoConfig_SetAspectRatio(ASPECT_16_9);
                     VideoConfig_SetCameraZoom(0.50f);
                     gCameraZoomCurrent = gCameraZoomTarget;
                     VideoConfig_RecalculateViewport();
-                    WarpToMap(LEVEL_INDEX(ZONE_1, ACT_SPECIAL), 0);
+                    StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_SPECIAL_AREA), 0);
                     printf("[FIXES_TEST] Warped to ZONE_1 ACT_SPECIAL (World Select) at 0.50x FOV\n");
                 }
             } else if (sHeadlessFrameCount == 900 || sHeadlessFrameCount == 940 || sHeadlessFrameCount == 980 || sHeadlessFrameCount == 995) {
                 int bx = 0, by = 0, bw = 0, bh = 0;
                 VideoConfig_GetBgSrcRect(gBaseDisplayWidth, gBaseDisplayHeight, &bx, &by, &bw, &bh);
-                if (gStageData.currentLevel != LEVEL_INDEX(ZONE_1, ACT_SPECIAL) || gParallaxBgMask != ((1 << 3) | (1 << 0))) {
+                if (gStageData.mapId != LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_SPECIAL_AREA) || gParallaxBgMask != ((1 << 3) | (1 << 0))) {
                     fprintf(stderr, "[FIXES_TEST] FAIL: WorldSelect state level=%u parallaxMask=0x%x\n",
-                            (unsigned)gStageData.currentLevel, (unsigned)gParallaxBgMask);
+                            (unsigned)gStageData.mapId, (unsigned)gParallaxBgMask);
                     exit(1);
                 }
                 if (sHeadlessFrameCount <= 980 && (bx != 0 || by != 12 || bw != 240 || bh != 135)) {
@@ -17421,12 +18122,12 @@ void VBlankIntrWait(void)
                         for (int y = 0; y < (int)gDisplayHeight; y += 7) {
                             memset(testLine, 0, gDisplayWidth * sizeof(uint16_t));
                             RenderBGScanline(bg, bgcnt, hoffs, voffs, y, testLine, gDisplayWidth, (const uint16_t *)PLTT);
-                            bool outY = (y + gCamera.y >= 288);
+                            bool outY = (y + gCameraState.y >= 288);
                             for (int x = 0; x < (int)gDisplayWidth; x++) {
-                                bool outX = (x + gCamera.x >= 576);
+                                bool outX = (x + gCameraState.x >= 576);
                                 if ((outX || outY) && testLine[x] != 0) {
                                     fprintf(stderr, "[FIXES_TEST] FAIL: WorldSelect BG%d leaked OOB tile at (%d,%d) cam=(%ld,%ld)\n", bg, x,
-                                            y, (long)gCamera.x, (long)gCamera.y);
+                                            y, (long)gCameraState.x, (long)gCameraState.y);
                                     exit(1);
                                 }
                             }
@@ -17449,40 +18150,40 @@ void VBlankIntrWait(void)
                 gCameraZoomCurrent = gCameraZoomTarget;
                 VideoConfig_RecalculateViewport();
             } else if (sHeadlessFrameCount == 1005) {
-                TasksDestroyAll();
-                PAUSE_BACKGROUNDS_QUEUE();
-                gBgSpritesCount = 0;
-                PAUSE_GRAPHICS_QUEUE();
+                TASKS_DESTROY_EVERY();
+                BG_UPDATE_QUEUE_STALL();
+                gBgSpriteListCount = 0;
+                VRAM_COPY_QUEUE_STALL();
                 VideoConfig_SetAspectRatio(ASPECT_16_9);
                 VideoConfig_SetCameraZoom(1.00f);
                 gCameraZoomCurrent = gCameraZoomTarget;
                 VideoConfig_RecalculateViewport();
-                gPlayers[PLAYER_1].charFlags.character = CREAM;
-                gPlayers[PLAYER_1].charFlags.someIndex = 1;
-                gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
-                gPlayers[PLAYER_2].charFlags.character = SONIC;
-                gPlayers[PLAYER_2].charFlags.someIndex = 2;
-                gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;
-                WarpToMap(LEVEL_INDEX(ZONE_2, ACT_1), 0);
+                gPlayers[PLAYER_SLOT_A].identityBits.character = CHARACTER_CREAM;
+                gPlayers[PLAYER_SLOT_A].identityBits.inputSource = 1;
+                gPlayers[PLAYER_SLOT_A].identityBits.partnerIndex = PLAYER_SLOT_B;
+                gPlayers[PLAYER_SLOT_B].identityBits.character = CHARACTER_SONIC;
+                gPlayers[PLAYER_SLOT_B].identityBits.inputSource = 2;
+                gPlayers[PLAYER_SLOT_B].identityBits.partnerIndex = PLAYER_SLOT_A;
+                StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_STAGE_1), 0);
                 printf("[FIXES_TEST] Warped to ZONE_2 ACT_1 for GoalRing test (CREAM & SONIC)\n");
             } else if (sHeadlessFrameCount > 1005) {
                 static u8 sGoalPhase = 0;
                 static u32 sGoalWalkStart = 0;
                 static u32 sGoalTouchFrame = 0;
-                Player *p1 = &gPlayers[PLAYER_1];
-                Player *p2 = &gPlayers[PLAYER_2];
+                PlayerActor *p1 = &gPlayers[PLAYER_SLOT_A];
+                PlayerActor *p2 = &gPlayers[PLAYER_SLOT_B];
 
-                if (sGoalPhase == 0 && sHeadlessFrameCount > 1030 && gStageData.unk4 == 3 && !(p1->moveState & MOVESTATE_IGNORE_INPUT)) {
+                if (sGoalPhase == 0 && sHeadlessFrameCount > 1030 && gStageData.stageState == STAGE_STATE_PLAYING && !(p1->moveState & MOVE_FLAG_IGNORE_INPUT)) {
                     p1->qWorldX = Q(14732);
                     p1->qWorldY = Q(1744);
                     p2->qWorldX = Q(14692);
                     p2->qWorldY = Q(1744);
-                    gCamera.x = 14450;
-                    gCamera.y = 1608;
+                    gCameraState.x = 14450;
+                    gCameraState.y = 1608;
                     sGoalPhase = 1;
                     sGoalWalkStart = sHeadlessFrameCount;
                 } else if (sGoalPhase == 1) {
-                    if (gStageData.unk4 >= 5) {
+                    if (gStageData.stageState >= 5) {
                         sGoalPhase = 2;
                         sGoalTouchFrame = sHeadlessFrameCount;
                         printf("[FIXES_TEST] Touched GoalRing at frame %u\n", sGoalTouchFrame);
@@ -17494,7 +18195,7 @@ void VBlankIntrWait(void)
                         REG_KEYINPUT = KEYS_MASK ^ keys;
                         if (sHeadlessFrameCount > sGoalWalkStart + 200) {
                             fprintf(stderr, "[FIXES_TEST] FAIL: Timed out reaching GoalRing unk4=%u p1=(%ld,%ld)\n",
-                                    (unsigned)gStageData.unk4, (long)I(p1->qWorldX), (long)I(p1->qWorldY));
+                                    (unsigned)gStageData.stageState, (long)I(p1->qWorldX), (long)I(p1->qWorldY));
                             exit(1);
                         }
                     }
@@ -17505,27 +18206,697 @@ void VBlankIntrWait(void)
                         dx = -dx;
                     if (dy < 0)
                         dy = -dy;
-                    if (gStageData.unk4 < 5 || p1->callback != Player_800D944 || p2->callback != Player_800D944 || dx < 16 || dx > 64
+                    if (gStageData.stageState < 5 || p1->stateFn != PlayerState_GoalVictoryPose || p2->stateFn != PlayerState_GoalVictoryPose || dx < 16 || dx > 64
                         || dy > 16) {
                         fprintf(stderr,
                                 "[FIXES_TEST] FAIL: GoalRing victory partner mismatch unk4=%u p1=(%ld,%ld) p2=(%ld,%ld) camY=%ld\n",
-                                (unsigned)gStageData.unk4, (long)I(p1->qWorldX), (long)I(p1->qWorldY), (long)I(p2->qWorldX),
-                                (long)I(p2->qWorldY), (long)gCamera.y);
+                                (unsigned)gStageData.stageState, (long)I(p1->qWorldX), (long)I(p1->qWorldY), (long)I(p2->qWorldX),
+                                (long)I(p2->qWorldY), (long)gCameraState.y);
                         exit(1);
                     }
                     printf("[FIXES_TEST] GoalRing victory partner ground check passed p1=(%ld,%ld) p2=(%ld,%ld) camY=%ld\n",
-                           (long)I(p1->qWorldX), (long)I(p1->qWorldY), (long)I(p2->qWorldX), (long)I(p2->qWorldY), (long)gCamera.y);
+                           (long)I(p1->qWorldX), (long)I(p1->qWorldY), (long)I(p2->qWorldX), (long)I(p2->qWorldY), (long)gCameraState.y);
                     sGoalPhase = 3;
+
+                    /* Phase 4: Verify Bonus Capsule victory (0 mod errors) & Bonus Enemies kill bar + victory */
+                    TASKS_DESTROY_EVERY();
+                    BG_UPDATE_QUEUE_STALL();
+                    gBgSpriteListCount = 0;
+                    VRAM_COPY_QUEUE_STALL();
+                    p1->identityBits.character = CHARACTER_SONIC;
+                    p1->identityBits.inputSource = 1;
+                    p2->identityBits.character = CHARACTER_TAILS;
+                    p2->identityBits.inputSource = 2;
+                    StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BONUS_CAPSULE), 0);
+                    printf("[FIXES_TEST] Warped to ZONE_2 ACT_BONUS_CAPSULE for full clear test\n");
+                } else if (sGoalPhase == 3) {
+                    static u32 sCapStart = 0;
+                    if (sCapStart == 0 && gStageData.stageState == STAGE_STATE_PLAYING && !(p1->moveState & MOVE_FLAG_IGNORE_INPUT)) {
+                        sCapStart = sHeadlessFrameCount;
+                        gStageData.bonusCapsuleScore = 5; /* Reach target_score = 5 to trigger win_init -> animals -> win_results */
+                    } else if (sCapStart > 0 && sHeadlessFrameCount == sCapStart + 160) {
+                        if (ModConsole_ErrorCount() > 0) {
+                            fprintf(stderr, "[FIXES_TEST] FAIL: Bonus Capsule victory threw %d mod error(s)\n", ModConsole_ErrorCount());
+                            exit(1);
+                        }
+                        printf("[FIXES_TEST] Bonus Capsule victory animals & results passed (0 mod errors)\n");
+                        sGoalPhase = 4;
+                        TASKS_DESTROY_EVERY();
+                        BG_UPDATE_QUEUE_STALL();
+                        gBgSpriteListCount = 0;
+                        VRAM_COPY_QUEUE_STALL();
+                        StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BONUS_ENEMIES), 0);
+                        printf("[FIXES_TEST] Warped to ZONE_2 ACT_BONUS_ENEMIES for enemy kill counter test\n");
+                    }
+                    if (sCapStart == 0 && sHeadlessFrameCount > sGoalTouchFrame + 700) {
+                        fprintf(stderr, "[FIXES_TEST] FAIL: Timed out waiting for Bonus Capsule play phase\n");
+                        exit(1);
+                    }
+                } else if (sGoalPhase == 4) {
+                    extern void BadnikExplosion_Create(s32 qWorldX, s32 qWorldY, u16 regionX, u16 regionY, u8 noReward, PlayerActor *p);
+                    static u32 sEneWarpFrame = 0;
+                    static u32 sEneStart = 0;
+                    if (sEneWarpFrame == 0) {
+                        sEneWarpFrame = sHeadlessFrameCount;
+                    }
+                    if (sEneStart == 0 && sHeadlessFrameCount > sEneWarpFrame + 60
+                        && gStageData.stageState == STAGE_STATE_PLAYING && !(p1->moveState & MOVE_FLAG_IGNORE_INPUT)) {
+                        sEneStart = sHeadlessFrameCount;
+                        /* Defeat 7 enemies (both ModEvent_EnemyDefeated + BadnikExplosion_Create -> BonusFlower_Create): must not double-count into CLEAR! */
+                        for (int k = 0; k < 7; k++) {
+                            s32 wx = 120 + k * 16;
+                            ModEvent_EnemyDefeated(wx, 120, p1);
+                            BadnikExplosion_Create(Q(wx), Q(120), 0, 0, 0, p1);
+                        }
+                    } else if (sEneStart > 0 && sHeadlessFrameCount == sEneStart + 10) {
+                        if (gStageData.stageState != STAGE_STATE_PLAYING || ModConsole_ErrorCount() > 0) {
+                            fprintf(stderr,
+                                    "[FIXES_TEST] FAIL: Bonus Enemies double-counted 7 kills into early finish (unk4=%u, errors=%d)\n",
+                                    (unsigned)gStageData.stageState, ModConsole_ErrorCount());
+                            exit(1);
+                        }
+                        /* Defeat the 8th enemy to trigger CLEAR! */
+                        ModEvent_EnemyDefeated(240, 120, p1);
+                        BadnikExplosion_Create(Q(240), Q(120), 0, 0, 0, p1);
+                    } else if (sEneStart > 0 && sHeadlessFrameCount == sEneStart + 40) {
+                        if (ModConsole_ErrorCount() > 0 || gStageData.stageState != 6) {
+                            fprintf(stderr, "[FIXES_TEST] FAIL: Bonus Enemies kill counter failed (unk4=%u, errors=%d)\n",
+                                    (unsigned)gStageData.stageState, ModConsole_ErrorCount());
+                            exit(1);
+                        }
+                        printf("[FIXES_TEST] Bonus Enemies 8-kill counter & CLEAR! passed (unk4=%u, 0 mod errors)\n",
+                               (unsigned)gStageData.stageState);
+                        sGoalPhase = 5;
+                        TASKS_DESTROY_EVERY();
+                        BG_UPDATE_QUEUE_STALL();
+                        gBgSpriteListCount = 0;
+                        VRAM_COPY_QUEUE_STALL();
+                        VideoConfig_SetAspectRatio(ASPECT_16_9);
+                        VideoConfig_SetCameraZoom(1.00f);
+                        gCameraZoomCurrent = gCameraZoomTarget;
+                        VideoConfig_RecalculateViewport();
+                        ModSave_SetUnlocked("knuckles", FALSE);
+                        ACTIVE_SAVE_PTR->characterUnlockMask &= (u8)(~PLAYABLE_BIT(CHARACTER_KNUCKLES));
+                        p1->identityBits.character = CHARACTER_SONIC;
+                        p1->identityBits.inputSource = 1;
+                        p1->identityBits.partnerIndex = PLAYER_SLOT_B;
+                        p2->identityBits.character = CHARACTER_TAILS;
+                        p2->identityBits.inputSource = 2;
+                        p2->identityBits.partnerIndex = PLAYER_SLOT_A;
+                        StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_STAGE_3), 0);
+                        printf("[FIXES_TEST] Warped to ZONE_2 ACT_3 (16:9) for Knuckles rescue cutscene test\n");
+                    }
+                    if (sEneStart == 0 && sHeadlessFrameCount > sEneWarpFrame + 700) {
+                        fprintf(stderr, "[FIXES_TEST] FAIL: Timed out waiting for Bonus Enemies play phase\n");
+                        exit(1);
+                    }
+                } else if (sGoalPhase == 5) {
+                    extern void StageController_EnterResults(void);
+                    static u32 sRescWarp = 0;
+                    static u8 sTriggered = 0;
+                    static u8 sVerifiedKnuxPos = 0;
+                    static u8 sSawUnlockScreen = 0;
+                    static u32 sHubEnteredFrame = 0;
+                    static u32 sInStageCsFrames = 0;
+                    if (sRescWarp == 0) {
+                        sRescWarp = sHeadlessFrameCount;
+                    }
+                    if (!sTriggered && sHeadlessFrameCount > sRescWarp + 30 && gStageData.stageState == STAGE_STATE_PLAYING) {
+                        sTriggered = 1;
+                        StageController_EnterResults();
+                    }
+                    if (sTriggered) {
+                        /* Pulse A button every 8 frames (and release between pulses) to advance dialogue & celebration screen */
+                        REG_KEYINPUT = ((sHeadlessFrameCount % 8) < 2) ? (KEYS_MASK ^ A_BUTTON) : KEYS_MASK;
+                        if (gInGameplayStage && ModCutscenes_IsPlaying()) {
+                            sInStageCsFrames++;
+                            /* After 130 frames of in-stage cutscene, Knuckles has dropped, landed, and entered idle */
+                            if (!sVerifiedKnuxPos && sInStageCsFrames == 130) {
+                                u16 knuxRow = Colors_Row("new_game_opening", 2);
+                                s32 sonicScreenX = I(p1->qWorldX) - gCameraState.x;
+                                s32 sonicScreenY = I(p1->qWorldY) - gCameraState.y;
+                                s32 foundKnuxBottomY = -9999;
+                                s32 foundKnuxCenterX = -9999;
+                                s32 expectedFootY = sonicScreenY + 16; /* sonic/knuckles idle 32x40, origin {16,24} -> bottom = y+16 */
+                                s32 expectedCenterX = sonicScreenX + 78;
+                                for (int i = 0; i < OAM_ENTRY_COUNT; i++) {
+                                    bool isWorldObj = (gOamHwExtFlags[i] & OAM_EXT_FLAG_HAS_XY)
+                                                      && !(gOamHwExtFlags[i] & OAM_EXT_FLAG_IS_HUD)
+                                                      && (gOamHwExtFlags[i] & OAM_EXT_FLAG_PICTURE);
+                                    if (!isWorldObj || gOamHwExtPic[i].colors != knuxRow) {
+                                        continue;
+                                    }
+                                    const Picture *pic = Picture_Get(gOamHwExtPic[i].picture);
+                                    if (pic != NULL) {
+                                        foundKnuxCenterX = (s32)gOamHwExtX[i] + ((s32)pic->width / 2);
+                                        foundKnuxBottomY = (s32)gOamHwExtY[i] + (s32)pic->height;
+                                        break;
+                                    }
+                                }
+                                if (foundKnuxBottomY == -9999) {
+                                    fprintf(stderr, "[FIXES_TEST] FAIL: Knuckles rescue sprite not found in OAM at frame %u\n",
+                                            sHeadlessFrameCount);
+                                    exit(1);
+                                }
+                                if (abs(foundKnuxBottomY - expectedFootY) > 2 || abs(foundKnuxCenterX - expectedCenterX) > 2) {
+                                    fprintf(stderr,
+                                            "[FIXES_TEST] FAIL: Knuckles 16:9 misalignment! knux=(%d, bottom=%d) expected=(%d, bottom=%d) "
+                                            "sonic=(%d, %d) cam=(%d, %d)\n",
+                                            (int)foundKnuxCenterX, (int)foundKnuxBottomY, (int)expectedCenterX, (int)expectedFootY,
+                                            (int)sonicScreenX, (int)sonicScreenY, (int)gCameraState.x, (int)gCameraState.y);
+                                    exit(1);
+                                }
+                                printf("[FIXES_TEST] Knuckles 16:9 alignment verified: knux=(%d, bottom=%d) sonic=(%d, bottom=%d)\n",
+                                       (int)foundKnuxCenterX, (int)foundKnuxBottomY, (int)sonicScreenX, (int)expectedFootY);
+                                sVerifiedKnuxPos = 1;
+                            }
+                        }
+                        if (!gInGameplayStage && ModCutscenes_IsPlaying()) {
+                            sSawUnlockScreen = 1;
+                        }
+                        if (sSawUnlockScreen && !ModCutscenes_IsPlaying() && gStageData.mapId == LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_HUB_AREA)
+                            && gInGameplayStage) {
+                            if (sHubEnteredFrame == 0) {
+                                sHubEnteredFrame = sHeadlessFrameCount;
+                                printf("[FIXES_TEST] Entered ZONE_2 ACT_HUB after Knuckles rescue at frame %u\n", sHubEnteredFrame);
+                            } else if (sHeadlessFrameCount >= sHubEnteredFrame + 60) {
+                                if (!sVerifiedKnuxPos) {
+                                    fprintf(stderr, "[FIXES_TEST] FAIL: Knuckles 16:9 OAM alignment check did not run\n");
+                                    exit(1);
+                                }
+                                if (ModConsole_ErrorCount() > 0) {
+                                    fprintf(stderr, "[FIXES_TEST] FAIL: Knuckles rescue threw %d mod error(s)\n", ModConsole_ErrorCount());
+                                    exit(1);
+                                }
+                                printf("[FIXES_TEST] Knuckles 16:9 rescue -> unlock screen -> Zone 2 Hub PASSED (0 mod errors)\n");
+                                sGoalPhase = 6;
+                                TASKS_DESTROY_EVERY();
+                                BG_UPDATE_QUEUE_STALL();
+                                gBgSpriteListCount = 0;
+                                VRAM_COPY_QUEUE_STALL();
+                                StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_1), 0);
+                                printf("[FIXES_TEST] Warped to ZONE_3 ACT_1 for Takkon despawned-owner projectile test\n");
+                            }
+                        }
+                    }
+                } else if (sGoalPhase == 6) {
+                    static u32 sTakWarp = 0;
+                    static u8 sTakPlaced = 0;
+                    static u8 sTakScrolled = 0;
+                    if (sTakWarp == 0) {
+                        sTakWarp = sHeadlessFrameCount;
+                    }
+                    if (!sTakPlaced && sHeadlessFrameCount > sTakWarp + 25 && gStageData.stageState == STAGE_STATE_PLAYING) {
+                        /* Place player right below Takkon #387 at (1256, 5952) so it drops an ink bomb */
+                        p1->qWorldX = Q(1200);
+                        p1->qWorldY = Q(5980);
+                        p2->qWorldX = Q(1184);
+                        p2->qWorldY = Q(5980);
+                        gCameraState.x = 1200 - (DISPLAY_WIDTH / 2);
+                        gCameraState.y = 5952 - (DISPLAY_HEIGHT / 2);
+                        sTakPlaced = 1;
+                    } else if (sTakPlaced && !sTakScrolled && sHeadlessFrameCount > sTakWarp + 95) {
+                        /* Teleport player +450 px away (matching user log pos=(1661,5952)) so Takkon despawns while bomb falls */
+                        p1->qWorldX = Q(1661);
+                        p1->qWorldY = Q(5952);
+                        p2->qWorldX = Q(1640);
+                        p2->qWorldY = Q(5952);
+                        gCameraState.x = 1661 - (DISPLAY_WIDTH / 2);
+                        sTakScrolled = 1;
+                    } else if (sTakScrolled && sHeadlessFrameCount > sTakWarp + 170) {
+                        if (ModConsole_ErrorCount() > 0) {
+                            fprintf(stderr, "[FIXES_TEST] FAIL: Ocean Base Act 1 Takkon projectile threw %d mod error(s)\n",
+                                    ModConsole_ErrorCount());
+                            exit(1);
+                        }
+                        printf("[FIXES_TEST] Ocean Base Act 1 Takkon despawned-owner projectile PASSED (0 mod errors)\n");
+                        sGoalPhase = 7;
+                        /* Phase 7: Verify Tails (PlayerActor 1) + Sonic (PlayerActor 2) limb attachment after death respawn (StageEntry_RespawnPlayers),
+                         * Uutsubo burrow ring spawn outside wall, and Magnet Shield ring collection */
+                        extern void StageEntry_RespawnPlayers(void);
+                        TASKS_DESTROY_EVERY();
+                        BG_UPDATE_QUEUE_STALL();
+                        gBgSpriteListCount = 0;
+                        VRAM_COPY_QUEUE_STALL();
+                        p1->identityBits.character = CHARACTER_TAILS;
+                        p1->identityBits.inputSource = 1;
+                        p1->identityBits.partnerIndex = PLAYER_SLOT_B;
+                        p2->identityBits.character = CHARACTER_SONIC;
+                        p2->identityBits.inputSource = 2;
+                        p2->identityBits.partnerIndex = PLAYER_SLOT_A;
+                        ModChar_SetPlayerChar(PLAYER_SLOT_A, CHARACTER_TAILS);
+                        ModChar_SetPlayerChar(PLAYER_SLOT_B, CHARACTER_SONIC);
+                        /* Simulate exact death/checkpoint respawn path (TASKS_DESTROY_EVERY freed sPlayerLimbs -> StageEntry_RespawnPlayers) */
+                        gStageData.spawnPosX = 1880;
+                        gStageData.spawnPosY = 1710;
+                        StageEntry_RespawnPlayers();
+                        printf("[FIXES_TEST] Simulated Tails+Sonic death respawn (sub_8002388) in ZONE_3 ACT_1\n");
+                    }
+                } else if (sGoalPhase == 7) {
+                    static u32 sTailsWarp = 0;
+                    static u32 sTailsStart = 0;
+                    static u8 sSubStep = 0;
+                    static u8 sSawRollTail = 0;
+                    static u8 sSawJumpTail = 0;
+                    static u16 sPreMagnetRings = 0;
+                    extern void Rings_SpawnAttractedRing(s16 worldX, s16 worldY, PlayerActor *p);
+
+                    if (sTailsWarp == 0) {
+                        sTailsWarp = sHeadlessFrameCount;
+                    }
+                    if (sTailsStart == 0 && sHeadlessFrameCount > sTailsWarp + 25 && gStageData.stageState == STAGE_STATE_PLAYING
+                        && !(p1->moveState & MOVE_FLAG_IGNORE_INPUT) && !(p1->moveState & MOVE_FLAG_IN_AIR)) {
+                        sTailsStart = sHeadlessFrameCount;
+                        if (p1->limbsDraw == NULL || p1->limbCount == 0) {
+                            fprintf(stderr, "[FIXES_TEST] FAIL: Tails spriteInfoLimbs is NULL after death respawn!\n");
+                            exit(1);
+                        }
+                        sSubStep = 1;
+                    } else if (sSubStep == 1) {
+                        u32 dt = sHeadlessFrameCount - sTailsStart;
+                        /* Frames 0..5: crouch; 6..8: crouch+jump (start spindash); 9..14: hold down; 15..35: release to spin-roll */
+                        if (dt < 6) {
+                            REG_KEYINPUT = KEYS_MASK ^ DPAD_DOWN;
+                        } else if (dt < 9) {
+                            REG_KEYINPUT = KEYS_MASK ^ (DPAD_DOWN | A_BUTTON);
+                        } else if (dt < 15) {
+                            REG_KEYINPUT = KEYS_MASK ^ DPAD_DOWN;
+                        } else if (dt < 35) {
+                            REG_KEYINPUT = KEYS_MASK;
+                            /* Check OAM for Tails' limb sprite (affine matrix slot 5, tails.spin_neutral variant 1) */
+                            if (p1->limbsDraw != NULL && p1->limbsDraw[0].s.oamFirstSlot != OAM_INDEX_NONE) {
+                                for (int i = 0; i < OAM_ENTRY_COUNT; i++) {
+                                    OamData *oam = &((OamData *)OAM)[i];
+                                    bool isWorldObj = (gOamHwExtFlags[i] & OAM_EXT_FLAG_PICTURE)
+                                                      && !(gOamHwExtFlags[i] & OAM_EXT_FLAG_IS_HUD);
+                                    if (isWorldObj && (oam->split.affineMode & 1) && oam->split.matrixNum == 5) {
+                                        sSawRollTail = 1;
+                                        break;
+                                    }
+                                }
+                            }
+                        } else {
+                            if (!sSawRollTail) {
+                                fprintf(stderr, "[FIXES_TEST] FAIL: Tails twin-tail limb missing during spindash roll! anim2=%u state1=%u\n",
+                                        (unsigned)p1->identityBits.animIndex, (unsigned)p1->identityBits.animPattern);
+                                exit(1);
+                            }
+                            printf("[FIXES_TEST] Tails spindash-roll twin-tail limb verified after death respawn\n");
+                            /* Stop rolling on flat ground, then test spin-jump as P1 partnered with Sonic */
+                            p1->qSpeedGround = 0;
+                            p1->qSpeedAirX = 0;
+                            p1->qSpeedAirY = 0;
+                            ModPlayerState_Enter(p1, "shared.ground");
+                            sTailsStart = sHeadlessFrameCount;
+                            sSubStep = 2;
+                        }
+                    } else if (sSubStep == 2) {
+                        u32 dt = sHeadlessFrameCount - sTailsStart;
+                        if (dt < 3) {
+                            REG_KEYINPUT = KEYS_MASK;
+                        } else if (dt < 25) {
+                            REG_KEYINPUT = KEYS_MASK ^ (A_BUTTON | DPAD_RIGHT);
+                            if (p1->limbsDraw != NULL) {
+                                for (int i = 0; i < OAM_ENTRY_COUNT; i++) {
+                                    OamData *oam = &((OamData *)OAM)[i];
+                                    bool isWorldObj = (gOamHwExtFlags[i] & OAM_EXT_FLAG_PICTURE)
+                                                      && !(gOamHwExtFlags[i] & OAM_EXT_FLAG_IS_HUD);
+                                    if (isWorldObj && (oam->split.affineMode & 1) && oam->split.matrixNum == 5) {
+                                        sSawJumpTail = 1;
+                                        break;
+                                    }
+                                }
+                            }
+                        } else {
+                            REG_KEYINPUT = KEYS_MASK;
+                            if (!sSawJumpTail) {
+                                fprintf(stderr,
+                                        "[FIXES_TEST] FAIL: Tails twin-tail limb missing while spin-jumping as P1 w/ Sonic! anim2=%u state1=%u\n",
+                                        (unsigned)p1->identityBits.animIndex, (unsigned)p1->identityBits.animPattern);
+                                exit(1);
+                            }
+                            printf("[FIXES_TEST] Tails spin-jump twin-tail limb verified as P1 partnered with Sonic\n");
+                            /* Test Uutsubo #364 at (608, 2280) (never loaded yet): stand right at the wall edge (x=622) and tail-swipe
+                             * into the wall before Uutsubo finishes lunging, then verify the dropped ring spawns outside the wall
+                             * (x >= 624) instead of tunneling upward forever through the foreground wall! */
+                            p1->qWorldX = Q(622);
+                            p1->qWorldY = Q(2280);
+                            p1->qSpeedAirX = 0;
+                            p1->qSpeedAirY = 0;
+                            p1->qSpeedGround = 0;
+                            p1->moveState |= MOVE_FLAG_FACING_LEFT;
+                            p2->qWorldX = Q(720);
+                            p2->qWorldY = Q(2280);
+                            gCameraState.x = 608 - (DISPLAY_WIDTH / 2);
+                            gCameraState.y = 2280 - (DISPLAY_HEIGHT / 2);
+                            sTailsStart = sHeadlessFrameCount;
+                            sSubStep = 3;
+                        }
+                    } else if (sSubStep == 3) {
+                        u32 dt = sHeadlessFrameCount - sTailsStart;
+                        if (dt == 1) {
+                            /* Trigger Tails' tail swipe into the wall so its attack box hits Uutsubo #364 inside (608, 2280) */
+                            REG_KEYINPUT = KEYS_MASK ^ B_BUTTON;
+                        } else if (dt < 10) {
+                            REG_KEYINPUT = KEYS_MASK;
+                            p1->qWorldX = Q(622);
+                            p1->qWorldY = Q(2280);
+                            p2->qWorldX = Q(720);
+                            p2->qWorldY = Q(2280);
+                        } else if (dt == 10) {
+                            /* Move both players out of collection range so we can observe the ring's trajectory */
+                            p1->qWorldX = Q(720);
+                            p1->qWorldY = Q(2280);
+                            p2->qWorldX = Q(740);
+                            p2->qWorldY = Q(2280);
+                        } else if (dt < 45) {
+                            p1->qWorldX = Q(720);
+                            p1->qWorldY = Q(2280);
+                            p2->qWorldX = Q(740);
+                            p2->qWorldY = Q(2280);
+                        } else if (dt == 45) {
+                            if (gRingBurstTask != NULL) {
+                                RingBurstContext *strc = TASK_PAYLOAD(gRingBurstTask);
+                                int foundRing = 0;
+                                for (int ri = 0; ri < 32; ri++) {
+                                    if (strc->particles[ri].framesLeft != 0) {
+                                        s32 rx = I(strc->particles[ri].qWorldX);
+                                        s32 ry = I(strc->particles[ri].qWorldY);
+                                        foundRing = 1;
+                                        if (rx < 622 || ry < 2250) {
+                                            fprintf(stderr,
+                                                    "[FIXES_TEST] FAIL: Uutsubo dropped ring tunneled into foreground wall at (%d,%d)!\n",
+                                                    (int)rx, (int)ry);
+                                            exit(1);
+                                        }
+                                    }
+                                }
+                                if (!foundRing) {
+                                    fprintf(stderr, "[FIXES_TEST] FAIL: Uutsubo defeat did not spawn a ring in ZONE_3 ACT_1\n");
+                                    exit(1);
+                                }
+                            }
+                            printf("[FIXES_TEST] Ocean Base Act 1 Uutsubo dropped ring stayed outside foreground wall\n");
+                            /* Place player at (1900, 1704) BEFORE spawning Magnet Shield attracted ring 240 px away */
+                            p1->qWorldX = Q(1900);
+                            p1->qWorldY = Q(1704);
+                            p1->qSpeedAirX = 0;
+                            p1->qSpeedAirY = 0;
+                            sPreMagnetRings = gStageData.ringCount;
+                            Rings_SpawnAttractedRing((s16)(I(p1->qWorldX) + 240), (s16)(I(p1->qWorldY) - 180), p1);
+                            sTailsStart = sHeadlessFrameCount;
+                            sSubStep = 4;
+                        }
+                    } else if (sSubStep == 4) {
+                        p1->qWorldX = Q(1900);
+                        p1->qWorldY = Q(1704);
+                        p1->qSpeedAirX = 0;
+                        p1->qSpeedAirY = 0;
+                        if (sHeadlessFrameCount - sTailsStart == 90) {
+                            if (gStageData.ringCount <= sPreMagnetRings) {
+                                fprintf(stderr, "[FIXES_TEST] FAIL: Magnet-shield ring failed to collect (rings=%u -> %u)\n",
+                                        (unsigned)sPreMagnetRings, (unsigned)gStageData.ringCount);
+                                exit(1);
+                            }
+                            if (ModConsole_ErrorCount() > 0) {
+                                fprintf(stderr, "[FIXES_TEST] FAIL: Phase 7 threw %d mod error(s)\n", ModConsole_ErrorCount());
+                                exit(1);
+                            }
+                            printf("[FIXES_TEST] Magnet Shield ring no-overshoot collection PASSED (rings=%u -> %u, 0 mod errors)\n",
+                                   (unsigned)sPreMagnetRings, (unsigned)gStageData.ringCount);
+                            /* Phase 8: Ocean Base ACT_LOOP_VAR 2 spawn at 16:9 (426x240):
+                             * Waterline y=5668 is on screen (screenY=225), while x=400..1151 is solid wall/floor.
+                             * Verify water surface crest does NOT bleed through solid foreground terrain at spawn,
+                             * AND DOES render cleanly across the open water shaft at x=1280..1360! */
+                            PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_2), ASPECT_16_9, 1.00f, CHARACTER_TAILS, CHARACTER_SONIC);
+                            sGoalPhase = 8;
+                        }
+                    }
+                    if (sTailsStart == 0 && sHeadlessFrameCount > sTailsWarp + 700) {
+                        fprintf(stderr, "[FIXES_TEST] FAIL: Timed out waiting for Tails respawn in ZONE_3 ACT_1 (unk4=%u ms=0x%x)\n",
+                                (unsigned)gStageData.stageState, (unsigned)p1->moveState);
+                        exit(1);
+                    }
+                } else if (sGoalPhase == 8) {
+                    static u32 sZ3A2Warp = 0;
+                    static u32 sZ3A2Start = 0;
+                    static int sZ3A2Step = 0;
+                    if (sZ3A2Warp == 0) {
+                        sZ3A2Warp = sHeadlessFrameCount;
+                    }
+                    if (sZ3A2Start == 0) {
+                        if (gStageData.mapId == LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_2) && gStageData.stageState == STAGE_STATE_PLAYING && gBlendRegs.fadeAmount == 0) {
+                            sZ3A2Start = sHeadlessFrameCount;
+                        }
+                    } else if (sZ3A2Step == 0) {
+                        /* Wait for a frame where the previous frame submitted water_surface OAM (((timer - 1) & 2) != 0) */
+                        const WaterEffectState *water = (gCameraState.waterTask != NULL) ? (const WaterEffectState *)TASK_PAYLOAD(gCameraState.waterTask) : NULL;
+                        if (sHeadlessFrameCount - sZ3A2Start >= 6 && water != NULL && water->isActive
+                            && (int_vcount)(water->latchedSurfaceScanline - 1) < (DISPLAY_HEIGHT - 1)
+                            && (((gStageData.timer - 1) & 2) != 0)) {
+                            int waterOamEntries = 0;
+                            for (int k = 0; k < OAM_ENTRY_COUNT; k++) {
+                                if (gOamHwExtFlags[k] & OAM_EXT_FLAG_WATER_SURFACE) {
+                                    waterOamEntries++;
+                                }
+                            }
+                            s32 surfY = water->surfaceScanline; /* row 3 (wy_off=0) of water_surface */
+                            if (waterOamEntries < 10 || surfY < 10 || surfY >= DISPLAY_HEIGHT - 2) {
+                                fprintf(stderr,
+                                        "[FIXES_TEST] FAIL: Ocean Base Act 2 expected water surface OAM on screen at 16:9 spawn (oam=%d, surfY=%ld)\n",
+                                        waterOamEntries, (long)surfY);
+                                exit(1);
+                            }
+                            /* Step a rendered frame into gameImage/sWorldRgba so we inspect actual pixels! */
+                            DrawFrame(gameImage);
+                            int cyanBleedCount = 0;
+                            for (int sx = 16; sx < DISPLAY_WIDTH - 16; sx++) {
+                                s32 wx = gCameraState.x + sx;
+                                if (!CharBoxes_SolidIn(wx, water->surfaceY, 1)) {
+                                    continue;
+                                }
+                                uint32_t abgr = sWorldRgba[surfY * DISPLAY_WIDTH + sx];
+                                u8 r = (u8)(abgr & 0xFFu);
+                                u8 g = (u8)((abgr >> 8) & 0xFFu);
+                                u8 b = (u8)((abgr >> 16) & 0xFFu);
+                                if (b > 180 && g > 150 && r < 110) {
+                                    cyanBleedCount++;
+                                }
+                            }
+                            if (cyanBleedCount > 0) {
+                                fprintf(stderr,
+                                        "[FIXES_TEST] FAIL: Ocean Base Act 2 water surface bled through solid floor (%d cyan pixels at y=%ld)!\n",
+                                        cyanBleedCount, (long)surfY);
+                                exit(1);
+                            }
+                            /* Now move camera to the open water shaft at x=1312, y=5668 and verify water surface DOES draw there! */
+                            gCameraState.x = gCameraState.targetX = gCameraState.limitLeft = 1248 - 64;
+                            gCameraState.maxX = gCameraState.x + DISPLAY_WIDTH;
+                            gCameraState.y = gCameraState.targetY = gCameraState.limitTop = 5668 - 120;
+                            gCameraState.limitBottom = gCameraState.y + DISPLAY_HEIGHT;
+                            gPlayers[0].qWorldX = Q(1312);
+                            gPlayers[0].qWorldY = Q(5620);
+                            gPlayers[1].qWorldX = Q(1312);
+                            gPlayers[1].qWorldY = Q(5620);
+                            sZ3A2Start = sHeadlessFrameCount;
+                            sZ3A2Step = 1;
+                        }
+                    } else if (sZ3A2Step == 1) {
+                        const WaterEffectState *water = (gCameraState.waterTask != NULL) ? (const WaterEffectState *)TASK_PAYLOAD(gCameraState.waterTask) : NULL;
+                        if (sHeadlessFrameCount - sZ3A2Start >= 6 && water != NULL && water->isActive
+                            && (int_vcount)(water->latchedSurfaceScanline - 1) < (DISPLAY_HEIGHT - 1)
+                            && (((gStageData.timer - 1) & 2) != 0)) {
+                            s32 surfY = water->surfaceScanline;
+                            DrawFrame(gameImage);
+                            int openCyanCount = 0;
+                            int wallCyanCount = 0;
+                            for (int sx = 0; sx < DISPLAY_WIDTH; sx++) {
+                                s32 wx = gCameraState.x + sx;
+                                uint32_t abgr = sWorldRgba[surfY * DISPLAY_WIDTH + sx];
+                                u8 r = (u8)(abgr & 0xFFu);
+                                u8 g = (u8)((abgr >> 8) & 0xFFu);
+                                u8 b = (u8)((abgr >> 16) & 0xFFu);
+                                bool isCyan = (b > 180 && g > 150 && r < 110);
+                                if (wx >= 1256 && wx < 1384) {
+                                    if (isCyan) openCyanCount++;
+                                } else if (CharBoxes_SolidIn(wx, water->surfaceY, 1)) {
+                                    if (isCyan) wallCyanCount++;
+                                }
+                            }
+                            if (openCyanCount < 80 || wallCyanCount > 0) {
+                                fprintf(stderr,
+                                        "[FIXES_TEST] FAIL: Ocean Base Act 2 water shaft render mismatch (openCyan=%d, wallCyan=%d, surfY=%ld)\n",
+                                        openCyanCount, wallCyanCount, (long)surfY);
+                                exit(1);
+                            }
+                            printf("[FIXES_TEST] Ocean Base Act 2 water surface solid-wall occlusion PASSED (spawnBleed=0, shaftOpenCyan=%d, wallBleed=%d)\n",
+                                   openCyanCount, wallCyanCount);
+                            /* Phase 9: Ocean Base Boss (ZONE_INDEX_2 ACT_SLOT_BOSS) defeat escape alignment at 16:9 (426x240):
+                             * Eggman/Eggmobile must spawn at y = gCameraState.maxY - 50 (166) and Gemerl at y = gCameraState.maxY - 37 (179),
+                             * NOT sunken 72px underground via max_level_y (288)! */
+                            PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_BOSS), ASPECT_16_9, 1.00f, CHARACTER_TAILS, CHARACTER_SONIC);
+                            sGoalPhase = 9;
+                        }
+                    }
+                    if (sHeadlessFrameCount > sZ3A2Warp + 900) {
+                        fprintf(stderr, "[FIXES_TEST] FAIL: Timed out in Phase 8 Ocean Base Act 2 water check\n");
+                        exit(1);
+                    }
+                } else if (sGoalPhase == 9) {
+                    static u32 sZ3BossWarp = 0;
+                    static int sZ3BossStep = 0;
+                    static u32 sZ3HitWait = 0;
+                    if (sZ3BossWarp == 0) {
+                        sZ3BossWarp = sHeadlessFrameCount;
+                    }
+                    if (sZ3BossStep == 0) {
+                        if (gStageData.mapId == LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_BOSS) && gStageData.stageState == STAGE_STATE_PLAYING && gBlendRegs.fadeAmount == 0) {
+                            /* Hold DPAD_RIGHT so camera scrolls cleanly into Boss 3 trigger [1248..1608] */
+                            if (I(gPlayers[0].qWorldX) < 1300) {
+                                REG_KEYINPUT = KEYS_MASK ^ DPAD_RIGHT;
+                            } else {
+                                gPlayers[1].qWorldX = Q(1300);
+                                gPlayers[1].qWorldY = gPlayers[0].qWorldY;
+                                sZ3BossStep = 1;
+                            }
+                        }
+                    } else if (sZ3BossStep == 1) {
+                        /* Keep players safe while Boss 3 finishes intro, then hop onto cockpit until escape spawns */
+                        gStageData.ringCount = 20;
+                        gPlayers[0].hurtGraceFrames = 0;
+                        if (gCameraState.limitLeft == 1248 && gCameraState.maxX == 1608 && gStageData.bossTask != NULL) {
+                            s32 bx = 0, by = 0;
+                            ModBosses_InspectActive(&bx, &by, NULL, NULL);
+                            if (!(gPlayers[0].moveState & MOVE_FLAG_IGNORE_INPUT)) {
+                                if (sZ3HitWait > 0) {
+                                    sZ3HitWait--;
+                                    gPlayers[0].qWorldX = Q(1280);
+                                } else if (by > 20 && by < 150) {
+                                    /* Jump from floor via A_BUTTON, then position spinning player onto cockpit */
+                                    if (!(gPlayers[0].moveState & MOVE_FLAG_IN_AIR)) {
+                                        gPlayers[0].qWorldX = Q(1280);
+                                        REG_KEYINPUT = ((sHeadlessFrameCount & 4) != 0) ? (KEYS_MASK ^ A_BUTTON) : KEYS_MASK;
+                                    } else {
+                                        gPlayers[0].qWorldX = Q(bx);
+                                        gPlayers[0].qWorldY = Q(by + 10);
+                                        gPlayers[0].qSpeedAirX = 0;
+                                        gPlayers[0].qSpeedAirY = Q(2);
+                                        sZ3HitWait = 124;
+                                    }
+                                }
+                            } else {
+                                /* Boss defeated (MOVE_FLAG_IGNORE_INPUT locked): check for neo_eggmobile (48x48) & gemerl_idle (32x40) in OAM! */
+                                s32 eggmobTopY = -9999, gemerlTopY = -9999;
+                                for (int k = 0; k < OAM_ENTRY_COUNT; k++) {
+                                    bool isWorldPic = (gOamHwExtFlags[k] & OAM_EXT_FLAG_HAS_XY)
+                                                      && !(gOamHwExtFlags[k] & OAM_EXT_FLAG_IS_HUD)
+                                                      && (gOamHwExtFlags[k] & OAM_EXT_FLAG_PICTURE);
+                                    if (!isWorldPic) {
+                                        continue;
+                                    }
+                                    const Picture *pic = Picture_Get(gOamHwExtPic[k].picture);
+                                    if (pic == NULL) {
+                                        continue;
+                                    }
+                                    s32 worldTopY = gCameraState.y + gOamHwExtY[k];
+                                    if (pic->width == 48 && pic->height == 48) {
+                                        eggmobTopY = worldTopY;
+                                    } else if (pic->width == 32 && pic->height == 40
+                                               && gOamHwExtPic[k].colors != Colors_Find("tails.normal")
+                                               && gOamHwExtPic[k].colors != Colors_Find("sonic.normal")) {
+                                        gemerlTopY = worldTopY;
+                                    }
+                                }
+                                if (eggmobTopY != -9999 && gemerlTopY != -9999) {
+                                    static int sZ3EscapeFrames = 0;
+                                    sZ3EscapeFrames++;
+                                    s32 eggmobCenterY = eggmobTopY + 24; /* origin.y = 24 */
+                                    s32 gemerlCenterY = gemerlTopY + 27; /* origin.y = 27 */
+                                    if (sZ3EscapeFrames == 1) {
+                                        /* Expected right at escape start: eggmobCenterY = 216 - 50 = 166, gemerlCenterY = 216 - 37 = 179 */
+                                        if (abs(eggmobCenterY - 166) > 2 || abs(gemerlCenterY - 179) > 2) {
+                                            fprintf(stderr,
+                                                    "[FIXES_TEST] FAIL: Boss 3 Eggman/Gemerl escape misaligned! eggmobY=%ld (expected 166), gemerlY=%ld (expected 179), camMaxY=%ld\n",
+                                                    (long)eggmobCenterY, (long)gemerlCenterY, (long)gCameraState.limitBottom);
+                                            exit(1);
+                                        }
+                                        printf("[FIXES_TEST] Boss 3 Eggman/Gemerl escape alignment PASSED (eggmobY=%ld, gemerlY=%ld, camMaxY=%ld)\n",
+                                               (long)eggmobCenterY, (long)gemerlCenterY, (long)gCameraState.limitBottom);
+                                        /* Set 2-digit lives (42) so the next frames verify 2-digit HUD lives display! */
+                                        gStageData.lives = 42;
+                                    }
+                                    if (sZ3EscapeFrames >= 35) {
+                                        /* Verify HUD OAM renders TWO 8x16 ASCII digits at x=32 (36-4) and x=40 (44-4) at y=220 (240-4-16)! */
+                                        int foundTens = 0, foundOnes = 0;
+                                        for (int k = 0; k < OAM_ENTRY_COUNT; k++) {
+                                            bool hasPic = (gOamHwExtFlags[k] & (OAM_EXT_FLAG_HAS_XY | OAM_EXT_FLAG_PICTURE))
+                                                          == (OAM_EXT_FLAG_HAS_XY | OAM_EXT_FLAG_PICTURE);
+                                            if (!hasPic) {
+                                                continue;
+                                            }
+                                            const Picture *pic = Picture_Get(gOamHwExtPic[k].picture);
+                                            if (pic != NULL && pic->width == 8 && pic->height == 16 && gOamHwExtY[k] == 220) {
+                                                if (gOamHwExtX[k] == 32) {
+                                                    foundTens++;
+                                                } else if (gOamHwExtX[k] == 40) {
+                                                    foundOnes++;
+                                                }
+                                            }
+                                        }
+                                        if (foundTens != 1 || foundOnes != 1) {
+                                            fprintf(stderr,
+                                                    "[FIXES_TEST] FAIL: 2-digit HUD lives (42) did not render tens & ones digits (tens=%d, ones=%d)\n",
+                                                    foundTens, foundOnes);
+                                            exit(1);
+                                        }
+                                        printf("[FIXES_TEST] 2-digit HUD lives display (42) PASSED (tens=1@x32, ones=1@x40)\n");
+                                        /* Wait 35 frames so residual boss explosion smoke clears before optional screenshot dump */
+                                        if (sHeadlessDumpDir != NULL && sHeadlessDumpDir[0] != '\0') {
+                                            DumpHeadlessNamedPng("boss3_escape_16_9.png");
+                                        }
+                                        sGoalPhase = 10;
+                                        Settings_Save();
+                                        StoreSaveFile();
+                                        ModLoader_Shutdown();
+                                        RomLoader_Shutdown();
+                                        exit(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (sHeadlessFrameCount > sZ3BossWarp + 6000) {
+                        s32 bx = 0, by = 0;
+                        ModBosses_InspectActive(&bx, &by, NULL, NULL);
+                        int w48 = 0, w32 = 0;
+                        u16 col32 = 0;
+                        for (int k = 0; k < OAM_ENTRY_COUNT; k++) {
+                            if ((gOamHwExtFlags[k] & OAM_EXT_FLAG_HAS_XY) && !(gOamHwExtFlags[k] & OAM_EXT_FLAG_IS_HUD)
+                                && (gOamHwExtFlags[k] & OAM_EXT_FLAG_PICTURE)) {
+                                const Picture *pic = Picture_Get(gOamHwExtPic[k].picture);
+                                if (pic && pic->width == 48 && pic->height == 48) w48++;
+                                if (pic && pic->width == 32 && pic->height == 40) { w32++; col32 = gOamHwExtPic[k].colors; }
+                            }
+                        }
+                        fprintf(stderr,
+                                "[FIXES_TEST] FAIL: Timed out in Phase 9 Boss 3 escape alignment check (step=%d cam=%ld..%ld,%ld..%ld task=%p bx=%ld by=%ld p1=%ld,%ld ms=0x%x w48=%d w32=%d col32=%u gemCol=%u)\n",
+                                sZ3BossStep, (long)gCameraState.limitLeft, (long)gCameraState.maxX, (long)gCameraState.limitTop, (long)gCameraState.limitBottom,
+                                (void *)gStageData.bossTask, (long)bx, (long)by, (long)I(gPlayers[0].qWorldX),
+                                (long)I(gPlayers[0].qWorldY), (unsigned)gPlayers[0].moveState, w48, w32, (unsigned)col32,
+                                (unsigned)Colors_Find("gemerl_idle"));
+                        exit(1);
+                    }
                 }
             }
         }
         if (sHeadlessTestChars || sHeadlessTestChars3c || sHeadlessTestCharLooks || sHeadlessTestCharBoxes || sHeadlessTestLimits || sHeadlessTestCharMoves || sHeadlessTestTeamups || sHeadlessTestRings || sHeadlessTestApi || sHeadlessTestAudioSfx || sHeadlessTestAudioStream
-            || sHeadlessTestR8) {
+            || sHeadlessTestR8 || sHeadlessTestSave) {
             u16 charKeys = 0;
             int result = sHeadlessTestR8 ? RunHeadlessAudioR8Step(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestAudioStream ? RunHeadlessAudioStreamStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestAudioSfx ? RunHeadlessAudioSfxStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestApi ? RunHeadlessApiStep(sHeadlessFrameCount, &charKeys)
+                         : sHeadlessTestSave ? RunHeadlessSaveStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestChars ? RunHeadlessCharStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestCharLooks ? RunHeadlessCharLooksStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestCharBoxes ? RunHeadlessCharBoxesStep(sHeadlessFrameCount, &charKeys)
@@ -17603,10 +18974,10 @@ void VBlankIntrWait(void)
         if ((sHeadlessTestAudioApi || sHeadlessTestSoundFiles || sHeadlessTestAudio || sHeadlessTestAudioOut || sHeadlessTestAudioThread)
             && sHeadlessFrameCount == 30) {
             /* stop the game's own screens so nothing else starts a sound, then run the check */
-            TasksDestroyAll();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
+            TASKS_DESTROY_EVERY();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
             m4aMPlayAllStop();
             bool32 ok = sHeadlessTestSoundFiles  ? RunHeadlessSoundFiles()
                       : sHeadlessTestAudio       ? RunHeadlessAudioFeatures()
@@ -17715,6 +19086,10 @@ void VBlankIntrWait(void)
                 fprintf(stderr, "[PAUSE_TEST] FAIL: pause=(%d,%d)\n", (int)sPauseCfgEntered, (int)sPauseCfgExited);
                 exitCode = 1;
             }
+            if (sHeadlessTestFixes) {
+                fprintf(stderr, "[FIXES_TEST] FAIL: FIXES timed out at frame %u before completing all phases\n", sHeadlessFrameCount);
+                exitCode = 1;
+            }
             if (sTasReplayPath == NULL) {
                 Settings_Save();
                 StoreSaveFile();
@@ -17780,12 +19155,13 @@ void VBlankIntrWait(void)
 
             while (accumulator >= dt) {
                 if (sHeadlessTestChars || sHeadlessTestChars3c || sHeadlessTestCharLooks || sHeadlessTestCharBoxes || sHeadlessTestLimits || sHeadlessTestCharMoves || sHeadlessTestTeamups || sHeadlessTestRings || sHeadlessTestApi || sHeadlessTestAudioSfx || sHeadlessTestAudioStream
-            || sHeadlessTestR8) {
+            || sHeadlessTestR8 || sHeadlessTestSave) {
             u16 charKeys = 0;
             int result = sHeadlessTestR8 ? RunHeadlessAudioR8Step(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestAudioStream ? RunHeadlessAudioStreamStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestAudioSfx ? RunHeadlessAudioSfxStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestApi ? RunHeadlessApiStep(sHeadlessFrameCount, &charKeys)
+                         : sHeadlessTestSave ? RunHeadlessSaveStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestChars ? RunHeadlessCharStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestCharLooks ? RunHeadlessCharLooksStep(sHeadlessFrameCount, &charKeys)
                          : sHeadlessTestCharBoxes ? RunHeadlessCharBoxesStep(sHeadlessFrameCount, &charKeys)
@@ -17901,27 +19277,27 @@ void VBlankIntrWait(void)
 
             if (sHeadlessScript == 6) {
                 if (sHeadlessFrameCount == 30 && sRetTestStage == 0) {
-                    TasksDestroyAll();
-                    PAUSE_BACKGROUNDS_QUEUE();
-                    gBgSpritesCount = 0;
-                    PAUSE_GRAPHICS_QUEUE();
-                    gStageData.gameMode = GAME_MODE_SINGLE_PLAYER;
-                    gStageData.playerIndex = PLAYER_1;
-                    gStageData.taskBoss = NULL;
-                    gPlayers[PLAYER_1].charFlags.character = SONIC;
-                    gPlayers[PLAYER_1].charFlags.playerIndex = PLAYER_1;
-                    gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
-                    gPlayers[PLAYER_1].charFlags.someIndex = 1;
-                    gPlayers[PLAYER_2].charFlags.character = TAILS;
-                    gPlayers[PLAYER_2].charFlags.playerIndex = PLAYER_2;
-                    gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;
-                    gPlayers[PLAYER_2].charFlags.someIndex = 2;
-                    gPlayers[PLAYER_3].charFlags.someIndex = 0;
-                    gPlayers[PLAYER_4].charFlags.someIndex = 0;
+                    TASKS_DESTROY_EVERY();
+                    BG_UPDATE_QUEUE_STALL();
+                    gBgSpriteListCount = 0;
+                    VRAM_COPY_QUEUE_STALL();
+                    gStageData.playMode = PLAY_MODE_SOLO;
+                    gStageData.playerIndex = PLAYER_SLOT_A;
+                    gStageData.bossTask = NULL;
+                    gPlayers[PLAYER_SLOT_A].identityBits.character = CHARACTER_SONIC;
+                    gPlayers[PLAYER_SLOT_A].identityBits.playerIndex = PLAYER_SLOT_A;
+                    gPlayers[PLAYER_SLOT_A].identityBits.partnerIndex = PLAYER_SLOT_B;
+                    gPlayers[PLAYER_SLOT_A].identityBits.inputSource = 1;
+                    gPlayers[PLAYER_SLOT_B].identityBits.character = CHARACTER_TAILS;
+                    gPlayers[PLAYER_SLOT_B].identityBits.playerIndex = PLAYER_SLOT_B;
+                    gPlayers[PLAYER_SLOT_B].identityBits.partnerIndex = PLAYER_SLOT_A;
+                    gPlayers[PLAYER_SLOT_B].identityBits.inputSource = 2;
+                    gPlayers[PLAYER_SLOT_C].identityBits.inputSource = 0;
+                    gPlayers[PLAYER_SLOT_D].identityBits.inputSource = 0;
                     VideoConfig_SetAspectRatio(ASPECT_16_9);
                     VideoConfig_SetCameraZoom(0.50f);
                     gCameraZoomCurrent = gCameraZoomTarget;
-                    WarpToMap(LEVEL_INDEX(ZONE_1, ACT_1), 0);
+                    StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), 0);
                     sRetTestStage = 1;
                 } else if (sHeadlessFrameCount == 90 && sRetTestStage == 1) {
                     if (!gInGameplayStage) {
@@ -17956,11 +19332,11 @@ void VBlankIntrWait(void)
                         shouldDumpWindowPng = true;
                         snprintf(windowPngPath, sizeof(windowPngPath), "%s/after_quick_title.png", sHeadlessDumpDir);
                     }
-                    TasksDestroyAll();
-                    PAUSE_BACKGROUNDS_QUEUE();
-                    gBgSpritesCount = 0;
-                    PAUSE_GRAPHICS_QUEUE();
-                    WarpToMap(LEVEL_INDEX(ZONE_1, ACT_1), 0);
+                    TASKS_DESTROY_EVERY();
+                    BG_UPDATE_QUEUE_STALL();
+                    gBgSpriteListCount = 0;
+                    VRAM_COPY_QUEUE_STALL();
+                    StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1), 0);
                     sRetTestStage = 4;
                 } else if (sHeadlessFrameCount == 440 && sRetTestStage == 4) {
                     if (!OverlayMenu_IsPauseConfigOpen()) {
@@ -18809,6 +20185,7 @@ static void RenderPictureBGScanline(int bgNum, uint16_t control, uint16_t hoffs,
     const BgPictureRuntimeOpts *rt = (bgNum >= 0 && bgNum < 4) ? &gBgLayerRuntimeOpts[bgNum] : NULL;
     bool wrapX = (rt != NULL && rt->hasWrapX) ? (rt->wrapX != 0) : (pic->noWrapX == 0);
     bool wrapY = (rt != NULL && rt->hasWrapY) ? (rt->wrapY != 0) : (pic->noWrapY == 0);
+    bool clampLeftX = (rt != NULL && rt->clampLeftX);
     u16 cfgWrapW = (rt != NULL && rt->hasWrapWidth) ? rt->wrapWidth : pic->wrapWidth;
     u16 cfgWrapH = (rt != NULL && rt->hasWrapHeight) ? rt->wrapHeight : pic->wrapHeight;
     bool hasCustomScrollX = (rt != NULL && rt->hasScrollX);
@@ -18817,7 +20194,7 @@ static void RenderPictureBGScanline(int bgNum, uint16_t control, uint16_t hoffs,
     f32 scrollScaleY = (rt != NULL && rt->hasScrollScaleY) ? rt->scrollScaleY : (pic->hasScrollScale ? pic->scrollScaleY : 1.0f);
 
     /* Exact vanilla GBA fast path when using vanilla defaults (keeps TOUR 217/217 bit-exact). */
-    if (wrapX && wrapY && cfgWrapW == 0 && cfgWrapH == 0 && pic->width <= mapPixelWidth && pic->height <= mapPixelHeight
+    if (wrapX && wrapY && !clampLeftX && cfgWrapW == 0 && cfgWrapH == 0 && pic->width <= mapPixelWidth && pic->height <= mapPixelHeight
         && !hasCustomScrollX && !hasCustomScrollY && scrollScaleX == 1.0f && scrollScaleY == 1.0f) {
         hoffs &= 0x1FF;
         voffs &= 0x1FF;
@@ -18923,7 +20300,12 @@ static void RenderPictureBGScanline(int bgNum, uint16_t control, uint16_t hoffs,
 
         s64 srcX = (s64)baseX + sx;
         unsigned int xx;
-        if (!wrapX) {
+        if (clampLeftX && srcX < 0) {
+            xx = (unsigned int)((int)srcX & 7);
+            if (xx >= pic->width) {
+                continue;
+            }
+        } else if (!wrapX) {
             if (srcX < 0 || srcX >= (s64)pic->width) {
                 continue;
             }
@@ -18987,6 +20369,13 @@ static void RenderBGScanline(int bgNum, uint16_t control, uint16_t hoffs, uint16
         lineNum = localY;
     }
 
+    const BgPictureRuntimeOpts *tileRt = (extMap == NULL && !isUiOverlay && bgNum >= 0 && bgNum < 4) ? &gBgLayerRuntimeOpts[bgNum] : NULL;
+    bool useTileRt = (tileRt != NULL
+                      && ((tileRt->hasWrapX && !tileRt->wrapX) || (tileRt->hasWrapY && !tileRt->wrapY)
+                          || tileRt->hasScrollX || tileRt->hasScrollY));
+    s32 tileSx = 0;
+    s32 tileSy = 0;
+
     if (extMap != NULL) {
         bgmap = extMap;
         mapWidth = EXTENDED_BG_MAP_TILES_W;
@@ -18995,6 +20384,13 @@ static void RenderBGScanline(int bgNum, uint16_t control, uint16_t hoffs, uint16
         mapPixelHeight = mapHeight * TILE_WIDTH;
         hoffs &= (mapPixelWidth - 1);
         voffs &= (mapPixelHeight - 1);
+    } else if (useTileRt) {
+        tileSx = tileRt->hasScrollX ? tileRt->scrollX : (s32)(hoffs & 0x1FF);
+        tileSy = tileRt->hasScrollY ? tileRt->scrollY : (s32)(voffs & 0x1FF);
+        s32 rawY = (s32)lineNum + tileSy;
+        if (tileRt->hasWrapY && !tileRt->wrapY && (rawY < 0 || rawY >= (s32)mapPixelHeight)) {
+            return;
+        }
     } else {
         // GBA hardware masks scroll registers to 9 bits (0-511)
         hoffs &= 0x1FF;
@@ -19014,6 +20410,18 @@ static void RenderBGScanline(int bgNum, uint16_t control, uint16_t hoffs, uint16
             } else {
                 xx = (unsigned int)localX + hoffs;
             }
+            yy = lineNum + voffs;
+            xx &= (mapPixelWidth - 1);
+            yy &= (mapPixelHeight - 1);
+        } else if (useTileRt) {
+            unsigned int baseX = (control & BGCNT_MOSAIC) ? applyBGHorizontalMosaicEffect(x) : x;
+            s32 rawX = (s32)baseX + tileSx;
+            s32 rawY = (s32)lineNum + tileSy;
+            if (tileRt->hasWrapX && !tileRt->wrapX && (rawX < 0 || rawX >= (s32)mapPixelWidth)) {
+                continue;
+            }
+            xx = (unsigned int)rawX & (mapPixelWidth - 1);
+            yy = (unsigned int)rawY & (mapPixelHeight - 1);
         } else {
             // Calculate the source coordinate in the background map, applying scroll and mosaic
             if (control & BGCNT_MOSAIC) {
@@ -19021,13 +20429,12 @@ static void RenderBGScanline(int bgNum, uint16_t control, uint16_t hoffs, uint16
             } else {
                 xx = x + hoffs;
             }
+            yy = lineNum + voffs;
+            // Wrap the coordinates based on the background's actual pixel dimensions.
+            // This fixes issues with backgrounds that are not 256x256.
+            xx &= (mapPixelWidth - 1);
+            yy &= (mapPixelHeight - 1);
         }
-        yy = lineNum + voffs;
-
-        // Wrap the coordinates based on the background's actual pixel dimensions.
-        // This fixes issues with backgrounds that are not 256x256.
-        xx &= (mapPixelWidth - 1);
-        yy &= (mapPixelHeight - 1);
 
         // Convert pixel coordinates to tile coordinates
         unsigned int mapX = xx / TILE_WIDTH;
@@ -19411,7 +20818,7 @@ static bool winCheckHorizontalBounds(u16 left, u16 right, u16 xpos)
         return (xpos >= left && xpos < right);
 }
 
-extern const u8 gOamShapesSizes[12][2];
+extern const u8 kSpriteOamShapeDims[12][2];
 
 enum {
     OAM_PASS_WORLD = 0,
@@ -19440,7 +20847,7 @@ static u32 sSpriteColorStamp = 1;
 
 static inline u16 MaskRgbMap(u16 c)
 {
-    return gRgbMap[0][(R_MASK & c) >> R_SHIFT] | gRgbMap[1][(G_MASK & c) >> G_SHIFT] | gRgbMap[2][(B_MASK & c) >> B_SHIFT];
+    return gColorChannelMap[0][(COLOR_RED_FIELD & c) >> COLOR_RED_SHIFT] | gColorChannelMap[1][(COLOR_GREEN_FIELD & c) >> COLOR_GREEN_SHIFT] | gColorChannelMap[2][(COLOR_BLUE_FIELD & c) >> COLOR_BLUE_SHIFT];
 }
 
 /* The underwater choice for one colour list: the sprite's own list to swap to and look to put on top
@@ -19547,7 +20954,7 @@ static const SpriteColors *SpriteColorsFor(int i, const Picture *p, bool allowWa
     u16 list = SpriteListFor(op, p, &stateLook);
     u16 waterLook = LOOK_NONE;
     u8 water = (allowWater && gSpriteUnderwaterNow) ? 1 : 0;
-    u8 masked = (gFlags & FLAGS_20000) ? 1 : 0;
+    u8 masked = (gCoreFlags & FLAGS_PALETTE_FILTER_OBJ) ? 1 : 0;
     if (water) {
         SpriteWaterChoice(op->underwaterColors, op->underwaterLook, list, &list, &waterLook);
         list = Colors_Resolve(list);
@@ -19620,13 +21027,30 @@ static inline uint32_t RgbaOverAbgr(uint32_t src, uint32_t dst)
     return (outA << 24) | (b << 16) | (g << 8) | r;
 }
 
+static inline unsigned int EffectiveBlendMode(void)
+{
+    unsigned int mode = (REG_BLDCNT >> 6) & 3u;
+    if (mode == 1u) {
+        unsigned int eva = REG_BLDALPHA & 0x1Fu;
+        unsigned int evb = (REG_BLDALPHA >> 8) & 0x1Fu;
+        if (eva >= 16u && evb == 0u) {
+            return 0u; /* 16/16 * targetA + 0/16 * targetB == targetA */
+        }
+    } else if (mode == 2u || mode == 3u) {
+        if ((REG_BLDY & 0x1Fu) == 0u) {
+            return 0u; /* +0/16 or -0/16 brightness shift == no-op */
+        }
+    }
+    return mode;
+}
+
 // Draws each OAM entry's picture (LUA_MOD_PLAN.md Section 3.2, the renderer contract). Parts of
 // this code heavily borrowed from NanoboyAdvance.
 static void DrawOamSprites(struct scanlineData *scanline, uint16_t vcount, bool windowsEnabled, int pass, u16 viewWidth,
                            u16 viewHeight, u8 activeParallaxMask, bool separateBg)
 {
     int i;
-    unsigned int blendMode = (REG_BLDCNT >> 6) & 3;
+    unsigned int blendMode = EffectiveBlendMode();
     bool winShouldBlendPixel = true;
     bool separateHud = VideoConfig_IsHudOverlayActive();
 
@@ -19735,6 +21159,9 @@ static void DrawOamSprites(struct scanlineData *scanline, uint16_t vcount, bool 
             SpriteWaterChoice(gOamHwExtPic[i].underwaterColors, gOamHwExtPic[i].underwaterLook, COLORS_NONE, &unusedList, &fullLooks[2]);
         }
 
+        bool isWaterSurface = (pass == OAM_PASS_WORLD) && ((gOamHwExtFlags[i] & OAM_EXT_FLAG_WATER_SURFACE) != 0);
+        int32_t worldYForSurface = (int32_t)gCameraState.y + (int32_t)vcount;
+
         for (int local_x = -half_width; local_x < rect_width - half_width; local_x++) {
             int local_mosaicX;
             int tex_x;
@@ -19744,6 +21171,15 @@ static void DrawOamSprites(struct scanlineData *scanline, uint16_t vcount, bool 
 
             if (global_x < 0 || global_x >= (int)viewWidth)
                 continue;
+
+            if (isWaterSurface && gInGameplayStage && gTerrainActiveCollision != NULL) {
+                /* Do not draw the water surface crest through solid terrain walls/floors on FG0/FG1,
+                 * while keeping it in front of non-solid background/foreground decorations (priority 0). */
+                s32 wx = gCameraState.x + (s32)global_x;
+                if (CharBoxes_SolidIn(wx, worldYForSurface, 0) || CharBoxes_SolidIn(wx, worldYForSurface, 1)) {
+                    continue;
+                }
+            }
 
             if (oam->split.mosaic == 1) {
                 // mosaic effect has to be applied to global coordinates otherwise
@@ -19773,7 +21209,7 @@ static void DrawOamSprites(struct scanlineData *scanline, uint16_t vcount, bool 
                 u16 c555 = Rgba_To555(src);
                 bool exact = (Rgba_From555(c555) & 0x00FFFFFFu) == (src & 0x00FFFFFFu);
                 uint32_t outRgba;
-                if (SpriteColorThrough(src, c555, exact, fullLooks, (gFlags & FLAGS_20000) != 0, &color, &outRgba)) {
+                if (SpriteColorThrough(src, c555, exact, fullLooks, (gCoreFlags & FLAGS_PALETTE_FILTER_OBJ) != 0, &color, &outRgba)) {
                     if ((outRgba >> 24) == 0)
                         continue;
                     trueRgba = outRgba;
@@ -19808,8 +21244,10 @@ static void DrawOamSprites(struct scanlineData *scanline, uint16_t vcount, bool 
             // because of OBJ semi transparancy feature
             uint8_t sprAlpha = 0;
             bool objAlphaBlended = false;
+            bool allowSemiTransparent = isSemiTransparent
+                && !(blendMode == 0u && ((REG_BLDALPHA & 0x1Fu) >= 16u) && (((REG_BLDALPHA >> 8) & 0x1Fu) == 0u));
             if (pass != OAM_PASS_HUD && winShouldBlendPixel
-                && ((blendMode == 1 && (REG_BLDCNT & BLDCNT_TGT1_OBJ)) || isSemiTransparent)) {
+                && ((blendMode == 1 && (REG_BLDCNT & BLDCNT_TGT1_OBJ)) || allowSemiTransparent)) {
                 uint16_t targetA = color;
                 uint16_t targetB = 0;
                 int hit = AlphaBlendWorldSelectTargetB(scanline, &targetB, oam->split.priority, 0, global_x, false,
@@ -19882,7 +21320,7 @@ static void DrawScanline(uint16_t *pixels, uint16_t vcount, s32 bg2RefX, s32 bg2
     int bgEnd = (mode == 1) ? 3 : 4;
     int bgnum, prnum;
     struct scanlineData scanline;
-    unsigned int blendMode = (REG_BLDCNT >> 6) & 3;
+    unsigned int blendMode = EffectiveBlendMode();
     unsigned int xpos;
 
     // initialize all priority bookkeeping data
@@ -20285,7 +21723,7 @@ static void DrawBackgroundFrame(u8 activeParallaxMask, const uint16_t *plttBefor
     char prioSorted[4][4];
     char prioCount[4] = { 0 };
     const uint8_t *bgHdmaSrc = bgHdma->src;
-    unsigned int blendMode = (REG_BLDCNT >> 6) & 3;
+    unsigned int blendMode = EffectiveBlendMode();
     bool deferWindowFade = (REG_DISPCNT & (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON | DISPCNT_OBJWIN_ON)) != 0;
 
     memcpy(curHofs, initHofs, sizeof(curHofs));
@@ -20389,7 +21827,7 @@ static void DrawBackgroundFrame(u8 activeParallaxMask, const uint16_t *plttBefor
             }
         }
 
-        if (bgHdma->active && bgY + 1 < BG_NATIVE_HEIGHT) {
+        if (bgHdma->active && bgY + 1 < bgH) {
             StepBgHdmaLine(bgHdma, &bgHdmaSrc, curHofs, curVofs);
         }
     }
@@ -20460,7 +21898,6 @@ static void DrawFrame(uint16_t *pixels)
     int i;
     int j;
     static uint16_t scanlines[MAX_DISPLAY_HEIGHT][MAX_DISPLAY_WIDTH];
-    unsigned int blendMode = (REG_BLDCNT >> 6) & 3;
     u8 activeParallaxMask = ComputeActiveParallaxMask();
     uint16_t plttBeforeWater[256];
     uint16_t plttAfterWater[256];
@@ -20488,6 +21925,19 @@ static void DrawFrame(uint16_t *pixels)
         }
         OverlayMenu_RenderInEngine(pixels, DISPLAY_WIDTH, DISPLAY_HEIGHT);
         return;
+    }
+
+    if (gInGameplayStage && gStageData.stageState == STAGE_STATE_PLAYING
+        && (REG_DISPCNT & (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON | DISPCNT_OBJWIN_ON)) != 0
+        && (REG_WININ & 0x3F3Fu) == 0 && (REG_WINOUT & 0x3F3Fu) == 0) {
+        if (headless) {
+            fprintf(stderr,
+                    "[RENDER_INVARIANT] FAIL: window bit(s) enabled (DISPCNT=0x%04x) with WININ=0 WINOUT=0 during active gameplay (would blank viewport to PLTT[0])\n",
+                    (unsigned)REG_DISPCNT);
+            exit(1);
+        }
+        REG_DISPCNT &= (u16)~(DISPCNT_WIN0_ON | DISPCNT_WIN1_ON | DISPCNT_OBJWIN_ON);
+        gDisplayControl &= (u16)~(DISPCNT_WIN0_ON | DISPCNT_WIN1_ON | DISPCNT_OBJWIN_ON);
     }
 
     {
@@ -20557,7 +22007,7 @@ static void DrawFrame(uint16_t *pixels)
             if (vcountTarget == REG_VCOUNT) {
                 REG_DISPSTAT |= DISPSTAT_VCOUNT;
                 if ((REG_IME & 1) && (REG_IE & INTR_FLAG_VCOUNT) && (REG_DISPSTAT & DISPSTAT_VCOUNT_INTR)) {
-                    gIntrTable[INTR_INDEX_VCOUNT]();
+                    gIrqVectorTable[INTR_INDEX_VCOUNT]();
                     if (sHasSeparateBg && vcountWaterLine < 0) {
                         vcountWaterLine = i;
                         sLastVCountWaterLine = i;
@@ -20593,7 +22043,7 @@ static void DrawFrame(uint16_t *pixels)
             RunDMAs(DMA_HBLANK);
 
             if ((REG_IME & 1) && (REG_IE & INTR_FLAG_HBLANK) && (REG_DISPSTAT & DISPSTAT_HBLANK_INTR))
-                gIntrTable[INTR_INDEX_HBLANK]();
+                gIrqVectorTable[INTR_INDEX_HBLANK]();
 
             {
                 bool bg2XWritten = hdma0Active && hdma0Dst <= (uintptr_t)&REG_BG2X_H
@@ -20623,7 +22073,7 @@ static void DrawFrame(uint16_t *pixels)
             }
         } else {
             if ((REG_IME & 1) && (REG_IE & INTR_FLAG_HBLANK) && (REG_DISPSTAT & DISPSTAT_HBLANK_INTR))
-                gIntrTable[INTR_INDEX_HBLANK]();
+                gIrqVectorTable[INTR_INDEX_HBLANK]();
         }
 
         REG_DISPSTAT &= ~INTR_FLAG_HBLANK;
@@ -20689,7 +22139,7 @@ static bool DrawHudOverlay(uint16_t *pixels, u16 hudW, u16 hudH)
 {
     bool hasAnyHud = false;
     struct scanlineData hudScanline;
-    unsigned int blendMode = (REG_BLDCNT >> 6) & 3;
+    unsigned int blendMode = EffectiveBlendMode();
     bool fadeHudObj = ((blendMode == 2 || blendMode == 3) && (REG_BLDCNT & BLDCNT_TGT1_OBJ));
 
     if ((REG_DISPCNT & DISPCNT_FORCED_BLANK) || !(REG_DISPCNT & DISPCNT_OBJ_ON)) {

@@ -141,9 +141,9 @@ return {
             end
 
         elseif self.state == "hold" then
-            self:update_sprite()
+            local ended = self:update_sprite()
             draw_web(self)
-            if not self.stage_paused then
+            if not self.stage_paused and ended then
                 self.hold_timer = self.hold_timer + 1
                 if self.hold_timer > (self.def.hold_frames or 60) then
                     self:set_anim("kyacchaa", 2, true)

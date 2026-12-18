@@ -1,5 +1,5 @@
 -- Final Boss: Hyper Egg Robo (Altar Emerald) — 1:1 C-to-Lua port
--- Ported from 048cca61:src/game/sa3/bosses/boss_final.c (Task_358_807B808..Task_358_807F568).
+-- Ported from 048cca61:src/game/sa3/bosses/boss_final.c (BossFinal_TaskIntro..BossFinal_TaskDefeated).
 
 local escape = require("bosses/eggman_escape")
 
@@ -62,7 +62,7 @@ local function isqrt_u64(n)
     return math.floor(math.sqrt(n))
 end
 
--- Exact GBA SA2_LABEL(sub_8085A9C)(&sp0, shift)
+-- Exact GBA MathGeom_NormalizeVector(&sp0, shift)
 local function normalize_vec(dx, dy, shift)
     local sq = dx * dx + dy * dy
     local dist = isqrt_u64(sq)
@@ -86,13 +86,40 @@ local BG0_PAL_START    = 224 -- BG palette rows 14 & 15
 local BG0_PAL_COUNT    = 32
 
 -- MOVESTATE_* bitmasks (include/constants/move_states.h)
-local MOVESTATE_FACING_LEFT        = 0x00000001
-local MOVESTATE_COLLIDING_ENT      = 0x00000020
-local MOVESTATE_DEAD               = 0x00000100
-local MOVESTATE_TAG_CHARGING       = 0x00400000
-local MOVESTATE_TAG_CHARGED        = 0x00800000
-local MOVESTATE_IGNORE_INPUT       = 0x08000000
-local DPAD_RIGHT                   = 0x0010
+local MOVE_FLAG_FACING_LEFT         = 0x00000001
+local MOVE_FLAG_IN_AIR              = 0x00000002
+local MOVE_FLAG_ON_ENTITY           = 0x00000020
+local MOVE_FLAG_DEAD                = 0x00000100
+local MOVE_FLAG_ATTACK_REBOUND      = 0x00004000
+local MOVE_FLAG_TAG_ACTION_CHARGING = 0x00400000
+local MOVE_FLAG_TAG_ACTION_CHARGED  = 0x00800000
+local MOVE_FLAG_IGNORE_INPUT        = 0x08000000
+local DPAD_RIGHT                    = 0x0010
+local DPAD_LEFT                     = 0x0020
+local DPAD_UP                       = 0x0040
+local DPAD_DOWN                     = 0x0080
+
+-- kBossFinalEmeraldLaunchVel[0..6]: Chaos Emerald initial scatter velocities (Q24.8)
+local EMERALD_INIT_VEL = {
+    { -192,  -512 },
+    { -128, -1024 },
+    {  -64,  -896 },
+    {    0,  -256 },
+    {   64, -1152 },
+    {  128,  -384 },
+    {  192,  -640 },
+}
+
+local function box_overlap(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2)
+    return ax2 >= bx1 and ax1 <= bx2 and ay2 >= by1 and ay1 <= by2
+end
+
+local function player_hurtbox_overlaps(p, bx1, by1, bx2, by2)
+    if not p or p.dead then return false end
+    local hx1, hy1, hx2, hy2 = p:box("hurtbox")
+    if not hx1 then return false end
+    return box_overlap(bx1, by1, bx2, by2, hx1, hy1, hx2, hy2)
+end
 
 -- sBossFinalAnimsHandsLeft / Right: {variant, {x1,y1,x2,y2}}
 local HAND_VARIANTS = {
@@ -119,18 +146,18 @@ local HAND_BOX_DEFAULT = {
     },
 }
 
--- gUnknown_080D5C48[0..7]
+-- kBossFinalDefeatDelays[0..7]
 local WAIT_BEFORE_RETURN = { [0] = 1, 30, 30, 30, 60, 60, 60, 60 }
--- gUnknown_080D5C50[0..2]
+-- kBossFinalOrbSpeeds[0..2]
 local ORB_SPEEDS_Q = { [0] = 256, 384, 512 }
--- gUnknown_080D5C70[0..3]
+-- kBossFinalHandPauseFrames[0..3]
 local PLAT_SLAM_WAITS = { [0] = 1, 60, 120, 60 }
--- gUnknown_080D5C78[0..1][0..3]
+-- kBossFinalHandPunchOrder[0..1][0..3]
 local PUNCH_SEQ = {
     [0] = { [0] = 1, [1] = 0, [2] = 1, [3] = 0 },
     [1] = { [0] = 0, [1] = 1, [2] = 0, [3] = 0 },
 }
--- gUnknown_080D5C80[0..7]
+-- kBossFinalBodyShakeOffsets[0..7]
 local BODY_SHAKE_OFFSETS = {
     [0] = {  0, -4 },
     [1] = { -4,  0 },
@@ -141,15 +168,15 @@ local BODY_SHAKE_OFFSETS = {
     [6] = {  0,  4 },
     [7] = { -4,  0 },
 }
--- gUnknown_080D5CA0[0..3]
+-- kBossFinalAttackOrder[0..3]
 local NON_PINCH_ATTACKS = { [0] = 2, [1] = 1, [2] = 2, [3] = 3 }
--- gUnknown_080D5CA4[0..3]
+-- kBossFinalOrbCollideStart[0..3]
 local ORB_COLL_START = { [0] = 1, [1] = 2, [2] = 3, [3] = 0 }
 
 -- Hitboxes from baserom_sa3.gba
 local PLAT_SOLID_BOX = { x1 = -36, y1 = -11, x2 = 36, y2 = 27 } -- (-36,-11,36,-5) + bottom+=32
-local GLASS_BOX      = { x1 = -9,  y1 = -14, x2 = 9,  y2 = 9  } -- ANIM_BOSS_FINAL_GLASS (1266)
-local ORB_SOLID_BOX  = { x1 = -11, y1 = -11, x2 = 11, y2 = 11 } -- ANIM_BOSS_FINAL_PROJ (1264)
+local GLASS_BOX      = { x1 = -9,  y1 = -14, x2 = 9,  y2 = 9  } -- ANIMATION_BOSS_FINAL_GLASS (1266)
+local ORB_SOLID_BOX  = { x1 = -11, y1 = -11, x2 = 11, y2 = 11 } -- ANIMATION_BOSS_FINAL_PROJ (1264)
 
 local function is_easy_mode()
     return sa3 and sa3.stage and sa3.stage.difficulty ~= nil and sa3.stage.difficulty ~= 0
@@ -182,7 +209,7 @@ local function player_is_active(p)
     return true
 end
 
--- Exact GBA sub_8078DB0 / BG0 + OBJ 120f (0x78) palette hit flash
+-- Exact GBA BossPalAnim_Create / BG0 + OBJ 120f (0x78) palette hit flash
 local function capture_bg0_palettes(self)
     local fx = sa3 and sa3.stage_fx
     if not (fx and fx.get_bg_color) then return end
@@ -259,7 +286,7 @@ local function set_hand_anim(self, side, anim_idx)
 end
 
 -- Helper: track which players are standing on a solid box BEFORE moving it vertically,
--- so we can carry their y_q by -dy_q (matching sub_807C244 / sub_807C374) since C Pass 2 carries dx only.
+-- so we can carry their y_q by -dy_q (matching BossFinal_CollideSolidCarryPlayers / BossFinal_CollidePlatform) since C Pass 2 carries dx only.
 local function find_players_riding_box(plist, wx, wy, box)
     local riders = {}
     if not box then return riders end
@@ -290,7 +317,7 @@ local function carry_riders_y(riders, dy_q)
     end
 end
 
--- Exact GBA sub_807F334(s, tf, mode, side)
+-- Exact GBA BossFinalHand_SetHitbox(s, tf, mode, side)
 local function update_hand_box_for_mode(self, side, mode)
     local h = self.hands[side]
     local bx1, by1, bx2, by2
@@ -317,22 +344,22 @@ local function update_hand_box_for_mode(self, side, mode)
     h.cur_box = { bx1, by1, bx2, by2 }
 end
 
--- Exact GBA sub_807FB7C(arg0)
+-- Exact GBA BossFinal_ScriptPlayers(arg0)
 local function fire_boss_event(self, code)
     local plist = get_players()
     local p1, p2 = plist[1], plist[2]
     if p1 and p1.dead then return end
     if p2 and p2.dead and code ~= 250 and code ~= 20 and code ~= 10 and code ~= 150 and code ~= 160 then
-        -- Follow GBA sub_807FB7C: skips switch if partner is dead, except cleanup/unlock
+        -- Follow GBA BossFinal_ScriptPlayers: skips switch if partner is dead, except cleanup/unlock
         if code ~= 0 then return end
     end
     if code == 0 then
         for _, p in ipairs(plist) do
-            p:set_flag(MOVESTATE_IGNORE_INPUT, true)
+            p:set_flag(MOVE_FLAG_IGNORE_INPUT, true)
         end
     elseif code == 2 then
         for _, p in ipairs(plist) do
-            p:set_flag(MOVESTATE_IGNORE_INPUT, false)
+            p:set_flag(MOVE_FLAG_IGNORE_INPUT, false)
         end
     elseif code == 10 then
         if sa3 and sa3.stage then sa3.stage.state = 9 end
@@ -342,7 +369,7 @@ local function fire_boss_event(self, code)
         end
     elseif code == 11 then
         for _, p in ipairs(plist) do
-            p:set_flag(MOVESTATE_TAG_CHARGING + MOVESTATE_TAG_CHARGED + MOVESTATE_COLLIDING_ENT, false)
+            p:set_flag(MOVE_FLAG_TAG_ACTION_CHARGING + MOVE_FLAG_TAG_ACTION_CHARGED + MOVE_FLAG_ON_ENTITY, false)
             if not p.dead then
                 p:set_state("shared.ground")
             end
@@ -350,7 +377,7 @@ local function fire_boss_event(self, code)
     elseif code == 20 then
         if sa3 and sa3.stage then sa3.stage.state = 3 end
         for _, p in ipairs(plist) do
-            p:set_flag(MOVESTATE_IGNORE_INPUT, false)
+            p:set_flag(MOVE_FLAG_IGNORE_INPUT, false)
             p.keys = 0
             p.keys_pressed = 0
         end
@@ -360,13 +387,13 @@ local function fire_boss_event(self, code)
         end
     elseif code == 160 then
         for _, p in ipairs(plist) do
-            p:set_flag(MOVESTATE_TAG_CHARGING + MOVESTATE_TAG_CHARGED, false)
+            p:set_flag(MOVE_FLAG_TAG_ACTION_CHARGING + MOVE_FLAG_TAG_ACTION_CHARGED, false)
         end
         if p2 and not p2.dead then
             p2:set_state("shared.ground")
         end
     elseif code == 210 then
-        if p1 then p1:set_flag(MOVESTATE_FACING_LEFT, true) end
+        if p1 then p1:set_flag(MOVE_FLAG_FACING_LEFT, true) end
         for _, p in ipairs(plist) do
             p:set_state("final_boss_intro_stumble")
         end
@@ -383,7 +410,7 @@ local function fire_boss_event(self, code)
     end
 end
 
--- Exact GBA sub_358_807BD88 + sub_807BE58
+-- Exact GBA BossFinal_UpdateBodyMotion + BossFinal_SetBodyMotion
 local function trigger_body_motion(self, mode)
     if mode == 0 then
         self.body_base_x_q = self.body_x_q
@@ -429,9 +456,10 @@ local function update_body_and_cockpit(self)
     if gl then gl:set_pos(cx, cy) end
 end
 
--- Exact GBA sub_358_807C14C(boss)
+-- Exact GBA BossFinal_UpdatePlatforms(boss)
 local function update_platforms(self, plist)
     local lives = self.hp or 0
+    local on_plat = {}
     for i = 1, PLATFORM_COUNT do
         local pl = self.platforms[i]
         if lives == 0 and (pl.state == 100 or pl.state == 110) then
@@ -440,10 +468,10 @@ local function update_platforms(self, plist)
         end
 
         local old_y_q = pl.y_q
-        local riders = {}
-        if pl.vy_q ~= 0 then
-            riders = find_players_riding_box(plist, q_to_f(pl.x_q), q_to_f(old_y_q),
-                { PLAT_SOLID_BOX.x1, PLAT_SOLID_BOX.y1, PLAT_SOLID_BOX.x2, PLAT_SOLID_BOX.y2 })
+        local riders = find_players_riding_box(plist, q_to_f(pl.x_q), q_to_f(old_y_q),
+            { PLAT_SOLID_BOX.x1, PLAT_SOLID_BOX.y1, PLAT_SOLID_BOX.x2, PLAT_SOLID_BOX.y2 })
+        for _, p in ipairs(riders) do
+            on_plat[p] = true
         end
 
         pl.y_q = pl.y_q + pl.vy_q
@@ -478,6 +506,7 @@ local function update_platforms(self, plist)
             ppart:set_pos(q_to_f(pl.x_q), q_to_f(pl.y_q))
         end
     end
+    self.on_plat = on_plat
 end
 
 -- ---- Bouncing Solid Orbs (sub_807CC A8..D41C) ----
@@ -586,11 +615,14 @@ end
 local function bounce_orb_screen(self, o)
     local cam_x = (sa3 and sa3.camera and sa3.camera.x) or 0
     local cam_y = (sa3 and sa3.camera and sa3.camera.y) or 0
-    local sx = q_to_px(o.x_q) - cam_x
-    local sy = q_to_px(o.y_q) - cam_y
+    local vw, vh = view_width(), view_height()
+    local wx_px = q_to_px(o.x_q)
     local wy_px = q_to_px(o.y_q)
+    local sx = wx_px - cam_x
+    local sy = wy_px - cam_y
     local bounced = 0
-    if sy <= 0 and o.angle > 0x200 then
+    local ceil_y = (vw == 240 and vh == 160) and cam_y or math.min(cam_y, (sa3 and sa3.camera and sa3.camera.min_y) or 16)
+    if wy_px <= ceil_y and o.angle > 0x200 then
         orb_reflect(o, 0)
         bounced = 1
     end
@@ -604,7 +636,16 @@ local function bounce_orb_screen(self, o)
         end
     end
     if bounced == 0 then
-        if sy > (view_height() + 19) or sx <= -20 or sx > (view_width() + 19) then
+        local out_of_bounds
+        if vw == 240 and vh == 160 then
+            out_of_bounds = (sy > (vh + 19) or sx <= -20 or sx > (vw + 19))
+        else
+            local floor_cull_y = ((vh < 160) and 216 or math.min(cam_y + vh, 216)) + 19
+            local left_cull_x = (self.origin_x or 1656) - 140
+            local right_cull_x = (self.origin_x or 1656) + 139
+            out_of_bounds = (wy_px > floor_cull_y or wx_px <= left_cull_x or wx_px > right_cull_x)
+        end
+        if out_of_bounds then
             o.state = 0
             local op = self:get_part(o.part_name)
             if op then
@@ -638,12 +679,27 @@ local function update_orbs(self, plist)
             bounce_orb_screen(self, o)
 
             if o.state == 1 then
+                local lives = self.hp or 0
                 if o.blink_timer == 0 then
                     carry_riders_y(riders, dy_q)
                     if op then op:set_box("solid", ORB_SOLID_BOX) end
+                    local rider_map = {}
                     for idx, p in ipairs(riders) do
-                        if idx == 1 and q_to_px(o.y_q) <= 32 and (p.invulnerable_frames or 0) == 0 and (self.hp or 0) > 0 then
+                        rider_map[p] = true
+                        if idx == 1 and q_to_px(o.y_q) <= 32 and (p.invulnerable_frames or 0) == 0 and lives > 0 then
                             self:hurt_player(p)
+                        end
+                    end
+                    if lives > 0 then
+                        local ox, oy = q_to_f(o.x_q), q_to_f(o.y_q)
+                        local qBottomY = o.y_q + q_from_px(ORB_SOLID_BOX.y2)
+                        for _, p in ipairs(plist) do
+                            if not rider_map[p] and p.y_q > qBottomY and (p.invulnerable_frames or 0) == 0 then
+                                if player_hurtbox_overlaps(p, ox + ORB_SOLID_BOX.x1, oy + ORB_SOLID_BOX.y1,
+                                    ox + ORB_SOLID_BOX.x2, oy + ORB_SOLID_BOX.y2) then
+                                    self:hurt_player(p)
+                                end
+                            end
                         end
                     end
                 else
@@ -672,7 +728,7 @@ local function update_orbs(self, plist)
             o.stand_timer = 30
             o.state = 110
             o.blink_timer = 0
-            self:play_sound("se.final_boss.beam") -- SE_569
+            self:play_sound("se.final_boss.beam") -- SFX_ELECTRIC_ARC
             if op then
                 op:set_anim("boss_final_explosion", 0)
                 op:set_box("solid", nil)
@@ -704,7 +760,7 @@ local function update_orbs(self, plist)
     end
 end
 
--- ---- Hand State Machines (sub_807DCD8..sub_807ECFC) ----
+-- ---- Hand State Machines (BossFinalHand_ModeDeflectOrbs..BossFinalHand_ModeFallAway) ----
 
 local function init_hand_state(self, side, state)
     local h = self.hands[side]
@@ -714,6 +770,7 @@ local function init_hand_state(self, side, state)
     h.sub_state = 0
     h.state = state
     h.unk19 = 0
+    h.hurt_enabled = 1
     h.solid_enabled = 1
 end
 
@@ -826,6 +883,7 @@ local function hand_state_plat_slam(self, side, plist)
         end
     elseif h.sub_state == 100 then
         update_hand_box_for_mode(self, side, 1)
+        self.unk11_slam = true
         local old_y_q = h.y_q
         local riders = find_players_riding_box(plist, q_to_f(h.x_q), q_to_f(old_y_q), h.cur_box)
         h.y_q = h.y_q + h.vy_q
@@ -839,7 +897,7 @@ local function hand_state_plat_slam(self, side, plist)
             if diff_px < 20 then
                 pl.vy_q = h.vy_q
                 pl.state = 100
-                self:play_sound("se.final_boss.charge") -- SE_570
+                self:play_sound("se.final_boss.charge") -- SFX_FINAL_BOSS_SMASH_PLATFORM
             end
         end
         if h.y_q >= 0xF400 then -- 244
@@ -852,10 +910,12 @@ local function hand_state_plat_slam(self, side, plist)
         h.timer = h.timer - 1
         if h.timer <= 0 then
             h.sub_state = 120
+            h.hurt_enabled = 1
             h.solid_enabled = 1
         end
     elseif h.sub_state == 120 then
         update_hand_box_for_mode(self, side, 1)
+        self.unk11_slam = true
         local old_y_q = h.y_q
         local riders = find_players_riding_box(plist, q_to_f(h.x_q), q_to_f(old_y_q), h.cur_box)
         h.y_q = h.y_q + h.vy_q
@@ -865,9 +925,10 @@ local function hand_state_plat_slam(self, side, plist)
         local top_y_q = self.body_y_q - q_from_px(64)
         if h.y_q <= top_y_q then
             for _, p in ipairs(riders) do
-                p:set_flag(MOVESTATE_COLLIDING_ENT, false)
+                p:set_flag(MOVE_FLAG_ON_ENTITY, false)
                 if not p.dead then p:set_state("shared.ground") end
             end
+            h.hurt_enabled = 0
             h.solid_enabled = 0
             h.sub_state = 200
         end
@@ -906,6 +967,7 @@ local function hand_state_plat_slam(self, side, plist)
             h.rot = band(h.rot + 0x10, 0x3FF)
         end
         if h.rot == 0 then
+            h.hurt_enabled = 1
             h.solid_enabled = 1
             h.sub_state = 350
         end
@@ -934,6 +996,7 @@ local function hand_state_clap_grab(self, side, plist)
         if h.timer <= 0 then
             h.vx_q = (side == 0) and q_from_px(4) or -q_from_px(4)
             h.sub_state = 100
+            h.hurt_enabled = 0
             h.solid_enabled = 0
             return
         end
@@ -972,7 +1035,7 @@ local function hand_state_clap_grab(self, side, plist)
                         p1.y_q = h.y_q
                     end
                 end
-                self:play_sound("se.final_boss.shockwave") -- SE_571
+                self:play_sound("se.final_boss.shockwave") -- SFX_FINAL_BOSS_CLAP_A
             end
         end
     elseif h.sub_state == 200 then
@@ -1006,8 +1069,8 @@ local function hand_state_clap_grab(self, side, plist)
             h.timer = 30
             h.sub_state = 320
             if side == 1 then
-                self:play_sound("se.final_boss.shield") -- SE_572
-                self:screen_shake(0x800, 0x20, 0x18)
+                self:play_sound("se.final_boss.shield") -- SFX_FINAL_BOSS_CLAP_B
+                self:screen_shake(0x800, 0x20, 0, -1, 0x91)
             end
         end
     elseif h.sub_state == 320 then
@@ -1024,7 +1087,7 @@ local function hand_state_clap_grab(self, side, plist)
                 if side == 1 and h.grab_count ~= 0 and p1 then
                     if (p1.invulnerable_frames or 0) > 0 or (p1.invincible_frames or 0) > 0 then
                         p1.cam_offset_y_q = 0
-                        p1:set_flag(MOVESTATE_COLLIDING_ENT, false)
+                        p1:set_flag(MOVE_FLAG_ON_ENTITY, false)
                         p1:set_state("shared.ground")
                         p1.invulnerable_frames = 120
                     else
@@ -1032,6 +1095,7 @@ local function hand_state_clap_grab(self, side, plist)
                     end
                 end
                 h.sub_state = 500
+                h.hurt_enabled = 1
                 h.solid_enabled = 1
             else
                 h.vy_q = -q_from_px(10)
@@ -1091,6 +1155,7 @@ local function hand_state_zoom_punch(self, side)
         h.x_q = h.x_q + h.vx_q
         h.y_q = h.y_q + h.vy_q
         if h.y_q <= q_from_px(96) then
+            h.hurt_enabled = 0
             h.solid_enabled = 0
             h.timer = 10
             h.sub_state = 20
@@ -1143,6 +1208,7 @@ local function hand_state_zoom_punch(self, side)
         end
         if h.scale_x_q > 0x180 then
             update_hand_box_for_mode(self, side, 2)
+            h.hurt_enabled = 1
             h.solid_enabled = 1
         end
         if done ~= 3 then return end
@@ -1155,6 +1221,7 @@ local function hand_state_zoom_punch(self, side)
         h.timer = h.timer - 1
         if h.timer <= 0 then
             h.sub_state = 230
+            h.hurt_enabled = 0
             h.solid_enabled = 0
         end
     elseif h.sub_state == 230 then
@@ -1183,6 +1250,7 @@ local function hand_state_zoom_punch(self, side)
         h.vx_q = vx_q * 2
         h.vy_q = vy_q * 2
         set_hand_anim(self, side, 3)
+        h.hurt_enabled = 1
         h.solid_enabled = 1
         h.sub_state = 310
     elseif h.sub_state == 310 then
@@ -1198,7 +1266,7 @@ local function hand_state_zoom_punch(self, side)
     end
 end
 
--- Exact GBA sub_807E99C (Guard cockpit)
+-- Exact GBA BossFinalHand_ModeGuardCockpit (Guard cockpit)
 local function hand_state_guard(self, side)
     local h = self.hands[side]
     if h.sub_state == 0 then
@@ -1243,7 +1311,7 @@ local function hand_state_guard(self, side)
     end
 end
 
--- Exact GBA sub_807EBB8 (Return to rest)
+-- Exact GBA BossFinalHand_ModeReturnToSides (Return to rest)
 local function hand_state_return(self, side)
     local h = self.hands[side]
     if h.sub_state == 0 then
@@ -1278,7 +1346,7 @@ local function hand_state_return(self, side)
     end
 end
 
--- Exact GBA sub_807ECFC (Defeat fall)
+-- Exact GBA BossFinalHand_ModeFallAway (Defeat fall)
 local function hand_state_defeat_fall(self, side)
     local h = self.hands[side]
     if h.sub_state == 0 then
@@ -1303,6 +1371,7 @@ end
 local function update_hands(self, plist)
     local lives = self.hp or 0
     for side = 0, 1 do
+        self.unk11_slam = false
         local h = self.hands[side]
         update_hand_box_for_mode(self, side, 0)
         if h.state == 1 then
@@ -1323,6 +1392,25 @@ local function update_hands(self, plist)
 
         if h.state == 3 and h.grab_count ~= 0 and plist[1] and plist[1].state ~= "final_boss_hand_grabbed" then
             h.grab_count = 0
+        end
+
+        if h.hurt_enabled ~= 0 and lives > 0 then
+            local b = h.cur_box
+            local hx1, hy1 = q_to_f(h.x_q) + b[1], q_to_f(h.y_q) + b[2]
+            local hx2, hy2 = q_to_f(h.x_q) + b[3], q_to_f(h.y_q) + b[4]
+            local h_bottom_q = h.y_q + q_from_px(b[4])
+            for _, p in ipairs(plist) do
+                if not p.dead and (p.invulnerable_frames or 0) == 0 then
+                    local colliding = band(p.move_state or 0, MOVE_FLAG_ON_ENTITY) ~= 0
+                    if (not colliding) or (self.on_plat and self.on_plat[p]) then
+                        if (not self.unk11_slam) or (p.y_q > h_bottom_q) then
+                            if player_hurtbox_overlaps(p, hx1, hy1, hx2, hy2) then
+                                self:hurt_player(p)
+                            end
+                        end
+                    end
+                end
+            end
         end
 
         local part = self:get_part(h.part_name)
@@ -1348,7 +1436,7 @@ local function begin_return_guard(self)
     self.unk1 = 5
 end
 
--- ---- Combat States (gUnknown_08E2ED00[0..5]) ----
+-- ---- Combat States (kBossFinalAttackTable[0..5]) ----
 
 local function combat_choose_attack(self)
     local r = rand32() % 10000
@@ -1502,9 +1590,13 @@ local function combat_attack_zoom_punch(self, plist)
         end
         if self.unk8 == 10 then
             if self.unkE == 0 and plist[1] then
-                local cam_x = (sa3 and sa3.camera and sa3.camera.x) or 0
-                local psx = q_to_px(plist[1].x_q) - cam_x
-                self.unk2 = (psx <= (view_center_x() - 1)) and 0 or 1
+                if view_width() == 240 then
+                    local cam_x = (sa3 and sa3.camera and sa3.camera.x) or 0
+                    local psx = q_to_px(plist[1].x_q) - cam_x
+                    self.unk2 = (psx <= (view_center_x() - 1)) and 0 or 1
+                else
+                    self.unk2 = (q_to_px(plist[1].x_q) <= ((self.origin_x or 1656) - 1)) and 0 or 1
+                end
             end
             local hand_side = PUNCH_SEQ[self.unk2][self.unkE]
             aim_punch_hand(self, hand_side, plist)
@@ -1552,7 +1644,7 @@ local function combat_wait_return(self)
     end
 end
 
--- Exact GBA sub_807ED8C (Hit shake/flash & Defeat sequence)
+-- Exact GBA BossFinal_UpdateDamage (Hit shake/flash & Defeat sequence)
 local function update_damage_and_defeat(self, plist)
     if self.unk16 == 0 then
         local vulnerable = (self.main_phase == "combat" and self.unk1 >= 1 and self.unk1 <= 4)
@@ -1563,17 +1655,17 @@ local function update_damage_and_defeat(self, plist)
                     self:register_homing_target(q_to_px(self.cockpit_x_q), q_to_px(self.cockpit_y_q))
                 end
                 gl:set_box("hurtbox", GLASS_BOX)
-                gl:set_box("solid", GLASS_BOX)
+                gl:set_box("hitbox", GLASS_BOX)
             else
                 gl:set_box("hurtbox", nil)
-                gl:set_box("solid", nil)
+                gl:set_box("hitbox", nil)
             end
         end
     elseif self.unk16 == 1 then
         local gl = self:get_part("core_glass")
         if gl then
             gl:set_box("hurtbox", nil)
-            gl:set_box("solid", nil)
+            gl:set_box("hitbox", nil)
         end
         self.unk14 = self.unk14 - 1
         if self.unk14 <= 0 then
@@ -1598,7 +1690,7 @@ local function update_damage_and_defeat(self, plist)
             end
             if sa3 and sa3.stage then sa3.stage.state = 4 end
             trigger_body_motion(self, 10)
-            self:screen_shake(0x800, 4, 240)
+            self:screen_shake(0x800, 4, 0, -1, 0xD3)
             self.unk8 = WAIT_BEFORE_RETURN[0]
             self.unkC = 0
             self.unk1 = 5
@@ -1647,23 +1739,1310 @@ local function update_damage_and_defeat(self, plist)
         if band(self.unk14, 0x3F) == 0 then
             self:play_sound("se.boss_hit")
         end
+        if self.unk14 == 0x3C then
+            self.cs_bld_y = 0
+            if sa3 and sa3.stage_fx and sa3.stage_fx.set_blend then
+                sa3.stage_fx.set_blend(0x3FBF, 8, 0)
+            end
+        elseif self.unk14 <= 0x3B and band(self.unk14, 1) ~= 0 and (self.cs_bld_y or 0) < 0x10 then
+            self.cs_bld_y = (self.cs_bld_y or 0) + 1
+            if sa3 and sa3.stage_fx and sa3.stage_fx.set_blend then
+                sa3.stage_fx.set_blend(0x3FBF, 8, self.cs_bld_y)
+            end
+        end
         self.unk14 = self.unk14 - 1
-        -- Hand off at unk14 == 60 into BossFinal_TriggerEnding (runs 32f whiteout -> sub_8002508)
-        if self.unk14 <= 60 then
+        if self.unk14 <= 0 then
+            self.unk14 = 0x3C
+            self.unk16 = 1000
+            return true
+        end
+        return false
+    elseif self.unk16 == 1000 then
+        self.unk14 = self.unk14 - 1
+        if self.unk14 <= 0 then
             self.hurt_anim_timer = 0
             apply_hit_flash(self, false)
             self.bg0_hidden = true
             if self.set_bg0_scroll then
                 self:set_bg0_scroll(0, 0, false)
             end
-            if self.trigger_final_ending then
-                self:trigger_final_ending()
+            for _, pname in ipairs({ "eggman", "core_glass", "hand_l", "hand_r", "orb_1", "orb_2", "orb_3" }) do
+                local pt = self:get_part(pname)
+                if pt then
+                    pt:set_visible(false)
+                    pt:set_box("solid", nil)
+                    pt:set_box("hurtbox", nil)
+                    pt:set_box("hitbox", nil)
+                end
             end
-            self:destroy()
+            self:clear_projectiles()
+            if sa3 and sa3.stage and sa3.stage.game_mode == 0 and plist[1] and plist[2] then
+                plist[2]:set_flag(MOVE_FLAG_DEAD, false)
+                plist[2]:set_state("shared.ground")
+                plist[2].x_q = plist[1].x_q
+                plist[2].y_q = plist[1].y_q
+                plist[2].layer = plist[1].layer
+            end
+            self.unk8 = 1
+            self.unkC = 0
+            self.main_phase = "post_boss_cutscene"
             return true
         end
+        return true
     end
     return false
+end
+
+-- ---- Post-Boss Cutscenes (048cca61: boss_final.c:2981-4160 & boss_extra.c:1788-1915) ----
+
+local function met_extra_boss_unlock(p1)
+    if sa3 and sa3.campaigns and sa3.campaigns.check_extra_boss_unlock then
+        local leader_id = (p1 and p1.char_id == 0) and "sonic" or ""
+        return sa3.campaigns.check_extra_boss_unlock(leader_id) == true
+    end
+    if not (sa3 and sa3.emeralds and sa3.emeralds.all and sa3.emeralds.all()) then
+        return false
+    end
+    return p1 ~= nil and p1.char_id == 0
+end
+
+local function spawn_cs_sprite(list, opts)
+    if not (sa3 and sa3.sprites and sa3.sprites.spawn) then return nil end
+    local spr = sa3.sprites.spawn(opts)
+    if spr then list[#list + 1] = spr end
+    return spr
+end
+
+local function destroy_cs_sprite(list, spr)
+    if not spr then return end
+    for i = 1, #list do
+        if list[i] == spr then
+            table.remove(list, i)
+            break
+        end
+    end
+    if spr.destroy then spr:destroy() end
+end
+
+local function fire_cutscene_player_event(self, code, plist)
+    local p1, p2 = plist[1], plist[2]
+    if not p1 or p1.dead then return end
+    if code == 1 then
+        if sa3 and sa3.stage then sa3.stage.rings = 0 end
+        p1:set_flag(MOVE_FLAG_FACING_LEFT, false)
+        if p2 then
+            p2:set_flag(MOVE_FLAG_FACING_LEFT + MOVE_FLAG_DEAD, false)
+            p2.ground_speed_q = 0
+            p2.speed_x_q = 0
+            p2.speed_y_q = 0
+            p2.invulnerable_frames = 0
+            p2:set_state("shared.ground")
+            p2.x_q = q_from_px(1624)
+            p2.y_q = q_from_px(179)
+            p2:set_flag(MOVE_FLAG_ON_ENTITY, true)
+        end
+        p1.ground_speed_q = 0
+        p1.speed_x_q = 0
+        p1.speed_y_q = 0
+        p1.invulnerable_frames = 0
+        p1:set_state("shared.ground")
+        p1.x_q = q_from_px(1656)
+        p1.y_q = q_from_px(179)
+        p1:set_flag(MOVE_FLAG_ON_ENTITY, true)
+    elseif code == 2 then
+        for _, p in ipairs(plist) do
+            p:set_flag(MOVE_FLAG_IGNORE_INPUT, false)
+        end
+    elseif code == 100 then
+        p1:set_state("super_sonic_transform")
+    elseif code == 200 and p2 then
+        p2.speed_x_q = 0
+        p2.speed_y_q = 0
+        p2:set_state("super_sonic_transform_hold")
+    end
+end
+
+local function knockback_player_cutscene(self, p)
+    if not p then return end
+    if p.set_state then
+        p:set_state("shared.hurt_knockback")
+    else
+        p.invulnerable_frames = 120
+        p:set_anim("hit")
+        p.speed_x_q = (band(p.move_state or 0, MOVE_FLAG_FACING_LEFT) ~= 0) and 0x180 or -0x180
+        p.speed_y_q = -0x300
+    end
+end
+
+local function cleanup_post_boss_cutscene(self)
+    local cs = self.cs
+    if not cs then return end
+    for i = #cs.sprites, 1, -1 do
+        local s = cs.sprites[i]
+        if s and s.destroy then s:destroy() end
+    end
+    cs.sprites = {}
+    self.cs = nil
+    if sa3 and sa3.stage_fx then
+        if sa3.stage_fx.clear_win then sa3.stage_fx.clear_win() end
+        if sa3.stage_fx.clear_blend then sa3.stage_fx.clear_blend() end
+    end
+end
+
+local SCENE_CAM_Y = 56 -- GBA floor max_y (216) - 160
+local EXTRA_SCENE_CX = 2136 -- GBA Extra Ending camera center (2016 + 120)
+
+local function init_cutscene_actors(self, extra_mode)
+    local vw, vh = view_width(), view_height()
+    local cam_x = (sa3 and sa3.camera and sa3.camera.x) or 1536
+    local cam_y = (sa3 and sa3.camera and sa3.camera.y) or 0
+    local cx = (vw == 240 and vh == 160) and (cam_x + 120) or (self.origin_x or 1656)
+    local base_y = (vw == 240 and vh == 160) and cam_y or SCENE_CAM_Y
+    local base_h = (vw == 240 and vh == 160) and vh or 160
+    local cs = {
+        extra_mode = extra_mode,
+        sprites = {},
+        timer = 0,
+        em = {
+            mode = extra_mode,
+            unk1 = 0,
+            unk2 = 0,
+            unk4 = 0,
+            unk8 = 0,
+            unkC = 0,
+            unkE = 0,
+            unk10 = 1,
+            unk12 = 0,
+            unk14 = 0,
+            unk16 = 0,
+            items = {},
+        },
+        esc = {
+            arg0 = extra_mode,
+            rot = 0,
+            slots = {},
+        },
+        ult = nil,
+    }
+
+    for i = 1, 7 do
+        local spr = spawn_cs_sprite(cs.sprites, {
+            anim = "chaos_emeralds",
+            variant = i - 1,
+            world_space = true,
+            x = cx,
+            y = base_y,
+            priority = 1,
+            oam_order = 10,
+            visible = false,
+        })
+        cs.em.items[i] = { x_q = 0, y_q = 0, vx_q = 0, vy_q = 0, spr = spr }
+    end
+
+    local start_state = (extra_mode ~= 0) and 1000 or 0
+    for i = 0, 2 do
+        local wx = (i ~= 2) and cx or (cx + 20)
+        local wy = (i ~= 2) and (base_y + base_h + 20) or (base_y + base_h + 52)
+        cs.esc.slots[i] = {
+            x_q = q_from_px(wx),
+            y_q = q_from_px(wy),
+            vx_q = 0,
+            vy_q = 0,
+            timer = 1,
+            sub = 0,
+            state = start_state,
+        }
+    end
+    cs.esc.egg_spr = spawn_cs_sprite(cs.sprites, {
+        anim = "eggman_side",
+        variant = 4,
+        world_space = true,
+        x = cx,
+        y = base_y + base_h + 20,
+        priority = 1,
+        oam_order = 21,
+    })
+    cs.esc.mob_spr = spawn_cs_sprite(cs.sprites, {
+        anim = "neo_eggmobile",
+        variant = 0,
+        world_space = true,
+        x = cx,
+        y = base_y + base_h + 20,
+        priority = 1,
+        oam_order = 22,
+    })
+    cs.esc.gem_spr = spawn_cs_sprite(cs.sprites, {
+        anim = "gemerl_hover_away",
+        variant = 0,
+        world_space = true,
+        x = cx + 20,
+        y = base_y + base_h + 52,
+        priority = 1,
+        oam_order = 20,
+    })
+    self.cs = cs
+end
+
+local function init_cutscene_ult_gemerl(self)
+    local cs = self.cs
+    if not cs then return end
+    local vw, vh = view_width(), view_height()
+    local cam_x = (sa3 and sa3.camera and sa3.camera.x) or 1800
+    local cam_y = (sa3 and sa3.camera and sa3.camera.y) or 0
+    local cx = (vw == 240 and vh == 160) and (cam_x + 120) or EXTRA_SCENE_CX
+    local cy = (vw == 240 and vh == 160) and (cam_y + 80) or (SCENE_CAM_Y + 80)
+    local ult = {
+        x_q = q_from_px(cx),
+        y_q = q_from_px(cy),
+        base_x_q = q_from_px(cx),
+        base_y_q = q_from_px(cy),
+        off_x_q = 0,
+        off_y_q = 0,
+        vx_q = 0,
+        vy_q = 0,
+        unkED = 0,
+        unkE0 = 0,
+        unkFC = 0,
+        unk8 = 0,
+        unk4 = 1,
+        unkD0_0 = 0,
+        unkD0_1 = 0,
+        claw2_spd = 0,
+        unkE4_0 = 0,
+        unkE4_1 = 0,
+        claw_pos = {},
+        nodes = {},
+        node_sprs = {},
+        claw_sprs = {},
+    }
+    ult.body_spr = spawn_cs_sprite(cs.sprites, {
+        anim = "boss_extra_body",
+        variant = 0,
+        world_space = true,
+        x = cx,
+        y = cy,
+        priority = 1,
+        oam_order = 10,
+    })
+    local ang = 0x80
+    for i = 0, 3 do
+        local ox_q = math.floor((cos_q14(ang) * 28) / 0x40)
+        local oy_q = math.floor((sin_q14(ang) * 28) / 0x40)
+        ult.claw_pos[i] = { x_q = ult.x_q + ox_q, y_q = ult.y_q + oy_q, rot = ang }
+        ult.claw_sprs[i] = spawn_cs_sprite(cs.sprites, {
+            anim = "boss_extra_claw",
+            variant = (i == 2) and 1 or 0,
+            world_space = true,
+            x = q_to_f(ult.claw_pos[i].x_q),
+            y = q_to_f(ult.claw_pos[i].y_q),
+            priority = 1,
+            oam_order = 18,
+            rotation = (i == 2) and ((band(ang - 0x280, 0x3FF) * 360.0) / 1024.0) or 0,
+        })
+        ult.nodes[i] = {}
+        ult.node_sprs[i] = {}
+        for j = 0, 5 do
+            ult.nodes[i][j] = { x_q = ult.x_q, y_q = ult.y_q }
+            if i == 2 then
+                ult.node_sprs[i][j] = spawn_cs_sprite(cs.sprites, {
+                    anim = "boss_extra_arm_node",
+                    variant = 0,
+                    world_space = true,
+                    x = cx,
+                    y = cy,
+                    priority = 1,
+                    oam_order = 19,
+                })
+            end
+        end
+        ang = band(ang + 0x100, 0x3FF)
+    end
+    cs.ult = ult
+end
+
+local function update_cutscene_emeralds_motion(self, cs, p1)
+    local em = cs.em
+    local vw, vh = view_width(), view_height()
+    local cam_x = (sa3 and sa3.camera and sa3.camera.x) or 1536
+    local cam_y = (sa3 and sa3.camera and sa3.camera.y) or 0
+    local cx = (vw == 240 and vh == 160) and (cam_x + 120) or EXTRA_SCENE_CX
+    local base_y = (vw == 240 and vh == 160) and cam_y or SCENE_CAM_Y
+
+    if em.unkC == 10 then
+        for i = 1, 7 do
+            local it = em.items[i]
+            it.x_q = q_from_px(cx)
+            it.y_q = p1 and p1.y_q or q_from_px(179)
+            it.vx_q = EMERALD_INIT_VEL[i][1]
+            it.vy_q = EMERALD_INIT_VEL[i][2]
+        end
+        em.unk1 = 1
+        em.unkC = 20
+    elseif em.unkC == 20 then
+        local landed = 0
+        for i = 1, 7 do
+            local it = em.items[i]
+            if q_to_px(it.y_q) >= 0xBC then
+                it.y_q = q_from_px(0xBC)
+                landed = landed + 1
+            else
+                it.x_q = it.x_q + it.vx_q
+                it.vy_q = it.vy_q + 0x2A
+                it.y_q = it.y_q + it.vy_q
+            end
+        end
+        if landed == 7 then
+            em.unkE = 0xB4
+            em.unkC = 30
+        end
+    elseif em.unkC == 30 then
+        em.unkE = em.unkE - 1
+        if em.unkE <= 0 then
+            for i = 1, 7 do
+                em.items[i].vy_q = math.floor(EMERALD_INIT_VEL[i][2] / 8)
+            end
+            em.unkC = 40
+        end
+    elseif em.unkC == 40 then
+        for i = 1, 7 do
+            local it = em.items[i]
+            it.y_q = it.y_q + it.vy_q
+        end
+        if (self.cs_bld_y or 0) >= 0x10 then
+            em.unk1 = 0
+            em.unkC = 1000
+        end
+    elseif em.unkC == 100 then
+        em.unk2 = 0
+        em.unk8 = 0x7800
+        em.unk4 = em.unk8 * 4
+        em.orbit_cx_q = q_from_px(cx)
+        em.orbit_cy_q = q_from_px(base_y + 104)
+        local r7 = 0
+        for i = 1, 7 do
+            local it = em.items[i]
+            it.x_q = math.floor((cos_q14(r7) * em.unk4) / 0x4000) + em.orbit_cx_q
+            it.y_q = math.floor((sin_q14(r7) * em.unk8) / 0x4000) + em.orbit_cy_q
+            r7 = band(r7 + 146, 0x3FF)
+        end
+        em.unk1 = 1
+        em.unkC = 110
+    elseif em.unkC == 110 then
+        em.unk2 = band(em.unk2 - 8, 0x3FF)
+        em.unk8 = em.unk8 - 0x40
+        if q_to_px(em.unk8) <= 8 then em.unk8 = q_from_px(8) end
+        em.unk4 = em.unk8 * 4
+        local r7 = em.unk2
+        for i = 1, 7 do
+            local it = em.items[i]
+            it.x_q = math.floor((cos_q14(r7) * em.unk4) / 0x4000) + em.orbit_cx_q
+            it.y_q = math.floor((sin_q14(r7) * em.unk8) / 0x4000) + em.orbit_cy_q
+            if it.spr then
+                it.spr.oam_order = (r7 < 0x200) and 8 or 19
+            end
+            r7 = band(r7 + 0x92, 0x3FF)
+        end
+    end
+
+    for i = 1, 7 do
+        local it = em.items[i]
+        if it.spr then
+            it.spr.visible = (em.unk1 ~= 0)
+            it.spr.x = q_to_f(it.x_q)
+            it.spr.y = q_to_f(it.y_q)
+        end
+    end
+end
+
+local function update_cutscene_emeralds(self, cs, plist)
+    local em = cs.em
+    local p1, p2 = plist[1], plist[2]
+    em.unk14 = 0
+    em.unk16 = 0
+    local jump_btn = (sa3 and sa3.stage and sa3.stage.jump_button) or 1
+
+    if em.mode == 0 then
+        -- BossFinalEmeralds_ScriptWalkAndJump (Normal Ending run to Altar Emerald)
+        if em.unk12 == 0 then
+            em.unk10 = 0x172
+            em.unk12 = 10
+        elseif em.unk12 == 10 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                em.unk10 = 0xB4
+                em.unk12 = 100
+            end
+        elseif em.unk12 == 100 then
+            em.unk14 = bor(em.unk14, DPAD_RIGHT)
+            if em.unk10 <= 0x95 then
+                em.unk16 = bor(em.unk16, DPAD_RIGHT)
+            end
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                em.unk12 = 300
+            end
+        elseif em.unk12 == 300 and p1 then
+            if q_to_px(p1.x_q) > 0x898 then
+                em.unk14 = bor(em.unk14, DPAD_LEFT)
+            end
+            if q_to_px(p1.x_q) > 0x8CB and band(p1.move_state or 0, MOVE_FLAG_FACING_LEFT) ~= 0 then
+                em.unk10 = 0x3C
+                p1.ground_speed_q = 0
+                p1.speed_x_q = 0
+                p1.speed_y_q = 0
+                p1:set_state("shared.ground")
+                em.unk12 = 310
+            end
+        elseif em.unk12 == 310 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                em.unk10 = 0x14
+                em.unk12 = 320
+            end
+            if p2 and q_to_px(p2.x_q) > 0x897 and p2.speed_x_q ~= 0 then
+                p2.ground_speed_q = 0
+                p2.speed_x_q = 0
+                p2.speed_y_q = 0
+                p2:set_state("shared.ground")
+            end
+        elseif em.unk12 == 320 and p1 then
+            em.unk14 = bor(em.unk14, DPAD_RIGHT)
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                em.unk14 = bor(em.unk14, jump_btn)
+                em.unk12 = 330
+            end
+        elseif em.unk12 == 330 and p1 then
+            em.unk14 = bor(em.unk14, bor(DPAD_RIGHT, jump_btn))
+            if q_to_px(p1.x_q) >= 0x910 then
+                p1.speed_x_q = I.asr(-p1.speed_x_q, 1)
+                p1.speed_y_q = -0x300
+                p1:set_flag(MOVE_FLAG_ATTACK_REBOUND, true)
+                p1:set_state("airborne_spin_ball")
+                em.unk12 = 130
+            end
+        elseif em.unk12 == 130 and p1 then
+            if q_to_px(p1.y_q) > 0xB0 and p1.speed_y_q > 0 then
+                p1.ground_speed_q = 0
+                p1.speed_x_q = 0
+                p1.speed_y_q = 0
+                p1:set_state("shared.ground")
+                em.unk12 = 200
+            end
+        end
+    else
+        -- BossFinalEmeralds_ScriptSuperTransform (Extra Boss Unlock Super Sonic transformation)
+        if sa3 and sa3.stage then sa3.stage.state = 9 end
+        local vw, vh = view_width(), view_height()
+        local cam_x = (sa3 and sa3.camera and sa3.camera.x) or 1800
+        local cam_y = (sa3 and sa3.camera and sa3.camera.y) or 0
+        local cx = (vw == 240 and vh == 160) and (cam_x + 120) or EXTRA_SCENE_CX
+        local base_y = (vw == 240 and vh == 160) and cam_y or SCENE_CAM_Y
+
+        if em.unk12 == 0 then
+            em.unk10 = 0x181
+            em.unk12 = 10
+        elseif em.unk12 == 10 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                em.unk10 = 0x87
+                em.unk12 = 100
+            end
+        elseif em.unk12 == 100 then
+            em.unk14 = bor(em.unk14, DPAD_RIGHT)
+            if em.unk10 <= 0x45 then
+                em.unk16 = bor(em.unk16, DPAD_RIGHT)
+            end
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                em.unk12 = 110
+            end
+        elseif em.unk12 == 110 and p1 then
+            if q_to_px(p1.x_q) > 0x85C then
+                p1.ground_speed_q = 0
+                p1.speed_x_q = 0
+                p1.speed_y_q = 0
+                p1:set_state("shared.ground")
+                em.unk10 = 0xD6
+                em.unk12 = 120
+                fire_cutscene_player_event(self, 200, plist)
+            end
+        elseif em.unk12 == 120 and p1 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                knockback_player_cutscene(self, p1)
+                self:play_sound("se.cutscene_flash") -- SFX_CREDITS_SCENE_A (0x29A)
+                em.unkC = 10
+                em.unk12 = 130
+            end
+        elseif em.unk12 == 130 and p1 then
+            if q_to_px(p1.x_q) <= 0x803 then
+                p1:set_flag(MOVE_FLAG_FACING_LEFT, false)
+                p1.ground_speed_q = 0
+                p1.speed_x_q = 0
+                p1.speed_y_q = 0
+                p1.invulnerable_frames = 0
+                p1:set_state("shared.ground")
+                em.unk12 = 140
+            end
+        elseif em.unk12 == 140 then
+            if (self.cs_bld_y or 0) == 0x10 then
+                em.unk14 = bor(em.unk14, DPAD_DOWN)
+                em.unk10 = 0x1A4
+                em.unk12 = 500
+            end
+        elseif em.unk12 == 500 and p1 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                knockback_player_cutscene(self, p1)
+                em.unk10 = 0xB4
+                em.unk12 = 510
+            end
+        elseif em.unk12 == 510 and p1 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                em.unk12 = 520
+                p1.invulnerable_frames = 0
+            end
+        elseif em.unk12 == 520 and p1 then
+            em.unk14 = bor(em.unk14, DPAD_RIGHT)
+            if q_to_px(p1.x_q) >= cx then
+                fire_cutscene_player_event(self, 100, plist)
+                p1.x_q = q_from_px(cx)
+                em.unk10 = 0x3C
+                em.unk12 = 530
+                self:play_sound("se.stopping") -- SFX_STOPPING (0x73)
+            end
+        elseif em.unk12 == 530 and p1 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                p1:set_anim("super_sonic_transformation_1")
+                em.unk10 = 0x1E0
+                em.unk12 = 170
+                em.unkC = 100
+                self:set_music("mus.ex_demo_2") -- 0x3D
+            end
+        elseif em.unk12 == 170 and p1 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                p1:set_anim("super_sonic_transformation_2")
+                em.unk10 = 30
+                em.unk12 = 171
+            end
+        elseif em.unk12 == 171 and p1 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                p1.speed_y_q = -0x80
+                em.unk12 = 172
+            end
+        elseif em.unk12 == 172 and p1 then
+            p1.y_q = p1.y_q + p1.speed_y_q
+            if q_to_px(p1.y_q) <= (base_y + 0x64) then
+                em.unk10 = 1
+                em.unk12 = 180
+            end
+        elseif em.unk12 == 180 and p1 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                p1:set_anim("super_sonic_transformation_3")
+                em.unk10 = 0x78
+                em.unk12 = 190
+            end
+        elseif em.unk12 == 190 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                self.cs_bld_y = 0
+                if sa3 and sa3.stage_fx and sa3.stage_fx.set_blend then
+                    sa3.stage_fx.set_blend(0x3FBF, 8, 0)
+                end
+                em.unk10 = 1
+                em.unk12 = 200
+            end
+        elseif em.unk12 == 200 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                em.unk10 = 4
+                self.cs_bld_y = (self.cs_bld_y or 0) + 1
+                if sa3 and sa3.stage_fx and sa3.stage_fx.set_blend then
+                    sa3.stage_fx.set_blend(0x3FBF, 8, self.cs_bld_y)
+                end
+                if self.cs_bld_y == 0x10 then
+                    em.unk1 = 0
+                    em.unkC = 1000
+                    em.unk10 = 0x3C
+                    em.unk12 = 210
+                end
+            end
+        elseif em.unk12 == 210 and p1 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                p1:set_anim("super_sonic_transformation_4")
+                em.unk12 = 220
+                self:play_sound("se.extra_boss.charge") -- SFX_FINAL_BOSS_DEFEATED
+            end
+        elseif em.unk12 == 220 then
+            self.cs_bld_y = math.max(0, (self.cs_bld_y or 1) - 1)
+            if self.cs_bld_y == 0 then
+                if sa3 and sa3.stage_fx and sa3.stage_fx.clear_blend then
+                    sa3.stage_fx.clear_blend()
+                end
+                em.unk10 = 120
+                em.unk12 = 600
+            elseif sa3 and sa3.stage_fx and sa3.stage_fx.set_blend then
+                sa3.stage_fx.set_blend(0x3FBF, 8, self.cs_bld_y)
+            end
+        elseif em.unk12 == 600 and p1 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                p1:set_flag(MOVE_FLAG_FACING_LEFT, true)
+                em.unk10 = 120
+                em.unk12 = 230
+            end
+        elseif em.unk12 == 230 and p1 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                p1:set_flag(MOVE_FLAG_FACING_LEFT, false)
+                p1:set_anim("super_sonic_transformation_5")
+                em.unk10 = 0x1E
+                em.unk12 = 240
+            end
+        elseif em.unk12 == 240 and p1 then
+            em.unk10 = em.unk10 - 1
+            if em.unk10 <= 0 then
+                p1:set_anim("super_sonic_transformation_6")
+                p1.speed_x_q = 0
+                p1.speed_y_q = -0x200
+                em.unk12 = 250
+                self:play_sound("se.air_dash") -- SFX_AIR_DASH
+            end
+        elseif em.unk12 == 250 and p1 then
+            p1.speed_y_q = p1.speed_y_q - 0x2A
+            p1.y_q = p1.y_q + p1.speed_y_q
+            if q_to_px(p1.y_q) < -16 then
+                em.unk12 = 300
+            end
+        end
+    end
+
+    if p1 then
+        local prev1 = p1.keys or 0
+        p1.keys = em.unk14
+        p1.keys_pressed = band(prev1 ~ em.unk14, em.unk14)
+    end
+    if p2 then
+        local prev2 = p2.keys or 0
+        p2.keys = em.unk16
+        p2.keys_pressed = band(prev2 ~ em.unk16, em.unk16)
+    end
+    update_cutscene_emeralds_motion(self, cs, p1)
+end
+
+local function update_cutscene_eggman_and_gemerl(self, cs)
+    local esc = cs.esc
+    local s0 = esc.slots[0]
+    local s1 = esc.slots[1]
+    local s2 = esc.slots[2]
+    local egg = esc.egg_spr
+    local mob = esc.mob_spr
+    local gem = esc.gem_spr
+    local vw, vh = view_width(), view_height()
+    local cam_y = (sa3 and sa3.camera and sa3.camera.y) or 0
+    local base_y = (vw == 240 and vh == 160) and cam_y or SCENE_CAM_Y
+
+    if s0.state == 0 then
+        s0.timer = 0x4B; s0.state = 10
+    elseif s0.state == 10 then
+        s0.timer = s0.timer - 1
+        if s0.timer <= 0 then s0.vx_q = 0; s0.vy_q = -0x100; s0.state = 20 end
+    elseif s0.state == 20 then
+        s0.y_q = s0.y_q + s0.vy_q
+        if q_to_px(s0.y_q) <= 110 then s0.timer = 0x28; s0.state = 30 end
+    elseif s0.state == 30 then
+        s0.timer = s0.timer - 1
+        if s0.timer <= 0 then
+            s0.vx_q = 0x180; s0.vy_q = 0; s0.state = 40
+            if egg then egg.variant = 8; egg.flip_h = true end
+            if mob then mob.flip_h = true end
+            self:play_sound("voice.eggman.youre_going_to_pay_for_this")
+        end
+    elseif s0.state == 40 then
+        s0.x_q = s0.x_q + s0.vx_q
+        if q_to_px(s0.x_q) >= 2340 then
+            s0.sub = 0; s0.timer = 0x20
+            s0.vx_q = s0.x_q; s0.vy_q = s0.y_q
+            s0.state = 50
+            self:play_sound("voice.eggman.ow")
+        elseif q_to_px(s0.x_q) > 0x833 then
+            s0.vx_q = 0x180
+        end
+    elseif s0.state == 50 then
+        local off = BODY_SHAKE_OFFSETS[s0.sub]
+        s0.x_q = s0.vx_q + q_from_px(off[1])
+        s0.y_q = s0.vy_q + q_from_px(off[2])
+        s0.sub = (s0.sub + 1) % 8
+        s0.timer = s0.timer - 1
+        if s0.timer <= 0 then
+            s0.vy_q = 0x80; s0.state = 100
+            self:play_sound("se.boss_hit")
+        end
+    elseif s0.state == 100 then
+        s0.sub = band(s0.sub + 8, 0x1FF)
+        s0.x_q = s0.x_q + math.floor(sin_q14(s0.sub) / 0x40)
+        s0.y_q = s0.y_q + s0.vy_q
+        s0.timer = s0.timer + 1
+        if s0.timer > 9 then
+            if band(self.timer, 3) == 0 then
+                local ang = band(rand32(), 0x3FF)
+                local rad = rand32() % 16
+                local ox = q_to_px(math.floor((cos_q14(ang) * rad) / 0x40))
+                local oy = q_to_px(math.floor((sin_q14(ang) * rad) / 0x40))
+                escape.spawn_effect_particle(self, 7, q_to_px(s0.x_q) + ox, q_to_px(s0.y_q) + oy, 0x100, 0x200, 30, 0)
+            end
+            if q_to_px(s0.x_q) <= 2454 and band(s0.timer, 0x3F) == 0 then
+                self:play_sound("se.boss_hit")
+            end
+        end
+        if s0.timer == 10 and egg then egg.variant = 4 end
+        if q_to_px(s0.y_q) >= 250 then s0.state = 200 end
+    elseif s0.state == 1000 then
+        s0.timer = 75; s0.state = 1010
+    elseif s0.state == 1010 then
+        s0.timer = s0.timer - 1
+        if s0.timer <= 0 then s0.vx_q = 0; s0.vy_q = -0x100; s0.state = 1020 end
+    elseif s0.state == 1020 then
+        s0.y_q = s0.y_q + s0.vy_q
+        if q_to_px(s0.y_q) <= 0x6E then s0.timer = 0x28; s0.state = 1030 end
+    elseif s0.state == 1030 then
+        s0.timer = s0.timer - 1
+        if s0.timer <= 0 then
+            s0.vx_q = 0x180; s0.vy_q = 0; s0.state = 1040
+            if egg then egg.variant = 8; egg.flip_h = true end
+            if mob then mob.flip_h = true end
+            self:play_sound("voice.eggman.youre_going_to_pay_for_this")
+        end
+    elseif s0.state == 1040 then
+        s0.x_q = s0.x_q + s0.vx_q
+        if q_to_px(s0.x_q) >= 2300 then
+            s0.vx_q = -0x100
+            if egg then egg.variant = 0; egg.flip_h = false end
+            if mob then mob.flip_h = false end
+            s0.state = 1050
+        elseif q_to_px(s0.x_q) >= 2000 then
+            s0.vx_q = 0x280
+        end
+    elseif s0.state == 1050 then
+        s0.x_q = s0.x_q + s0.vx_q
+        if q_to_px(s0.x_q) <= 2235 then s0.state = 1060 end
+    elseif s0.state == 1070 then
+        if egg then egg.variant = 8 end
+        s0.state = 1060
+    elseif s0.state == 1080 then
+        if egg then egg.variant = 12; egg.oam_order = 10 end
+        if mob then mob.variant = 5; mob.oam_order = 11 end
+        esc.rot = 0x380
+        s0.state = 1060
+    elseif s0.state == 1100 then
+        s0.vx_q = 0; s0.vy_q = 0x800; s0.state = 1110
+    elseif s0.state == 1110 then
+        s0.x_q = s0.x_q + s0.vx_q
+        s0.y_q = s0.y_q + s0.vy_q
+        if q_to_px(s0.y_q) >= (base_y + 121) then
+            self:screen_shake(0x800, 0x40, 0, -1, 0x91)
+            self:play_sound("voice.eggman.ow")
+            s0.vy_q = -0x400; s0.state = 1120
+        end
+    elseif s0.state == 1120 then
+        s0.vy_q = s0.vy_q + 0x2A
+        s0.y_q = s0.y_q + s0.vy_q
+        if esc.rot ~= 0x300 then esc.rot = esc.rot - 8 end
+        if q_to_px(s0.y_q) >= (base_y + 0x79) and s0.vy_q > 0 then
+            s0.vy_q = 0; s0.state = 1130
+        end
+    elseif s0.state == 1130 then
+        s0.timer = 0x4E2; s0.state = 1140
+    elseif s0.state == 1140 then
+        s0.timer = s0.timer - 1
+        if s0.timer <= 0 then s0.state = 1170 end
+    elseif s0.state == 1170 then
+        esc.rot = band(esc.rot + 8, 0x3FF)
+        if esc.rot == 0 then s0.timer = 0xB4; s0.state = 1180 end
+    elseif s0.state == 1180 then
+        s0.timer = s0.timer - 1
+        if s0.timer <= 0 then
+            s0.vx_q = 0x400; s0.vy_q = -0x400; s0.state = 1190
+            self:play_sound("se.air_dash")
+        end
+    elseif s0.state == 1190 then
+        s0.x_q = s0.x_q + s0.vx_q
+        s0.y_q = s0.y_q + s0.vy_q
+        if s0.y_q < 0 then s0.state = 2000 end
+    end
+    s1.x_q = s0.x_q; s1.y_q = s0.y_q
+
+    -- BossFinalEscape_UpdateGemerl: Gemerl
+    if s2.state == 0 then
+        s2.timer = 0x4B; s2.state = 10
+    elseif s2.state == 10 then
+        s2.timer = s2.timer - 1
+        if s2.timer <= 0 then s2.vx_q = 0; s2.vy_q = -0x100; s2.state = 20 end
+    elseif s2.state == 20 then
+        s2.y_q = s2.y_q + s2.vy_q
+        if q_to_px(s2.y_q) <= 0x8E then s2.timer = 0x28; s2.state = 30 end
+    elseif s2.state == 30 then
+        s2.timer = s2.timer - 1
+        if s2.timer <= 0 then
+            s2.vx_q = 0x180; s2.vy_q = 0; s2.state = 40
+            if gem then gem.anim = "gemerl_hover_away"; gem.variant = 0; gem.flip_h = true end
+        end
+    elseif s2.state == 40 then
+        s2.x_q = s2.x_q + s2.vx_q
+        if q_to_px(s2.x_q) >= 2074 then s2.vx_q = 0x100; s2.state = 50 end
+    elseif s2.state == 50 then
+        s2.x_q = s2.x_q + s2.vx_q
+        if q_to_px(s2.x_q) >= 2291 then s2.vx_q = 0; s2.vy_q = 0x80; s2.timer = 60; s2.state = 60 end
+    elseif s2.state == 60 then
+        s2.y_q = s2.y_q + s2.vy_q
+        if q_to_px(s2.y_q) >= 180 then
+            if gem then gem.anim = "gemerl_dash"; gem.variant = 1 end
+            s2.timer = 0x14; s2.state = 70
+        end
+    elseif s2.state == 70 then
+        s2.timer = s2.timer - 1
+        if s2.timer <= 0 then
+            s2.timer = 0x3C; s2.state = 80
+            if gem then gem.anim = "gemerl_idle"; gem.variant = 0 end
+        end
+    elseif s2.state == 80 then
+        s2.timer = s2.timer - 1
+        if s2.timer <= 0 then
+            s2.timer = 0x96; s2.state = 90
+            if gem then gem.anim = "gemerl_dash"; gem.variant = 2; gem.flip_h = false end
+        end
+    elseif s2.state == 90 then
+        s2.timer = s2.timer - 1
+        if s2.timer <= 0 then
+            s2.vx_q = 0x100; s2.vy_q = -0x400; s2.state = 100
+            if gem then gem.anim = "gemerl_hover_away"; gem.variant = 0; gem.flip_h = true end
+            self:play_sound("se.jump")
+        end
+    elseif s2.state == 100 then
+        s2.vy_q = s2.vy_q + 0x2A
+        s2.x_q = s2.x_q + s2.vx_q
+        s2.y_q = s2.y_q + s2.vy_q
+        if q_to_px(s2.y_q) >= 250 then s2.state = 200 end
+    elseif s2.state == 1000 then
+        s2.timer = 0x4B; s2.state = 1010
+    elseif s2.state == 1010 then
+        s2.timer = s2.timer - 1
+        if s2.timer <= 0 then s2.vx_q = 0; s2.vy_q = -0x100; s2.state = 1020 end
+    elseif s2.state == 1020 then
+        s2.y_q = s2.y_q + s2.vy_q
+        if q_to_px(s2.y_q) <= 142 then s2.timer = 0x28; s2.state = 1030 end
+    elseif s2.state == 1030 then
+        s2.timer = s2.timer - 1
+        if s2.timer <= 0 then
+            s2.vx_q = 0x180; s2.vy_q = 0; s2.state = 1040
+            if gem then gem.anim = "gemerl_hover_away"; gem.variant = 0; gem.flip_h = true end
+        end
+    elseif s2.state == 1040 then
+        s2.x_q = s2.x_q + s2.vx_q
+        if q_to_px(s2.x_q) >= 2220 then
+            s2.vx_q = 0; s2.vy_q = 0x200; s2.timer = 0x3C; s2.state = 1050
+        elseif q_to_px(s2.x_q) >= 1900 then
+            s2.vx_q = 0x200
+        end
+    elseif s2.state == 1050 then
+        s2.y_q = s2.y_q + s2.vy_q
+        if q_to_px(s2.y_q) >= 180 then
+            if gem then gem.anim = "gemerl_dash"; gem.variant = 1 end
+            s2.timer = 0x14; s2.state = 1060
+        end
+    elseif s2.state == 1060 then
+        s2.timer = s2.timer - 1
+        if s2.timer <= 0 then
+            s2.timer = 0xB4; s2.state = 1070
+            if gem then gem.anim = "gemerl_sniff"; gem.variant = 0 end
+        end
+    elseif s2.state == 1070 then
+        s2.timer = s2.timer - 1
+        if s2.timer <= 0 then
+            s2.timer = 0xA; s2.state = 1075
+            if gem then gem.anim = "gemerl_dash"; gem.variant = 0; gem.flip_h = false end
+            self:play_sound("se.gemerl.warp")
+        elseif band(s2.timer, 0x3F) == 0 then
+            self:play_sound("se.gemerl.attack")
+        end
+    elseif s2.state == 1075 then
+        s2.timer = s2.timer - 1
+        if s2.timer <= 0 then s2.vx_q = -0x400; s2.state = 1080 end
+    elseif s2.state == 1080 then
+        s2.x_q = s2.x_q + s2.vx_q
+        if q_to_px(s2.x_q) <= 2140 then
+            if gem then gem.anim = "gemerl_sniff"; gem.variant = 0 end
+            s2.vx_q = 0; s2.vy_q = 0; s2.timer = 0x78; s2.state = 1090
+            self:stop_sound("se.gemerl.warp")
+        end
+    elseif s2.state == 1090 then
+        s2.timer = s2.timer - 1
+        if s2.timer <= 0 then
+            if gem then gem.anim = "gemerl_transform_into_ultimate"; gem.variant = 0 end
+            s2.timer = 0xB4; s2.state = 1100
+        end
+    elseif s2.state == 1100 then
+        s2.timer = s2.timer - 1
+        if s2.timer <= 0 then
+            if gem then gem.anim = "gemerl_transform_into_ultimate"; gem.variant = 1 end
+            s2.vy_q = -0x80; s2.state = 1110
+        end
+    elseif s2.state == 1110 then
+        s2.y_q = s2.y_q + s2.vy_q
+        if (self.cs_bld_y or 0) >= 0x10 then
+            s2.state = 1120
+        end
+    elseif s2.state == 1120 then
+        destroy_cs_sprite(cs.sprites, gem)
+        esc.gem_spr = nil
+        s2.state = 2000
+    end
+
+    if egg then egg.x = q_to_f(s0.x_q); egg.y = q_to_f(s0.y_q); egg.rotation = (esc.rot * 360.0) / 1024.0 end
+    if mob then mob.x = q_to_f(s1.x_q); mob.y = q_to_f(s1.y_q); mob.rotation = (esc.rot * 360.0) / 1024.0 end
+    if gem and esc.gem_spr then gem.x = q_to_f(s2.x_q); gem.y = q_to_f(s2.y_q) end
+end
+
+local function pose_ult_gemerl_grab_arm(ult)
+    local b_ang = 0x280
+    local sl = math.floor((cos_q14(b_ang) * 0x1C) / 0x40) + ult.x_q
+    local sb = math.floor((sin_q14(b_ang) * 0x1C) / 0x40) + ult.y_q
+    if ult.unkD0_1 ~= 0 then
+        local step_r = math.floor(ult.unkD0_1 / 6)
+        local r7 = band(math.floor(ult.unkE4_1 / 256), 0x3FF)
+        local dr = math.floor(ult.unkE4_0 / 256)
+        for j = 5, 0, -1 do
+            ult.nodes[2][j].x_q = sl
+            ult.nodes[2][j].y_q = sb
+            sl = sl + math.floor((cos_q14(r7) * step_r) / 0x4000)
+            sb = sb + math.floor((sin_q14(r7) * step_r) / 0x4000)
+            r7 = band(r7 + dr, 0x3FF)
+        end
+        ult.claw_pos[2].rot = r7
+        ult.claw_pos[2].x_q = sl
+        ult.claw_pos[2].y_q = sb
+    end
+end
+
+local function update_cutscene_ult_gemerl(self, cs)
+    local ult = cs.ult
+    if not ult then return end
+    local esc = cs.esc
+    local s0 = esc.slots[0]
+
+    if ult.unkED == 3 then
+        ult.off_x_q = math.floor((cos_q14(ult.unkE0) * ult.unkFC) / 0x40)
+        ult.off_y_q = math.floor((sin_q14(ult.unkE0) * ult.unkFC) / 0x40)
+    end
+    ult.x_q = ult.base_x_q + ult.off_x_q
+    ult.y_q = ult.base_y_q + ult.off_y_q
+
+    if ult.unk8 == 0 then
+        ult.unk4 = 0x78; ult.unk8 = 10
+    elseif ult.unk8 == 10 then
+        ult.unk4 = ult.unk4 - 1
+        if ult.unk4 <= 0 then ult.unk8 = 100 end
+    elseif ult.unk8 == 100 then
+        ult.unkD0_0 = 0x8C00; ult.unkD0_1 = 0
+        ult.claw2_spd = 0x400
+        ult.unkE4_0 = 0; ult.unkE4_1 = 0x36000
+        self:play_sound("se.extra_boss.laser") -- SFX_EXTRA_BOSS_FIRE
+        ult.unk8 = 110
+    elseif ult.unk8 == 110 then
+        if ult.unkD0_0 > ult.unkD0_1 then
+            ult.unkD0_1 = ult.unkD0_1 + ult.claw2_spd
+        else
+            s0.state = 1070
+            ult.unk4 = 0x3C; ult.unk8 = 120
+        end
+        ult.unkE4_0 = ult.unkE4_0 + 0x180
+        pose_ult_gemerl_grab_arm(ult)
+    elseif ult.unk8 == 120 then
+        ult.unk4 = ult.unk4 - 1
+        if ult.unk4 <= 0 then ult.unk8 = 130 end
+        pose_ult_gemerl_grab_arm(ult)
+    elseif ult.unk8 == 130 then
+        ult.unkE4_1 = ult.unkE4_1 - q_from_px(2)
+        if q_to_px(ult.unkE4_1) <= 0x2E0 then
+            s0.state = 1080
+            ult.unk8 = 140
+        end
+        pose_ult_gemerl_grab_arm(ult)
+        s0.x_q = ult.claw_pos[2].x_q; s0.y_q = ult.claw_pos[2].y_q
+        esc.slots[1].x_q = s0.x_q; esc.slots[1].y_q = s0.y_q
+    elseif ult.unk8 == 140 then
+        ult.unkE4_0 = ult.unkE4_0 - q_from_px(8)
+        if ult.unkE4_0 <= -q_from_px(106) then
+            s0.state = 1100
+            ult.unk4 = 0x78; ult.unk8 = 150
+        end
+        pose_ult_gemerl_grab_arm(ult)
+        s0.x_q = ult.claw_pos[2].x_q; s0.y_q = ult.claw_pos[2].y_q
+        esc.slots[1].x_q = s0.x_q; esc.slots[1].y_q = s0.y_q
+    elseif ult.unk8 == 150 then
+        ult.unk4 = ult.unk4 - 1
+        if ult.unk4 <= 0 then
+            ult.claw2_spd = -q_from_px(4); ult.unk8 = 160
+        end
+        pose_ult_gemerl_grab_arm(ult)
+    elseif ult.unk8 == 160 then
+        if ult.unkE4_0 ~= 0 then
+            ult.unkE4_0 = ult.unkE4_0 + q_from_px(4)
+            if ult.unkE4_0 >= 0 then ult.unkE4_0 = 0 end
+        end
+        if q_to_px(ult.unkE4_1) ~= 0x2C0 then
+            ult.unkE4_1 = ult.unkE4_1 - q_from_px(1)
+        end
+        ult.unkD0_1 = ult.unkD0_1 + ult.claw2_spd
+        if ult.unkD0_1 <= 0 then
+            ult.unkD0_1 = 0; ult.unk4 = 0x3C; ult.unk8 = 200
+        end
+        pose_ult_gemerl_grab_arm(ult)
+    elseif ult.unk8 == 200 then
+        ult.unk4 = ult.unk4 - 1
+        if ult.unk4 <= 0 then
+            ult.unkE0 = atan2_1024(-80, 120)
+            ult.unkFC = 0; ult.vx_q = 0; ult.unkED = 3; ult.unk8 = 210
+        end
+    elseif ult.unk8 == 210 then
+        ult.vx_q = ult.vx_q + 0x80
+        ult.unkFC = ult.unkFC + q_to_px(ult.vx_q)
+        if ult.unkFC >= 200 then ult.unk8 = 220 end
+    elseif ult.unk8 == 220 then
+        destroy_cs_sprite(cs.sprites, ult.body_spr)
+        for i = 0, 3 do
+            destroy_cs_sprite(cs.sprites, ult.claw_sprs[i])
+            for j = 0, 5 do
+                destroy_cs_sprite(cs.sprites, ult.node_sprs[i][j])
+            end
+        end
+        cs.ult = nil
+        return
+    end
+
+    if ult.body_spr then
+        ult.body_spr.x = q_to_f(ult.x_q); ult.body_spr.y = q_to_f(ult.y_q)
+    end
+    for i = 0, 3 do
+        local cp = ult.claw_sprs[i]
+        if cp then
+            cp.x = q_to_f(ult.claw_pos[i].x_q); cp.y = q_to_f(ult.claw_pos[i].y_q)
+            if i == 2 then
+                cp.rotation = (band(ult.claw_pos[i].rot - 0x280, 0x3FF) * 360.0) / 1024.0
+            end
+        end
+        if i == 2 then
+            for j = 0, 5 do
+                local np = ult.node_sprs[i][j]
+                if np then np.x = q_to_f(ult.nodes[i][j].x_q); np.y = q_to_f(ult.nodes[i][j].y_q) end
+            end
+        end
+    end
+end
+
+local function update_post_boss_cutscene(self, plist)
+    if sa3 and sa3.stage then sa3.stage.rings = 0 end
+    update_platforms(self, plist)
+    if self.unkC ~= 1030 then
+        for _, p in ipairs(plist) do p.idle_frames = 0x168 end
+    end
+
+    local vw, vh = view_width(), view_height()
+    local cx = (vw == 240 and vh == 160) and 120 or (EXTRA_SCENE_CX - ((sa3 and sa3.camera and sa3.camera.x) or (EXTRA_SCENE_CX - math.floor(vw / 2))))
+
+    if self.unkC == 0 then
+        for _, p in ipairs(plist) do p.invulnerable_frames = 0 end
+        if sa3 and sa3.stage_fx and sa3.stage_fx.clear_win then sa3.stage_fx.clear_win() end
+        if sa3 and sa3.stage then sa3.stage.state = 9 end
+        self.unkC = 10
+    elseif self.unkC == 10 then
+        self.unkC = 100
+    elseif self.unkC == 100 then
+        if met_extra_boss_unlock(plist[1]) then
+            self.unkC = 2000
+        else
+            self.unkC = 1000
+        end
+    elseif self.unkC == 1000 then
+        fire_cutscene_player_event(self, 1, plist)
+        init_cutscene_actors(self, 0)
+        fire_cutscene_player_event(self, 2, plist)
+        if sa3 and sa3.camera then
+            if sa3.camera.x >= 0 and sa3.camera.x < sa3.camera.min_x then sa3.camera.min_x = sa3.camera.x end
+            local target_max_x = (sa3.camera.max_x or 1776) + 0x258
+            if vw > 240 then target_max_x = math.min(target_max_x, 2304) end
+            sa3.camera.max_x = target_max_x
+        end
+        self.unk8 = 0x4B0
+        self.unkC = 1001
+    elseif self.unkC == 1001 then
+        self.cs_bld_y = math.max(0, (self.cs_bld_y or 1) - 1)
+        if self.cs_bld_y == 0 then
+            if sa3 and sa3.stage_fx and sa3.stage_fx.clear_blend then sa3.stage_fx.clear_blend() end
+            self.unk8 = 0x4B0
+            self.unkC = 1010
+        elseif sa3 and sa3.stage_fx and sa3.stage_fx.set_blend then
+            sa3.stage_fx.set_blend(0x3FBF, 8, self.cs_bld_y)
+        end
+    elseif self.unkC == 1010 then
+        self.unk8 = self.unk8 - 1
+        if self.unk8 <= 0 then self.unkC = 1020 end
+    elseif self.unkC == 1020 then
+        for _, p in ipairs(plist) do
+            if not p.dead then p:set_state("goal_pose") end
+        end
+        self.unkC = 1030
+    elseif self.unkC == 2000 then
+        fire_cutscene_player_event(self, 1, plist)
+        init_cutscene_actors(self, 1)
+        fire_cutscene_player_event(self, 2, plist)
+        if sa3 and sa3.camera then
+            if sa3.camera.x >= 0 and sa3.camera.x < sa3.camera.min_x then sa3.camera.min_x = sa3.camera.x end
+            sa3.camera.max_x = (sa3.camera.max_x or 1776) + 480
+            if sa3.camera.y >= 0 then sa3.camera.min_y = sa3.camera.y end
+        end
+        self.unk8 = 0x2E0
+        self:set_music("")
+        self.unkC = 2001
+    elseif self.unkC == 2001 then
+        self.cs_bld_y = math.max(0, (self.cs_bld_y or 1) - 1)
+        if self.cs_bld_y == 0 then
+            if sa3 and sa3.stage_fx and sa3.stage_fx.clear_blend then sa3.stage_fx.clear_blend() end
+            self.unk8 = 0x2E0
+            self.unkC = 2010
+        elseif sa3 and sa3.stage_fx and sa3.stage_fx.set_blend then
+            sa3.stage_fx.set_blend(0x3FBF, 8, self.cs_bld_y)
+        end
+    elseif self.unkC == 2010 then
+        self.unk8 = self.unk8 - 1
+        if self.unk8 <= 0 then
+            if sa3 and sa3.camera then
+                if vw <= 240 then
+                    sa3.camera.min_x = 2016
+                    sa3.camera.max_x = 2256
+                else
+                    local lock_max = math.min(2304, EXTRA_SCENE_CX + math.floor(vw / 2))
+                    local lock_min = math.max(0, lock_max - vw)
+                    sa3.camera.min_x = lock_min
+                    sa3.camera.max_x = lock_max
+                end
+            end
+            self.unk8 = 0xC8
+            self:set_music("mus.ex_demo_1")
+            self.unkC = 2020
+        end
+    elseif self.unkC == 2020 then
+        self.unk8 = self.unk8 - 1
+        if self.unk8 <= 0 then
+            self.cs_bld_y = 8
+            if sa3 and sa3.stage_fx then
+                if sa3.stage_fx.set_dispcnt_bits then sa3.stage_fx.set_dispcnt_bits(0x2000, 0) end
+                if sa3.stage_fx.set_win then sa3.stage_fx.set_win(0, cx - 1, cx, 0, vh, 0x3C, 0x1C) end
+                if sa3.stage_fx.set_blend then sa3.stage_fx.set_blend(0x3FBF, 8, 8) end
+            end
+            self.unkA = 0
+            self.unkC = 2030
+            self:play_sound("se.cutscene_rumble") -- SFX_CREDITS_SCENE_B
+        end
+    elseif self.unkC == 2030 then
+        self.unkA = self.unkA + 0x20
+        if self.unkA >= 0x100 then
+            self.unk8 = 0x78; self.unkA = 2; self.unkE = 0; self.unkC = 2035
+        end
+        local r0 = math.floor(sin_q14(self.unkA) / 0x200)
+        local x0 = math.max(0, cx - r0)
+        local x1 = math.min(vw, cx + r0)
+        if sa3 and sa3.stage_fx and sa3.stage_fx.set_win then
+            sa3.stage_fx.set_win(0, x0, x1, 0, vh)
+        end
+    elseif self.unkC == 2035 then
+        local x0, x1 = cx - 32, cx + 32
+        self.unk8 = self.unk8 - 1
+        if self.unk8 <= 0 then
+            self.unkA = 0; self.unkC = 2040
+        else
+            self.unkA = self.unkA - 1
+            if self.unkA <= 0 then
+                self.unkA = 2
+                self.unkE = (self.unkE == 0) and 1 or 0
+                if self.unkE == 0 then x0, x1 = cx - 24, cx + 24 end
+            end
+        end
+        if sa3 and sa3.stage_fx and sa3.stage_fx.set_win then
+            sa3.stage_fx.set_win(0, math.max(0, x0), math.min(vw, x1), 0, vh)
+        end
+    elseif self.unkC == 2040 then
+        self.unkA = self.unkA + 8
+        if self.unkA >= 0x100 then
+            self.unk8 = 4
+            self:stop_sound("se.cutscene_rumble")
+            self.unkC = 2050
+        end
+        local half_span = math.max(0, math.max(cx - 32, (vw - cx) - 32))
+        local r0 = math.floor((sin_q14(self.unkA) * half_span) / 0x4000)
+        local x0 = math.max(0, (cx - 32) - r0)
+        local x1 = math.min(vw, (cx + 32) + r0)
+        if sa3 and sa3.stage_fx and sa3.stage_fx.set_win then
+            sa3.stage_fx.set_win(0, x0, x1, 0, vh)
+        end
+    elseif self.unkC == 2050 then
+        self.unk8 = self.unk8 - 1
+        if self.unk8 <= 0 then
+            self.cs_bld_y = math.min(0x10, (self.cs_bld_y or 8) + 1)
+            if sa3 and sa3.stage_fx and sa3.stage_fx.set_blend then
+                sa3.stage_fx.set_blend(0x3FBF, 8, self.cs_bld_y)
+            end
+            if self.cs_bld_y == 0x10 then
+                self.unk8 = 0x78; self.unkC = 2060
+            else
+                self.unk8 = 4
+            end
+        end
+    elseif self.unkC == 2060 then
+        self.unk8 = self.unk8 - 1
+        if self.unk8 <= 0 then
+            init_cutscene_ult_gemerl(self)
+            self:play_sound("se.extra_boss.charge") -- SFX_FINAL_BOSS_DEFEATED
+            self.unkC = 2070
+        end
+    elseif self.unkC == 2070 then
+        self.cs_bld_y = math.max(0, (self.cs_bld_y or 1) - 1)
+        if self.cs_bld_y == 0 then
+            if sa3 and sa3.stage_fx then
+                if sa3.stage_fx.clear_win then sa3.stage_fx.clear_win() end
+                if sa3.stage_fx.clear_blend then sa3.stage_fx.clear_blend() end
+            end
+            self.unk8 = 0x78A
+            self.unkC = 2080
+        elseif sa3 and sa3.stage_fx and sa3.stage_fx.set_blend then
+            sa3.stage_fx.set_blend(0x3FBF, 8, self.cs_bld_y)
+        end
+    elseif self.unkC == 2080 then
+        self.unk8 = self.unk8 - 1
+        if self.unk8 <= 0 then self.unkC = 2300 end
+    elseif self.unkC == 2300 then
+        self:play_sound("mus.final_clear")
+        cleanup_post_boss_cutscene(self)
+        if self.trigger_final_ending then
+            self:trigger_final_ending()
+        end
+        self.unkC = 2330
+        self:destroy()
+        return
+    end
+
+    if self.cs then
+        update_cutscene_emeralds(self, self.cs, plist)
+        update_cutscene_eggman_and_gemerl(self, self.cs)
+        update_cutscene_ult_gemerl(self, self.cs)
+    end
 end
 
 -- ---- Boss Definition ----
@@ -1676,8 +3055,8 @@ local def = {
     pinch_music = "mus.vs.final_boss_pinch",
 
     on_intro = function(self)
-        self.origin_x = self.x
-        self.origin_y = self.y
+        self.origin_x = math.floor(self.x + 0.5)
+        self.origin_y = math.floor(self.y + 0.5)
         self.timer = 0
         self.hit_count = 0
         self.hurt_anim_timer = 0
@@ -1782,6 +3161,7 @@ local def = {
                 unk19 = 0,
                 unk1A = 0,
                 grab_count = 0,
+                hurt_enabled = 1,
                 solid_enabled = 1,
                 anim_idx = 0,
                 box = HAND_BOX_DEFAULT[side][0],
@@ -1843,6 +3223,7 @@ local def = {
 
         if self.main_phase == "pre_intro" then
             if self.unkC == 0 then
+                fire_boss_event(self, 0)
                 fire_boss_event(self, 10)
                 fire_boss_event(self, 11)
                 self.unk8 = 5
@@ -1855,7 +3236,7 @@ local def = {
                 end
             elseif self.unkC == 100 then
                 if p2 and (p2.dead or p2.x < (self.origin_x - 136)) and p1 and not p1.dead then
-                    p2:set_flag(MOVESTATE_DEAD, false)
+                    p2:set_flag(MOVE_FLAG_DEAD, false)
                     p2:set_state("shared.ground")
                     p2.x_q = p1.x_q
                     p2.y_q = p1.y_q
@@ -1933,7 +3314,7 @@ local def = {
                     self.unk8 = 120
                     self.unkC = 10
                     self.bg0_active = true
-                    self:screen_shake(0x800, 4, 240)
+                    self:screen_shake(0x800, 4, 0, -1, 0xD3)
                     fire_boss_event(self, 210)
                 end
             elseif self.unkC == 10 then
@@ -2014,7 +3395,12 @@ local def = {
             return
         end
 
-        -- main_phase == "combat" (Task_358_807BC04)
+        if self.main_phase == "post_boss_cutscene" then
+            update_post_boss_cutscene(self, plist)
+            return
+        end
+
+        -- main_phase == "combat" (BossFinal_TaskFight)
         if self.unk1 == 0 then
             combat_choose_attack(self)
         elseif self.unk1 == 1 then
@@ -2060,7 +3446,7 @@ local def = {
         local gl = self:get_part("core_glass")
         if gl then
             gl:set_box("hurtbox", nil)
-            gl:set_box("solid", nil)
+            gl:set_box("hitbox", nil)
         end
 
         self:play_sound("se.boss_explosion") -- 0xEB (boss_final.c:2936)
@@ -2073,16 +3459,15 @@ local def = {
     end,
 
     on_phase_change = function(self, phase)
-        self:play_sound("se.final_boss.phase")
     end,
 
     on_defeat = function(self)
-        -- sub_807F434 + sub_807ED8C case 1 handle 120f flash/shake then 100->200->210->220 defeat!
+        -- BossFinal_TakeHit + BossFinal_UpdateDamage case 1 handle 120f flash/shake then 100->200->210->220 defeat!
         self:stop_sound("se.final_boss.attack_1")
         local gl = self:get_part("core_glass")
         if gl then
             gl:set_box("hurtbox", nil)
-            gl:set_box("solid", nil)
+            gl:set_box("hitbox", nil)
         end
         for side = 0, 1 do
             local hp = self:get_part(side == 0 and "hand_l" or "hand_r")
@@ -2101,6 +3486,7 @@ local def = {
         if self.set_bg0_scroll then
             self:set_bg0_scroll(0, 0, false)
         end
+        cleanup_post_boss_cutscene(self)
     end,
 }
 

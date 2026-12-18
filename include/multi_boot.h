@@ -1,5 +1,5 @@
-#ifndef GUARD_MULTI_BOOT_H
-#define GUARD_MULTI_BOOT_H
+#ifndef INC_MULTI_BOOT_H
+#define INC_MULTI_BOOT_H
 
 #include "global.h"
 
@@ -22,7 +22,7 @@
 /*                   Initialize Multi-play Boot                     */
 /*------------------------------------------------------------------*/
 
-extern void MultiBootInit(struct MultiBootParam *mp);
+extern void MbLoader_Reset(struct MultiBootParam *mp);
 
 //* Sets serial communication mode as multi-play mode.
 //* Basically, SIO_INTR_FLAG of IE is cleared, however it is
@@ -35,7 +35,7 @@ extern void MultiBootInit(struct MultiBootParam *mp);
 /*                      Multi-play Boot Main                        */
 /*------------------------------------------------------------------*/
 
-extern s32 MultiBootMain(struct MultiBootParam *mp);
+extern s32 MbLoader_Step(struct MultiBootParam *mp);
 
 //* Basically, call it once per frame.
 //  However, if there is a wait long enough, it is acceptable to call
@@ -47,30 +47,30 @@ extern s32 MultiBootMain(struct MultiBootParam *mp);
 //* Returns 0 in normal completion.
 //
 //* Returns 0 when transfer ends (successfully)  and a value of
-// MultiBootCheckComplete() other than 0.
+// MbLoader_IsTransferDone() other than 0.
 //
 //* Once it is in the transfer end status, it simply returns 0
 // immediately.
-//  In order to cancel this status, call MultiBootInit().
-//  It is acceptable to call MultiBootStartProbe() or
-//  MultiBootStartMaster(), however, they are internally calling
-//  MultiBootInit().
+//  In order to cancel this status, call MbLoader_Reset().
+//  It is acceptable to call MbLoader_BeginScan() or
+//  MbLoader_BeginUpload(), however, they are internally calling
+//  MbLoader_Reset().
 
 /*------------------------------------------------------------------*/
 /*                    Starts Client Recognition                     */
 /*------------------------------------------------------------------*/
 
-extern void MultiBootStartProbe(struct MultiBootParam *mp);
+extern void MbLoader_BeginScan(struct MultiBootParam *mp);
 
 //  After calling this, the client's recognition processing is done
-//  with        // MultiBootMain(). Call after verifying mp ->
+//  with        // MbLoader_Step(). Call after verifying mp ->
 //  probe_count is 0.
 
 /*------------------------------------------------------------------*/
 /*                   Starts Transfer from Master Server             */
 /*------------------------------------------------------------------*/
 
-extern void MultiBootStartMaster(struct MultiBootParam *mp, const u8 *srcp, s32 length, u8 palette_color, s8 palette_speed);
+extern void MbLoader_BeginUpload(struct MultiBootParam *mp, const u8 *srcp, s32 length, u8 palette_color, s8 palette_speed);
 
 //* Among the units connected by multi-play communication cable, only
 // those units with game pak inserted
@@ -95,7 +95,7 @@ extern void MultiBootStartMaster(struct MultiBootParam *mp, const u8 *srcp, s32 
 /*                       Check Transfer Completion                  */
 /*------------------------------------------------------------------*/
 
-extern s32 MultiBootCheckComplete(struct MultiBootParam *mp);
+extern s32 MbLoader_IsTransferDone(struct MultiBootParam *mp);
 
 //* Check if transfer has completed.
 //
@@ -104,8 +104,8 @@ extern s32 MultiBootCheckComplete(struct MultiBootParam *mp);
 //  Returns 0 if it is still recognizing, has not started transfer, or
 //  transfer has failed.
 //
-//* Calling any one of MultiBootInit(), MultiBootStartProbe() or
-// MultiBootStartMaster()
+//* Calling any one of MbLoader_Reset(), MbLoader_BeginScan() or
+// MbLoader_BeginUpload()
 //  cancels the transfer completion status.
 
 /* magic value below aren't documented in SDK header */
@@ -132,4 +132,4 @@ extern s32 MultiBootCheckComplete(struct MultiBootParam *mp);
 #define MULTIBOOT_REQ_HANDSHAKE_HEADER_CHECK_8 0xe8
 #define MULTIBOOT_HANDSHAKE_SUCCESS            0xe9
 
-#endif // GUARD_MULTI_BOOT_H
+#endif // INC_MULTI_BOOT_H

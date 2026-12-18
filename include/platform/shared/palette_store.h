@@ -8,16 +8,16 @@
  * Files (under the game's files, extracted/assets/; asset_files.h says where those are found):
  *
  *   (The sprites' palettes are colour lists: colors/<name>.pal, color_store.h.)
- *   stage_ui_singlepak_palettes/char_0..3.pal     16 colours each -> sCharacterPalettes[4][16]: the
+ *   stage_ui_singlepak_palettes/char_0..3.pal     16 colours each -> kStageUiSinglePakRivalPalettes[4][16]: the
  *                                                 opponent's colours in the single-pak multiplayer
  *                                                 stage UI, by player
- *   data_1_3/gOptionsBgPalette.pal                256 colours -> gOptionsBgPalette: the sprites of the
+ *   data_1_3/kOptionsMenuBackdropPalette.pal                256 colours -> kOptionsMenuBackdropPalette: the sprites of the
  *                                                 language select, options and sound test screens
- *   data_1_2_2/gPalette_080D206C.pal, _080D208C   16 colours each: the two colour sets the projectile
+ *   data_1_2_2/kHariisenPalette.pal, _080D208C   16 colours each: the two colour sets the projectile
  *                                                 of the Hariisen enemy switches between
- *   data_1_4/gPalette_080DBD90.pal, _080DBDD0,    32 colours each: background colours 16..47 of the
- *            _080DBE10.pal                        new-game opening, the one gUnknown_08E2EF64[0..2] picks
- *   gb_player_gfx/sPalette_082B5344.pal           256 colours: the Game Boy Player screen
+ *   data_1_4/kNewGameOpeningResultPaletteSlot0.pal, _080DBDD0,    32 colours each: background colours 16..47 of the
+ *            _080DBE10.pal                        new-game opening, the one kNewGameOpeningResultPalettes[0..2] picks
+ *   gb_player_gfx/kGbPlayerLogoPalette.pal           256 colours: the Game Boy Player screen
  *
  * Format: JASC-PAL, as gbagfx and most paint programs write it. Line 1 "JASC-PAL", line 2 "0100",
  * line 3 the number of colours, then one line "r g b" per colour, each 0..255; lines end in LF or
@@ -31,26 +31,26 @@
  * A file that is missing or broken stops the program at start with a message that names it.
  *
  * Mods: a mod replaces any of these files by its path, through the asset store (mod_loader.c):
- * <assets_dir>/data_1_3/gOptionsBgPalette.pal in the mod, or sa3.assets.override("data_1_3/gOptionsBgPalette.pal",
+ * <assets_dir>/data_1_3/kOptionsMenuBackdropPalette.pal in the mod, or sa3.assets.override("data_1_3/kOptionsMenuBackdropPalette.pal",
  * file) from its main.lua. The store applies them once the mods have loaded (PaletteStore_ApplyMods,
  * at start and at every reset, LUA_MOD_PLAN.md 0.0 rule 10); when several mods replace the same
  * file, the last in load order is used, as for every asset. A mod's file is read with the rules
  * above; one that breaks them is reported in the mod console and the game's colours are kept.
- * The port's own menus take some colours from gOptionsBgPalette when the program starts, before
+ * The port's own menus take some colours from kOptionsMenuBackdropPalette when the program starts, before
  * any mod: mods do not recolour them.
  * Lua reads the colours in force through sa3.assets.list / sa3.assets.get (mod_lua_api.c).
  */
 
 #include "gba/types.h"
 
-extern u16 sCharacterPalettes[4][16];
-extern u16 gOptionsBgPalette[256];
-extern u16 gPalette_080D206C[16];
-extern u16 gPalette_080D208C[16];
-extern u16 gPalette_080DBD90[32];
-extern u16 gPalette_080DBDD0[32];
-extern u16 gPalette_080DBE10[32];
-extern u16 sPalette_082B5344[256];
+extern u16 kStageUiSinglePakRivalPalettes[4][16];
+extern u16 kOptionsMenuBackdropPalette[256];
+extern u16 kHariisenPalette[16];
+extern u16 kHariisenFlashPalette[16];
+extern u16 kNewGameOpeningResultPaletteSlot0[32];
+extern u16 kNewGameOpeningResultPaletteSlot1[32];
+extern u16 kNewGameOpeningResultPaletteSlot2[32];
+extern u16 kGbPlayerLogoPalette[256];
 
 /* Reads every file into its table. FALSE (after a message naming the file) if one is missing or broken. */
 bool32 PaletteStore_Init(void);
@@ -61,7 +61,7 @@ void PaletteStore_Reset(void);
 /* The game's own colours, then every file a loaded mod replaces (the mod loader, once its mods have loaded). */
 void PaletteStore_ApplyMods(void);
 
-/* The files, in the order listed above: path (as "data_1_3/gOptionsBgPalette.pal"), colours. */
+/* The files, in the order listed above: path (as "data_1_3/kOptionsMenuBackdropPalette.pal"), colours. */
 int PaletteStore_Count(void);
 const char *PaletteStore_Path(int index);
 

@@ -45,7 +45,7 @@ local MS_10000000        = 0x10000000
 local MS_20000000        = 0x20000000
 local MS_IGNORE_INPUT    = 0x08000000
 
--- Entry clear mask from Player_800D880
+-- Entry clear mask from Player_ClearTransientState
 local MS_ENTRY_KEEP = 0xDC510BA1
 
 -- GBA D-pad bitmasks (include/gba/io_reg.h)
@@ -63,8 +63,8 @@ local function view_dims()
 end
 
 -- Tag action timing constants (include/game/parameters/player.h)
-local TAG_ACTION_DELAY         = 30
-local TAG_ACTION_CHARGING_TIME = 60
+local TAG_ACTION_INPUT_WINDOW    = 30
+local TAG_ACTION_CHARGE_DURATION = 60
 
 local HOMING_NO_TARGET = 0xFFFFFFFF
 
@@ -114,7 +114,7 @@ local function apply_phys_event(p, ev)
     end
 end
 
--- sub_800BF78: release the partner's tag action
+-- PlayerTag_ExecuteTagAction: release the partner's tag action
 local function release_tag_action(p)
     local partner = p.partner
     local in_air = band(p.move_state, MS_IN_AIR) ~= 0
@@ -127,7 +127,7 @@ local function release_tag_action(p)
     p:invoke_tag_action(in_air)
 end
 
--- sub_8015568__shared_inline: stop tag charging without dropping a completed charge
+-- PlayerTag_CancelChargeBeforeAction: stop tag charging without dropping a completed charge
 local function drop_tag_charging(p)
     p:tag_effect_advance()
     p:stop_sound("tag_charging")
@@ -137,7 +137,7 @@ local function drop_tag_charging(p)
     end
 end
 
--- sub_8016F28: drop both tag charging and an active tag charge
+-- PlayerTag_AbortCharge: drop both tag charging and an active tag charge
 local function drop_tag_charge(p)
     local partner = p.partner
     p:tag_effect_advance()
@@ -154,7 +154,7 @@ local function drop_tag_charge(p)
     end
 end
 
--- sub_800C3AC: air trick button dispatch
+-- Player_TryStartAirTrick: air trick button dispatch
 local function air_trick_check(p)
     if p:can_air_trick() and band(p.move_state, MS_IN_AIR) ~= 0 and band(p.ability_bits, 0x800000) ~= 0 then
         local mv = p:bound_move("trick")
@@ -175,7 +175,7 @@ local function air_trick_check(p)
     end
 end
 
--- sub_8014BC4: tag-action charge / release / air-trick trigger
+-- PlayerTag_HandleChargeInput: tag-action charge / release / air-trick trigger
 local function tag_charge_check(p)
     if is_mp_single_pack() then
         return false
@@ -190,7 +190,7 @@ local function tag_charge_check(p)
             return true
         end
 
-        if p.tag_delay < TAG_ACTION_DELAY then
+        if p.tag_delay < TAG_ACTION_INPUT_WINDOW then
             p.tag_delay = p.tag_delay + 1
         else
             if band(p.move_state, MS_TAG_CHARGING) == 0 then
@@ -198,7 +198,7 @@ local function tag_charge_check(p)
             end
             p.move_state = bor(p.move_state, MS_TAG_CHARGING)
 
-            if p.tag_charge == TAG_ACTION_CHARGING_TIME then
+            if p.tag_charge == TAG_ACTION_CHARGE_DURATION then
                 p:set_boost(false)
                 p:tag_effect_advance()
 
@@ -219,7 +219,7 @@ local function tag_charge_check(p)
             end
         end
     else
-        if band(p.ability_bits, 0x800000) ~= 0 and p.flag_2c04 and p.tag_delay ~= 0 and p.tag_delay < TAG_ACTION_DELAY then
+        if band(p.ability_bits, 0x800000) ~= 0 and p.flag_2c04 and p.tag_delay ~= 0 and p.tag_delay < TAG_ACTION_INPUT_WINDOW then
             p.flag_2c04 = false
             p.tag_delay = 0
             air_trick_check(p)
@@ -247,7 +247,7 @@ local function tag_charge_check(p)
     return false
 end
 
--- sub_8014D70: drop tag-action charge on steep ground slopes
+-- PlayerTag_CancelChargeOnSlope: drop tag-action charge on steep ground slopes
 local function steep_slope_tag_drop(p)
     if band(p.move_state, MS_TAG_CHARGED) ~= 0 and band(p.angle + 0x20, 0xC0) ~= 0 then
         if p:anim_is("run") or p:anim_is("tag_action_run") then
@@ -275,7 +275,7 @@ local function steep_slope_tag_drop(p)
     return false
 end
 
--- sub_8015064: world edges and death pit check
+-- Player_EnforceStageBounds: world edges and death pit check
 local function bounds_check(p)
     if band(p.move_state, MS_DEAD) ~= 0 then
         return true
@@ -336,7 +336,7 @@ local function bounds_check(p)
     return died
 end
 
--- sub_80059A0: ground acceleration
+-- Player_AccelerateOnGround: ground acceleration
 local function ground_accel(p, dir)
     local accel = p.accel_q
     if band(p.move_state, MS_TAG_CHARGED) ~= 0 then
@@ -371,7 +371,7 @@ local function ground_accel(p, dir)
     end
 end
 
--- sub_8005A24: ground braking / skid
+-- Player_BrakeOnGround: ground braking / skid
 local function ground_brake(p)
     local result = nil
     local gs = p.ground_speed_q
@@ -416,7 +416,7 @@ local function ground_brake(p)
     return result
 end
 
--- sub_8005B04: ground friction
+-- Player_ApplyGroundFriction: ground friction
 local function ground_friction(p)
     local gs = p.ground_speed_q
     local flat = band(p.angle + 0x20, 0xC0) == 0
@@ -438,7 +438,7 @@ local function ground_friction(p)
     return "run"
 end
 
--- sub_8005B78: starting movement from zero ground speed
+-- Player_StartMovingFromRest: starting movement from zero ground speed
 local function ground_start_move(p)
     local accel = p.accel_q
     local facing_left = band(p.move_state, MS_FACING_LEFT)
@@ -460,7 +460,7 @@ local function ground_start_move(p)
     return "run"
 end
 
--- sub_8005800: ground movement
+-- Player_HandleGroundRunInput: ground movement
 local function ground_movement(p)
     local anim_slot = nil
     local keys = p.keys
@@ -543,7 +543,7 @@ local function ground_movement(p)
     end
 end
 
--- sub_801480C: jump button check on ground
+-- Player_TryJump: jump button check on ground
 local function jump_check(p)
     if p:pressed("jump") then
         local ramp = p:ramp_contact()
@@ -593,7 +593,7 @@ local function jump_check(p)
     return false
 end
 
--- sub_80063B4: apply jump impulse along ground normal
+-- Player_ApplyJumpImpulse: apply jump impulse along ground normal
 local function apply_jump_impulse(p, impulse)
     impulse = p:scale_jump_impulse(impulse)
     local ang = U8(p.angle - 0x40)
@@ -605,7 +605,7 @@ local function apply_jump_impulse(p, impulse)
     p.anim_done = false
 end
 
--- sub_8014A60: crouch or spin roll on DPAD_DOWN
+-- Player_TryCrouchOrRoll: crouch or spin roll on DPAD_DOWN
 local function crouch_or_roll_check(p)
     if band(p.keys, DPAD_ANY) == DPAD_DOWN then
         local gs = p.ground_speed_q
@@ -628,7 +628,7 @@ local function crouch_or_roll_check(p)
     return false
 end
 
--- sub_8016EDC: look up on DPAD_UP
+-- Player_TryLookUp: look up on DPAD_UP
 local function look_up_check(p)
     if band(p.keys, DPAD_ANY) == DPAD_UP then
         if p.ground_speed_q == 0 and band(p.angle + 0x20, 0xC0) == 0 and band(p.move_state, 0x20006) == 0 then
@@ -639,7 +639,7 @@ local function look_up_check(p)
     return false
 end
 
--- sub_8015568: ground attack button check
+-- Player_TryGroundAttack: ground attack button check
 local function ground_attack_check(p)
     if is_mp_single_pack() then
         return false
@@ -663,7 +663,7 @@ local function ground_attack_check(p)
     return true
 end
 
--- sub_8015E0C: air attack button check
+-- Player_TryAirAttack: air attack button check
 local function air_attack_check(p)
     if p:pressed("attack") then
         local mv = p:bound_move("attack_air")
@@ -680,7 +680,7 @@ local function air_attack_check(p)
     return false
 end
 
--- sub_80167A4: air jump / homing attack button check
+-- Player_TryAirJumpAbility: air jump / homing attack button check
 local function air_jump_check(p)
     if not p:pressed("jump") then
         return false
@@ -697,13 +697,13 @@ local function air_jump_check(p)
         mv = "shared.homing_attack"
     end
     p:set_state(mv)
-    if mv == "shared.homing_attack" or mv == "tails.high_fly" then
+    if mv == "tails.high_fly" then
         p:run_state()
     end
     return true
 end
 
--- sub_8017058: combined air attack + air jump dispatcher
+-- Player_TryAirAction: combined air attack + air jump dispatcher
 local function air_action_check(p)
     if is_mp_single_pack() or band(p.move_state, MS_8000) ~= 0 or band(p.move_state, MS_TAG_CHARGED) ~= 0 then
         return false
@@ -714,7 +714,7 @@ local function air_action_check(p)
     return false
 end
 
--- sub_8015228: ledge edge-balance detection
+-- Player_CheckLedgeBalance: ledge edge-balance detection
 local function is_ledge_angle(ang)
     return ang == 0xFF or ang == 1 or ang == 0x7F or ang == 0x81
 end
@@ -765,7 +765,7 @@ local function edge_balance_check(p)
     end
 end
 
--- sub_8016E00: slip off steep walls/ceilings when too slow
+-- Player_SlipOnSteepSlope: slip off steep walls/ceilings when too slow
 local function slip_off_check(p)
     if p.wall_lock_frames ~= 0 then
         p.wall_lock_frames = p.wall_lock_frames - 1
@@ -777,7 +777,7 @@ local function slip_off_check(p)
     end
 end
 
--- sub_800D7C8: skid dust particle timer
+-- PlayerFx_UpdateBrakeDust: skid dust particle timer
 local function skid_dust_step(p)
     local role = p.role
     if not is_mp_single_pack()
@@ -792,7 +792,7 @@ local function skid_dust_step(p)
     end
 end
 
--- sub_8014940: horizontal steering in air
+-- Player_ApplyAirSteering: horizontal steering in air
 local function air_steer(p)
     local accel = p.air_accel_q
     local max_speed = p.max_speed_q
@@ -827,7 +827,7 @@ local function air_steer(p)
     end
 end
 
--- sub_8016EB0: relax ground angle toward 0 while airborne
+-- Player_LevelAirRotation: relax ground angle toward 0 while airborne
 local function air_angle_relax(p)
     local ang = S8(p.angle)
     if ang < 0 then
@@ -844,7 +844,7 @@ local function air_angle_relax(p)
     p.angle = ang
 end
 
--- sub_8017004: landed on a colliding object from an air state
+-- Player_LandOnObjectIfStanding: landed on a colliding object from an air state
 local function object_land_check(p)
     if band(p.move_state, bor(MS_COLLIDING_ENT, MS_IN_AIR)) == MS_COLLIDING_ENT then
         p:land_event()
@@ -858,7 +858,7 @@ local function object_land_check(p)
     end
 end
 
--- sub_801350C: airborne spin-jump and tag-jump animation stepping
+-- PlayerAnim_UpdateJumpPhase: airborne spin-jump and tag-jump animation stepping
 local function air_anim_step(p)
     local step = p.anim_step
     if p:anim_is("spin_jump_a") or p:anim_is("spin_jump_b") then
@@ -919,7 +919,7 @@ local function air_physics_step(p)
     end
 end
 
--- Player_800DB30: enter curled airborne spin state
+-- Player_EnterSpinFall: enter curled airborne spin state
 local function enter_curled_airborne(p)
     p.move_state = bor(band(p.move_state, 0xDDFFFFBF), MS_JUMPING)
     if iabs(p.speed_x_q) < 0x140 then
@@ -932,7 +932,7 @@ local function enter_curled_airborne(p)
     p:run_state()
 end
 
--- sub_80056CC: Sonic tag-boost launch into shared.run_update
+-- PlayerTag_EnterBoostWalk: Sonic tag-boost launch into shared.run_update
 local function enter_sonic_tag_run(p, boost_frames)
     if band(p.move_state, MS_IN_AIR) ~= 0 then
         p.angle = 0
@@ -948,7 +948,7 @@ local function enter_sonic_tag_run(p, boost_frames)
     p:run_state()
 end
 
--- sub_800E218: Cream ground tag-action entry for one player
+-- PlayerTag_EnterCreamLinkedGround: Cream ground tag-action entry for one player
 local function enter_cream_lent_ground(p)
     p.move_state = band(bor(p.move_state, MS_2000000), bnot(MS_20000000))
     p:move_shape("standing", "feet")
@@ -966,7 +966,7 @@ local function enter_cream_lent_ground(p)
     end
 end
 
--- sub_801BE40: start Tails flying (partner in Tails air tag action)
+-- PlayerTag_StartTailsCarryFlight: start Tails flying (partner in Tails air tag action)
 local function enter_tails_tag_fly(partner, fly_frames)
     if band(partner.move_state, MS_2) ~= 0 then
         partner.move_state = band(partner.move_state, bnot(MS_2))
@@ -981,7 +981,7 @@ local function enter_tails_tag_fly(partner, fly_frames)
     partner:set_state("tails.fly_update")
 end
 
--- Sonic tag action launch (sub_800C064) — shared by tag.sonic_ground and tag.sonic_air
+-- Sonic tag action launch (PlayerTag_StartSonicBoostDash) — shared by tag.sonic_ground and tag.sonic_air
 local function launch_sonic_tag(p)
     local partner = p.partner
     local spd = Q(p:tunable("boost_speed") or 12)
@@ -1010,7 +1010,7 @@ local function launch_sonic_tag(p)
     p:sound("speed_booster", "se.speed_booster")
 end
 
--- Cream tag action launch (sub_800C104) — shared by tag.cream_ground and tag.cream_air
+-- Cream tag action launch (PlayerTag_StartCreamCheeseShare) — shared by tag.cream_ground and tag.cream_air
 local function launch_cream_tag(p)
     local partner = p.partner
     local in_air = band(p.move_state, MS_IN_AIR) ~= 0
@@ -1053,7 +1053,7 @@ return {
     -- 1. Leader Charge / Hold / Skid / Jump States (9 states)
     -- ---------------------------------------------------------------------
 
-    -- Player_80077CC: ground entry while MOVESTATE_TAG_ACTION_CHARGED is set
+    -- Player_EnterTagChargedGround: ground entry while MOVE_FLAG_TAG_ACTION_CHARGED is set
     ["tag.hold_walk"] = {
         on_update = function(p)
             if band(p.move_state, 0x24) ~= 0 or band(p.move_state, MS_800) == 0 then
@@ -1078,7 +1078,7 @@ return {
         end,
     },
 
-    -- Player_8007898: per-frame ground update while tag action is charged
+    -- PlayerState_TagChargedGround: per-frame ground update while tag action is charged
     ["tag.hold_walk_update"] = {
         on_update = function(p)
             if (band(p.move_state, 0x24) ~= 0 or band(p.move_state, MS_800) == 0)
@@ -1103,7 +1103,7 @@ return {
         end,
     },
 
-    -- Player_8007EAC: jump entry while tag action is charged (replaces kVanillaMoves tag_action_hold_jump)
+    -- Player_EnterTagChargedJump: jump entry while tag action is charged (replaces kVanillaMoves tag_action_hold_jump)
     ["tag.hold_jump"] = {
         tunables = {
             impulse_q = 0x4E0,
@@ -1126,7 +1126,7 @@ return {
         end,
     },
 
-    -- Player_8007F4C: rising phase of tag.hold_jump
+    -- PlayerState_TagChargedJumpRise: rising phase of tag.hold_jump
     ["tag.hold_jump_rise"] = {
         on_update = function(p)
             local cap = -p:jump_release_cap_q(band(p.move_state, MS_80) ~= 0)
@@ -1143,7 +1143,7 @@ return {
         end,
     },
 
-    -- sub_800EEC4: falling phase of tag.hold_jump
+    -- PlayerState_TagChargedJumpAirborne: falling phase of tag.hold_jump
     ["tag.charged_jump_fall"] = {
         on_update = function(p)
             if not air_action_check(p) and tag_charge_check(p) then
@@ -1153,7 +1153,7 @@ return {
         end,
     },
 
-    -- Player_800E084: skid turnaround while tag action is charged
+    -- Player_EnterTagChargedTurnAround: skid turnaround while tag action is charged
     ["tag.skid_turn_around"] = {
         on_update = function(p)
             p.move_state = bor(band(p.move_state, 0xFDFFFFBF), MS_TAG_CHARGED)
@@ -1166,7 +1166,7 @@ return {
         end,
     },
 
-    -- sub_800E0CC: per-frame update of tag.skid_turn_around
+    -- PlayerState_TagChargedTurnAround: per-frame update of tag.skid_turn_around
     ["tag.skid_turn_around_update"] = {
         on_update = function(p)
             if tag_charge_check(p) and not crouch_or_roll_check(p) and not look_up_check(p) then
@@ -1187,7 +1187,7 @@ return {
         end,
     },
 
-    -- sub_800E150: airborne entry when tag action finishes charging in mid-air
+    -- Player_EnterTagChargedAirborne: airborne entry when tag action finishes charging in mid-air
     ["tag.jump_hold"] = {
         on_update = function(p)
             p.move_state = bor(band(p.move_state, 0xFDFFFFFD), MS_TAG_CHARGED)
@@ -1199,7 +1199,7 @@ return {
         end,
     },
 
-    -- sub_800E198: per-frame airborne hold while tag action is charged
+    -- PlayerState_TagChargedAirborne: per-frame airborne hold while tag action is charged
     ["tag.jump_hold_update"] = {
         on_update = function(p)
             if tag_charge_check(p) then
@@ -1213,7 +1213,7 @@ return {
     -- 2. Partner Approach / Hold / Release States (5 states)
     -- ---------------------------------------------------------------------
 
-    -- Player_8006F08: partner / leader release into launched air fall
+    -- Player_EnterLaunchUpUncurled: partner / leader release into launched air fall
     ["tag.partner_release_fall"] = {
         on_update = function(p)
             reset_move_entry(p)
@@ -1228,7 +1228,7 @@ return {
         end,
     },
 
-    -- Player_8007930: partner summoned toward leader when tag charging begins
+    -- PlayerTag_StartPartnerGather: partner summoned toward leader when tag charging begins
     ["tag.partner_approach"] = {
         on_update = function(p)
             local leader = p.partner
@@ -1282,14 +1282,15 @@ return {
                 local csx = I.i(comp.x_q) - sa3.camera.x
                 local csy = I.i(comp.y_q) - sa3.camera.y
                 if csx < -32 or csx > vw + 32 or csy < -32 or csy > vh + 32 then
-                    comp.x_q = leader.x_q - Q(150)
+                    local off_px = (vw > 240) and math.max(150, (vw // 2) + 30) or 150
+                    comp.x_q = leader.x_q - Q(off_px)
                     comp.y_q = leader.y_q
                 end
             end
         end,
     },
 
-    -- Player_8007B00: on-screen 30-frame sine-arc hop to leader
+    -- PlayerTag_StatePartnerGatherArc: on-screen 30-frame sine-arc hop to leader
     ["tag.partner_hop_to_leader"] = {
         tunables = {
             duration = 30,
@@ -1343,7 +1344,7 @@ return {
         end,
     },
 
-    -- Player_8007C28: off-screen 30-frame fly-in to leader
+    -- PlayerTag_StatePartnerGatherOffscreen: off-screen 30-frame fly-in to leader
     ["tag.partner_fly_in"] = {
         tunables = {
             duration = 30,
@@ -1352,7 +1353,9 @@ return {
         on_update = function(p)
             local leader = p.partner
             local dur = p:tunable("duration") or 30
-            local step_x = Q(p:tunable("step_x") or 5)
+            local vw, vh, vcx, vcy = view_dims()
+            local base_step = p:tunable("step_x") or 5
+            local step_x = (vw > 240 and dur > 0) and math.max(Q(base_step), I.div(Q((vw // 2) + 30), dur)) or Q(base_step)
             p.layer = leader.layer
             p.move_state = bor(
                 band(p.move_state, bnot(bor(MS_GRAVITY_SWITCHED, MS_FACING_LEFT))),
@@ -1377,17 +1380,19 @@ return {
                     p.x_q = p.x_q + ((dur - t) * step_x)
                 end
 
-                local _, _, max_x, max_y = sa3.camera.bounds()
+                local min_x, min_y, max_x, max_y = sa3.camera.bounds()
+                local lo_x = (vw == 240 and vh == 160) and 0 or Q(min_x)
+                local lo_y = (vw == 240 and vh == 160) and 0 or Q(min_y)
                 local hi_x = Q(max_x) - 1
                 local hi_y = Q(max_y) - 1
 
-                if p.x_q < 0 then
-                    p.x_q = 0
+                if p.x_q < lo_x then
+                    p.x_q = lo_x
                 elseif p.x_q > hi_x then
                     p.x_q = hi_x
                 end
-                if p.y_q < 0 then
-                    p.y_q = 0
+                if p.y_q < lo_y then
+                    p.y_q = lo_y
                 elseif p.y_q > hi_y then
                     p.y_q = hi_y
                 end
@@ -1396,15 +1401,29 @@ return {
                 end
 
                 if p.role == 1 then
-                    local vw, vh, vcx, vcy = view_dims()
                     local cx = I.i(p.x_q) - vcx
                     local cy = I.i(p.y_q) - vcy
-                    local cam_hi_x = max_x - (vw + 1)
-                    local cam_hi_y = max_y - (vh + 1)
-                    if cam_hi_x < 0 then cam_hi_x = 0 end
-                    if cam_hi_y < 0 then cam_hi_y = 0 end
-                    if cx < 0 then cx = 0 elseif cx > cam_hi_x then cx = cam_hi_x end
-                    if cy < 0 then cy = 0 elseif cy > cam_hi_y then cy = cam_hi_y end
+                    if vw == 240 and vh == 160 then
+                        local cam_hi_x = max_x - (vw + 1)
+                        local cam_hi_y = max_y - (vh + 1)
+                        if cam_hi_x < 0 then cam_hi_x = 0 end
+                        if cam_hi_y < 0 then cam_hi_y = 0 end
+                        if cx < 0 then cx = 0 elseif cx > cam_hi_x then cx = cam_hi_x end
+                        if cy < 0 then cy = 0 elseif cy > cam_hi_y then cy = cam_hi_y end
+                    else
+                        if (max_x - min_x) >= vw then
+                            local cam_hi_x = math.max(min_x, max_x - (vw + 1))
+                            if cx < min_x then cx = min_x elseif cx > cam_hi_x then cx = cam_hi_x end
+                        else
+                            cx = math.max(0, (min_x + max_x - vw) // 2)
+                        end
+                        if (max_y - min_y) >= vh then
+                            local cam_hi_y = math.max(min_y, max_y - (vh + 1))
+                            if cy < min_y then cy = min_y elseif cy > cam_hi_y then cy = cam_hi_y end
+                        else
+                            cy = math.max(0, max_y - vh)
+                        end
+                    end
                     sa3.camera.x = cx
                     sa3.camera.y = cy
                 end
@@ -1420,7 +1439,7 @@ return {
         end,
     },
 
-    -- Player_8007DF4: partner pinned 10px in front of leader while tag action is charged
+    -- PlayerTag_StatePartnerReady: partner pinned 10px in front of leader while tag action is charged
     ["tag.partner_held"] = {
         tunables = {
             hold_offset_x = 10,
@@ -1477,7 +1496,7 @@ return {
         on_update = function(p) end,
     },
 
-    -- sub_800E724 + sub_800E764: Sonic partner spin-release after boosting leader
+    -- PlayerTag_EnterBoostPartnerSpinDash + PlayerTag_StateBoostPartnerSpinDash: Sonic partner spin-release after boosting leader
     ["tag.sonic_partner_spin_release"] = {
         tunables = {
             hold_frames = 10,
@@ -1526,7 +1545,7 @@ return {
         on_update = function(p) end,
     },
 
-    -- sub_800C494: Cheese-lent idle wait on ground
+    -- PlayerTag_StateCreamTagIdle: Cheese-lent idle wait on ground
     ["tag.cream_cheese_lent_idle"] = {
         on_update = function(p)
             if not tag_charge_check(p)
@@ -1562,7 +1581,7 @@ return {
         end,
     },
 
-    -- sub_800E27C: Cheese-lent run entry
+    -- PlayerTag_EnterCreamLinkedRun: Cheese-lent run entry
     ["tag.cream_cheese_lent_run"] = {
         on_update = function(p)
             p.move_state = band(bor(p.move_state, MS_2000000), bnot(MS_20000000))
@@ -1575,7 +1594,7 @@ return {
         end,
     },
 
-    -- sub_800C540: Cheese-lent run update
+    -- PlayerTag_StateCreamTagRun: Cheese-lent run update
     ["tag.cream_cheese_lent_run_update"] = {
         on_update = function(p)
             if not tag_charge_check(p)
@@ -1605,7 +1624,7 @@ return {
         end,
     },
 
-    -- sub_800C5D0 + sub_800C684: Cream air boost (spinning characters)
+    -- PlayerTag_StartCreamTagSpinJump + PlayerTag_StateCreamTagSpinJump: Cream air boost (spinning characters)
     ["tag.cream_air_boost_spin"] = {
         tunables = {
             impulse_q = 0x4E0,
@@ -1660,7 +1679,7 @@ return {
         end,
     },
 
-    -- sub_800C714 + sub_800C7B8: Cream air boost (non-spinning characters)
+    -- PlayerTag_StartCreamTagJump + PlayerTag_StateCreamTagJump: Cream air boost (non-spinning characters)
     ["tag.cream_air_boost_jump"] = {
         tunables = {
             impulse_q = 0x4E0,
@@ -1716,7 +1735,7 @@ return {
         end,
     },
 
-    -- sub_800C87C: Cheese-lent ground attack (replaces kVanillaMoves shared.cheese_lent_ground)
+    -- PlayerTag_StartSharedCheeseAttack: Cheese-lent ground attack (replaces kVanillaMoves shared.cheese_lent_ground)
     ["shared.cheese_lent_ground"] = {
         on_update = function(p)
             reset_move_entry(p)
@@ -1732,7 +1751,7 @@ return {
         end,
     },
 
-    -- sub_800C910: Cheese-lent air attack (replaces kVanillaMoves shared.cheese_lent_air)
+    -- PlayerTag_StartSharedCheeseAirAttack: Cheese-lent air attack (replaces kVanillaMoves shared.cheese_lent_air)
     ["shared.cheese_lent_air"] = {
         on_update = function(p)
             reset_move_entry(p)
@@ -1756,7 +1775,7 @@ return {
     -- 5. Tails Partner Tag Action (tag.tails_ground, tag.tails_air + 4 states)
     -- ---------------------------------------------------------------------
 
-    -- sub_800EF50: Tails ground tag action (piggyback toss)
+    -- PlayerTag_ReleaseWithTailsOnGround: Tails ground tag action (piggyback toss)
     ["tag.tails_ground"] = {
         on_enter = function(p)
             local partner = p.partner
@@ -1777,7 +1796,7 @@ return {
         on_update = function(p) end,
     },
 
-    -- sub_800C1FC: Tails air tag action (hang under flying partner)
+    -- PlayerTag_StartTailsFlyCarry: Tails air tag action (hang under flying partner)
     ["tag.tails_air"] = {
         tunables = {
             hang_offset_y = 32,
@@ -1796,7 +1815,8 @@ return {
             p.angle = 0
             partner.angle = 0
             local sdir = (band(p.move_state, MS_GRAVITY_SWITCHED) ~= 0) and 2 or 3
-            local dist = p:sensor(sdir)
+            local dist, _, _, ev = p:sensor(sdir)
+            apply_phys_event(p, ev)
             p.y_q = saved_y
 
             if dist < 0 then
@@ -1848,7 +1868,7 @@ return {
         on_update = function(p) end,
     },
 
-    -- Player_800E7BC + sub_800C9C4: leader hanging below flying Tails
+    -- PlayerTag_EnterCarriedByTails + PlayerTag_StateCarriedByTails: leader hanging below flying Tails
     ["tag.tails_hang_carried"] = {
         tunables = {
             hang_offset_y = 32,
@@ -1939,7 +1959,7 @@ return {
         end,
     },
 
-    -- sub_800CB5C + sub_800CBE8: leader waiting on Tails' shoulders then launched upward
+    -- PlayerTag_StartTailsPiggybackLaunch + PlayerTag_StateTailsPiggybackLaunch: leader waiting on Tails' shoulders then launched upward
     ["tag.tails_piggyback_launch"] = {
         tunables = {
             launch_speed_x = 2,
@@ -1989,7 +2009,7 @@ return {
         end,
     },
 
-    -- Player_800E808: airborne rise/fall after Tails ground piggyback toss
+    -- PlayerTag_StatePiggyBackLeap: airborne rise/fall after Tails ground piggyback toss
     ["tag.tails_toss_airborne"] = {
         on_update = function(p)
             if p.speed_y_q >= 0 and p.anim_step == 1 then
@@ -2004,7 +2024,7 @@ return {
         end,
     },
 
-    -- sub_800CCB0 + sub_800E880: Tails partner toss animation on ground
+    -- PlayerTag_StartTailsPiggybackLift + PlayerTag_StateTailsPiggyBackBase: Tails partner toss animation on ground
     ["tag.tails_partner_toss_ground"] = {
         on_enter = function(p)
             local leader = p.partner
@@ -2037,7 +2057,7 @@ return {
     -- 6. Knuckles Partner Tag Action (tag.knuckles_ground, tag.knuckles_air + 4 states)
     -- ---------------------------------------------------------------------
 
-    -- sub_800EFB0: Knuckles ground tag action (leader throws Knuckles)
+    -- PlayerTag_ReleaseWithKnucklesOnGround: Knuckles ground tag action (leader throws Knuckles)
     ["tag.knuckles_ground"] = {
         on_enter = function(p)
             local partner = p.partner
@@ -2055,7 +2075,7 @@ return {
         on_update = function(p) end,
     },
 
-    -- sub_800C338: Knuckles air tag action (leader rides gliding Knuckles)
+    -- PlayerTag_StartKnucklesGlideCarry: Knuckles air tag action (leader rides gliding Knuckles)
     ["tag.knuckles_air"] = {
         tunables = {
             glide_start_vy = -2,
@@ -2082,7 +2102,7 @@ return {
         on_update = function(p) end,
     },
 
-    -- sub_800CD68 + sub_800CE30: leader throwing Knuckles partner
+    -- PlayerTag_StartKnucklesThrow + PlayerTag_StateKnucklesThrow: leader throwing Knuckles partner
     ["tag.knuckles_throw_partner"] = {
         tunables = {
             windup_frames = 20,
@@ -2135,7 +2155,7 @@ return {
         end,
     },
 
-    -- sub_800CF08 + sub_800CF60: leader riding atop gliding Knuckles
+    -- PlayerTag_EnterCarriedByKnuckles + PlayerTag_StateCarriedByKnuckles: leader riding atop gliding Knuckles
     ["tag.knuckles_ride_glide"] = {
         on_enter = function(p)
             local carry_slot = p:ability_slot("partner_carry_1")
@@ -2212,7 +2232,7 @@ return {
                 return
             end
 
-            local sdist = p:sensor(3)
+            local sdist = p:sensor_raw(3)
             if sdist < 0 then
                 if band(p.move_state, MS_GRAVITY_SWITCHED) ~= 0 then
                     p.y_q = p.y_q + 0x900
@@ -2231,7 +2251,7 @@ return {
         end,
     },
 
-    -- sub_801D978 + Player_801D73C: Knuckles being wound up for tag throw (break_tier 3)
+    -- PlayerTag_StartKnucklesSpinCharge + PlayerTag_StateKnucklesSpinCharge: Knuckles being wound up for tag throw (break_tier 3)
     ["tag.knuckles_thrown_windup"] = {
         break_tier = 3,
         tunables = {
@@ -2270,7 +2290,7 @@ return {
         end,
     },
 
-    -- Player_801DF18: Knuckles flying as a heavy projectile after tag throw (break_tier 3)
+    -- PlayerTag_StateKnucklesLaunched: Knuckles flying as a heavy projectile after tag throw (break_tier 3)
     ["tag.knuckles_thrown_flight"] = {
         break_tier = 3,
         on_update = function(p)
@@ -2295,7 +2315,7 @@ return {
     -- 7. Amy Partner Tag Action (tag.amy_ground, tag.amy_air + 6 states)
     -- ---------------------------------------------------------------------
 
-    -- sub_800F004 (ground branch): Amy ground hammer launch
+    -- PlayerTag_ReleaseWithAmy (ground branch): Amy ground hammer launch
     ["tag.amy_ground"] = {
         on_enter = function(p)
             local partner = p.partner
@@ -2308,7 +2328,7 @@ return {
         on_update = function(p) end,
     },
 
-    -- sub_800F004 (air branch): Amy air hammer launch
+    -- PlayerTag_ReleaseWithAmy (air branch): Amy air hammer launch
     ["tag.amy_air"] = {
         on_enter = function(p)
             local partner = p.partner
@@ -2323,7 +2343,7 @@ return {
         on_update = function(p) end,
     },
 
-    -- sub_800E8E0 + sub_800D238: leader waiting for Amy's ground hammer hit
+    -- PlayerTag_EnterAmyHammerLaunchGround + PlayerTag_StateAmyHammerLaunchHold: leader waiting for Amy's ground hammer hit
     ["tag.amy_hammer_launch_ground"] = {
         tunables = {
             windup_frames = 10,
@@ -2377,7 +2397,7 @@ return {
         end,
     },
 
-    -- sub_800D32C: leader rising after Amy's ground hammer launch
+    -- PlayerTag_StateAmyHammerLaunchRise: leader rising after Amy's ground hammer launch
     ["tag.amy_hammer_launch_ground_rise"] = {
         tunables = {
             step_vy = -4,
@@ -2430,7 +2450,7 @@ return {
         end,
     },
 
-    -- sub_800D19C + sub_800D500: leader waiting for Amy's air hammer hit
+    -- PlayerTag_StartAmyHammerLaunchAir + PlayerTag_StateAmyHammerLaunchAirHold: leader waiting for Amy's air hammer hit
     ["tag.amy_hammer_launch_air"] = {
         tunables = {
             windup_frames = 15,
@@ -2486,7 +2506,7 @@ return {
         end,
     },
 
-    -- sub_800D5F4: leader rising after Amy's air hammer launch
+    -- PlayerTag_StateAmyHammerLaunchAirRise: leader rising after Amy's air hammer launch
     ["tag.amy_hammer_launch_air_rise"] = {
         tunables = {
             step_vy = -4,
@@ -2540,7 +2560,7 @@ return {
         end,
     },
 
-    -- sub_800D424 + sub_800E924: Amy partner ground hammer swing
+    -- PlayerTag_StartAmyHammerSwing + PlayerTag_StateAmyPartnerHammerGround: Amy partner ground hammer swing
     ["tag.amy_partner_hammer_ground"] = {
         tunables = {
             hold_frames = 20,
@@ -2576,7 +2596,7 @@ return {
         end,
     },
 
-    -- sub_800D6EC + sub_800E968: Amy partner air hammer swing
+    -- PlayerTag_StartAmyHammerSwingAir + PlayerTag_StateAmyPartnerHammerAir: Amy partner air hammer swing
     ["tag.amy_partner_hammer_air"] = {
         tunables = {
             hold_frames = 30,

@@ -6,7 +6,7 @@
  *
  * Strictly OS-agnostic C99: draws into a u16 BGR555 framebuffer using the
  * built-in 1bpp SA3 UI font (sa3_ui_assets.h / ui_draw.h), verifies the user's
- * GBA ROM header ("SONIC ADVANC" / "B3SP") and SHA-1 against sa3.sha1, runs
+ * GBA ROM header ("CHARACTER_SONIC ADVANC" / "B3SP") and SHA-1 against sa3.sha1, runs
  * CExtractor_EnsureVanilla, and frees the ROM buffer when done.
  */
 
@@ -34,7 +34,7 @@ typedef struct {
 /* Initializes boot screen state to BOOT_ROM_PROMPT. */
 void BootRomScreen_Init(BootRomScreen *s);
 
-/* Verifies a ROM file's size (16 MiB), GBA header ("SONIC ADVANC" + "B3SP"),
+/* Verifies a ROM file's size (16 MiB), GBA header ("CHARACTER_SONIC ADVANC" + "B3SP"),
  * and SHA-1 digest against sa3.sha1. Returns TRUE on match; fills errBuf on failure. */
 bool32 BootRomScreen_VerifyRomFile(const char *path, char *errBuf, size_t errSize);
 

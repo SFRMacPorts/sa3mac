@@ -32,8 +32,8 @@
 #define ROM_CHAR_SEL_PAL_OFF    0x00E2EE50U /* 5 * 16 * u16 = 160 bytes */
 #define ROM_CHAR_SEL_LOCKED_OFF 0x00E2EEF0U /* 16 * u16 = 32 bytes */
 
-#define ROM_SPSTAGE_ICONS_OFF   0x000E3074U /* 5 * 8B TileInfo3 */
-#define ROM_SPSTAGE_ITEMS_OFF   0x000E309CU /* 8 * 8B TileInfo3 */
+#define ROM_SPSTAGE_ICONS_OFF   0x000E3074U /* 5 * 8B TileLoadEntryAnimFirst16 */
+#define ROM_SPSTAGE_ITEMS_OFF   0x000E309CU /* 8 * 8B TileLoadEntryAnimFirst16 */
 #define ROM_SPSTAGE_OFFX_OFF    0x000E30DCU /* 12 * s16 */
 #define ROM_SPSTAGE_OFFY_OFF    0x000E30F4U /* 12 * s16 */
 
@@ -65,7 +65,7 @@ static const u32 kDemoRecordingOffs[6] = {
  *   0..5   : demos/demo_0..5.lua
  *   6..12  : special_stage/zone_1..7.lua
  *   13     : special_stage/hud.lua
- *   14     : gb_player_gfx/{gUnknown_082B5544.png, sPalette_082B5344.pal} + misc/debug_ascii.lua
+ *   14     : gb_player_gfx/{kGbPlayerLogoTiles.png, kGbPlayerLogoPalette.pal} + misc/debug_ascii.lua
  *   15     : misc/bonus_capsule.lua
  *   16     : misc/player_tile_info.lua
  *   17     : misc/char_select_pal_0..4.pal + misc/char_select_locked.pal

@@ -22,6 +22,7 @@
 #define SAMPLES_PER_FRAME   800U
 #define DS_FRAME_SAMPLES    176U
 #define DS_MIX_RATE         10512U
+#define DS_DIV_FREQ         ((0x1000000U / DS_MIX_RATE + 1U) >> 1) /* 798: GBA SoundInfo.divFreq */
 #define PCM_DMA_BUF_SIZE    4907U
 #define FRAMES_PER_DMA      (PCM_DMA_BUF_SIZE / DS_FRAME_SAMPLES)
 #define MAX_DS_CHANS        12
@@ -30,10 +31,6 @@
 #define CGB_OVERSAMPLE      8
 #define CGB_FIR_TAPS        96
 #define CGB_NOISE_HOLD_RATE 65536.0f
-
-#define GBA_RC_CUTOFF_HZ    13500.0
-#define GBA_DAC_CUTOFF_HZ   19000.0
-#define GBA_LPF_BIQUADS     3
 
 #define TONEDATA_TYPE_CGB   0x07
 #define TONEDATA_TYPE_FIX   0x08
@@ -170,37 +167,10 @@ static const s16 kPu[4][32] = {
     { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1 },
 };
 
-typedef struct {
-    float b0;
-    float b1;
-    float b2;
-    float a1;
-    float a2;
-} OutputBiquad;
-
 static bool8 sSharedTablesInit = FALSE;
 static u32 sCgbFreqStepFixed[2048];
 static float sCgbNoiseStepLut[256];
 static float sFirCoeff[CGB_FIR_TAPS];
-static float sGbaRcB;
-static float sGbaRcA;
-static OutputBiquad sGbaDacBq[GBA_LPF_BIQUADS];
-
-static OutputBiquad MakeLowpassBiquad(double fc, double fs, double q)
-{
-    double w0 = 2.0 * 3.14159265358979323846 * fc / fs;
-    double cw = cos(w0);
-    double sw = sin(w0);
-    double alpha = sw / (2.0 * q);
-    double a0 = 1.0 + alpha;
-    OutputBiquad bq;
-    bq.b0 = (float)(((1.0 - cw) * 0.5) / a0);
-    bq.b1 = (float)((1.0 - cw) / a0);
-    bq.b2 = bq.b0;
-    bq.a1 = (float)((-2.0 * cw) / a0);
-    bq.a2 = (float)((1.0 - alpha) / a0);
-    return bq;
-}
 
 void CExtractorSynth_Init(void)
 {
@@ -209,11 +179,6 @@ void CExtractorSynth_Init(void)
     float sum = 0.0f;
     const double freqScale = ((double)C_EXTRACTOR_SAMPLE_RATE / 32.0) * (double)CGB_OVERSAMPLE;
     const double noiseScale = (double)C_EXTRACTOR_SAMPLE_RATE * (double)CGB_OVERSAMPLE;
-    static const double kButterworthQ[GBA_LPF_BIQUADS] = {
-        0.5176380902050415,
-        0.7071067811865476,
-        1.9318516525781366,
-    };
     if (sSharedTablesInit) {
         return;
     }
@@ -238,14 +203,6 @@ void CExtractorSynth_Init(void)
     }
     for (int i = 0; i < CGB_FIR_TAPS; i++) {
         sFirCoeff[i] /= sum;
-    }
-    {
-        double kRc = tan(3.14159265358979323846 * GBA_RC_CUTOFF_HZ / (double)C_EXTRACTOR_SAMPLE_RATE);
-        sGbaRcB = (float)(kRc / (1.0 + kRc));
-        sGbaRcA = (float)((kRc - 1.0) / (1.0 + kRc));
-    }
-    for (int s = 0; s < GBA_LPF_BIQUADS; s++) {
-        sGbaDacBq[s] = MakeLowpassBiquad(GBA_DAC_CUTOFF_HZ, (double)C_EXTRACTOR_SAMPLE_RATE, kButterworthQ[s]);
     }
     sSharedTablesInit = TRUE;
 }
@@ -346,7 +303,7 @@ typedef struct {
     const u8 *rom;
     size_t romSize;
 
-    /* Player */
+    /* PlayerActor */
     u32 status;
     u8 trackCount;
     u8 priority;
@@ -366,7 +323,7 @@ typedef struct {
     u8 masterVol;
     u8 freqOption;
     u8 cgbCounter15;
-    float pcmBuffer[PCM_DMA_BUF_SIZE * 2];
+    s8 pcmBuffer[PCM_DMA_BUF_SIZE * 2];
     SynthChan chans[MAX_DS_CHANS];
     SynthChan cgbChans[4];
 
@@ -389,10 +346,8 @@ typedef struct {
     float ch4Samples;
     float cgbOut[SAMPLES_PER_FRAME * 2];
 
-    /* AC-coupling 14 Hz DC-block HPF & GBA hardware output lowpass */
+    /* AC-coupling 14 Hz DC-block HPF */
     float dcIn[2], dcOut[2], dcKeep;
-    float lpfRcX[2], lpfRcY[2];
-    float lpfBqZ1[GBA_LPF_BIQUADS][2], lpfBqZ2[GBA_LPF_BIQUADS][2];
 
     /* Loop tracking for track 0 */
     u32 currentFrame;
@@ -1546,13 +1501,22 @@ static bool32 TickEnvelope(SynthChan *chan)
     }
 }
 
-static void MixDsChannel(const SynthEngine *e, SynthChan *chan, float *pcmBuffer)
+static inline void AddS8Clamped(s8 *dst, s32 delta)
+{
+    s32 sum = (s32)(*dst) + delta;
+    if (sum > 127) {
+        sum = 127;
+    } else if (sum < -128) {
+        sum = -128;
+    }
+    *dst = (s8)sum;
+}
+
+static void MixDsChannel(const SynthEngine *e, SynthChan *chan, s8 *pcmBuffer)
 {
     u32 v = (u32)chan->envelopeVol * ((u32)e->masterVol + 1U) / 16U;
     s32 envR = (s32)(chan->rightVol * v / 256U);
     s32 envL = (s32)(chan->leftVol * v / 256U);
-    float scaleL = (float)envL * (1.0f / 32768.0f);
-    float scaleR = (float)envR * (1.0f / 32768.0f);
     s32 loopLen = 0;
     s32 samplesLeft = (s32)chan->samplesLeft;
     u32 pos = chan->curPos;
@@ -1566,11 +1530,13 @@ static void MixDsChannel(const SynthEngine *e, SynthChan *chan, float *pcmBuffer
         loopLen = (s32)(chan->wavSize - chan->wavLoopStart);
     }
 
-    if (chan->type & TONEDATA_TYPE_CGB) {
+    if (chan->type & TONEDATA_TYPE_FIX) {
+        /* Authentic GBA SoundMainRAM _081DD07C.._081DD174: unresampled 1:1 signed 8-bit PCM copy
+         * (176 raw ROM samples per VBlank frame, zero fractional stepping). */
         for (u32 i = 0; i < DS_FRAME_SAMPLES; i++, pcmBuffer += 2) {
-            float c = (float)wavData[pos++];
-            pcmBuffer[0] += c * scaleL;
-            pcmBuffer[1] += c * scaleR;
+            s32 c = (s32)wavData[pos++];
+            AddS8Clamped(&pcmBuffer[0], FloorDivPow2(envL * c, 256));
+            AddS8Clamped(&pcmBuffer[1], FloorDivPow2(envR * c, 256));
             if (--samplesLeft == 0) {
                 samplesLeft = loopLen;
                 if (loopLen != 0) {
@@ -1584,78 +1550,56 @@ static void MixDsChannel(const SynthEngine *e, SynthChan *chan, float *pcmBuffer
         chan->samplesLeft = (u32)samplesLeft;
         chan->curPos = pos;
     } else {
-        /* Authentic GBA DirectSound 10512 Hz DMA mixing (176 samples/frame), ZOH-held to 48 kHz in SynthFrame. */
-        u64 finePos = chan->fw;
-        u64 stepPerOut = (((u64)chan->freq << 32) + (DS_MIX_RATE / 2U)) / DS_MIX_RATE;
-        s16 b = wavData[pos];
-        float valL = (float)b * scaleL;
-        float valR = (float)b * scaleR;
+        /* Authentic GBA SoundMainRAM _081DD19C.._081DD22C: 23-bit fixed-point linear interpolation
+         * between adjacent signed 8-bit ROM samples (`s0 + ((fw * (s1 - s0)) >> 23)`) at 10512 Hz
+         * DMA rate (176 samples/frame, step = divFreq * freq) before ZOH upsampling to 48 kHz. */
+        u32 fw = (u32)chan->fw;
+        u32 step = DS_DIV_FREQ * chan->freq;
+        s32 s0 = (s32)wavData[pos];
+        s32 diff = (s32)wavData[pos + 1U] - s0;
         bool32 silent = (envL == 0 && envR == 0);
         pos++;
-        if (silent) {
-            for (u32 i = 0; i < DS_FRAME_SAMPLES; i++) {
-                u32 coarse;
-                finePos += stepPerOut;
-                coarse = (u32)(finePos >> 32);
-                if (coarse != 0) {
-                    finePos &= 0xFFFFFFFFULL;
-                    samplesLeft -= (s32)coarse;
-                    if (samplesLeft <= 0) {
-                        if (loopLen != 0) {
-                            u32 intoLoop = (u32)(-samplesLeft);
-                            samplesLeft += loopLen;
-                            while (samplesLeft <= 0) {
-                                intoLoop -= (u32)loopLen;
-                                samplesLeft += loopLen;
-                            }
-                            pos = chan->wavLoopStart + intoLoop + 1U;
-                        } else {
-                            chan->status = 0;
-                            return;
-                        }
-                    } else {
-                        pos += coarse;
-                    }
-                }
+        for (u32 i = 0; i < DS_FRAME_SAMPLES; i++, pcmBuffer += 2) {
+            u32 coarse;
+            if (!silent) {
+                s32 samp = s0 + FloorDivPow2((s32)fw * diff, 1 << 23);
+                AddS8Clamped(&pcmBuffer[0], FloorDivPow2(envL * samp, 256));
+                AddS8Clamped(&pcmBuffer[1], FloorDivPow2(envR * samp, 256));
             }
-        } else {
-            for (u32 i = 0; i < DS_FRAME_SAMPLES; i++, pcmBuffer += 2) {
-                u32 coarse;
-                pcmBuffer[0] += valL;
-                pcmBuffer[1] += valR;
-                finePos += stepPerOut;
-                coarse = (u32)(finePos >> 32);
-                if (coarse != 0) {
-                    finePos &= 0xFFFFFFFFULL;
-                    samplesLeft -= (s32)coarse;
-                    if (samplesLeft <= 0) {
-                        if (loopLen != 0) {
-                            u32 intoLoop = (u32)(-samplesLeft);
+            fw += step;
+            coarse = fw >> 23;
+            if (coarse != 0) {
+                fw &= 0x7FFFFFU;
+                samplesLeft -= (s32)coarse;
+                if (samplesLeft <= 0) {
+                    if (loopLen != 0) {
+                        u32 intoLoop = (u32)(-samplesLeft);
+                        samplesLeft += loopLen;
+                        while (samplesLeft <= 0) {
+                            intoLoop -= (u32)loopLen;
                             samplesLeft += loopLen;
-                            while (samplesLeft <= 0) {
-                                intoLoop -= (u32)loopLen;
-                                samplesLeft += loopLen;
-                            }
-                            pos = chan->wavLoopStart + intoLoop;
-                            b = wavData[pos];
-                            pos++;
-                            valL = (float)b * scaleL;
-                            valR = (float)b * scaleR;
-                        } else {
-                            chan->status = 0;
-                            return;
                         }
+                        pos = chan->wavLoopStart + intoLoop;
+                        s0 = (s32)wavData[pos];
+                        pos++;
+                        diff = (s32)wavData[pos] - s0;
+                    } else {
+                        chan->status = 0;
+                        return;
+                    }
+                } else {
+                    if (coarse == 1U) {
+                        s0 += diff;
                     } else {
                         pos += coarse - 1U;
-                        b = wavData[pos];
-                        pos++;
-                        valL = (float)b * scaleL;
-                        valR = (float)b * scaleR;
+                        s0 = (s32)wavData[pos];
                     }
+                    pos++;
+                    diff = (s32)wavData[pos] - s0;
                 }
             }
         }
-        chan->fw = finePos;
+        chan->fw = (u64)fw;
         chan->samplesLeft = (u32)samplesLeft;
         chan->curPos = pos - 1U;
     }
@@ -1913,38 +1857,10 @@ static bool32 StepCgbAudioGenerate(SynthEngine *e)
     return FALSE;
 }
 
-static inline float ApplyGbaOutputFilter(SynthEngine *e, int ch, float x)
-{
-    float rcY = sGbaRcB * (x + e->lpfRcX[ch]) - sGbaRcA * e->lpfRcY[ch];
-    float y;
-    e->lpfRcX[ch] = x;
-    e->lpfRcY[ch] = (rcY > -1e-12f && rcY < 1e-12f) ? 0.0f : rcY;
-    y = e->lpfRcY[ch];
-    for (int s = 0; s < GBA_LPF_BIQUADS; s++) {
-        const OutputBiquad *bq = &sGbaDacBq[s];
-        float out = bq->b0 * y + e->lpfBqZ1[s][ch];
-        e->lpfBqZ1[s][ch] = bq->b1 * y - bq->a1 * out + e->lpfBqZ2[s][ch];
-        e->lpfBqZ2[s][ch] = bq->b2 * y - bq->a2 * out;
-        y = (out > -1e-12f && out < 1e-12f) ? 0.0f : out;
-    }
-    return y;
-}
-
-static inline float ClampDsSample(float x)
-{
-    if (x > 1.0f) {
-        return 1.0f;
-    }
-    if (x < -1.0f) {
-        return -1.0f;
-    }
-    return x;
-}
-
 static void SynthFrame(SynthEngine *e, float *outStereo)
 {
     u8 dmaCounter = e->dmaCounter;
-    float *pcmBuffer = e->pcmBuffer;
+    s8 *pcmBuffer = e->pcmBuffer;
     bool32 cgbSilent;
 
     StepPlayer(e);
@@ -1955,23 +1871,42 @@ static void SynthFrame(SynthEngine *e, float *outStereo)
     }
 
     if (e->reverb) {
-        float *tmp1 = pcmBuffer;
-        float *tmp2 = (dmaCounter == 2) ? e->pcmBuffer : (pcmBuffer + DS_FRAME_SAMPLES * 2U);
-        float revScale = (float)e->reverb * (1.0f / 512.0f);
+        s8 *tmp1 = pcmBuffer;
+        s8 *tmp2 = (dmaCounter == 2) ? e->pcmBuffer : (pcmBuffer + DS_FRAME_SAMPLES * 2U);
         for (u32 i = 0; i < DS_FRAME_SAMPLES; i++) {
-            float s = (tmp1[0] + tmp1[1] + tmp2[0] + tmp2[1]) * revScale;
-            tmp1[0] = tmp1[1] = s;
+            s32 sum = (s32)tmp1[0] + (s32)tmp1[1] + (s32)tmp2[0] + (s32)tmp2[1];
+            s32 rev = FloorDivPow2(sum * (s32)e->reverb, 512);
+            if (rev & 0x80) {
+                rev += 1;
+            }
+            if (rev > 127) {
+                rev = 127;
+            } else if (rev < -128) {
+                rev = -128;
+            }
+            tmp1[0] = tmp1[1] = (s8)rev;
             tmp1 += 2;
             tmp2 += 2;
         }
     } else {
-        memset(pcmBuffer, 0, DS_FRAME_SAMPLES * 2U * sizeof(float));
+        memset(pcmBuffer, 0, DS_FRAME_SAMPLES * 2U * sizeof(s8));
     }
 
     for (u8 i = 0; i < e->numChans; i++) {
         SynthChan *chan = &e->chans[i];
         if (TickEnvelope(chan)) {
             MixDsChannel(e, chan, pcmBuffer);
+        }
+    }
+
+    {
+        /* Apply SOUNDBIAS PWM quantization floor in 10512 Hz DMA domain before ZOH upsampling. */
+        u8 pwmMode = (e->nr[NR_BIAS] >> 6) & 3U;
+        if (pwmMode >= 2U) {
+            s32 mask = ~((1 << (pwmMode - 1U)) - 1);
+            for (u32 i = 0; i < DS_FRAME_SAMPLES * 2U; i++) {
+                pcmBuffer[i] = (s8)((((s32)pcmBuffer[i] + 128) & mask) - 128);
+            }
         }
     }
 
@@ -1987,23 +1922,23 @@ static void SynthFrame(SynthEngine *e, float *outStereo)
         if (cgbSilent) {
             for (u32 i = 0; i < SAMPLES_PER_FRAME; i++) {
                 u32 d = (i * DS_FRAME_SAMPLES) / SAMPLES_PER_FRAME;
-                float inL = ClampDsSample(pcmBuffer[d * 2U]) * MASTER_VOL_REDUCE;
-                float inR = ClampDsSample(pcmBuffer[d * 2U + 1U]) * MASTER_VOL_REDUCE;
+                float inL = ((float)pcmBuffer[d * 2U] * (1.0f / 128.0f)) * MASTER_VOL_REDUCE;
+                float inR = ((float)pcmBuffer[d * 2U + 1U] * (1.0f / 128.0f)) * MASTER_VOL_REDUCE;
                 float outL = dcKeep * (dcOutL + inL - dcInL);
                 float outR = dcKeep * (dcOutR + inR - dcInR);
                 dcInL = inL;
                 dcInR = inR;
                 dcOutL = (outL > -1e-12f && outL < 1e-12f) ? 0.0f : outL;
                 dcOutR = (outR > -1e-12f && outR < 1e-12f) ? 0.0f : outR;
-                outStereo[i * 2U] = ApplyGbaOutputFilter(e, 0, dcOutL);
-                outStereo[i * 2U + 1U] = ApplyGbaOutputFilter(e, 1, dcOutR);
+                outStereo[i * 2U] = dcOutL;
+                outStereo[i * 2U + 1U] = dcOutR;
             }
         } else {
             const float *cgb = e->cgbOut;
             for (u32 i = 0; i < SAMPLES_PER_FRAME; i++) {
                 u32 d = (i * DS_FRAME_SAMPLES) / SAMPLES_PER_FRAME;
-                float dsL = ClampDsSample(pcmBuffer[d * 2U]);
-                float dsR = ClampDsSample(pcmBuffer[d * 2U + 1U]);
+                float dsL = (float)pcmBuffer[d * 2U] * (1.0f / 128.0f);
+                float dsR = (float)pcmBuffer[d * 2U + 1U] * (1.0f / 128.0f);
                 float inL = (dsL + cgb[i * 2U]) * MASTER_VOL_REDUCE;
                 float inR = (dsR + cgb[i * 2U + 1U]) * MASTER_VOL_REDUCE;
                 float outL = dcKeep * (dcOutL + inL - dcInL);
@@ -2012,8 +1947,8 @@ static void SynthFrame(SynthEngine *e, float *outStereo)
                 dcInR = inR;
                 dcOutL = (outL > -1e-12f && outL < 1e-12f) ? 0.0f : outL;
                 dcOutR = (outR > -1e-12f && outR < 1e-12f) ? 0.0f : outR;
-                outStereo[i * 2U] = ApplyGbaOutputFilter(e, 0, dcOutL);
-                outStereo[i * 2U + 1U] = ApplyGbaOutputFilter(e, 1, dcOutR);
+                outStereo[i * 2U] = dcOutL;
+                outStereo[i * 2U + 1U] = dcOutR;
             }
         }
         e->dcIn[0] = dcInL;
@@ -2027,10 +1962,43 @@ static void SynthFrame(SynthEngine *e, float *outStereo)
     }
 }
 
+static double EvalLoopSeamError(const float *pcm, u32 loopStart, s32 le, u32 win, double *outMaxDiff)
+{
+    double dl = (double)pcm[(size_t)(le - 1) * 2U] - (double)pcm[(size_t)loopStart * 2U];
+    double dr = (double)pcm[(size_t)(le - 1) * 2U + 1U] - (double)pcm[(size_t)loopStart * 2U + 1U];
+    double el = (double)pcm[(size_t)le * 2U] - (double)pcm[(size_t)loopStart * 2U];
+    double er = (double)pcm[(size_t)le * 2U + 1U] - (double)pcm[(size_t)loopStart * 2U + 1U];
+    double err = 4.0 * (dl * dl + dr * dr) + 4.0 * (el * el + er * er);
+    double maxD = fmax(fmax(fabs(dl), fabs(dr)), fmax(fabs(el), fabs(er)));
+
+    for (u32 k = 0; k < win; k++) {
+        double wl = (double)pcm[((size_t)le + k) * 2U] - (double)pcm[((size_t)loopStart + k) * 2U];
+        double wr = (double)pcm[((size_t)le + k) * 2U + 1U] - (double)pcm[((size_t)loopStart + k) * 2U + 1U];
+        double m = fmax(fabs(wl), fabs(wr));
+        if (m > maxD) {
+            maxD = m;
+        }
+        err += (wl * wl + wr * wr) * (1.0 / (double)win);
+    }
+    if (loopStart >= win) {
+        for (u32 k = 1U; k <= win; k++) {
+            double wl = (double)pcm[((size_t)le - k) * 2U] - (double)pcm[((size_t)loopStart - k) * 2U];
+            double wr = (double)pcm[((size_t)le - k) * 2U + 1U] - (double)pcm[((size_t)loopStart - k) * 2U + 1U];
+            err += (wl * wl + wr * wr) * (0.5 / (double)win);
+        }
+    }
+    if (outMaxDiff != NULL) {
+        *outMaxDiff = maxD;
+    }
+    return err;
+}
+
 static u32 FindPhaseAlignedLoopEnd(const float *pcm, u32 totalFrames, u32 loopStart, u32 loopEnd)
 {
     const u32 win = 32U;
+    const s32 zohStep = 5; /* ceil(48000 / 10512) */
     const s32 searchRadius = 800;
+    const double matchTol = (1.0 / 128.0) * (double)MASTER_VOL_REDUCE * 2.0; /* ~2 s8 LSBs */
     s32 minEnd = (s32)loopEnd - searchRadius;
     s32 maxEnd = (s32)loopEnd + searchRadius;
     u32 bestEnd = loopEnd;
@@ -2049,27 +2017,39 @@ static u32 FindPhaseAlignedLoopEnd(const float *pcm, u32 totalFrames, u32 loopSt
         return loopEnd;
     }
 
-    for (s32 le = minEnd; le <= maxEnd; le++) {
-        double dl = (double)pcm[(size_t)(le - 1) * 2U] - (double)pcm[(size_t)loopStart * 2U];
-        double dr = (double)pcm[(size_t)(le - 1) * 2U + 1U] - (double)pcm[(size_t)loopStart * 2U + 1U];
-        double el = (double)pcm[(size_t)le * 2U] - (double)pcm[(size_t)loopStart * 2U];
-        double er = (double)pcm[(size_t)le * 2U + 1U] - (double)pcm[(size_t)loopStart * 2U + 1U];
-        double err = 4.0 * (dl * dl + dr * dr) + 4.0 * (el * el + er * er);
-        double dist = (double)(le - (s32)loopEnd);
-
-        for (u32 k = 0; k < win; k++) {
-            double wl = (double)pcm[((size_t)le + k) * 2U] - (double)pcm[((size_t)loopStart + k) * 2U];
-            double wr = (double)pcm[((size_t)le + k) * 2U + 1U] - (double)pcm[((size_t)loopStart + k) * 2U + 1U];
-            err += (wl * wl + wr * wr) * (1.0 / (double)win);
+    /* Keep the exact natural MIDI loop boundary (or within 1 ZOH step) if it already matches. */
+    if ((s32)loopEnd >= minEnd && (s32)loopEnd <= maxEnd) {
+        double maxD = 0.0;
+        EvalLoopSeamError(pcm, loopStart, (s32)loopEnd, win, &maxD);
+        if (maxD <= matchTol) {
+            return loopEnd;
         }
-        if (loopStart >= win) {
-            for (u32 k = 1U; k <= win; k++) {
-                double wl = (double)pcm[((size_t)le - k) * 2U] - (double)pcm[((size_t)loopStart - k) * 2U];
-                double wr = (double)pcm[((size_t)le - k) * 2U + 1U] - (double)pcm[((size_t)loopStart - k) * 2U + 1U];
-                err += (wl * wl + wr * wr) * (0.5 / (double)win);
+    }
+    {
+        s32 zohMin = ((s32)loopEnd - zohStep > minEnd) ? ((s32)loopEnd - zohStep) : minEnd;
+        s32 zohMax = ((s32)loopEnd + zohStep < maxEnd) ? ((s32)loopEnd + zohStep) : maxEnd;
+        u32 zohBest = loopEnd;
+        double zohBestCost = 1e30;
+        double zohBestMaxD = 1e30;
+        for (s32 le = zohMin; le <= zohMax; le++) {
+            double maxD = 0.0;
+            double err = EvalLoopSeamError(pcm, loopStart, le, win, &maxD);
+            double dist = (double)(le - (s32)loopEnd);
+            err += 1e-10 * dist * dist;
+            if (err < zohBestCost) {
+                zohBestCost = err;
+                zohBestMaxD = maxD;
+                zohBest = (u32)le;
             }
         }
-        err += 1e-10 * dist * dist;
+        if (zohBestMaxD <= matchTol) {
+            return zohBest;
+        }
+    }
+
+    for (s32 le = minEnd; le <= maxEnd; le++) {
+        double dist = (double)(le - (s32)loopEnd);
+        double err = EvalLoopSeamError(pcm, loopStart, le, win, NULL) + 1e-10 * dist * dist;
         if (err < bestCost) {
             bestCost = err;
             bestEnd = (u32)le;

@@ -48,7 +48,7 @@ return {
     speed = 1.0,              -- patrol px/frame
     jump_height = 64,         -- px above spawn_y
     hover_frames = 90,        -- frames spent hovering at peak
-    ascent_speeds = { 6, 3, 2 }, -- px/frame (from gUnknown_080D1E50)
+    ascent_speeds = { 6, 3, 2 }, -- px/frame (from kAotentoRiseSpeeds)
     descent_speed = 1.0,      -- px/frame
     detect_range = 100,       -- horizontal detection range in px
 
@@ -66,7 +66,7 @@ return {
 
     on_update = function(self)
         if self.state == "walk" then
-            self:snap_to_floor()
+            self:snap_to_floor(true)
 
             if not self.stage_paused then
                 local q_step = math.floor((self.def.speed or 1.0) * 256 + 0.5)

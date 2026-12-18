@@ -7,7 +7,7 @@
  * Every character in the engine — the five vanilla characters ("sonic", "cream", "tails",
  * "knuckles", "amy") and all modded characters — is loaded into this registry through the
  * exact same Lua registration API (data/lua/characters/ for vanilla, mods/ for user
- * mods). Player::charFlags.character stores the 16-bit roster index.
+ * mods). PlayerActor::charFlags.character stores the 16-bit roster index.
  *
  * Every list here is sized by the content that loads (LIMITS_PLAN.md; LUA_MOD_PLAN rule 14): the roster,
  * the team-up entries, the slot, effect and shape names and the moves' own lists grow while folders load
@@ -65,9 +65,9 @@ typedef struct {
     f32 spindashRelease[MOD_CHAR_SPINDASH_LEVELS]; /* px/frame per charge level 0..8 */
     /* Step 3C2 item 10 (the fields 3C left out): */
     f32 friction;                 /* Lua `friction`: px/frame^2 lost each frame on the ground with no direction
-                                   * held (vanilla 8 / 256 = 0.03125; sub_8005B04) */
+                                   * held (vanilla 8 / 256 = 0.03125; Player_ApplyGroundFriction) */
     f32 jumpReleaseCap;           /* Lua `jump_release_cap`: px/frame, the upward speed a jump is cut to when the
-                                   * jump button is let go (vanilla 3.0; Player_80064D4 and the other jump states) */
+                                   * jump button is let go (vanilla 3.0; PlayerState_UncurledJumpRise and the other jump states) */
     f32 underwaterJumpReleaseCap; /* Lua `underwater_jump_release_cap`: the same under water (vanilla 1.5) */
     bool8 hasCustomAccel;
     bool8 hasCustomAirAccel;
@@ -77,7 +77,7 @@ typedef struct {
 /* ---------- Animation slots (Step 3C3; CHARACTER_LUA_PLAN rules 9 and 12) ----------
  * A slot is a name ("idle", "run", "glide", "trick_up", a Lua move's "wave"); the engine keeps it as
  * an index. Every character fills its slots from its own file (`animations = { idle = "sonic.idle",
- * spin_neutral = { "sonic.spin_neutral", 1 } }`), and every animation state (Player.charFlags.anim0)
+ * spin_neutral = { "sonic.spin_neutral", 1 } }`), and every animation state (PlayerActor.charFlags.anim0)
  * shows a slot of the player's own character. The built-in slots are MOD_CHAR_SLOT_LIST below; a Lua
  * move adds its own (ModChar_AddSlot). Effects are the same for sprites the engine spawns at a
  * player (`effects = { tag = "unnamed.1375", hearts = false }`). */
@@ -261,7 +261,7 @@ enum {
 /* An animation and variant: what a slot, an effect or a ui picture of a character shows. */
 typedef struct {
     s16 anim;      /* animation id (the sprite store's number of "sonic.idle" ...), -1 none */
-    u16 variant;   /* 0..65535 (Lua { id, variant }), as Sprite.variant */
+    u16 variant;   /* 0..65535 (Lua { id, variant }), as SpriteInstance.variant */
     bool8 set;     /* the file named it (an effect written `false` is set with anim -1) */
 } ModCharAnimRef;
 
@@ -513,11 +513,11 @@ typedef struct {
 } ModCharDef;
 
 /* Calls a character's Lua hook; returns TRUE if the hook reported handled/replaced. */
-typedef bool32 (*ModCharHookDispatcher)(int rosterId, int hook, Player *p, Player *partner);
+typedef bool32 (*ModCharHookDispatcher)(int rosterId, int hook, PlayerActor *p, PlayerActor *partner);
 void ModChar_SetHookDispatcher(ModCharHookDispatcher fn);
 
 /* Calls a character's Lua hook with integer arguments (on_ring_gain, on_ring_loss, on_stage_clear). */
-typedef void (*ModCharIntHookDispatcher)(int rosterId, int hook, Player *p, int argc, int a0, int a1, int a2);
+typedef void (*ModCharIntHookDispatcher)(int rosterId, int hook, PlayerActor *p, int argc, int a0, int a1, int a2);
 void ModChar_SetIntHookDispatcher(ModCharIntHookDispatcher fn);
 
 /* Calls an interaction's Lua hook (on_pair_init / on_pair_update / tag_action function).
@@ -530,7 +530,7 @@ typedef enum {
     MOD_PAIR_HOOK_COUNT
 } ModPairHookKind;
 
-typedef bool32 (*ModCharPairHookDispatcher)(int interactionIndex, int role, int hookKind, Player *self, Player *other);
+typedef bool32 (*ModCharPairHookDispatcher)(int interactionIndex, int role, int hookKind, PlayerActor *self, PlayerActor *other);
 void ModChar_SetPairHookDispatcher(ModCharPairHookDispatcher fn);
 
 /* Localized character name & per-language map helpers (Phase 6D / Multi-language). */
@@ -556,7 +556,7 @@ void ModChar_FreeDef(ModCharDef *def);
 bool32 ModChar_SizeAfterLoad(ModCharDef *def);
 
 /* Adds a character (sa3.characters.add). `slot` is the engine's character slot for the game's five
- * (0..NUM_CHARACTERS-1, free), or -1 for the next roster entry. Returns rosterId, or -1 on error. On
+ * (0..PLAYABLE_COUNT-1, free), or -1 for the next roster entry. Returns rosterId, or -1 on error. On
  * success the roster takes over init's lists (init is left empty); on error init keeps them. */
 int ModChar_Register(ModCharDef *init, int slot, int ownerMod, char *err, size_t errSize);
 /* Builds an existing character anew from `updated` in its roster entry (sa3.characters.replace and
@@ -584,42 +584,42 @@ int ModChar_AddEffect(const char *name);      /* a Lua move's own effect; as Mod
 /* Every slot `def` must fill, once each: fn(ud, slot, requiredBy) with requiredBy NULL for a shared
  * slot (any character can be shown it), else the move id ("knuckles.glide") or the field
  * ("abilities.tag_start") that needs it. `number` is the engine character slot the definition takes
- * (0..NUM_CHARACTERS-1, the game's five) or -1: until Steps 3C4 and 3D some C still shows states only
+ * (0..PLAYABLE_COUNT-1, the game's five) or -1: until Steps 3C4 and 3D some C still shows states only
  * to the player whose character slot it tests (Tails' flight in his tag action, ...). */
 void ModChar_ForEachRequiredSlot(const ModCharDef *def, int number, void (*fn)(void *ud, int slot, const char *requiredBy),
                                  void *ud);
 /* The slots a named vanilla move shows (the audit of mod_player_states.c); count, or -1 for no such move. */
 int ModChar_MoveSlots(const char *moveId, const int **slots);
-/* The slot an animation state (Player.charFlags.anim0) shows; -1 for none. */
+/* The slot an animation state (PlayerActor.charFlags.anim0) shows; -1 for none. */
 int ModChar_StateSlot(int state);
 /* TRUE for a state whose animation the code that enters it sets (it keeps anim2 / state1 as set). */
 bool32 ModChar_StateCodeSetsAnim(int state);
 /* What player p's character shows for slot: FALSE when the slot is not filled. */
-bool32 ModChar_PlayerSlot(const Player *p, int slot, s16 *anim, u16 *variant);
+bool32 ModChar_PlayerSlot(const PlayerActor *p, int slot, s16 *anim, u16 *variant);
 bool32 ModChar_SlotAnim(int rosterId, int slot, s16 *anim, u16 *variant);
 /* TRUE when anim is what p's character shows for slot (a filled slot). */
-bool32 ModChar_IsSlotAnim(const Player *p, int slot, s16 anim);
+bool32 ModChar_IsSlotAnim(const PlayerActor *p, int slot, s16 anim);
 /* Which of p's slots shows animation anim (the first, by slot order); -1: none of its slots. */
-int ModChar_PlayerSlotOfAnim(const Player *p, s16 anim);
+int ModChar_PlayerSlotOfAnim(const PlayerActor *p, s16 anim);
 /* The slot shown now: the slot of the player's animation state, else the slot whose animation the
  * sprite shows; -1 none. */
-int ModChar_PlayerCurrentSlot(const Player *p);
+int ModChar_PlayerCurrentSlot(const PlayerActor *p);
 /* The animation state a shared C move sets to show slot for character rosterId: the slot's state
  * whose game animation is the one the character's slot names, else the slot's shared state, else its
  * first state; PAS_RESET (-1) for MOD_CHAR_SLOT_NONE or a slot no state shows. */
 s16 ModChar_SlotState(int rosterId, int slot);
 /* Same as ModChar_SlotState, resolving pair animation overrides for player p's current partner. */
-s16 ModChar_PlayerSlotState(const Player *p, int slot);
-/* Shows slot on p now (player:play): variant -1 = the slot's, speed in SPRITE_ANIM_SPEED units
+s16 ModChar_PlayerSlotState(const PlayerActor *p, int slot);
+/* Shows slot on p now (player:play): variant -1 = the slot's, speed in SPRITE_PLAYBACK_RATE units
  * (0x10 normal); restart plays it from its first frame even when it is shown already. The player's
  * animation state is left as it is; the sprite shows the slot until the state changes. */
-void ModChar_PlaySlot(Player *p, int slot, int variant, int speed, bool32 restart);
-/* The animation update (sub_801320C): what player:play shows over the state's own animation, if any. */
-void ModChar_ApplyPlay(Player *p, Sprite2 *s, AnimId *anim, u16 *variant);
+void ModChar_PlaySlot(PlayerActor *p, int slot, int variant, int speed, bool32 restart);
+/* The animation update (PlayerAnim_UpdateBodyAnim): what player:play shows over the state's own animation, if any. */
+void ModChar_ApplyPlay(PlayerActor *p, SpriteInstanceHb2 *s, AnimIndex *anim, u16 *variant);
 /* The effect a character names: FALSE when it is false (none) or not named. */
 bool32 ModChar_EffectAnim(int rosterId, int effect, s16 *anim, u16 *variant);
 /* Spawns p's character's effect at the player, offset (dx, dy) pixels in its facing; FALSE for none. */
-bool32 ModChar_SpawnEffect(Player *p, int effect, s32 dx, s32 dy);
+bool32 ModChar_SpawnEffect(PlayerActor *p, int effect, s32 dx, s32 dy);
 /* ---------- Collision shapes (Step 3C2) ---------- */
 /* The index in def->shapes of the shape called name, or -1. */
 int ModChar_FindShape(const ModCharDef *def, const char *name);
@@ -640,11 +640,11 @@ void ModChar_SetMoveShapes(const char *moveId, const char *const *shapes, int co
  * ("knuckles.glide"). */
 void ModChar_ForEachRequiredShape(const ModCharDef *def, void (*fn)(void *ud, const char *shape, const char *moveId), void *ud);
 /* The shape p's character calls name: FALSE when it has none (then w/h untouched). */
-bool32 ModChar_PlayerShape(const Player *p, const char *name, u16 *w, u16 *h);
+bool32 ModChar_PlayerShape(const PlayerActor *p, const char *name, u16 *w, u16 *h);
 
 /* ---------- The collision box in force (Step 3C2 item 4) ----------
- * Each player keeps the box in force (Player.spriteOffsetX/Y are its half-sizes), the shape its move set
- * (Player.box) and any box waiting to fit. A pose that gives its own box (SpriteStore_PoseCollision)
+ * Each player keeps the box in force (PlayerActor.spriteOffsetX/Y are its half-sizes), the shape its move set
+ * (PlayerActor.box) and any box waiting to fit. A pose that gives its own box (SpriteStore_PoseCollision)
  * overrides the move's shape while it shows. Anchors: */
 typedef enum { PLAYER_BOX_FROM_MOVE, PLAYER_BOX_FROM_POSE } PlayerBoxFrom;
 enum {
@@ -655,13 +655,13 @@ enum {
 /* The move asks for shape (a name of p's own character's shapes): FALSE (nothing changed) when p's
  * character has no such shape. When terrain would be inside the new box the old one stays and the new
  * one waits (Player_GetBox reports it) until it fits. */
-bool32 Player_SetShape(Player *p, const char *shape, int anchor);
+bool32 Player_SetShape(PlayerActor *p, const char *shape, int anchor);
 /* The move asks for a box of w x h pixels (even, 2..1024; odd rounded up); FALSE for a size out of range. */
-bool32 Player_SetBoxSize(Player *p, u16 w, u16 h, int anchor);
+bool32 Player_SetBoxSize(PlayerActor *p, u16 w, u16 h, int anchor);
 /* The box in force (w, h: whole pixels), the shape it is (index into p's character's shapes, or -1 for a
  * plain size), where it comes from (PlayerBoxFrom), and the box waiting to fit (ww, wh) if any. Any
  * output may be NULL. */
-void Player_GetBox(const Player *p, u16 *w, u16 *h, int *shapeIdx, int *from, bool32 *waiting, u16 *ww, u16 *wh);
+void Player_GetBox(const PlayerActor *p, u16 *w, u16 *h, int *shapeIdx, int *from, bool32 *waiting, u16 *ww, u16 *wh);
 
 /* Clears all roster entries cleanly (repopulated immediately on ModLua_Init). */
 void ModChar_Reset(void);
@@ -680,12 +680,12 @@ bool32 ModChar_Unlock(const char *id);
 void ModChar_SetPlayerChar(int playerIndex, int rosterId);
 void ModChar_RefreshPlayerInit(int playerIndex);
 void ModChar_ClearPlayerChars(void);
-int ModChar_GetPlayerChar(const Player *p);
-const ModCharDef *ModChar_GetForPlayer(const Player *p);
+int ModChar_GetPlayerChar(const PlayerActor *p);
+const ModCharDef *ModChar_GetForPlayer(const PlayerActor *p);
 
 /* Registry-driven engine queries */
-void ModChar_ApplyPhysics(Player *p);
-s32 ModChar_ScaleJumpImpulse(const Player *p, s32 impulse);
+void ModChar_ApplyPhysics(PlayerActor *p);
+s32 ModChar_ScaleJumpImpulse(const PlayerActor *p, s32 impulse);
 s16 ModChar_KnockbackX(int rosterId);
 s16 ModChar_KnockbackY(int rosterId);
 
@@ -695,7 +695,7 @@ s16 ModChar_KnockbackY(int rosterId);
  * MOD_PLAYER_SOUND_EVENTS in mod_audio.h). For MOD_SND_ANIM_STEP gameCue is the cue the step plays.
  * The local player is the leader of its pair and its partner is the partner; any other player
  * leads its own pair with its partnerIndex. */
-u16 ModChar_SoundCue(const Player *p, int event, u16 gameCue);
+u16 ModChar_SoundCue(const PlayerActor *p, int event, u16 gameCue);
 /* The same chain without a player (character select, results): pair (leaderId, partnerId) as
  * seen by the leader (asPartner FALSE) or the partner (TRUE), then the character whose sound it
  * is, then gameCue. partnerId / leaderId -1: no pair. */
@@ -832,7 +832,7 @@ ModCharInteraction *ModChar_GetInteractionMutable(int index);
 const ModCharInteraction *ModChar_FindInteraction(const char *owner, const char *other);
 int ModChar_FindInteractionIndex(const char *owner, const char *other);
 
-/* ---------- Step 3D: Pair & Companion Lookups (for Lua primitives, tag actions, partner AI, Cheese) ---------- */
+/* ---------- Step 3D: Pair & Companion Lookups (for Lua primitives, tag actions, partner AI, CheeseFollower) ---------- */
 /* Ability bitmask for selfId paired with partnerId (from self's interactions[partner] -> anyone; 0x42 in MP single-pak). */
 u32 ModChar_GetPairAbilityFlags(int selfId, int partnerId);
 u32 ModChar_GetPairAbilityFlagsForRole(int selfId, int partnerId, bool32 asPartner);
@@ -849,19 +849,19 @@ const char *ModChar_GetPairTagAction(int leaderId, int partnerId, bool32 inAir);
 /* TRUE if the resolved tag action for (leaderId, partnerId, inAir) is a Lua function (call ModChar_InvokePairTagActionFn). */
 bool32 ModChar_PairTagActionIsFn(int leaderId, int partnerId, bool32 inAir);
 /* Invokes the partner's resolved Lua tag_action function(leader, partner); returns TRUE if a Lua fn existed and ran. */
-bool32 ModChar_InvokePairTagActionFn(Player *leader, Player *partner, bool32 inAir);
+bool32 ModChar_InvokePairTagActionFn(PlayerActor *leader, PlayerActor *partner, bool32 inAir);
 /* Partner AI script ID from partner's interactions[leader].as_partner -> ... -> anyone (NULL if unset/false). */
 const char *ModChar_GetPartnerAI(int leaderId, int partnerId);
 /* Companion script ID from character def (`companion`), or NULL if none. */
 const char *ModChar_GetCompanion(int rosterId);
-const char *ModChar_GetPlayerCompanion(const Player *p);
+const char *ModChar_GetPlayerCompanion(const PlayerActor *p);
 /* Attack companion capability (`abilities.has_attack_companion`). */
-bool32 ModChar_HasAttackCompanion(const Player *p);
+bool32 ModChar_HasAttackCompanion(const PlayerActor *p);
 bool32 ModChar_HasAttackCompanionById(int rosterId);
 /* Pair move override for player p and context ctx; sets *outSpecified = TRUE if the pair explicitly bound (or disabled) it. */
-const char *ModChar_ResolvePairMove(const Player *p, ModCharPairMoveCtx ctx, bool32 *outSpecified);
+const char *ModChar_ResolvePairMove(const PlayerActor *p, ModCharPairMoveCtx ctx, bool32 *outSpecified);
 /* Rail action move override for player p, or NULL. */
-const char *ModChar_SelectRailAction(const Player *p);
+const char *ModChar_SelectRailAction(const PlayerActor *p);
 /* Pair animation slot override for (selfId, otherId, asPartner, slot); FALSE if not overridden. */
 bool32 ModChar_ResolvePairSlot(int selfId, int otherId, bool32 asPartner, int slot, s16 *anim, u16 *variant);
 
@@ -902,42 +902,42 @@ u16 ModChar_Look(int rosterId, int kind);
 ModCharDef *ModChar_GetMutable(int rosterId);
 
 /* Step 3C: ability & movement dispatch */
-const char *ModChar_SelectGroundAttack(const Player *p);
-const char *ModChar_SelectAirAttack(const Player *p);
-const char *ModChar_SelectAirJump(const Player *p);
-const char *ModChar_SelectAirTrick(const Player *p);
-bool32 ModChar_CanAirTrick(const Player *p);
-bool32 ModChar_JumpAirCancelsTagCharge(const Player *p);
-bool32 ModChar_CanHomingScan(const Player *p);
-bool32 ModChar_CanGlideTargetScan(const Player *p);
+const char *ModChar_SelectGroundAttack(const PlayerActor *p);
+const char *ModChar_SelectAirAttack(const PlayerActor *p);
+const char *ModChar_SelectAirJump(const PlayerActor *p);
+const char *ModChar_SelectAirTrick(const PlayerActor *p);
+bool32 ModChar_CanAirTrick(const PlayerActor *p);
+bool32 ModChar_JumpAirCancelsTagCharge(const PlayerActor *p);
+bool32 ModChar_CanHomingScan(const PlayerActor *p);
+bool32 ModChar_CanGlideTargetScan(const PlayerActor *p);
 /* TRUE when the animation state anim0 is one of p's character's land_reset slots: landing from it is
  * a plain landing. */
-bool32 ModChar_LandResets(const Player *p, s16 anim0);
+bool32 ModChar_LandResets(const PlayerActor *p, s16 anim0);
 
-void ModChar_ApplyGravity(Player *p);
-void ModChar_ApplyAirAccel(Player *p, s32 *outAirAccelQ);
-s32 ModChar_ScaleSlopeFactor(const Player *p, s32 qSlopeDelta);
+void ModChar_ApplyGravity(PlayerActor *p);
+void ModChar_ApplyAirAccel(PlayerActor *p, s32 *outAirAccelQ);
+s32 ModChar_ScaleSlopeFactor(const PlayerActor *p, s32 qSlopeDelta);
 
 /* Step 3C: remaining physics constants */
-f32 ModChar_DeathImpulse(const Player *p, bool32 underwater);
-f32 ModChar_SpindashInitial(const Player *p);
-f32 ModChar_SpindashTapBoost(const Player *p);
-f32 ModChar_SpindashMax(const Player *p);
-s32 ModChar_RollFriction(const Player *p); /* Q24.8 */
-s32 ModChar_Friction(const Player *p);     /* Q24.8, physics.friction (Step 3C2) */
-s32 ModChar_JumpReleaseCap(const Player *p, bool32 underwater); /* Q24.8 (positive), physics.(underwater_)jump_release_cap */
-f32 ModChar_SpindashRelease(const Player *p, int chargeLevel);
+f32 ModChar_DeathImpulse(const PlayerActor *p, bool32 underwater);
+f32 ModChar_SpindashInitial(const PlayerActor *p);
+f32 ModChar_SpindashTapBoost(const PlayerActor *p);
+f32 ModChar_SpindashMax(const PlayerActor *p);
+s32 ModChar_RollFriction(const PlayerActor *p); /* Q24.8 */
+s32 ModChar_Friction(const PlayerActor *p);     /* Q24.8, physics.friction (Step 3C2) */
+s32 ModChar_JumpReleaseCap(const PlayerActor *p, bool32 underwater); /* Q24.8 (positive), physics.(underwater_)jump_release_cap */
+f32 ModChar_SpindashRelease(const PlayerActor *p, int chargeLevel);
 
 /* Looks up a flattened tunable override path ("knuckles.glide.speed") on def, or NULL. */
 const ModTunable *ModChar_FindTunable(const ModCharDef *def, const char *path);
 
 void ModChar_OnStageLoad(void);
-void ModChar_OnPlayerUpdate(Player *p);
+void ModChar_OnPlayerUpdate(PlayerActor *p);
 /* Step 3H: additional per-character gameplay hooks (dispatched from mod_lua_events.c). */
-void ModChar_OnHurt(Player *p);
-void ModChar_OnDeath(Player *p);
-void ModChar_OnRingGain(Player *p, int count, int total);
-void ModChar_OnRingLoss(Player *p, int count);
-void ModChar_OnStageClear(Player *p, int level, int timer, int rings);
+void ModChar_OnHurt(PlayerActor *p);
+void ModChar_OnDeath(PlayerActor *p);
+void ModChar_OnRingGain(PlayerActor *p, int count, int total);
+void ModChar_OnRingLoss(PlayerActor *p, int count);
+void ModChar_OnStageClear(PlayerActor *p, int level, int timer, int rings);
 
 #endif // GUARD_PLATFORM_SHARED_MOD_CHARACTERS_H

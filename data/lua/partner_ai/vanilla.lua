@@ -18,33 +18,33 @@ local DPAD_VERTICAL = 0x00C0
 local DPAD_ANY      = 0x00F0
 
 -- Player moveState bitmasks
-local MOVESTATE_FACING_LEFT = 0x00000001
-local MOVESTATE_IN_AIR      = 0x00000004
-local MOVESTATE_80          = 0x00000080
-local MOVESTATE_DEAD        = 0x00000100
-local MOVESTATE_GRINDING    = 0x00020000
-local MOVESTATE_40000       = 0x00040000
-local MOVESTATE_01000000    = 0x01000000
-local MOVESTATE_10000000    = 0x10000000
-local MOVESTATE_80000000    = 0x80000000
+local MOVE_FLAG_FACING_LEFT          = 0x00000001
+local MOVE_FLAG_IN_AIR               = 0x00000004
+local MOVE_FLAG_UNDERWATER           = 0x00000080
+local MOVE_FLAG_DEAD                 = 0x00000100
+local MOVE_FLAG_GRINDING             = 0x00020000
+local MOVE_FLAG_SPECIAL_LOCOMOTION   = 0x00040000
+local MOVE_FLAG_TAG_SUMMONED         = 0x01000000
+local MOVE_FLAG_OBJECT_CONTROLLED    = 0x10000000
+local MOVE_FLAG_KEEP_CAMERA_ON_DEATH = 0x80000000
 
-local HISTORY_SKIP_PARTNER_MASK = MOVESTATE_80000000 + MOVESTATE_10000000 + MOVESTATE_40000 + MOVESTATE_GRINDING
-local HISTORY_SKIP_LEADER_MASK  = HISTORY_SKIP_PARTNER_MASK + MOVESTATE_IN_AIR
+local HISTORY_SKIP_PARTNER_MASK = MOVE_FLAG_KEEP_CAMERA_ON_DEATH + MOVE_FLAG_OBJECT_CONTROLLED + MOVE_FLAG_SPECIAL_LOCOMOTION + MOVE_FLAG_GRINDING
+local HISTORY_SKIP_LEADER_MASK  = HISTORY_SKIP_PARTNER_MASK + MOVE_FLAG_IN_AIR
 
 -- Stage constants
-local ZONE_FINAL        = 7
-local ACT_BOSS          = 7
-local ACT_BONUS_ENEMIES = 9
+local ZONE_INDEX_FINALE      = 7
+local ACT_SLOT_BOSS          = 7
+local ACT_SLOT_BONUS_ENEMIES = 9
 
 -- PlayerAnimState values inspected by the partner AI
-local ANIM_IDLE        = 0
-local ANIM_LOOK_UP     = 1
-local ANIM_CROUCH      = 2
-local ANIM_SPINDASH    = 6
-local ANIM_PUSH_WALL   = 33  -- 0x21
-local ANIM_TAG_CHARGE  = 122
-local ANIM_CLIMB_IDLE  = 238 -- 0xEE
-local ANIM_CLIMB_MOVE  = 239 -- 0xEF
+local ANIMATION_IDLE        = 0
+local ANIMATION_LOOK_UP     = 1
+local ANIMATION_CROUCH      = 2
+local ANIMATION_SPINDASH    = 6
+local ANIMATION_PUSH_WALL   = 33  -- 0x21
+local ANIMATION_TAG_CHARGE  = 122
+local ANIMATION_CLIMB_IDLE  = 238 -- 0xEE
+local ANIMATION_CLIMB_MOVE  = 239 -- 0xEF
 
 local HISTORY_LEN = 32
 
@@ -66,7 +66,7 @@ local function rand_action_timer(T)
     return I.band(I.lsr(r, 8), T.action_rand_mask) + T.action_min_frames
 end
 
--- Forward-declared action table (populated below, 0-indexed to match gUnknown_080E3254[19]).
+-- Forward-declared action table (populated below, 0-indexed to match kPartnerAiActions[19]).
 local ACTIONS
 
 local function set_action(s, T, idx)
@@ -100,7 +100,7 @@ end
 
 -- ============================== Leader History Ring Buffer ==============================
 
-local function history_clear(s)
+local function history_clear(s, ai)
     local h = {}
     for i = 0, HISTORY_LEN - 1 do
         h[i] = {
@@ -115,6 +115,9 @@ local function history_clear(s)
     end
     s.history = h
     s.history_index = 0
+    if ai ~= nil and ai.history_clear then
+        ai:history_clear()
+    end
 end
 
 local function history_has_nearby(s, T, leader)
@@ -138,7 +141,7 @@ local function history_has_nearby(s, T, leader)
     return false
 end
 
-local function history_record(s, T, leader)
+local function history_record(s, ai, T, leader)
     if I.band(leader.move_state, HISTORY_SKIP_LEADER_MASK) == 0 and not history_has_nearby(s, T, leader) then
         local idx = s.history_index
         local e = s.history[idx]
@@ -150,6 +153,9 @@ local function history_record(s, T, leader)
         e.angle = leader.angle
         e.layer = leader.layer
         s.history_index = (idx + 1) % HISTORY_LEN
+        if ai ~= nil and ai.history_push then
+            ai:history_push(leader)
+        end
     end
 end
 
@@ -164,14 +170,8 @@ local function history_teleport(s, T, partner, leader, req_dx, req_dy)
     local ly = leader.y_q
     local vw = (sa3.camera and sa3.camera.view_width) or 240
     local vh = (sa3.camera and sa3.camera.view_height) or 160
-    local min_dx = T.history_min_dx_q
-    if min_dx == nil or min_dx == 0x1E000 then
-        min_dx = I.q(2 * vw)
-    end
-    local min_dy = T.history_min_dy_q
-    if min_dy == nil or min_dy == 0x14000 then
-        min_dy = I.q(2 * vh)
-    end
+    local min_dx = math.max(T.history_min_dx_q or 0x1E000, I.shl(2 * vw, 8))
+    local min_dy = math.max(T.history_min_dy_q or 0x14000, I.shl(2 * vh, 8))
     while idx ~= stop do
         local e = h[idx]
         if e.layer ~= -1 then
@@ -199,7 +199,7 @@ end
 
 -- ============================== Action Continuation Functions ==============================
 
--- sub_80B95A0: hold current keys until sub_timer expires, then reset to action 0.
+-- PartnerAi_InputRepeatUntilTimeout: hold current keys until sub_timer expires, then reset to action 0.
 local function cont_hold_until_timer(s, ai, partner, leader)
     local keys = ai.keys
     local old = s.sub_timer
@@ -210,7 +210,7 @@ local function cont_hold_until_timer(s, ai, partner, leader)
     return keys
 end
 
--- sub_80B8218: steer sideways and hold jump while rising toward a higher goal.
+-- PartnerAi_InputJumpHold: steer sideways and hold jump while rising toward a higher goal.
 local function cont_jump_rise(s, ai, partner, leader)
     local keys = ai.keys
     local old = s.sub_timer
@@ -226,7 +226,7 @@ local function cont_jump_rise(s, ai, partner, leader)
     if s.dx_q < -T.steer_deadzone_q then
         keys = I.bor(keys, DPAD_LEFT)
     end
-    if s.goal_y_q < partner.y_q and I.band(partner.move_state, MOVESTATE_IN_AIR) ~= 0 and partner.speed_y_q < 0 then
+    if s.goal_y_q < partner.y_q and I.band(partner.move_state, MOVE_FLAG_IN_AIR) ~= 0 and partner.speed_y_q < 0 then
         return keys
     end
     keys = I.band(keys, I.bnot(sa3.stage.button_mask("jump")))
@@ -234,7 +234,7 @@ local function cont_jump_rise(s, ai, partner, leader)
     return keys
 end
 
--- sub_80B9324: clear non-sideways inputs then press jump and enter cont_jump_rise.
+-- PartnerAi_InputJumpPress: clear non-sideways inputs then press jump and enter cont_jump_rise.
 local function cont_jump_press(s, ai, partner, leader)
     local keys = ai.keys
     if I.band(keys, I.bnot(DPAD_SIDEWAYS)) == 0 then
@@ -247,7 +247,7 @@ local function cont_jump_press(s, ai, partner, leader)
     return keys
 end
 
--- sub_80B82D8: rev spindash by tapping jump every 16 frames until sub_timer expires.
+-- PartnerAi_InputSpindashCharge: rev spindash by tapping jump every 16 frames until sub_timer expires.
 local function cont_spindash_charge(s, ai, partner, leader)
     local keys = ai.keys
     local jump = sa3.stage.button_mask("jump")
@@ -267,11 +267,11 @@ local function cont_spindash_charge(s, ai, partner, leader)
     return keys
 end
 
--- sub_80B84C8: umbrella glide — hold jump while falling toward a goal not far above.
+-- PartnerAi_InputCreamAirJump: umbrella glide — hold jump while falling toward a goal not far above.
 local function cont_umbrella_glide(s, ai, partner, leader)
     local keys = ai.keys
     local jump = sa3.stage.button_mask("jump")
-    if I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 then
+    if I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 then
         set_action(s, ai.tunables, 0)
         keys = I.band(keys, I.bnot(jump))
     else
@@ -291,10 +291,10 @@ local function cont_umbrella_glide(s, ai, partner, leader)
     return keys
 end
 
--- sub_80B8584: release attack and air-steer until landing.
+-- PartnerAi_InputAmyAirBoost: release attack and air-steer until landing.
 local function cont_air_attack_steer_release(s, ai, partner, leader)
     local keys = I.band(ai.keys, I.bnot(sa3.stage.button_mask("attack")))
-    if I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 then
+    if I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 then
         set_action(s, ai.tunables, 0)
     else
         local T = ai.tunables
@@ -309,11 +309,11 @@ local function cont_air_attack_steer_release(s, ai, partner, leader)
     return keys
 end
 
--- sub_80B86E4: wall climb up/down toward goal Y.
+-- PartnerAi_InputKnucklesClimb: wall climb up/down toward goal Y.
 local function cont_wall_climb(s, ai, partner, leader)
     local keys = ai.keys
     local anim = partner.anim_state
-    if I.band(partner.move_state, MOVESTATE_IN_AIR) ~= 0 or (anim ~= ANIM_CLIMB_IDLE and anim ~= ANIM_CLIMB_MOVE) then
+    if I.band(partner.move_state, MOVE_FLAG_IN_AIR) ~= 0 or (anim ~= ANIMATION_CLIMB_IDLE and anim ~= ANIMATION_CLIMB_MOVE) then
         keys = I.band(keys, 0xFF3F)
         set_action(s, ai.tunables, 0)
     else
@@ -328,13 +328,13 @@ local function cont_wall_climb(s, ai, partner, leader)
     return keys
 end
 
--- sub_80B8620: glide in air, transitioning to wall climb on wall latch.
+-- PartnerAi_InputKnucklesGlide: glide in air, transitioning to wall climb on wall latch.
 local function cont_glide(s, ai, partner, leader)
     local keys = ai.keys
-    if I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 then
+    if I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 then
         local anim = partner.anim_state
         keys = I.band(keys, I.bnot(sa3.stage.button_mask("jump")))
-        if anim == ANIM_CLIMB_IDLE or anim == ANIM_CLIMB_MOVE then
+        if anim == ANIMATION_CLIMB_IDLE or anim == ANIMATION_CLIMB_MOVE then
             s.func = cont_wall_climb
         else
             set_action(s, ai.tunables, 0)
@@ -352,17 +352,17 @@ local function cont_glide(s, ai, partner, leader)
     return keys
 end
 
--- sub_80B9454: release attack after ground attack and reset to action 0.
+-- PartnerAi_InputGroundAttackEnd: release attack after ground attack and reset to action 0.
 local function cont_ground_attack_release(s, ai, partner, leader)
     local keys = I.band(ai.keys, I.bnot(sa3.stage.button_mask("attack")))
     set_action(s, ai.tunables, 0)
     return keys
 end
 
--- sub_80B8840 / sub_80B88E0: air-steer until landing, then clear attack | DPAD_DOWN.
+-- PartnerAi_InputAirAttack / PartnerAi_InputDownAttack: air-steer until landing, then clear attack | DPAD_DOWN.
 local function cont_air_attack_down_steer(s, ai, partner, leader)
     local keys = ai.keys
-    if I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 then
+    if I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 then
         set_action(s, ai.tunables, 0)
         keys = I.band(keys, I.bnot(I.bor(sa3.stage.button_mask("attack"), DPAD_DOWN)))
     else
@@ -378,10 +378,10 @@ local function cont_air_attack_down_steer(s, ai, partner, leader)
     return keys
 end
 
--- sub_80B8980: air-steer until landing, then clear attack | DPAD_UP.
+-- PartnerAi_InputSonicTrickUp: air-steer until landing, then clear attack | DPAD_UP.
 local function cont_air_attack_up_steer(s, ai, partner, leader)
     local keys = ai.keys
-    if I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 then
+    if I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 then
         set_action(s, ai.tunables, 0)
         keys = I.band(keys, I.bnot(I.bor(sa3.stage.button_mask("attack"), DPAD_UP)))
     else
@@ -397,18 +397,18 @@ local function cont_air_attack_up_steer(s, ai, partner, leader)
     return keys
 end
 
--- sub_80B8B24: finish fly attack and return to fly action (action 9).
+-- PartnerAi_InputTailsFlyingAttackEnd: finish fly attack and return to fly action (action 9).
 local function cont_fly_attack_finish(s, ai, partner, leader)
     local keys = ai.keys
     local jump = sa3.stage.button_mask("jump")
-    if I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 then
+    if I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 then
         set_action(s, ai.tunables, 0)
         return I.band(keys, I.bnot(jump))
     end
     local T = ai.tunables
     keys = I.bxor(keys, jump)
     if s.dy_q > 0 then
-        if I.band(leader.move_state, MOVESTATE_IN_AIR) == 0 or s.dy_q > 0x1000 then
+        if I.band(leader.move_state, MOVE_FLAG_IN_AIR) == 0 or s.dy_q > 0x1000 then
             keys = I.band(keys, I.bnot(jump))
         end
     end
@@ -425,19 +425,19 @@ end
 
 -- ============================== Action Entry Functions ==============================
 
--- 0: sub_80B9148
+-- 0: PartnerAi_InputRepeatLast
 local function act_hold(s, ai, partner, leader)
     return ai.keys
 end
 
--- 1: sub_80B915C
+-- 1: PartnerAi_InputStartPause
 local function act_idle(s, ai, partner, leader)
     s.sub_timer = I.band(I.lsr(I.rand32(), 8), 0x1F) + 6
     s.func = cont_hold_until_timer
     return 0
 end
 
--- 2: sub_80B9194
+-- 2: PartnerAi_InputStepTowardDestination
 local function act_walk(s, ai, partner, leader)
     local keys = 0
     if s.goal_x_q > partner.x_q then
@@ -449,36 +449,36 @@ local function act_walk(s, ai, partner, leader)
     return keys
 end
 
--- 3: sub_80B91EC
+-- 3: PartnerAi_InputJumpWhenGrounded
 local function act_jump(s, ai, partner, leader)
-    if I.band(partner.move_state, MOVESTATE_IN_AIR) ~= 0 then
+    if I.band(partner.move_state, MOVE_FLAG_IN_AIR) ~= 0 then
         return ai.keys
     end
     s.func = cont_jump_press
     return cont_jump_press(s, ai, partner, leader)
 end
 
--- 4: sub_80B9234
+-- 4: PartnerAi_InputLookUp
 local function act_look_up(s, ai, partner, leader)
     s.func = cont_hold_until_timer
     s.sub_timer = I.band(I.lsr(I.rand32(), 8), 0x3F) + 0x20
     return DPAD_UP
 end
 
--- 5: sub_80B926C
+-- 5: PartnerAi_InputLookDown
 local function act_crouch(s, ai, partner, leader)
     s.func = cont_hold_until_timer
     s.sub_timer = I.band(I.lsr(I.rand32(), 8), 0x3F) + 0x20
     return DPAD_DOWN
 end
 
--- 6: sub_80B92A4
+-- 6: PartnerAi_InputTapDown
 local function act_crouch_tap(s, ai, partner, leader)
     set_action(s, ai.tunables, 0)
     return DPAD_DOWN
 end
 
--- 7: sub_80B92E0
+-- 7: PartnerAi_InputSpindashCrouch
 local function act_spindash(s, ai, partner, leader)
     if partner.ground_speed_q == 0 then
         s.func = cont_spindash_charge
@@ -487,10 +487,10 @@ local function act_spindash(s, ai, partner, leader)
     return DPAD_DOWN
 end
 
--- 8: sub_80B836C
+-- 8: PartnerAi_InputSteerInAir
 local function act_air_steer(s, ai, partner, leader)
     local keys = ai.keys
-    if I.band(partner.move_state, MOVESTATE_IN_AIR) ~= 0 then
+    if I.band(partner.move_state, MOVE_FLAG_IN_AIR) ~= 0 then
         local T = ai.tunables
         keys = I.band(keys, 0xFFCF)
         if s.dx_q > T.steer_deadzone_q then
@@ -505,11 +505,11 @@ local function act_air_steer(s, ai, partner, leader)
     return keys
 end
 
--- 9: sub_80B83FC
+-- 9: PartnerAi_InputFly
 local function act_fly(s, ai, partner, leader)
     local keys = ai.keys
     local jump = sa3.stage.button_mask("jump")
-    if I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 then
+    if I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 then
         set_action(s, ai.tunables, 0)
         keys = I.band(keys, I.bnot(jump))
     else
@@ -523,7 +523,7 @@ local function act_fly(s, ai, partner, leader)
         end
         keys = I.bxor(keys, jump)
         if s.dy_q > 0 then
-            if I.band(leader.move_state, MOVESTATE_IN_AIR) == 0 or s.dy_q > 0x1000 then
+            if I.band(leader.move_state, MOVE_FLAG_IN_AIR) == 0 or s.dy_q > 0x1000 then
                 keys = I.band(keys, I.bnot(jump))
             end
         end
@@ -531,14 +531,14 @@ local function act_fly(s, ai, partner, leader)
     return keys
 end
 
--- 10: sub_80B9374
+-- 10: PartnerAi_InputCreamAirJumpStart
 local function act_umbrella_glide(s, ai, partner, leader)
     local keys = I.band(ai.keys, I.bnot(sa3.stage.button_mask("jump")))
     s.func = cont_umbrella_glide
     return keys
 end
 
--- 11: sub_80B93A4
+-- 11: PartnerAi_InputAmyAirBoostStart
 local function act_air_hammer_boost(s, ai, partner, leader)
     local keys = ai.keys
     local atk = sa3.stage.button_mask("attack")
@@ -551,7 +551,7 @@ local function act_air_hammer_boost(s, ai, partner, leader)
     return keys
 end
 
--- 12 & 17: sub_80B9548
+-- 12 & 17: PartnerAi_InputSonicTrickUpStart
 local function act_air_attack_up(s, ai, partner, leader)
     local keys = ai.keys
     local atk = sa3.stage.button_mask("attack")
@@ -565,7 +565,7 @@ local function act_air_attack_up(s, ai, partner, leader)
     return keys
 end
 
--- 13: sub_80B93E4
+-- 13: PartnerAi_InputKnucklesGlideStart
 local function act_glide(s, ai, partner, leader)
     local keys = ai.keys
     local jump = sa3.stage.button_mask("jump")
@@ -586,7 +586,7 @@ local function act_glide(s, ai, partner, leader)
     return keys
 end
 
--- 14: sub_80B87B0
+-- 14: PartnerAi_InputGroundAttackStart
 local function act_ground_attack(s, ai, partner, leader)
     local keys = ai.keys
     local atk = sa3.stage.button_mask("attack")
@@ -594,7 +594,7 @@ local function act_ground_attack(s, ai, partner, leader)
     if I.band(keys, mask) ~= 0 then
         keys = I.band(keys, I.bnot(mask))
     else
-        local facing_left = I.band(partner.move_state, MOVESTATE_FACING_LEFT) ~= 0
+        local facing_left = I.band(partner.move_state, MOVE_FLAG_FACING_LEFT) ~= 0
         if s.dx_q < 0 and not facing_left then
             keys = I.bor(I.band(keys, I.bnot(DPAD_RIGHT)), DPAD_LEFT)
         end
@@ -607,7 +607,7 @@ local function act_ground_attack(s, ai, partner, leader)
     return keys
 end
 
--- 15: sub_80B94B0
+-- 15: PartnerAi_InputAirAttackStart
 local function act_air_attack(s, ai, partner, leader)
     local keys = ai.keys
     local atk = sa3.stage.button_mask("attack")
@@ -620,7 +620,7 @@ local function act_air_attack(s, ai, partner, leader)
     return keys
 end
 
--- 16: sub_80B94F0
+-- 16: PartnerAi_InputDownAttackStart
 local function act_air_attack_down(s, ai, partner, leader)
     local keys = ai.keys
     local atk = sa3.stage.button_mask("attack")
@@ -634,17 +634,17 @@ local function act_air_attack_down(s, ai, partner, leader)
     return keys
 end
 
--- 18: sub_80B8A20
+-- 18: PartnerAi_InputTailsFlyingAttack
 local function act_fly_attack(s, ai, partner, leader)
     local keys = ai.keys
     local jump = sa3.stage.button_mask("jump")
-    if I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 then
+    if I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 then
         set_action(s, ai.tunables, 0)
         keys = I.band(keys, I.bnot(jump))
     else
         keys = I.bxor(keys, jump)
         if s.dy_q > 0 then
-            if I.band(leader.move_state, MOVESTATE_IN_AIR) == 0 or s.dy_q > 0x1000 then
+            if I.band(leader.move_state, MOVE_FLAG_IN_AIR) == 0 or s.dy_q > 0x1000 then
                 keys = I.band(keys, I.bnot(jump))
             end
         end
@@ -652,7 +652,7 @@ local function act_fly_attack(s, ai, partner, leader)
         if I.band(keys, atk) ~= 0 then
             keys = I.band(keys, I.bnot(atk))
         else
-            local facing_left = I.band(partner.move_state, MOVESTATE_FACING_LEFT) ~= 0
+            local facing_left = I.band(partner.move_state, MOVE_FLAG_FACING_LEFT) ~= 0
             if s.dx_q < 0 and not facing_left then
                 keys = I.bor(I.band(keys, I.bnot(DPAD_RIGHT)), DPAD_LEFT)
             end
@@ -668,13 +668,13 @@ end
 
 -- ============================== Action Trigger Predicates ==============================
 
--- 1: sub_80B8EC4
+-- 1: PartnerAi_ShouldPause
 local function trig_idle(s, ai, partner, leader)
     local anim = leader.anim_state
     local prob
-    if anim == ANIM_IDLE or anim == ANIM_SPINDASH then
+    if anim == ANIMATION_IDLE or anim == ANIMATION_SPINDASH then
         prob = 0x0F00
-    elseif anim == ANIM_LOOK_UP or anim == ANIM_CROUCH then
+    elseif anim == ANIMATION_LOOK_UP or anim == ANIMATION_CROUCH then
         prob = 0x0100
     else
         prob = 0x0020
@@ -682,43 +682,43 @@ local function trig_idle(s, ai, partner, leader)
     return rand_prob(prob)
 end
 
--- 2: sub_80B8F14
+-- 2: PartnerAi_ShouldStepTowardDestination
 local function trig_walk(s, ai, partner, leader)
-    if s.action == 3 or I.band(partner.move_state, MOVESTATE_IN_AIR) ~= 0 then
+    if s.action == 3 or I.band(partner.move_state, MOVE_FLAG_IN_AIR) ~= 0 then
         return false
     end
     local prob = (abs_i(s.dx_q) > 0x1800) and 0x8000 or 0x0100
     return rand_prob(prob)
 end
 
--- 3: sub_80B7AEC
+-- 3: PartnerAi_ShouldJump
 local function trig_jump(s, ai, partner, leader)
     if s.action == 3 then
         return false
     end
     local pms = partner.move_state
-    if I.band(pms, MOVESTATE_IN_AIR) ~= 0 then
+    if I.band(pms, MOVE_FLAG_IN_AIR) ~= 0 then
         return false
     end
     local prob
-    if I.band(leader.move_state, MOVESTATE_IN_AIR) ~= 0 then
+    if I.band(leader.move_state, MOVE_FLAG_IN_AIR) ~= 0 then
         if s.leader_y_q < (s.partner_y_q + 0x0800) then
             prob = 0x0F00
         else
             prob = 0x0100
         end
-    elseif partner.anim_state == ANIM_TAG_CHARGE then
-        if leader.anim_state ~= ANIM_TAG_CHARGE then
+    elseif partner.anim_state == ANIMATION_TAG_CHARGE then
+        if leader.anim_state ~= ANIMATION_TAG_CHARGE then
             prob = (s.dy_q < -0x0800) and 0x0300 or 0x0F00
         else
             prob = 0x0100
         end
     else
-        if I.band(pms, MOVESTATE_01000000) ~= 0 then
+        if I.band(pms, MOVE_FLAG_TAG_SUMMONED) ~= 0 then
             return false
         end
-        if partner.anim_state == ANIM_PUSH_WALL then
-            if leader.anim_state ~= ANIM_PUSH_WALL then
+        if partner.anim_state == ANIMATION_PUSH_WALL then
+            if leader.anim_state ~= ANIMATION_PUSH_WALL then
                 prob = 0x1000
             else
                 prob = I.asr(abs_i(s.dx_q) + abs_i(s.dy_q), 8)
@@ -746,13 +746,13 @@ local function trig_jump(s, ai, partner, leader)
     return rand_prob(prob)
 end
 
--- 4: sub_80B8F70
+-- 4: PartnerAi_ShouldLookUp
 local function trig_look_up(s, ai, partner, leader)
     local anim = leader.anim_state
     local prob
-    if anim == ANIM_LOOK_UP then
+    if anim == ANIMATION_LOOK_UP then
         prob = 0x1000
-    elseif anim == ANIM_SPINDASH then
+    elseif anim == ANIMATION_SPINDASH then
         prob = 0x0010
     else
         prob = 0x0020
@@ -760,13 +760,13 @@ local function trig_look_up(s, ai, partner, leader)
     return rand_prob(prob)
 end
 
--- 5: sub_80B8FB8
+-- 5: PartnerAi_ShouldLookDown
 local function trig_crouch(s, ai, partner, leader)
     local anim = leader.anim_state
     local prob
-    if anim == ANIM_CROUCH then
+    if anim == ANIMATION_CROUCH then
         prob = 0x1000
-    elseif anim == ANIM_SPINDASH then
+    elseif anim == ANIMATION_SPINDASH then
         prob = 0x0010
     else
         prob = 0x0020
@@ -774,9 +774,9 @@ local function trig_crouch(s, ai, partner, leader)
     return rand_prob(prob)
 end
 
--- 7: sub_80B7C1C
+-- 7: PartnerAi_ShouldSpindash
 local function trig_spindash(s, ai, partner, leader)
-    if s.action == 7 or I.band(partner.move_state, MOVESTATE_IN_AIR) ~= 0 then
+    if s.action == 7 or I.band(partner.move_state, MOVE_FLAG_IN_AIR) ~= 0 then
         return false
     end
     -- Pair ability bit 1 (`spin_dash`) must be set (unkC & 6 == 2 or 6).
@@ -804,18 +804,18 @@ local function trig_spindash(s, ai, partner, leader)
     return rand_prob(prob)
 end
 
--- 8: sub_80B9008
+-- 8: PartnerAi_ShouldSteerInAir
 local function trig_air_steer(s, ai, partner, leader)
-    return s.action ~= 8 and I.band(partner.move_state, MOVESTATE_IN_AIR) ~= 0
+    return s.action ~= 8 and I.band(partner.move_state, MOVE_FLAG_IN_AIR) ~= 0
 end
 
--- 9: sub_80B7CD0 (flying recovery when goal is above partner)
+-- 9: PartnerAi_ShouldFly (flying recovery when goal is above partner)
 local function trig_fly(s, ai, partner, leader)
     if s.action == 9 then
         return false
     end
     local pms = partner.move_state
-    if I.band(pms, MOVESTATE_IN_AIR) == 0 or I.band(pms, MOVESTATE_80) ~= 0 then
+    if I.band(pms, MOVE_FLAG_IN_AIR) == 0 or I.band(pms, MOVE_FLAG_UNDERWATER) ~= 0 then
         return false
     end
     if not partner:has_capability("can_fly") then
@@ -841,13 +841,13 @@ local function trig_fly(s, ai, partner, leader)
     return false
 end
 
--- 10: sub_80B9024 (umbrella glide when goal is above partner)
+-- 10: PartnerAi_ShouldCreamAirJump (umbrella glide when goal is above partner)
 local function trig_umbrella_glide(s, ai, partner, leader)
     if s.action == 10 then
         return false
     end
     local pms = partner.move_state
-    if I.band(pms, MOVESTATE_IN_AIR) == 0 or I.band(pms, MOVESTATE_80) ~= 0 then
+    if I.band(pms, MOVE_FLAG_IN_AIR) == 0 or I.band(pms, MOVE_FLAG_UNDERWATER) ~= 0 then
         return false
     end
     if not (partner:has_capability("has_attack_companion") and I.band(partner.ability_bits, 0x180) == 0x80) then
@@ -864,13 +864,13 @@ local function trig_umbrella_glide(s, ai, partner, leader)
     return false
 end
 
--- 11: sub_80B90B4 (air hammer boost when goal is above partner)
+-- 11: PartnerAi_ShouldAmyAirBoost (air hammer boost when goal is above partner)
 local function trig_air_hammer_boost(s, ai, partner, leader)
     if s.action == 11 then
         return false
     end
     local pms = partner.move_state
-    if I.band(pms, MOVESTATE_IN_AIR) == 0 or I.band(pms, MOVESTATE_80) ~= 0 then
+    if I.band(pms, MOVE_FLAG_IN_AIR) == 0 or I.band(pms, MOVE_FLAG_UNDERWATER) ~= 0 then
         return false
     end
     if not (partner:has_capability("can_hammer_bounce") and I.band(partner.ability_bits, 0xC000) == 0x4000) then
@@ -887,9 +887,9 @@ local function trig_air_hammer_boost(s, ai, partner, leader)
     return false
 end
 
--- 12: sub_80B80C8 (vertical air attack up for recovery)
+-- 12: PartnerAi_ShouldSonicTrickUp (vertical air attack up for recovery)
 local function trig_air_attack_up_recover(s, ai, partner, leader)
-    if s.action == 12 or I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 then
+    if s.action == 12 or I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 then
         return false
     end
     local T = ai.tunables
@@ -908,9 +908,9 @@ local function trig_air_attack_up_recover(s, ai, partner, leader)
     return false
 end
 
--- 13: sub_80B8168 (glide toward distant goal)
+-- 13: PartnerAi_ShouldKnucklesGlide (glide toward distant goal)
 local function trig_glide(s, ai, partner, leader)
-    if s.action == 13 or I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 then
+    if s.action == 13 or I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 then
         return false
     end
     if not partner:has_capability("can_glide") then
@@ -936,9 +936,9 @@ local function trig_glide(s, ai, partner, leader)
     return false
 end
 
--- 14: sub_80B7D74 (ground attack toward enemy target)
+-- 14: PartnerAi_ShouldGroundAttackEnemy (ground attack toward enemy target)
 local function trig_ground_attack(s, ai, partner, leader)
-    if s.action == 14 or I.band(partner.move_state, MOVESTATE_IN_AIR) ~= 0 or ai.target_dist_sq == -1 then
+    if s.action == 14 or I.band(partner.move_state, MOVE_FLAG_IN_AIR) ~= 0 or ai.target_dist_sq == -1 then
         return false
     end
     local T = ai.tunables
@@ -957,9 +957,9 @@ local function trig_ground_attack(s, ai, partner, leader)
     return rand_prob(max_y)
 end
 
--- 15: sub_80B7E1C (air attack toward enemy target)
+-- 15: PartnerAi_ShouldAirAttackEnemy (air attack toward enemy target)
 local function trig_air_attack(s, ai, partner, leader)
-    if s.action == 15 or I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 or ai.target_dist_sq == -1 then
+    if s.action == 15 or I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 or ai.target_dist_sq == -1 then
         return false
     end
     local T = ai.tunables
@@ -984,9 +984,9 @@ local function trig_air_attack(s, ai, partner, leader)
     return rand_prob(max_y)
 end
 
--- 16: sub_80B7F90 (air attack down toward enemy target below)
+-- 16: PartnerAi_ShouldDownAttackEnemy (air attack down toward enemy target below)
 local function trig_air_attack_down(s, ai, partner, leader)
-    if s.action == 16 or I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 or ai.target_dist_sq == -1 then
+    if s.action == 16 or I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 or ai.target_dist_sq == -1 then
         return false
     end
     local T = ai.tunables
@@ -1001,9 +1001,9 @@ local function trig_air_attack_down(s, ai, partner, leader)
     return false
 end
 
--- 17: sub_80B8034 (air attack up toward enemy target above)
+-- 17: PartnerAi_ShouldSonicTrickUpEnemy (air attack up toward enemy target above)
 local function trig_air_attack_up(s, ai, partner, leader)
-    if s.action == 17 or I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 or ai.target_dist_sq == -1 then
+    if s.action == 17 or I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 or ai.target_dist_sq == -1 then
         return false
     end
     local T = ai.tunables
@@ -1019,12 +1019,12 @@ local function trig_air_attack_up(s, ai, partner, leader)
     return false
 end
 
--- 18: sub_80B7F00 (fly attack while flying)
+-- 18: PartnerAi_ShouldTailsFlyingAttack (fly attack while flying)
 local function trig_fly_attack(s, ai, partner, leader)
     if s.action == 18 or s.action ~= 9 then
         return false
     end
-    if I.band(partner.move_state, MOVESTATE_IN_AIR) == 0 or ai.target_dist_sq == -1 then
+    if I.band(partner.move_state, MOVE_FLAG_IN_AIR) == 0 or ai.target_dist_sq == -1 then
         return false
     end
     if partner:has_capability("can_fly")
@@ -1062,24 +1062,38 @@ ACTIONS = {
 
 -- ============================== Core Per-Frame Logic ==============================
 
--- sub_80B79C8: record leader safe-ground history and recover/respawn if partner falls too far behind.
+-- PartnerAi_UpdateCatchUp: record leader safe-ground history and recover/respawn if partner falls too far behind.
 local function check_stuck_and_history(s, ai, partner, leader)
-    if I.band(partner.move_state, MOVESTATE_DEAD) ~= 0 then
+    if I.band(partner.move_state, MOVE_FLAG_DEAD) ~= 0 then
         return
     end
     local T = ai.tunables
-    history_record(s, T, leader)
+    history_record(s, ai, T, leader)
+    local vw = (sa3.camera and sa3.camera.view_width) or 240
+    local vh = (sa3.camera and sa3.camera.view_height) or 160
+    local min_dx = math.max(T.history_min_dx_q or 0x1E000, I.shl(2 * vw, 8))
+    local min_dy = math.max(T.history_min_dy_q or 0x14000, I.shl(2 * vh, 8))
+    local stuck_x = math.max(T.stuck_range_x_q or 0x2D000, I.shl(3 * vw, 8))
+    local min_stuck_x = math.floor(min_dx * 1.5)
+    if stuck_x < min_stuck_x then
+        stuck_x = min_stuck_x
+    end
+    local stuck_y = math.max(T.stuck_range_y_q or 0x1E000, I.shl(3 * vh, 8))
+    local min_stuck_y = math.floor(min_dy * 1.5)
+    if stuck_y < min_stuck_y then
+        stuck_y = min_stuck_y
+    end
     local qdx = leader.x_q - partner.x_q
     local qdy = leader.y_q - partner.y_q
-    if abs_i(qdx) < T.stuck_range_x_q and abs_i(qdy) < T.stuck_range_y_q then
+    if abs_i(qdx) < stuck_x and abs_i(qdy) < stuck_y then
         ai.stuck_frames = 0
         return
     end
     local stuck = ai.stuck_frames + 1
     ai.stuck_frames = stuck
     if stuck >= T.stuck_respawn_frames then
-        local req_dx = (abs_i(qdx) >= T.stuck_range_x_q) and qdx or 0
-        local req_dy = (abs_i(qdy) >= T.stuck_range_y_q) and qdy or 0
+        local req_dx = (abs_i(qdx) >= stuck_x) and qdx or 0
+        local req_dy = (abs_i(qdy) >= stuck_y) and qdy or 0
         if history_teleport(s, T, partner, leader, req_dx, req_dy) then
             ai.stuck_frames = 0
             return
@@ -1090,7 +1104,7 @@ local function check_stuck_and_history(s, ai, partner, leader)
     end
 end
 
--- sub_80B77D0: periodically randomize the partner's horizontal follow offset.
+-- PartnerAi_RandomizeFollowOffset: periodically randomize the partner's horizontal follow offset.
 local function update_follow_offset(ai)
     local T = ai.tunables
     local mask = T.follow_offset_period_mask
@@ -1103,7 +1117,7 @@ local function update_follow_offset(ai)
     end
 end
 
--- sub_80B8DC8: compute vector and squared pixel distance from partner to current goal.
+-- PartnerAi_UpdateDestinationDelta: compute vector and squared pixel distance from partner to current goal.
 local function compute_goal_delta(s)
     local dx = s.goal_x_q - s.partner_x_q
     local dy = s.goal_y_q - s.partner_y_q
@@ -1115,7 +1129,7 @@ local function compute_goal_delta(s)
     s.angle_1024 = I.atan2_1024(dy, dx)
 end
 
--- sub_80B75E4: choose goal (enemy target cue or leader + offset) and evaluate action triggers.
+-- PartnerAi_ThinkFollowLeader: choose goal (enemy target cue or leader + offset) and evaluate action triggers.
 local function decide_action(s, ai, partner, leader)
     local T = ai.tunables
     update_follow_offset(ai)
@@ -1127,13 +1141,13 @@ local function decide_action(s, ai, partner, leader)
 
     local act = sa3.stage.act
     local zone = sa3.stage.zone
-    local combat_disabled = (act == ACT_BOSS) or (act == ACT_BONUS_ENEMIES) or (zone == ZONE_FINAL)
+    local combat_disabled = (act == ACT_SLOT_BOSS) or (act == ACT_SLOT_BONUS_ENEMIES) or (zone == ZONE_INDEX_FINALE)
 
     if not combat_disabled and ai.target_dist_sq ~= -1 then
         s.goal_x_q = ai.target_x_q
         s.goal_y_q = ai.target_y_q
     else
-        local behind = (I.band(leader.move_state, MOVESTATE_FACING_LEFT) ~= 0)
+        local behind = (I.band(leader.move_state, MOVE_FLAG_FACING_LEFT) ~= 0)
             and T.follow_behind_q or -T.follow_behind_q
         s.goal_x_q = leader.x_q + ai.offset_x_q + behind
         s.goal_y_q = leader.y_q + ai.offset_y_q
@@ -1177,7 +1191,7 @@ local function decide_action(s, ai, partner, leader)
     try_action(s, ai, partner, leader, 1)
 end
 
--- sub_80B7878: update activity timer and hurt cooldown -> enemy_cue_flag.
+-- PartnerAi_UpdateEnemyTargeting: update activity timer and hurt cooldown -> enemy_cue_flag.
 local function update_enemy_cue_flag(ai, partner, leader)
     local T = ai.tunables
     local flag = 0
@@ -1296,7 +1310,7 @@ local function init(ai, partner, leader)
     s.leader_x_q = 0
     s.leader_y_q = 0
     set_action(s, ai.tunables, 0)
-    history_clear(s)
+    history_clear(s, ai)
 end
 
 local function update(ai, partner, leader)
@@ -1341,7 +1355,7 @@ local function enemy_cue(ai)
     return ai.enemy_cue_flag ~= 0
 end
 
--- sub_80B8E24: record the closest enemy/target position reported this frame.
+-- PartnerAi_RegisterEnemyTarget: record the closest enemy/target position reported this frame.
 local function target_cue(ai, partner, x_q, y_q)
     if ai.state and ai.state.solo then
         return

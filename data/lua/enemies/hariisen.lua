@@ -6,10 +6,11 @@ local ANGLES_B = { 32, 96, 160, 224 }
 local FLASH_INTERVALS = { 12, 12, 10, 10, 8, 8, 6, 4, 2, 0, 0, 0 }
 
 local function detect_player(self)
+    local half_w_q = ((self.def and self.def.detect_range) or 120) * 256
     local players = sa3.players.list(true)
     for i = 1, #players do
         local p = players[i]
-        if math.abs(p.y_q - self.qy) <= 120 * 256 and math.abs(p.x_q - self.qx) <= 120 * 256 then
+        if math.abs(p.y_q - self.qy) <= half_w_q and math.abs(p.x_q - self.qx) <= half_w_q then
             return true
         end
     end

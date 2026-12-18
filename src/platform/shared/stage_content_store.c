@@ -32,22 +32,22 @@ typedef struct {
     u8 unk4;
 } StageGoalProgress;
 
-const Collision *gCollisionTable[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
-const void *gSpritePosData_interactables[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
-const void *gSpritePosData_itemboxes[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
-const void *gSpritePosData_enemies[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
-const u8 *gSpritePosData_rings[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
-const Vec2_u16 *gRespawnPositions[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
-const void *gUnknown_080D191C[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
+const TerrainCollisionData *kTerrainCollisionByLevel[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
+const void *kEntitiesInteractablePlacementsByLevel[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
+const void *kEntitiesItemBoxPlacementsByLevel[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
+const void *kEntitiesEnemyPlacementsByLevel[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
+const u8 *kRingsLayoutByLevel[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
+const PointU16 *kStageRespawnPointsByLevel[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
+const void *kStageUiCourseGoalByLevel[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
 
-u8 gUnk_singlepak_rl_data[SINGLEPAK_BUF_MAX] __attribute__((aligned(4)));
-const void *gUnknown_080D1C00[3] __attribute__((aligned(4)));
-const void *gUnknown_080D1C0C[9] __attribute__((aligned(4)));
+u8 kEntitiesManagerSinglePakLayout[SINGLEPAK_BUF_MAX] __attribute__((aligned(4)));
+const void *kSinglePakVsLevelResourceSet[3] __attribute__((aligned(4)));
+const void *kSinglePakVsLobbyTilemaps[9] __attribute__((aligned(4)));
 
-extern struct MapHeader zone_85D8C64_fg0;
-extern struct MapHeader zone_85D8C64_fg1;
-extern Tilemap tilemap_08632A9C;
-extern Collision CollHeader_85D8C64_fg;
+extern struct StageMapHeader kSinglePakVsLobbyTilemapSlot0;
+extern struct StageMapHeader kSinglePakVsLobbyTilemapSlot1;
+extern TilemapAsset kSinglePakVsLobbyTilemapSlot2;
+extern TerrainCollisionData kStageCollisionSinglePak;
 
 /* ======================== Internal Data Structures ======================== */
 
@@ -79,7 +79,7 @@ typedef struct {
     char stageName[96];
     int stageIdx; /* index into sStages, or -1 */
     bool8 hasRings;
-    Vec2_u16 *respawn;
+    PointU16 *respawn;
     int respawnCount;
     bool8 hasGoalProgress;
     StageGoalProgress goalProgress;
@@ -492,7 +492,7 @@ static bool32 ParseContentsLua(const char *fullPath, ContentsData *out, char *er
 
         const JsonValue *resp = Json_Get(lvl, "respawn");
         if (resp != NULL && resp->type == JSON_ARRAY && resp->count > 0) {
-            slot->respawn = (Vec2_u16 *)calloc(resp->count, sizeof(Vec2_u16));
+            slot->respawn = (PointU16 *)calloc(resp->count, sizeof(PointU16));
             if (slot->respawn != NULL) {
                 slot->respawnCount = (int)resp->count;
                 for (size_t r = 0; r < resp->count; r++) {
@@ -603,52 +603,52 @@ static void SyncEngineTables(void)
 {
     const ContentsData *c = sHasModContents ? &sModContents : &sVanillaContents;
 
-    memset((void *)gCollisionTable, 0, sizeof(gCollisionTable));
-    memset((void *)gSpritePosData_interactables, 0, sizeof(gSpritePosData_interactables));
-    memset((void *)gSpritePosData_itemboxes, 0, sizeof(gSpritePosData_itemboxes));
-    memset((void *)gSpritePosData_enemies, 0, sizeof(gSpritePosData_enemies));
-    memset((void *)gSpritePosData_rings, 0, sizeof(gSpritePosData_rings));
-    memset((void *)gRespawnPositions, 0, sizeof(gRespawnPositions));
-    memset((void *)gUnknown_080D191C, 0, sizeof(gUnknown_080D191C));
+    memset((void *)kTerrainCollisionByLevel, 0, sizeof(kTerrainCollisionByLevel));
+    memset((void *)kEntitiesInteractablePlacementsByLevel, 0, sizeof(kEntitiesInteractablePlacementsByLevel));
+    memset((void *)kEntitiesItemBoxPlacementsByLevel, 0, sizeof(kEntitiesItemBoxPlacementsByLevel));
+    memset((void *)kEntitiesEnemyPlacementsByLevel, 0, sizeof(kEntitiesEnemyPlacementsByLevel));
+    memset((void *)kRingsLayoutByLevel, 0, sizeof(kRingsLayoutByLevel));
+    memset((void *)kStageRespawnPointsByLevel, 0, sizeof(kStageRespawnPointsByLevel));
+    memset((void *)kStageUiCourseGoalByLevel, 0, sizeof(kStageUiCourseGoalByLevel));
 
     for (int lvl = 0; lvl < c->levelCount && lvl < VANILLA_NUM_LEVEL_IDS; lvl++) {
         const LevelSlot *slot = &c->levels[lvl];
         int stIdx = (slot->stageName[0] != '\0') ? FindStageByName(slot->stageName) : -1;
 
-        gCollisionTable[lvl] = (const Collision *)TilemapStore_GetStageCollision(slot->stageName);
-        gRespawnPositions[lvl] = slot->respawn;
-        gUnknown_080D191C[lvl] = slot->hasGoalProgress ? (const void *)&slot->goalProgress : NULL;
+        kTerrainCollisionByLevel[lvl] = (const TerrainCollisionData *)TilemapStore_GetStageCollision(slot->stageName);
+        kStageRespawnPointsByLevel[lvl] = slot->respawn;
+        kStageUiCourseGoalByLevel[lvl] = slot->hasGoalProgress ? (const void *)&slot->goalProgress : NULL;
 
         if (stIdx >= 0) {
             const StageEntitiesData *d = sStages[stIdx].hasMod ? &sStages[stIdx].m : &sStages[stIdx].v;
-            gSpritePosData_interactables[lvl] = d->interactables;
-            gSpritePosData_enemies[lvl] = d->enemies;
-            gSpritePosData_itemboxes[lvl] = d->itemboxes;
-            gSpritePosData_rings[lvl] = slot->hasRings ? d->rings : NULL;
+            kEntitiesInteractablePlacementsByLevel[lvl] = d->interactables;
+            kEntitiesEnemyPlacementsByLevel[lvl] = d->enemies;
+            kEntitiesItemBoxPlacementsByLevel[lvl] = d->itemboxes;
+            kRingsLayoutByLevel[lvl] = slot->hasRings ? d->rings : NULL;
         } else {
-            gSpritePosData_interactables[lvl] = NULL;
-            gSpritePosData_enemies[lvl] = NULL;
-            gSpritePosData_itemboxes[lvl] = NULL;
-            gSpritePosData_rings[lvl] = NULL;
+            kEntitiesInteractablePlacementsByLevel[lvl] = NULL;
+            kEntitiesEnemyPlacementsByLevel[lvl] = NULL;
+            kEntitiesItemBoxPlacementsByLevel[lvl] = NULL;
+            kRingsLayoutByLevel[lvl] = NULL;
         }
     }
 
     /* Single-pak MP interactables buffer */
-    memset(gUnk_singlepak_rl_data, 0, sizeof(gUnk_singlepak_rl_data));
+    memset(kEntitiesManagerSinglePakLayout, 0, sizeof(kEntitiesManagerSinglePakLayout));
     {
         int spIdx = FindStageByName(c->singlepakStage);
         if (spIdx >= 0) {
             const StageEntitiesData *d = sStages[spIdx].hasMod ? &sStages[spIdx].m : &sStages[spIdx].v;
             if (d->interactables != NULL && d->interactablesBytes > 0) {
-                if (d->interactablesBytes <= sizeof(gUnk_singlepak_rl_data)) {
-                    memcpy(gUnk_singlepak_rl_data, d->interactables, d->interactablesBytes);
+                if (d->interactablesBytes <= sizeof(kEntitiesManagerSinglePakLayout)) {
+                    memcpy(kEntitiesManagerSinglePakLayout, d->interactables, d->interactablesBytes);
                 } else {
                     const StageEntitiesData *v = &sStages[spIdx].v;
                     fprintf(stderr, "[STAGE] single-pak interactables (%u bytes) exceed %u-byte limit; keeping vanilla\n",
-                            (unsigned)d->interactablesBytes, (unsigned)sizeof(gUnk_singlepak_rl_data));
+                            (unsigned)d->interactablesBytes, (unsigned)sizeof(kEntitiesManagerSinglePakLayout));
                     if (v->interactables != NULL && v->interactablesBytes > 0
-                        && v->interactablesBytes <= sizeof(gUnk_singlepak_rl_data)) {
-                        memcpy(gUnk_singlepak_rl_data, v->interactables, v->interactablesBytes);
+                        && v->interactablesBytes <= sizeof(kEntitiesManagerSinglePakLayout)) {
+                        memcpy(kEntitiesManagerSinglePakLayout, v->interactables, v->interactablesBytes);
                     }
                 }
             }
@@ -656,16 +656,16 @@ static void SyncEngineTables(void)
     }
 
     /* Single-pak master tables */
-    gUnknown_080D1C00[0] = (const void *)gUnknown_080D1C0C;
-    gUnknown_080D1C00[1] = (const void *)&CollHeader_85D8C64_fg;
-    gUnknown_080D1C00[2] = (const void *)gUnk_singlepak_rl_data;
+    kSinglePakVsLevelResourceSet[0] = (const void *)kSinglePakVsLobbyTilemaps;
+    kSinglePakVsLevelResourceSet[1] = (const void *)&kStageCollisionSinglePak;
+    kSinglePakVsLevelResourceSet[2] = (const void *)kEntitiesManagerSinglePakLayout;
 
-    gUnknown_080D1C0C[0] = (const void *)&zone_85D8C64_fg0;
-    gUnknown_080D1C0C[1] = (const void *)&zone_85D8C64_fg1;
-    gUnknown_080D1C0C[2] = (const void *)&tilemap_08632A9C;
-    gUnknown_080D1C0C[3] = NULL;
+    kSinglePakVsLobbyTilemaps[0] = (const void *)&kSinglePakVsLobbyTilemapSlot0;
+    kSinglePakVsLobbyTilemaps[1] = (const void *)&kSinglePakVsLobbyTilemapSlot1;
+    kSinglePakVsLobbyTilemaps[2] = (const void *)&kSinglePakVsLobbyTilemapSlot2;
+    kSinglePakVsLobbyTilemaps[3] = NULL;
     for (int i = 0; i < 5; i++) {
-        gUnknown_080D1C0C[4 + i] = (const void *)TilemapStore_GetSinglePakUi(i);
+        kSinglePakVsLobbyTilemaps[4 + i] = (const void *)TilemapStore_GetSinglePakUi(i);
     }
 }
 
@@ -877,16 +877,16 @@ void StageContentStore_Shutdown(void)
     sFileCount = 0;
     sFileCap = 0;
 
-    memset((void *)gCollisionTable, 0, sizeof(gCollisionTable));
-    memset((void *)gSpritePosData_interactables, 0, sizeof(gSpritePosData_interactables));
-    memset((void *)gSpritePosData_itemboxes, 0, sizeof(gSpritePosData_itemboxes));
-    memset((void *)gSpritePosData_enemies, 0, sizeof(gSpritePosData_enemies));
-    memset((void *)gSpritePosData_rings, 0, sizeof(gSpritePosData_rings));
-    memset((void *)gRespawnPositions, 0, sizeof(gRespawnPositions));
-    memset((void *)gUnknown_080D191C, 0, sizeof(gUnknown_080D191C));
-    memset(gUnk_singlepak_rl_data, 0, sizeof(gUnk_singlepak_rl_data));
-    memset((void *)gUnknown_080D1C00, 0, sizeof(gUnknown_080D1C00));
-    memset((void *)gUnknown_080D1C0C, 0, sizeof(gUnknown_080D1C0C));
+    memset((void *)kTerrainCollisionByLevel, 0, sizeof(kTerrainCollisionByLevel));
+    memset((void *)kEntitiesInteractablePlacementsByLevel, 0, sizeof(kEntitiesInteractablePlacementsByLevel));
+    memset((void *)kEntitiesItemBoxPlacementsByLevel, 0, sizeof(kEntitiesItemBoxPlacementsByLevel));
+    memset((void *)kEntitiesEnemyPlacementsByLevel, 0, sizeof(kEntitiesEnemyPlacementsByLevel));
+    memset((void *)kRingsLayoutByLevel, 0, sizeof(kRingsLayoutByLevel));
+    memset((void *)kStageRespawnPointsByLevel, 0, sizeof(kStageRespawnPointsByLevel));
+    memset((void *)kStageUiCourseGoalByLevel, 0, sizeof(kStageUiCourseGoalByLevel));
+    memset(kEntitiesManagerSinglePakLayout, 0, sizeof(kEntitiesManagerSinglePakLayout));
+    memset((void *)kSinglePakVsLevelResourceSet, 0, sizeof(kSinglePakVsLevelResourceSet));
+    memset((void *)kSinglePakVsLobbyTilemaps, 0, sizeof(kSinglePakVsLobbyTilemaps));
     sInitialized = FALSE;
 }
 
@@ -982,13 +982,13 @@ int StageContentStore_LevelCount(void)
     return c->levelCount;
 }
 
-const Collision *StageContentStore_GetCollision(int levelId)
+const TerrainCollisionData *StageContentStore_GetCollision(int levelId)
 {
     const LevelSlot *slot = GetActiveLevelSlot(levelId);
     if (slot == NULL || slot->stageName[0] == '\0') {
         return NULL;
     }
-    return (const Collision *)TilemapStore_GetStageCollision(slot->stageName);
+    return (const TerrainCollisionData *)TilemapStore_GetStageCollision(slot->stageName);
 }
 
 const void *StageContentStore_GetInteractables(int levelId)
@@ -1019,7 +1019,7 @@ const u8 *StageContentStore_GetRings(int levelId)
     return d->rings;
 }
 
-const Vec2_u16 *StageContentStore_GetRespawn(int levelId, int *outCount)
+const PointU16 *StageContentStore_GetRespawn(int levelId, int *outCount)
 {
     const LevelSlot *slot = GetActiveLevelSlot(levelId);
     if (outCount != NULL) {

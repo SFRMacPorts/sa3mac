@@ -1,14 +1,14 @@
 -- Pendulum (Interactable 131, Toy Kingdom / Cyber Track).
 -- 1:1 port of src/game/sa3/interactables/pendulum.c.
 
-local PEND_LEFT = 1
-local PEND_RIGHT = 2
-local PEND_COUNT = 2
-local SEGMENTS_PER_PEND = 3
-local PEND_IDLE_POS = 24 -- Q(24/256)
-local PEND_MAX_POS = 256 -- Q(1.0)
-local PEND_FORCE_DELTA = 2
-local SE_PENDULUM_HIT = 0x25B
+local PENDULUM_ARM_LEFT = 1
+local PENDULUM_ARM_RIGHT = 2
+local PENDULUM_ARM_COUNT = 2
+local PENDULUM_LINKS_PER_ARM = 3
+local PENDULUM_REST_DISPLACEMENT = 24 -- Q(24/256)
+local PENDULUM_MAX_DISPLACEMENT = 256 -- Q(1.0)
+local PENDULUM_DRIVE_STEP = 2
+local SFX_PENDULUM_HIT = 0x25B
 
 local function sp_players()
     local p0 = sa3.player()
@@ -26,8 +26,8 @@ return {
     on_spawn = function(self, props)
         self.wx = math.floor(self.x)
         self.wy = math.floor(self.y)
-        self.active_pend = PEND_LEFT
-        self.swing_pos = { -PEND_IDLE_POS, PEND_IDLE_POS }
+        self.active_pend = PENDULUM_ARM_LEFT
+        self.swing_pos = { -PENDULUM_REST_DISPLACEMENT, PENDULUM_REST_DISPLACEMENT }
         self.swing_force = { -0xC0, 0 }
         self.ball_dx = { 0, 0 }
         self.ball_dy = { 0, 0 }
@@ -36,7 +36,7 @@ return {
 
         local anim = (sa3.stage and sa3.stage.zone == 5) and "pendulum_cyber" or "pendulum"
         self.spr_balls = {}
-        for i = 1, PEND_COUNT do
+        for i = 1, PENDULUM_ARM_COUNT do
             self.spr_balls[i] = self:add_sprite({
                 anim = anim,
                 variant = 0,
@@ -48,7 +48,7 @@ return {
             })
         end
         self.spr_segs = {}
-        for i = 1, SEGMENTS_PER_PEND * PEND_COUNT do
+        for i = 1, PENDULUM_LINKS_PER_ARM * PENDULUM_ARM_COUNT do
             self.spr_segs[i] = self:add_sprite({
                 anim = anim,
                 variant = 1,
@@ -67,39 +67,54 @@ return {
         local col = sa3.collision
         local cam = sa3.camera
 
-        if self.active_pend == PEND_LEFT then
-            if self.swing_pos[PEND_LEFT] <= -PEND_IDLE_POS then
-                self.swing_force[PEND_LEFT] = I.s16(self.swing_force[PEND_LEFT] + PEND_FORCE_DELTA)
-                self.swing_pos[PEND_LEFT] = I.s16(self.swing_pos[PEND_LEFT] + 1 + I.asr(self.swing_force[PEND_LEFT], 5))
-                if self.swing_pos[PEND_LEFT] < -PEND_MAX_POS then
-                    self.swing_pos[PEND_LEFT] = -PEND_MAX_POS
+        local function play_pendulum_se()
+            local cam = sa3.camera
+            local vw = (cam and cam.view_width) or 240
+            local vh = (cam and cam.view_height) or 160
+            if vw == 240 and vh == 160 then
+                objs.play_se(SFX_PENDULUM_HIT)
+                return
+            end
+            local cx = (cam and cam.x or 0) + (vw // 2)
+            local cy = (cam and cam.y or 0) + (vh // 2)
+            if math.abs((self.world_x or self.x) - cx) <= 248 and math.abs((self.world_y or self.y) - cy) <= 208 then
+                objs.play_se(SFX_PENDULUM_HIT)
+            end
+        end
+
+        if self.active_pend == PENDULUM_ARM_LEFT then
+            if self.swing_pos[PENDULUM_ARM_LEFT] <= -PENDULUM_REST_DISPLACEMENT then
+                self.swing_force[PENDULUM_ARM_LEFT] = I.s16(self.swing_force[PENDULUM_ARM_LEFT] + PENDULUM_DRIVE_STEP)
+                self.swing_pos[PENDULUM_ARM_LEFT] = I.s16(self.swing_pos[PENDULUM_ARM_LEFT] + 1 + I.asr(self.swing_force[PENDULUM_ARM_LEFT], 5))
+                if self.swing_pos[PENDULUM_ARM_LEFT] < -PENDULUM_MAX_DISPLACEMENT then
+                    self.swing_pos[PENDULUM_ARM_LEFT] = -PENDULUM_MAX_DISPLACEMENT
                 end
             else
-                self.active_pend = PEND_RIGHT
-                self.swing_force[PEND_LEFT] = 0
-                self.swing_force[PEND_RIGHT] = 0xC0
-                self.swing_pos[PEND_LEFT] = -PEND_IDLE_POS
-                objs.play_se(SE_PENDULUM_HIT)
+                self.active_pend = PENDULUM_ARM_RIGHT
+                self.swing_force[PENDULUM_ARM_LEFT] = 0
+                self.swing_force[PENDULUM_ARM_RIGHT] = 0xC0
+                self.swing_pos[PENDULUM_ARM_LEFT] = -PENDULUM_REST_DISPLACEMENT
+                play_pendulum_se()
             end
         else
-            if self.swing_pos[PEND_RIGHT] >= PEND_IDLE_POS then
-                self.swing_force[PEND_RIGHT] = I.s16(self.swing_force[PEND_RIGHT] - PEND_FORCE_DELTA)
-                self.swing_pos[PEND_RIGHT] = I.s16(self.swing_pos[PEND_RIGHT] + I.asr(self.swing_force[PEND_RIGHT], 5))
-                if self.swing_pos[PEND_RIGHT] > PEND_MAX_POS then
-                    self.swing_pos[PEND_RIGHT] = PEND_MAX_POS
+            if self.swing_pos[PENDULUM_ARM_RIGHT] >= PENDULUM_REST_DISPLACEMENT then
+                self.swing_force[PENDULUM_ARM_RIGHT] = I.s16(self.swing_force[PENDULUM_ARM_RIGHT] - PENDULUM_DRIVE_STEP)
+                self.swing_pos[PENDULUM_ARM_RIGHT] = I.s16(self.swing_pos[PENDULUM_ARM_RIGHT] + I.asr(self.swing_force[PENDULUM_ARM_RIGHT], 5))
+                if self.swing_pos[PENDULUM_ARM_RIGHT] > PENDULUM_MAX_DISPLACEMENT then
+                    self.swing_pos[PENDULUM_ARM_RIGHT] = PENDULUM_MAX_DISPLACEMENT
                 end
             else
-                self.active_pend = PEND_LEFT
-                self.swing_force[PEND_LEFT] = -0xC0
-                self.swing_force[PEND_RIGHT] = 0
-                self.swing_pos[PEND_RIGHT] = PEND_IDLE_POS
-                objs.play_se(SE_PENDULUM_HIT)
+                self.active_pend = PENDULUM_ARM_LEFT
+                self.swing_force[PENDULUM_ARM_LEFT] = -0xC0
+                self.swing_force[PENDULUM_ARM_RIGHT] = 0
+                self.swing_pos[PENDULUM_ARM_RIGHT] = PENDULUM_REST_DISPLACEMENT
+                play_pendulum_se()
             end
         end
 
         local delta_x = { 0, 0 }
         local delta_y = { 0, 0 }
-        for i = 1, PEND_COUNT do
+        for i = 1, PENDULUM_ARM_COUNT do
             local ang = self.swing_pos[i] & 1023
             local prev_x = self.ball_dx[i]
             local prev_y = self.ball_dy[i]
@@ -110,8 +125,8 @@ return {
 
             local sin9 = I.asr(I.sin(ang), 9)
             local cos9 = I.asr(I.cos(ang), 9)
-            for j = 1, SEGMENTS_PER_PEND do
-                local idx = (i - 1) * SEGMENTS_PER_PEND + j
+            for j = 1, PENDULUM_LINKS_PER_ARM do
+                local idx = (i - 1) * PENDULUM_LINKS_PER_ARM + j
                 self.seg_dx[idx] = sin9 * j
                 self.seg_dy[idx] = cos9 * j
             end
@@ -125,7 +140,7 @@ return {
         for j = 1, 2 do
             local p = targets[j]
             if p and col.is_player_valid_role(p) and col.is_player_active(p) then
-                for i = 1, PEND_COUNT do
+                for i = 1, PENDULUM_ARM_COUNT do
                     local s = self.spr_balls[i]
                     if s:is_player_standing(p) then
                         p.x_q = p.x_q - delta_x[i] * 256
@@ -139,7 +154,7 @@ return {
             end
         end
 
-        -- Render & cull (sub_804C008)
+        -- Render & cull (Pendulum_DisplayOrDestroy)
         local r8 = 0
         if col.is_world_pt_active(wx, wy) then
             r8 = r8 | 1
@@ -169,7 +184,7 @@ return {
             self.spr_balls[2]:display(b2x, b2y)
         end
 
-        for idx = 1, SEGMENTS_PER_PEND * PEND_COUNT do
+        for idx = 1, PENDULUM_LINKS_PER_ARM * PENDULUM_ARM_COUNT do
             local sx = wx + self.seg_dx[idx]
             local sy = wy + self.seg_dy[idx]
             if col.is_screen_pt_active_128(sx - cam.x, sy - cam.y) then

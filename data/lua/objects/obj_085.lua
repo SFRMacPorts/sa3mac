@@ -24,7 +24,7 @@ return {
         local u2 = p.u2 or 0
         local u3 = p.u3 or 0
         local u4 = p.u4 or 0
-        -- 085.c stores left/top/right/bottom in s8 fields.
+        -- forced_slide_zone.c stores left/top/right/bottom in s8 fields.
         self.left = I.s8(u0 * 8)
         self.top = I.s8(u1 * 8)
         self.right = I.s8((u2 + u0) * 8)
@@ -67,9 +67,9 @@ return {
                     local is_sliding = objs.player_is_state(p, "slope_slide_update")
                     if not self.require_sliding or is_sliding then
                         if self.face_right then
-                            p.move_state = p.move_state & (~0x1) -- clear MOVESTATE_FACING_LEFT
+                            p.move_state = p.move_state & (~0x1) -- clear MOVE_FLAG_FACING_LEFT
                         else
-                            p.move_state = p.move_state | 0x1 -- set MOVESTATE_FACING_LEFT
+                            p.move_state = p.move_state | 0x1 -- set MOVE_FLAG_FACING_LEFT
                         end
                         p.unk2c_02 = 1
                         if not is_sliding then

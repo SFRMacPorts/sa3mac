@@ -27,10 +27,10 @@
 #include "lua.h"
 #include "platform/shared/mod_content.h"
 
-struct MapEntity;
-struct MapEntity_Itembox;
-struct Player;
-struct Task;
+struct EntityPlacement;
+struct EntityPlacementIndexed;
+struct PlayerActor;
+struct TaskNode;
 
 /* Rule 13 content registry descriptor for `sa3.objects` (objects/ folder). */
 extern const ContentKind gContentObjects;
@@ -58,27 +58,30 @@ bool32 ModObjects_IsModOverridden(const char *id);
  * `propsRef` is an optional Lua registry ref to a properties table (consumed by this call
  * when != LUA_NOREF). `me`, `regionX`, `regionY`, `meX` are optional map-entity culling
  * metadata (pass NULL/0 for dynamically spawned objects).
- * Returns the created Task *, or NULL if `id` is unknown, disabled, or creation failed. */
-struct Task *ModObjects_Spawn(const char *id, f32 worldX, f32 worldY, int propsRef, struct MapEntity *me, u16 regionX, u16 regionY,
+ * Returns the created TaskNode *, or NULL if `id` is unknown, disabled, or creation failed. */
+struct TaskNode *ModObjects_Spawn(const char *id, f32 worldX, f32 worldY, int propsRef, struct EntityPlacement *me, u16 regionX, u16 regionY,
                               u8 meX);
 
-/* Convenience entry point for entities_manager.c: converts MapEntity data bytes into a
+/* Convenience entry point for entities_manager.c: converts EntityPlacement data bytes into a
  * Lua props table (`sdata`, `udata`, `index`, `region_x`, `region_y`, `me_x`) and spawns
- * `id` at TO_WORLD_POS(meX, regionX), TO_WORLD_POS(me->y, regionY). */
-struct Task *ModObjects_SpawnFromMapEntity(const char *id, struct MapEntity *me, u16 regionX, u16 regionY, u8 meX);
+ * `id` at WORLD_FROM_REGION_TILE(meX, regionX), WORLD_FROM_REGION_TILE(me->y, regionY). */
+struct TaskNode *ModObjects_SpawnFromMapEntity(const char *id, struct EntityPlacement *me, u16 regionX, u16 regionY, u8 meX);
 
-/* Extended MapEntity entry point passing entityIdInRegion, an optional variant prop pair
+/* Extended EntityPlacement entry point passing entityIdInRegion, an optional variant prop pair
  * (`variantKey`/`variantVal`), and whether the entity came from the multiplayer spawn table. */
-struct Task *ModObjects_SpawnFromMapEntityEx(const char *id, struct MapEntity *me, u16 regionX, u16 regionY, u8 meX, u8 entityId,
+struct TaskNode *ModObjects_SpawnFromMapEntityEx(const char *id, struct EntityPlacement *me, u16 regionX, u16 regionY, u8 meX, u8 entityId,
                                              const char *variantKey, const char *variantVal, bool32 isMp);
 
-/* MapEntity_Itembox entry point (3-byte layout without sData/uData[5]). */
-struct Task *ModObjects_SpawnFromItemBox(const char *id, struct MapEntity_Itembox *me, u16 regionX, u16 regionY, u8 meX, u8 entityId);
+/* EntityPlacementIndexed entry point (3-byte layout without sData/uData[5]). */
+struct TaskNode *ModObjects_SpawnFromItemBox(const char *id, struct EntityPlacementIndexed *me, u16 regionX, u16 regionY, u8 meX, u8 entityId);
 
 /* Presentation pass: invokes `on_draw(self, canvas)` for every live Lua object that
  * defines `on_draw`. Clears `fb` on first draw if `ioHas != NULL && !*ioHas` and sets
  * `*ioHas = true`. */
 void ModObjects_DrawAll(u16 *fb, int w, int h, bool *ioHas);
+
+/* Notifies every live Lua object defining `on_enemy_defeated(self, x, y, player)` when an enemy is defeated. */
+void ModObjects_NotifyEnemyDefeated(int worldX, int worldY, struct PlayerActor *p);
 
 /* Returns the number of currently live Lua object instances (all if `id == NULL`,
  * or only instances of type `id`). */
@@ -86,7 +89,7 @@ u32 ModObjects_Count(const char *id);
 
 /* Additional Player proxy fields for objects (`visible`, `frame`, `sprite_rotation`,
  * `sprite_scale_x`, `sprite_scale_y`, `standing_on_object`). */
-bool32 ModObjects_PlayerGet(lua_State *L, struct Player *p, const char *k);
-bool32 ModObjects_PlayerSet(lua_State *L, struct Player *p, const char *k);
+bool32 ModObjects_PlayerGet(lua_State *L, struct PlayerActor *p, const char *k);
+bool32 ModObjects_PlayerSet(lua_State *L, struct PlayerActor *p, const char *k);
 
 #endif /* GUARD_PLATFORM_SHARED_MOD_OBJECTS_H */

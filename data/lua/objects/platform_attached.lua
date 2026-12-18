@@ -5,10 +5,10 @@ local I = sa3.int
 local OBJ = sa3.objects
 local COL = sa3.collision
 
-local MOVESTATE_GRAVITY_SWITCHED = 0x00010000
-local ZONE_2 = 1
-local ZONE_6 = 5
-local ACT_BONUS_ENEMIES = 9
+local MOVE_FLAG_GRAVITY_FLIPPED = 0x00010000
+local ZONE_INDEX_1 = 1
+local ZONE_INDEX_5 = 5
+local ACT_SLOT_BONUS_ENEMIES = 9
 
 return {
     auto_cull = false,
@@ -41,7 +41,7 @@ return {
         local zone = sa3.stage.zone or 0
         local act = sa3.stage.act or 0
         local plat_anim, plat_var, link_anim, link_var
-        if zone == ZONE_2 or (zone ~= ZONE_6 and act == ACT_BONUS_ENEMIES) then
+        if zone == ZONE_INDEX_1 or (zone ~= ZONE_INDEX_5 and act == ACT_SLOT_BONUS_ENEMIES) then
             plat_anim, plat_var = "platform_2_2", 0
             link_anim, link_var = "bungee_cord", 0
         else
@@ -98,7 +98,7 @@ return {
                 if spr:is_player_standing(p) then
                     p.x_q = p.x_q - dx
                     p.y_q = p.y_q - dy
-                    if (p.move_state & MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+                    if (p.move_state & MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
                         p.y_q = p.y_q - 256
                     else
                         p.y_q = p.y_q + 256

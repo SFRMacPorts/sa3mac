@@ -17,23 +17,23 @@ local Q = int.q
 local I = int.i
 
 -- MoveState flags (include/constants/move_states.h)
-local MOVESTATE_FACING_LEFT         = 0x00000001
-local MOVESTATE_2                   = 0x00000002
-local MOVESTATE_IN_AIR              = 0x00000004
-local MOVESTATE_8                   = 0x00000008
-local MOVESTATE_COLLIDING_ENT       = 0x00000020
-local MOVESTATE_40                  = 0x00000040
-local MOVESTATE_80                  = 0x00000080
-local MOVESTATE_DEAD                = 0x00000100
-local MOVESTATE_1000                = 0x00001000
-local MOVESTATE_2000                = 0x00002000
-local MOVESTATE_GRAVITY_SWITCHED    = 0x00010000
-local MOVESTATE_40000               = 0x00040000
-local MOVESTATE_TAG_ACTION_CHARGING = 0x00400000
-local MOVESTATE_TAG_ACTION_CHARGED  = 0x00800000
-local MOVESTATE_1000000             = 0x01000000
+local MOVE_FLAG_FACING_LEFT         = 0x00000001
+local MOVE_FLAG_SPINNING            = 0x00000002
+local MOVE_FLAG_IN_AIR              = 0x00000004
+local MOVE_FLAG_NO_AIR_CONTROL      = 0x00000008
+local MOVE_FLAG_ON_ENTITY           = 0x00000020
+local MOVE_FLAG_PUSHING             = 0x00000040
+local MOVE_FLAG_UNDERWATER          = 0x00000080
+local MOVE_FLAG_DEAD                = 0x00000100
+local MOVE_FLAG_ON_WATER_SURFACE    = 0x00001000
+local MOVE_FLAG_AIR_TURN_LOCKED     = 0x00002000
+local MOVE_FLAG_GRAVITY_FLIPPED     = 0x00010000
+local MOVE_FLAG_SPECIAL_LOCOMOTION  = 0x00040000
+local MOVE_FLAG_TAG_ACTION_CHARGING = 0x00400000
+local MOVE_FLAG_TAG_ACTION_CHARGED  = 0x00800000
+local MOVE_FLAG_TAG_SUMMONED        = 0x01000000
 
--- Mask cleared by Player_800D880
+-- Mask cleared by Player_ClearTransientState
 local RESET_FLAGS_MASK = 0x23AEF45E
 
 -- GBA keypad bits
@@ -42,10 +42,10 @@ local DPAD_LEFT  = 0x0020
 local DPAD_UP    = 0x0040
 local DPAD_DOWN  = 0x0080
 
--- Player_800D880: clear transient action flags on move entry.
+-- Player_ClearTransientState: clear transient action flags on move entry.
 local function reset_move_flags(p)
     if sa3.stage.mode ~= "mp_single_pack" then
-        if band(p.move_state, MOVESTATE_1000) ~= 0 then
+        if band(p.move_state, MOVE_FLAG_ON_WATER_SURFACE) ~= 0 then
             p:stop_sound("se_281", "se.water_run")
         end
     end
@@ -57,21 +57,21 @@ local function reset_move_flags(p)
     p.cam_offset_y_q = 0
 end
 
--- sub_8016F28: cancel any active tag-action charge.
+-- PlayerTag_AbortCharge: cancel any active tag-action charge.
 local function drop_tag_charge(p)
     local partner = p.partner
     p:tag_effect_advance()
     p:stop_sound("tag_charging")
-    if band(p.move_state, MOVESTATE_TAG_ACTION_CHARGING) ~= 0 then
+    if band(p.move_state, MOVE_FLAG_TAG_ACTION_CHARGING) ~= 0 then
         p.tag_charge = 0
-        p.move_state = band(p.move_state, bnot(MOVESTATE_TAG_ACTION_CHARGING))
+        p.move_state = band(p.move_state, bnot(MOVE_FLAG_TAG_ACTION_CHARGING))
     end
-    if band(p.move_state, MOVESTATE_TAG_ACTION_CHARGED) ~= 0 then
-        p.move_state = band(p.move_state, bnot(MOVESTATE_TAG_ACTION_CHARGED))
+    if band(p.move_state, MOVE_FLAG_TAG_ACTION_CHARGED) ~= 0 then
+        p.move_state = band(p.move_state, bnot(MOVE_FLAG_TAG_ACTION_CHARGED))
         if partner ~= nil then
             partner.x_q = p.x_q
             partner.y_q = p.y_q
-            partner.move_state = band(partner.move_state, bnot(MOVESTATE_1000000))
+            partner.move_state = band(partner.move_state, bnot(MOVE_FLAG_TAG_SUMMONED))
         end
     end
 end
@@ -110,27 +110,27 @@ local function apply_phys_event(p, ev)
     end
 end
 
--- sub_8015064: world bounds clamp and bottom-of-stage death pit check.
+-- Player_EnforceStageBounds: world bounds clamp and bottom-of-stage death pit check.
 local function check_bounds(p)
     local qx = p.x_q
     local qy = p.y_q
     local result = false
 
-    if band(p.move_state, MOVESTATE_DEAD) ~= 0 then
+    if band(p.move_state, MOVE_FLAG_DEAD) ~= 0 then
         return true
     end
 
     local min_x, min_y, max_x, max_y = sa3.camera.bounds()
 
     if p:below_stage() then
-        p.move_state = bor(p.move_state, MOVESTATE_DEAD)
-        if band(p.move_state, MOVESTATE_80) ~= 0 then
+        p.move_state = bor(p.move_state, MOVE_FLAG_DEAD)
+        if band(p.move_state, MOVE_FLAG_UNDERWATER) ~= 0 then
             p.speed_y_q = -0x2A0
         else
             p.speed_y_q = -0x4E0
         end
 
-        if band(p.move_state, MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+        if band(p.move_state, MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
             qy = shl(min_y, 8)
         else
             qy = shl(max_y, 8) - 1
@@ -173,7 +173,7 @@ local function check_bounds(p)
     return result
 end
 
--- sub_8016EB0: relax ground angle toward 0 while airborne.
+-- Player_LevelAirRotation: relax ground angle toward 0 while airborne.
 local function relax_air_angle(p)
     local a = s8(p.angle)
     if a < 0 then
@@ -190,11 +190,11 @@ local function relax_air_angle(p)
     p.angle = u8(a)
 end
 
--- sub_8017004: transition to ground when an object collision cleared MOVESTATE_IN_AIR.
+-- Player_LandOnObjectIfStanding: transition to ground when an object collision cleared MOVE_FLAG_IN_AIR.
 local function check_land_object(p)
-    if band(p.move_state, bor(MOVESTATE_COLLIDING_ENT, MOVESTATE_IN_AIR)) == MOVESTATE_COLLIDING_ENT then
+    if band(p.move_state, bor(MOVE_FLAG_ON_ENTITY, MOVE_FLAG_IN_AIR)) == MOVE_FLAG_ON_ENTITY then
         p:land_event()
-        if sa3.stage.mode ~= "mp_single_pack" and band(p.move_state, MOVESTATE_TAG_ACTION_CHARGED) ~= 0 then
+        if sa3.stage.mode ~= "mp_single_pack" and band(p.move_state, MOVE_FLAG_TAG_ACTION_CHARGED) ~= 0 then
             p:set_state("tag.hold_walk")
         else
             p:set_state("shared.ground")
@@ -204,16 +204,16 @@ local function check_land_object(p)
     end
 end
 
--- sub_8014940: horizontal air steering.
+-- Player_ApplyAirSteering: horizontal air steering.
 local function air_control(p)
     local accel = p.air_accel_q
     local max_spd = p.max_speed_q
     if not p:anim_is("hit") then
-        if band(p.move_state, MOVESTATE_8) == 0 then
+        if band(p.move_state, MOVE_FLAG_NO_AIR_CONTROL) == 0 then
             local spd = p.speed_x_q
             if band(p.keys, DPAD_LEFT) ~= 0 then
-                if band(p.move_state, MOVESTATE_2000) == 0 then
-                    p.move_state = bor(p.move_state, MOVESTATE_FACING_LEFT)
+                if band(p.move_state, MOVE_FLAG_AIR_TURN_LOCKED) == 0 then
+                    p.move_state = bor(p.move_state, MOVE_FLAG_FACING_LEFT)
                 end
                 spd = s16(spd - accel)
                 if spd < -max_spd then
@@ -223,8 +223,8 @@ local function air_control(p)
                     end
                 end
             elseif band(p.keys, DPAD_RIGHT) ~= 0 then
-                if band(p.move_state, MOVESTATE_2000) == 0 then
-                    p.move_state = band(p.move_state, bnot(MOVESTATE_FACING_LEFT))
+                if band(p.move_state, MOVE_FLAG_AIR_TURN_LOCKED) == 0 then
+                    p.move_state = band(p.move_state, bnot(MOVE_FLAG_FACING_LEFT))
                 end
                 spd = s16(spd + accel)
                 if spd > max_spd then
@@ -239,14 +239,14 @@ local function air_control(p)
     end
 end
 
--- sub_801350C: air spin / tag-action jump animation phase progression.
+-- PlayerAnim_UpdateJumpPhase: air spin / tag-action jump animation phase progression.
 local function air_anim_step(p)
     local step = p.anim_step
     if p:anim_is("spin_jump_a") or p:anim_is("spin_jump_b") then
         local is_spin = p:anim2_is("spin_jump_a") or p:anim2_is("spin_jump_b")
         if step == 0 and p.anim_done and is_spin then
             p.anim_step = 1
-            p.move_state = bor(p.move_state, MOVESTATE_2)
+            p.move_state = bor(p.move_state, MOVE_FLAG_SPINNING)
             p:move_shape("curled", "centre")
             return
         end
@@ -255,7 +255,7 @@ local function air_anim_step(p)
         end
         if is_spin then
             local dist
-            if band(p.move_state, MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+            if band(p.move_state, MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
                 dist = sa3.terrain.probe_far(I(p.y_q) - p.half_height, I(p.x_q), p.layer, -8)
             else
                 dist = sa3.terrain.probe_far(I(p.y_q) + p.half_height, I(p.x_q), p.layer, 8)
@@ -267,7 +267,7 @@ local function air_anim_step(p)
         end
     elseif p:anim_is("jump_tag_action") and p.speed_y_q > 0 then
         local dist
-        if band(p.move_state, MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+        if band(p.move_state, MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
             dist = sa3.terrain.probe_far(I(p.y_q) - p.half_height, I(p.x_q), p.layer, -8)
         else
             dist = sa3.terrain.probe_far(I(p.y_q) + p.half_height, I(p.x_q), p.layer, 8)
@@ -282,7 +282,7 @@ local function air_anim_step(p)
             return
         end
         if dist <= 32 then
-            if band(p.move_state, MOVESTATE_TAG_ACTION_CHARGED) == 0 then
+            if band(p.move_state, MOVE_FLAG_TAG_ACTION_CHARGED) == 0 then
                 p:show_slot("landing_tag_action")
                 p.anim_step = 0
             end
@@ -290,7 +290,7 @@ local function air_anim_step(p)
     end
 end
 
--- sub_800E04C: flight per-frame air motion (halves accel_q before air control).
+-- Player_ApplyFlightPhysics: flight per-frame air motion (halves accel_q before air control).
 local function fly_air_step(p)
     p.accel_q = asr(p.accel_q, 1)
     air_control(p)
@@ -301,7 +301,7 @@ local function fly_air_step(p)
     check_bounds(p)
 end
 
--- sub_801A7FC: Cream flight animation and sound update.
+-- PlayerCream_UpdateFlyingAnim: Cream flight animation and sound update.
 local function fly_anim_and_sound(p)
     if p.move_s16_1 == 0 then
         p:set_anim("fly_exhausted")
@@ -310,7 +310,7 @@ local function fly_anim_and_sound(p)
         return
     end
 
-    local facing_left = band(p.move_state, MOVESTATE_FACING_LEFT) ~= 0
+    local facing_left = band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0
     if (band(p.keys, DPAD_LEFT) ~= 0 and not facing_left) or (band(p.keys, DPAD_RIGHT) ~= 0 and facing_left) then
         p:set_anim("fly_1")
     elseif not p:anim_is("fly_1") or p.anim_done then
@@ -319,18 +319,18 @@ local function fly_anim_and_sound(p)
     p:sound_continue("fly")
 end
 
--- sub_801480C: jump button check (used by water float).
+-- Player_TryJump: jump button check (used by water float).
 local function check_jump_button(p)
     local a = p.angle
     if p:pressed("jump") then
         local ramp = p:ramp_contact()
         if ramp ~= 2 then
-            if band(p.move_state, MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+            if band(p.move_state, MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
                 a = u8(u8(-s8(a + 0x40)) - 0x40)
             end
             if p:clearance(u8(a + 0x80)) > 3 then
                 if sa3.stage.mode ~= "mp_single_pack" then
-                    if band(p.move_state, MOVESTATE_TAG_ACTION_CHARGED) ~= 0 then
+                    if band(p.move_state, MOVE_FLAG_TAG_ACTION_CHARGED) ~= 0 then
                         if ramp ~= 0 then
                             p.y_q = p.y_q - 512
                         end
@@ -358,8 +358,8 @@ local function check_jump_button(p)
                     p:set_state("shared.jump")
                 end
 
-                if band(p.move_state, MOVESTATE_COLLIDING_ENT) ~= 0 then
-                    p.move_state = band(p.move_state, bnot(MOVESTATE_COLLIDING_ENT))
+                if band(p.move_state, MOVE_FLAG_ON_ENTITY) ~= 0 then
+                    p.move_state = band(p.move_state, bnot(MOVE_FLAG_ON_ENTITY))
                     p:clear_colliding()
                 end
                 return true
@@ -369,7 +369,7 @@ local function check_jump_button(p)
     return false
 end
 
--- sub_8015460: water-surface float buoyancy and steering.
+-- Player_UpdateSurfaceFloat: water-surface float buoyancy and steering.
 local function water_float_control(p)
     local res = 0
     local _, surface_y = sa3.stage.water_at(I(p.x_q), I(p.y_q) + p.half_height)
@@ -382,8 +382,8 @@ local function water_float_control(p)
     end
 
     if band(p.keys, DPAD_RIGHT) ~= 0 then
-        if band(p.move_state, MOVESTATE_FACING_LEFT) ~= 0 then
-            p.move_state = band(p.move_state, bnot(MOVESTATE_FACING_LEFT))
+        if band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0 then
+            p.move_state = band(p.move_state, bnot(MOVE_FLAG_FACING_LEFT))
             p.speed_x_q = 0
             res = 3
         elseif p.speed_x_q < 256 then
@@ -393,8 +393,8 @@ local function water_float_control(p)
             res = 1
         end
     elseif band(p.keys, DPAD_LEFT) ~= 0 then
-        if band(p.move_state, MOVESTATE_FACING_LEFT) == 0 then
-            p.move_state = bor(p.move_state, MOVESTATE_FACING_LEFT)
+        if band(p.move_state, MOVE_FLAG_FACING_LEFT) == 0 then
+            p.move_state = bor(p.move_state, MOVE_FLAG_FACING_LEFT)
             p.speed_x_q = 0
             res = 3
         else
@@ -416,11 +416,11 @@ local function water_float_control(p)
     end
 
     apply_phys_event(p, p:collide_air())
-    p.move_state = band(p.move_state, bnot(MOVESTATE_40))
+    p.move_state = band(p.move_state, bnot(MOVE_FLAG_PUSHING))
     return res
 end
 
--- sub_801ADC0: enter water float look-up state.
+-- PlayerCream_StartWaterFloatLookUp: enter water float look-up state.
 local function enter_water_float_look_up(p)
     p:set_anim("swim_float_look_up")
     p.ground_speed_q = 0
@@ -430,7 +430,7 @@ local function enter_water_float_look_up(p)
     p:run_state()
 end
 
--- sub_801AC58: shared entry for Cream's grounded Cheese attacks.
+-- PlayerCream_EnterGroundCheeseAttack: shared entry for Cream's grounded Cheese attacks.
 local function cheese_attack_ground_enter(p, variant)
     reset_move_flags(p)
     p.anim_done = false
@@ -452,12 +452,12 @@ local function cheese_attack_ground_enter(p, variant)
     p:run_state()
 end
 
--- sub_801ACBC: shared entry for Cream's aerial Cheese attacks.
+-- PlayerCream_EnterAirCheeseAttack: shared entry for Cream's aerial Cheese attacks.
 local function cheese_attack_air_enter(p, variant)
     reset_move_flags(p)
     p.anim_done = false
     p:move_shape("standing", "feet")
-    p.move_state = bor(p.move_state, MOVESTATE_IN_AIR)
+    p.move_state = bor(p.move_state, MOVE_FLAG_IN_AIR)
 
     if variant == 1 then
         p:set_anim("atk_air_2")
@@ -472,28 +472,28 @@ end
 return {
     -- ======================== Cream Flight & Umbrella Glide ========================
 
-    -- sub_801ABA0 (cream_fly)
+    -- PlayerCream_StartFlying (cream_fly)
     ["cream.fly"] = {
         tunables = {
             duration = 240, -- 0xF0 frames (4 seconds)
         },
         on_update = function(p)
             reset_move_flags(p)
-            if band(p.move_state, MOVESTATE_2) ~= 0 then
-                p.move_state = band(p.move_state, bnot(MOVESTATE_2))
+            if band(p.move_state, MOVE_FLAG_SPINNING) ~= 0 then
+                p.move_state = band(p.move_state, bnot(MOVE_FLAG_SPINNING))
                 p:move_shape("standing", "feet")
             end
             p.move_s16_1 = p:tunable("duration")
             p.flags_61 = 1
             drop_tag_charge(p)
             p:set_boost(false)
-            p.move_state = bor(p.move_state, bor(MOVESTATE_40000, MOVESTATE_IN_AIR))
+            p.move_state = bor(p.move_state, bor(MOVE_FLAG_SPECIAL_LOCOMOTION, MOVE_FLAG_IN_AIR))
             p:set_state("cream.fly_update")
             p:run_state()
         end,
     },
 
-    -- sub_801A6E0 (cream_fly_update)
+    -- PlayerCream_StateFlying (cream_fly_update)
     ["cream.fly_update"] = {
         tunables = {
             flap_accel = 24 / 256,
@@ -547,14 +547,14 @@ return {
             end
 
             fly_air_step(p)
-            if not check_bounds(p) and band(p.move_state, MOVESTATE_IN_AIR) == 0 then
+            if not check_bounds(p) and band(p.move_state, MOVE_FLAG_IN_AIR) == 0 then
                 p:stop_sound("fly")
                 p:set_state("shared.ground")
             end
         end,
     },
 
-    -- sub_801A9EC (cream_umbrella_glide)
+    -- PlayerCream_StartUmbrellaGlide (cream_umbrella_glide)
     ["cream.umbrella_glide"] = {
         tunables = {
             initial_speed_y = -468 / 256, -- -0x1D4
@@ -568,13 +568,13 @@ return {
             p:set_anim("umbrella_glide")
             p.flags_61 = 1
             p:set_boost(false)
-            p.move_state = bor(p.move_state, bor(MOVESTATE_40000, MOVESTATE_IN_AIR))
+            p.move_state = bor(p.move_state, bor(MOVE_FLAG_SPECIAL_LOCOMOTION, MOVE_FLAG_IN_AIR))
             p:set_state("cream.hover_update")
             p:run_state()
         end,
     },
 
-    -- sub_801A5A0 (cream_hover_update)
+    -- PlayerCream_StateUmbrellaGlide (cream_hover_update)
     ["cream.hover_update"] = {
         tunables = {
             max_fall_speed = 0.5,
@@ -604,7 +604,7 @@ return {
         end,
     },
 
-    -- sub_801AC04 (cream_umbrella_glide_release)
+    -- PlayerCream_StateUmbrellaGlideEnd (cream_umbrella_glide_release)
     ["cream.umbrella_glide_release"] = {
         on_update = function(p)
             air_control(p)
@@ -623,13 +623,13 @@ return {
 
     -- ======================== Cream Water Surface Float ========================
 
-    -- sub_801A504 (cream_water_float_enter)
+    -- PlayerCream_StartWaterFloat (cream_water_float_enter)
     ["cream.water_float_enter"] = {
         on_update = function(p)
-            p.move_state = band(p.move_state, bnot(MOVESTATE_2))
+            p.move_state = band(p.move_state, bnot(MOVE_FLAG_SPINNING))
             p:move_shape("standing", "feet")
             drop_tag_charge(p)
-            p.move_state = bor(band(p.move_state, bnot(MOVESTATE_IN_AIR)), MOVESTATE_40000)
+            p.move_state = bor(band(p.move_state, bnot(MOVE_FLAG_IN_AIR)), MOVE_FLAG_SPECIAL_LOCOMOTION)
             local _, surface_y = sa3.stage.water_at(I(p.x_q), I(p.y_q))
             p:set_anim("swim_float")
             if p.speed_y_q < 256 then
@@ -645,7 +645,7 @@ return {
         end,
     },
 
-    -- sub_801A87C (cream_water_float_update)
+    -- PlayerCream_StateWaterFloat (cream_water_float_update)
     ["cream.water_float_update"] = {
         on_update = function(p)
             if check_jump_button(p) then
@@ -673,7 +673,7 @@ return {
                     check_land_object(p)
                 end
             elseif res == 4 then
-                p.move_state = band(bor(p.move_state, MOVESTATE_IN_AIR), bnot(MOVESTATE_40000))
+                p.move_state = band(bor(p.move_state, MOVE_FLAG_IN_AIR), bnot(MOVE_FLAG_SPECIAL_LOCOMOTION))
                 p.ground_speed_q = 0
                 p.speed_x_q = 0
                 p.speed_y_q = 0
@@ -688,7 +688,7 @@ return {
         end,
     },
 
-    -- sub_801A930 (cream_water_float_look_up)
+    -- PlayerCream_StateWaterFloatLookUp (cream_water_float_look_up)
     ["cream.water_float_look_up"] = {
         on_update = function(p)
             if check_jump_button(p) then
@@ -720,7 +720,7 @@ return {
 
     -- ======================== Cream Cheese Attacks ========================
 
-    -- sub_801AA54 (cream_cheese_attack)
+    -- PlayerCream_StartCheeseAttack (cream_cheese_attack)
     ["cream.cheese_attack"] = {
         on_update = function(p)
             if p.cheese_lent == 0 then
@@ -730,7 +730,7 @@ return {
         end,
     },
 
-    -- sub_801AAEC (cream_cheese_attack_alt)
+    -- PlayerCream_StartCheeseAttackWithSonic (cream_cheese_attack_alt)
     ["cream.cheese_attack_alt"] = {
         on_update = function(p)
             if p.cheese_lent == 0 then
@@ -740,7 +740,7 @@ return {
         end,
     },
 
-    -- sub_801AB10 (cream_cheese_attack_variant_c)
+    -- PlayerCream_StartCheeseAttackWithKnuckles (cream_cheese_attack_variant_c)
     ["cream.cheese_attack_variant_c"] = {
         on_update = function(p)
             if p.cheese_lent == 0 then
@@ -750,7 +750,7 @@ return {
         end,
     },
 
-    -- sub_801AB34 (cream_cheese_attack_air)
+    -- PlayerCream_StartAirCheeseAttackVariant0 (cream_cheese_attack_air)
     ["cream.cheese_attack_air"] = {
         on_update = function(p)
             if p.cheese_lent == 0 then
@@ -760,7 +760,7 @@ return {
         end,
     },
 
-    -- sub_801AB58 (cream_cheese_attack_air_alt)
+    -- PlayerCream_StartAirCheeseAttackVariant1 (cream_cheese_attack_air_alt)
     ["cream.cheese_attack_air_alt"] = {
         on_update = function(p)
             if p.cheese_lent == 0 then
@@ -770,7 +770,7 @@ return {
         end,
     },
 
-    -- sub_801AB7C (cream_cheese_attack_air_variant_c)
+    -- PlayerCream_StartAirCheeseAttackVariant2 (cream_cheese_attack_air_variant_c)
     ["cream.cheese_attack_air_variant_c"] = {
         on_update = function(p)
             if p.cheese_lent == 0 then
@@ -782,7 +782,7 @@ return {
 
     -- ======================== Cream / Tails Shared Air Tricks ========================
 
-    -- Player_80074B8 (cream_tails_trick_forward)
+    -- Player_StartForwardTrickCreamTails (cream_tails_trick_forward)
     ["cream.trick_forward"] = {
         on_update = function(p)
             reset_move_flags(p)
@@ -790,7 +790,7 @@ return {
             p:move_shape("standing", "centre")
             p.speed_x_q = 0
             p.speed_y_q = 0
-            p.move_state = bor(p.move_state, MOVESTATE_IN_AIR)
+            p.move_state = bor(p.move_state, MOVE_FLAG_IN_AIR)
             local slot = ability_slot(p, "partner_fly_launch")
             if slot ~= nil then
                 p:set_anim(slot)
@@ -800,7 +800,7 @@ return {
         end,
     },
 
-    -- Player_8007560 (cream_tails_trick_forward_update)
+    -- PlayerState_ForwardTrickCreamTails (cream_tails_trick_forward_update)
     ["cream.trick_forward_update"] = {
         tunables = {
             boost_x = 3.0,
@@ -812,7 +812,7 @@ return {
                 p.anim_step = 1
                 local boost_x = Q(p:tunable("boost_x"))
                 local max_x = Q(p:tunable("max_x"))
-                if band(p.move_state, MOVESTATE_FACING_LEFT) ~= 0 then
+                if band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0 then
                     if p.speed_x_q > -boost_x then
                         p.speed_x_q = s16(p.speed_x_q - boost_x)
                         if p.speed_x_q < -max_x then
@@ -842,12 +842,12 @@ return {
         end,
     },
 
-    -- sub_801A3DC (cream_tails_trick_up)
+    -- Player_StartTrickUpCreamTails (cream_tails_trick_up)
     ["cream.trick_up"] = {
         on_update = function(p)
             reset_move_flags(p)
-            if band(p.move_state, MOVESTATE_2) ~= 0 then
-                p.move_state = band(p.move_state, bnot(MOVESTATE_2))
+            if band(p.move_state, MOVE_FLAG_SPINNING) ~= 0 then
+                p.move_state = band(p.move_state, bnot(MOVE_FLAG_SPINNING))
                 p:move_shape("standing", "feet")
             end
             drop_tag_charge(p)
@@ -861,13 +861,13 @@ return {
             p.speed_y_q = 0
             p:set_boost(false)
             p.anim_done = false
-            p.move_state = bor(p.move_state, bor(MOVESTATE_40000, MOVESTATE_IN_AIR))
+            p.move_state = bor(p.move_state, bor(MOVE_FLAG_SPECIAL_LOCOMOTION, MOVE_FLAG_IN_AIR))
             p:set_state("cream.trick_up_update")
             p:run_state()
         end,
     },
 
-    -- sub_801A644 (cream_tails_trick_up_update)
+    -- PlayerState_TrickUpCreamTails (cream_tails_trick_up_update)
     ["cream.trick_up_update"] = {
         tunables = {
             jump_force = 4.875, -- 0x4E0 / 256
@@ -875,7 +875,7 @@ return {
         },
         on_update = function(p)
             local impulse
-            if band(p.move_state, MOVESTATE_80) ~= 0 then
+            if band(p.move_state, MOVE_FLAG_UNDERWATER) ~= 0 then
                 impulse = Q(p:tunable("underwater_jump_force"))
             else
                 impulse = Q(p:tunable("jump_force"))
@@ -905,12 +905,12 @@ return {
         end,
     },
 
-    -- sub_801A46C (cream_tails_trick_down)
+    -- Player_StartTrickDownCreamTails (cream_tails_trick_down)
     ["cream.trick_down"] = {
         on_update = function(p)
             reset_move_flags(p)
-            if band(p.move_state, MOVESTATE_2) ~= 0 then
-                p.move_state = band(p.move_state, bnot(MOVESTATE_2))
+            if band(p.move_state, MOVE_FLAG_SPINNING) ~= 0 then
+                p.move_state = band(p.move_state, bnot(MOVE_FLAG_SPINNING))
                 p:move_shape("standing", "feet")
             end
             drop_tag_charge(p)
@@ -924,13 +924,13 @@ return {
             p.speed_x_q = 0
             p.speed_y_q = 0
             p:set_boost(false)
-            p.move_state = bor(p.move_state, bor(MOVESTATE_40000, MOVESTATE_IN_AIR))
+            p.move_state = bor(p.move_state, bor(MOVE_FLAG_SPECIAL_LOCOMOTION, MOVE_FLAG_IN_AIR))
             p:set_state("cream.down_attack_windup")
             p:run_state()
         end,
     },
 
-    -- sub_801AD10 (down_attack_windup)
+    -- PlayerCream_StateGroundPoundWindup (down_attack_windup)
     ["cream.down_attack_windup"] = {
         tunables = {
             fall_speed = 1.0,
@@ -949,7 +949,7 @@ return {
         end,
     },
 
-    -- sub_801AD64 (down_attack_fall)
+    -- PlayerCream_StateGroundPoundFall (down_attack_fall)
     ["cream.down_attack_fall"] = {
         tunables = {
             up_drag_threshold = -0.5,
@@ -965,7 +965,7 @@ return {
                 if p.speed_y_q < Q(p:tunable("cream.down_attack_fall.up_drag_threshold")) then
                     p.speed_y_q = s16(p.speed_y_q - Q(p:tunable("cream.down_attack_fall.up_drag")))
                 end
-                if band(p.move_state, MOVESTATE_IN_AIR) == 0 then
+                if band(p.move_state, MOVE_FLAG_IN_AIR) == 0 then
                     p:set_state("shared.ground")
                 end
             end

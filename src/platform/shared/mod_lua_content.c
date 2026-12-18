@@ -419,7 +419,7 @@ static int Characters_IsUnlocked(lua_State *L)
         return 1;
     }
     bool32 unlocked = ModSave_IsUnlocked(id);
-    if (!unlocked && r >= NUM_CHARACTERS) {
+    if (!unlocked && r >= PLAYABLE_COUNT) {
         unlocked = ModChar_IsUnlocked(r);
     }
     lua_pushboolean(L, unlocked ? 1 : 0);
@@ -533,7 +533,7 @@ static int Characters_SetPlayer(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.characters.set_player");
     int playerIndex = (int)luaL_checkinteger(L, 1);
-    if (playerIndex < 0 || playerIndex >= NUM_MULTI_PLAYER_CHARS) {
+    if (playerIndex < 0 || playerIndex >= MULTI_ROSTER_SIZE) {
         return luaL_error(L, "sa3.characters.set_player: player index out of range");
     }
     int rosterId = -1;

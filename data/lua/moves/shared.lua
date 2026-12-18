@@ -47,10 +47,10 @@ local MS_20000000         = 0x20000000
 local MS_RESET_MASK = I.bnot(0x23AEF45E)
 
 -- Timing constants
-local TAG_ACTION_DELAY         = 30    -- TIME(0, 0.5)
-local TAG_ACTION_CHARGING_TIME = 60    -- TIME(0, 1.0)
-local MAX_COURSE_TIME          = 36000 -- TIME(10, 0)
-local HOMING_NO_TARGET         = 0xFFFFFFFF
+local TAG_ACTION_INPUT_WINDOW    = 30    -- TIME(0, 0.5)
+local TAG_ACTION_CHARGE_DURATION = 60    -- TIME(0, 1.0)
+local COURSE_TIME_LIMIT          = 36000 -- TIME(10, 0)
+local HOMING_NO_TARGET           = 0xFFFFFFFF
 
 local function iabs(x)
     return x < 0 and -x or x
@@ -65,7 +65,7 @@ local function is_multiplayer()
     return m == "mp_story_coop" or m == "mp_multi_pack" or m == "mp_single_pack"
 end
 
--- SongStopCheck_inline(p, SE_281)
+-- SongStopCheck_inline(p, SFX_PLAYER_LOOP_STOP)
 local function song_stop_check(p)
     if not is_mp_single_pack() and I.band(p.move_state, MS_1000) ~= 0 then
         p:stop_sound("water_run", "se.water_run")
@@ -105,7 +105,7 @@ local function apply_phys_event(p, ev)
     end
 end
 
--- sub_800BF78: release the partner's tag action
+-- PlayerTag_ExecuteTagAction: release the partner's tag action
 local function release_tag_action(p)
     local partner = p.partner
     local in_air = I.band(p.move_state, MS_IN_AIR) ~= 0
@@ -118,7 +118,7 @@ local function release_tag_action(p)
     p:invoke_tag_action(in_air)
 end
 
--- sub_8015568__shared_inline: stop tag charging without dropping a completed charge
+-- PlayerTag_CancelChargeBeforeAction: stop tag charging without dropping a completed charge
 local function drop_tag_charging(p)
     p:tag_effect_advance()
     p:stop_sound("tag_charging")
@@ -128,7 +128,7 @@ local function drop_tag_charging(p)
     end
 end
 
--- sub_8016F28: drop both tag charging and an active tag charge
+-- PlayerTag_AbortCharge: drop both tag charging and an active tag charge
 local function drop_tag_charge(p)
     local partner = p.partner
     p:tag_effect_advance()
@@ -145,7 +145,7 @@ local function drop_tag_charge(p)
     end
 end
 
--- sub_800C3AC: air trick button dispatch
+-- Player_TryStartAirTrick: air trick button dispatch
 local function air_trick_check(p)
     if p:can_air_trick() and I.band(p.move_state, MS_IN_AIR) ~= 0 and I.band(p.ability_bits, 0x800000) ~= 0 then
         local mv = p:bound_move("trick")
@@ -166,7 +166,7 @@ local function air_trick_check(p)
     end
 end
 
--- sub_8014BC4: tag-action charge / release / air-trick trigger
+-- PlayerTag_HandleChargeInput: tag-action charge / release / air-trick trigger
 local function tag_charge_check(p)
     if is_mp_single_pack() then
         return false
@@ -181,7 +181,7 @@ local function tag_charge_check(p)
             return true
         end
 
-        if p.tag_delay < TAG_ACTION_DELAY then
+        if p.tag_delay < TAG_ACTION_INPUT_WINDOW then
             p.tag_delay = p.tag_delay + 1
         else
             if I.band(p.move_state, MS_TAG_CHARGING) == 0 then
@@ -189,7 +189,7 @@ local function tag_charge_check(p)
             end
             p.move_state = I.bor(p.move_state, MS_TAG_CHARGING)
 
-            if p.tag_charge == TAG_ACTION_CHARGING_TIME then
+            if p.tag_charge == TAG_ACTION_CHARGE_DURATION then
                 p:set_boost(false)
                 p:tag_effect_advance()
 
@@ -210,7 +210,7 @@ local function tag_charge_check(p)
             end
         end
     else
-        if I.band(p.ability_bits, 0x800000) ~= 0 and p.flag_2c04 and p.tag_delay ~= 0 and p.tag_delay < TAG_ACTION_DELAY then
+        if I.band(p.ability_bits, 0x800000) ~= 0 and p.flag_2c04 and p.tag_delay ~= 0 and p.tag_delay < TAG_ACTION_INPUT_WINDOW then
             p.flag_2c04 = false
             p.tag_delay = 0
             air_trick_check(p)
@@ -238,7 +238,7 @@ local function tag_charge_check(p)
     return false
 end
 
--- sub_8015064: world edges and death pit check
+-- Player_EnforceStageBounds: world edges and death pit check
 local function bounds_check(p)
     if I.band(p.move_state, MS_DEAD) ~= 0 then
         return true
@@ -299,7 +299,7 @@ local function bounds_check(p)
     return died
 end
 
--- sub_80059A0: ground acceleration (dir: 0 = right, 1 = left)
+-- Player_AccelerateOnGround: ground acceleration (dir: 0 = right, 1 = left)
 local function ground_accel(p, dir)
     local accel = p.accel_q
     if I.band(p.move_state, MS_TAG_CHARGED) ~= 0 then
@@ -334,7 +334,7 @@ local function ground_accel(p, dir)
     end
 end
 
--- sub_8005A24: ground braking / skid
+-- Player_BrakeOnGround: ground braking / skid
 local function ground_brake(p)
     local result = nil
     local gs = p.ground_speed_q
@@ -379,7 +379,7 @@ local function ground_brake(p)
     return result
 end
 
--- sub_8005B04: ground friction when no sideways input is held
+-- Player_ApplyGroundFriction: ground friction when no sideways input is held
 local function ground_friction(p)
     local gs = p.ground_speed_q
     local flat = I.band(p.angle + 0x20, 0xC0) == 0
@@ -401,7 +401,7 @@ local function ground_friction(p)
     return "run"
 end
 
--- sub_8005B78: starting movement from zero ground speed
+-- Player_StartMovingFromRest: starting movement from zero ground speed
 local function ground_start_move(p)
     local accel = p.accel_q
     local facing_left = I.band(p.move_state, MS_FACING_LEFT)
@@ -423,7 +423,7 @@ local function ground_start_move(p)
     return "run"
 end
 
--- sub_8005800: ground acceleration / braking / wall push / anim selection
+-- Player_HandleGroundRunInput: ground acceleration / braking / wall push / anim selection
 local function ground_movement(p)
     local anim_slot = nil
     local keys = p.keys
@@ -506,7 +506,7 @@ local function ground_movement(p)
     end
 end
 
--- sub_801480C: jump button check on ground
+-- Player_TryJump: jump button check on ground
 local function jump_check(p)
     if p:pressed("jump") then
         local ramp = p:ramp_contact()
@@ -556,7 +556,7 @@ local function jump_check(p)
     return false
 end
 
--- sub_80063B4: apply jump impulse along ground normal
+-- Player_ApplyJumpImpulse: apply jump impulse along ground normal
 local function apply_jump_impulse(p, impulse)
     impulse = p:scale_jump_impulse(impulse)
     local ang = I.u8(p.angle - 0x40)
@@ -568,7 +568,7 @@ local function apply_jump_impulse(p, impulse)
     p.anim_done = false
 end
 
--- sub_8014A60: crouch or spin roll on DPAD_DOWN
+-- Player_TryCrouchOrRoll: crouch or spin roll on DPAD_DOWN
 local function crouch_or_roll_check(p)
     if I.band(p.keys, DPAD_ANY) == DPAD_DOWN then
         local gs = p.ground_speed_q
@@ -591,7 +591,7 @@ local function crouch_or_roll_check(p)
     return false
 end
 
--- sub_8016EDC: look up on DPAD_UP
+-- Player_TryLookUp: look up on DPAD_UP
 local function look_up_check(p)
     if I.band(p.keys, DPAD_ANY) == DPAD_UP then
         if p.ground_speed_q == 0 and I.band(p.angle + 0x20, 0xC0) == 0 and I.band(p.move_state, 0x20006) == 0 then
@@ -602,7 +602,7 @@ local function look_up_check(p)
     return false
 end
 
--- sub_8016D88: spin dash start from crouch
+-- Player_TryCrouchJumpMove: spin dash start from crouch
 local function spindash_start_check(p)
     if not p:anim_is("look_down") or not p:pressed("jump") then
         return false
@@ -625,7 +625,7 @@ local function spindash_start_check(p)
     return true
 end
 
--- sub_8015568: ground attack button check
+-- Player_TryGroundAttack: ground attack button check
 local function ground_attack_check(p)
     if is_mp_single_pack() then
         return false
@@ -649,7 +649,7 @@ local function ground_attack_check(p)
     return true
 end
 
--- sub_8015E0C: air attack button check
+-- Player_TryAirAttack: air attack button check
 local function air_attack_check(p)
     if p:pressed("attack") then
         local mv = p:bound_move("attack_air")
@@ -666,7 +666,7 @@ local function air_attack_check(p)
     return false
 end
 
--- sub_80167A4: air jump / homing attack button check
+-- Player_TryAirJumpAbility: air jump / homing attack button check
 local function air_jump_check(p)
     if not p:pressed("jump") then
         return false
@@ -686,13 +686,13 @@ local function air_jump_check(p)
         mv = "shared.homing_attack"
     end
     p:set_state(mv)
-    if mv == "shared.homing_attack" or mv == "tails.high_fly" then
+    if mv == "tails.high_fly" then
         p:run_state()
     end
     return true
 end
 
--- sub_8017058: combined air attack + air jump dispatcher
+-- Player_TryAirAction: combined air attack + air jump dispatcher
 local function air_action_check(p)
     if is_mp_single_pack() or I.band(p.move_state, MS_8000) ~= 0 or I.band(p.move_state, MS_TAG_CHARGED) ~= 0 then
         return false
@@ -703,7 +703,7 @@ local function air_action_check(p)
     return false
 end
 
--- sub_8014AF8: idle waiting animation timer
+-- PlayerAnim_TriggerIdleWait: idle waiting animation timer
 local function idle_timer_check(p)
     if not is_mp_single_pack() then
         local block_mask = I.bor(MS_IGNORE_INPUT, MS_TAG_CHARGED, MS_GRINDING, MS_40, MS_JUMPING)
@@ -729,7 +729,7 @@ local function idle_timer_check(p)
     return false
 end
 
--- sub_8015228: ledge edge-balance detection
+-- Player_CheckLedgeBalance: ledge edge-balance detection
 local function is_ledge_angle(ang)
     return ang == 0xFF or ang == 1 or ang == 0x7F or ang == 0x81
 end
@@ -780,7 +780,7 @@ local function edge_balance_check(p)
     end
 end
 
--- sub_8016E00: slip off steep walls/ceilings when too slow
+-- Player_SlipOnSteepSlope: slip off steep walls/ceilings when too slow
 local function slip_off_check(p)
     if p.wall_lock_frames ~= 0 then
         p.wall_lock_frames = p.wall_lock_frames - 1
@@ -792,7 +792,7 @@ local function slip_off_check(p)
     end
 end
 
--- sub_800D7C8: skid dust particle timer
+-- PlayerFx_UpdateBrakeDust: skid dust particle timer
 local function skid_dust_step(p)
     local role = p.role
     if not is_mp_single_pack()
@@ -807,7 +807,7 @@ local function skid_dust_step(p)
     end
 end
 
--- sub_8014940: horizontal steering in air
+-- Player_ApplyAirSteering: horizontal steering in air
 local function air_steer(p)
     local accel = p.air_accel_q
     local max_speed = p.max_speed_q
@@ -842,7 +842,7 @@ local function air_steer(p)
     end
 end
 
--- sub_8016EB0: relax ground angle toward 0 while airborne
+-- Player_LevelAirRotation: relax ground angle toward 0 while airborne
 local function air_angle_relax(p)
     local ang = I.s8(p.angle)
     if ang < 0 then
@@ -859,7 +859,7 @@ local function air_angle_relax(p)
     p.angle = ang
 end
 
--- sub_8017004: landed on a colliding object from an air state
+-- Player_LandOnObjectIfStanding: landed on a colliding object from an air state
 local function object_land_check(p)
     if I.band(p.move_state, I.bor(MS_COLLIDING_ENT, MS_IN_AIR)) == MS_COLLIDING_ENT then
         p:land_event()
@@ -873,7 +873,7 @@ local function object_land_check(p)
     end
 end
 
--- sub_801350C: airborne spin-jump and tag-jump animation stepping
+-- PlayerAnim_UpdateJumpPhase: airborne spin-jump and tag-jump animation stepping
 local function air_anim_step(p)
     local step = p.anim_step
     if p:anim_is("spin_jump_a") or p:anim_is("spin_jump_b") then
@@ -922,7 +922,7 @@ local function air_anim_step(p)
     end
 end
 
--- sub_800EF18: standard airborne movement + collision tail
+-- Player_UpdateAirMotion: standard airborne movement + collision tail
 local function air_physics_step(p)
     air_steer(p)
     if not bounds_check(p) then
@@ -934,7 +934,7 @@ local function air_physics_step(p)
     end
 end
 
--- Player_8009518: partner death entry (called when leader dies in multiplayer)
+-- Player_StartDeathWithLeader: partner death entry (called when leader dies in multiplayer)
 local function enter_partner_death(partner)
     reset_move_entry(partner)
     drop_tag_charge(partner)
@@ -948,7 +948,7 @@ local function enter_partner_death(partner)
     partner.speed_x_q = 0
     partner.speed_y_q = 0
 
-    if sa3.stage.level_timer == (MAX_COURSE_TIME - 1) and sa3.stage.unk2 == 0 then
+    if sa3.stage.level_timer == (COURSE_TIME_LIMIT - 1) and sa3.stage.unk2 == 0 then
         partner.invulnerable_frames = 600 -- TIME(0, 10)
     else
         partner.invulnerable_frames = 120 -- TIME(0, 2)
@@ -963,7 +963,7 @@ end
 -- =========================================================================
 
 return {
-    -- 1. Player_8005380
+    -- 1. Player_EnterIdle
     ["shared.ground"] = {
         on_update = function(p)
             reset_move_entry(p)
@@ -983,7 +983,7 @@ return {
         end,
     },
 
-    -- 2. Player_8005434
+    -- 2. PlayerState_Idle
     ["shared.stand_idle"] = {
         on_update = function(p)
             local partner = p.partner
@@ -1018,7 +1018,7 @@ return {
         end,
     },
 
-    -- 3. Player_8005528
+    -- 3. Player_EnterWalk
     ["shared.run"] = {
         on_update = function(p)
             reset_move_entry(p)
@@ -1032,7 +1032,7 @@ return {
         end,
     },
 
-    -- 4. Player_80055B8
+    -- 4. PlayerState_Walk
     ["shared.run_update"] = {
         on_update = function(p)
             local partner = p.partner
@@ -1070,7 +1070,7 @@ return {
         end,
     },
 
-    -- 5. Player_8006250
+    -- 5. Player_EnterSpinJump
     ["shared.jump"] = {
         tunables = {
             impulse_q = 0x4E0,
@@ -1100,7 +1100,7 @@ return {
         end,
     },
 
-    -- 6. Player_8006310
+    -- 6. Player_EnterUncurledJump
     ["shared.jump_no_spin"] = {
         tunables = {
             impulse_q = 0x4E0,
@@ -1125,7 +1125,7 @@ return {
         end,
     },
 
-    -- 7. Player_80064D4
+    -- 7. PlayerState_UncurledJumpRise
     ["shared.jump_no_spin_rise"] = {
         on_update = function(p)
             local cap = -p:jump_release_cap_q(I.band(p.move_state, MS_80) ~= 0)
@@ -1150,7 +1150,7 @@ return {
         end,
     },
 
-    -- 8. Player_8006424
+    -- 8. Player_StartAirCurl
     ["shared.air_spin"] = {
         sounds = {
             air_spin = "se.air_attack",
@@ -1173,7 +1173,7 @@ return {
         end,
     },
 
-    -- 9. sub_800EDC8
+    -- 9. PlayerState_SpinJumpRise
     ["shared.spin_jump_rise"] = {
         on_update = function(p)
             local cap = -p:jump_release_cap_q(I.band(p.move_state, MS_80) ~= 0)
@@ -1190,7 +1190,7 @@ return {
         end,
     },
 
-    -- 10. sub_800EE38
+    -- 10. PlayerState_SpinJumpAirborne
     ["shared.spin_jump_fall"] = {
         on_update = function(p)
             if not air_action_check(p) and not tag_charge_check(p) then
@@ -1200,7 +1200,7 @@ return {
         end,
     },
 
-    -- 11. sub_800EE64
+    -- 11. PlayerState_UncurledJumpAirborne
     ["shared.plain_jump_fall"] = {
         on_update = function(p)
             if not air_action_check(p) and not tag_charge_check(p) then
@@ -1217,7 +1217,7 @@ return {
         end,
     },
 
-    -- 12. Player_8006C70
+    -- 12. PlayerState_LaunchUpAirborne
     ["shared.launched_air_update"] = {
         on_update = function(p)
             if not tag_charge_check(p) then
@@ -1241,7 +1241,7 @@ return {
         end,
     },
 
-    -- 13. sub_800DF10
+    -- 13. PlayerState_Airborne
     ["shared.airborne_update"] = {
         on_update = function(p)
             if not tag_charge_check(p) then
@@ -1258,7 +1258,7 @@ return {
         end,
     },
 
-    -- 14. sub_800DF5C
+    -- 14. PlayerState_AirborneNoTagCharge
     ["shared.airborne_update_no_tag_charge"] = {
         on_update = function(p)
             air_anim_step(p)
@@ -1273,7 +1273,7 @@ return {
         end,
     },
 
-    -- 15. sub_800DFA0
+    -- 15. PlayerState_AirborneLaunched
     ["shared.launched_airborne_update"] = {
         on_update = function(p)
             if not tag_charge_check(p) then
@@ -1290,7 +1290,7 @@ return {
         end,
     },
 
-    -- 16. Player_800DAF4
+    -- 16. Player_EnterFall
     ["shared.airborne_keep_anim"] = {
         on_update = function(p)
             local ms = I.bor(I.band(p.move_state, 0xDDFFFFBF), MS_IN_AIR)
@@ -1305,7 +1305,7 @@ return {
         end,
     },
 
-    -- 17. Player_8007FE8
+    -- 17. Player_EnterCrouch
     ["shared.crouch"] = {
         tunables = {
             cam_delay_frames = 40,
@@ -1329,7 +1329,7 @@ return {
         end,
     },
 
-    -- 18. Player_8008080
+    -- 18. PlayerState_Crouch
     ["shared.crouch_update"] = {
         on_update = function(p)
             local is_down = p:anim2_is("look_down")
@@ -1436,7 +1436,7 @@ return {
         end,
     },
 
-    -- 19. Player_80082BC
+    -- 19. Player_EnterLookUp
     ["shared.look_up"] = {
         tunables = {
             cam_delay_frames = 40,
@@ -1460,7 +1460,7 @@ return {
         end,
     },
 
-    -- 20. Player_8008354
+    -- 20. PlayerState_LookUp
     ["shared.look_up_update"] = {
         on_update = function(p)
             local is_up = p:anim2_is("look_up")
@@ -1561,7 +1561,7 @@ return {
         end,
     },
 
-    -- 21. sub_800DFEC
+    -- 21. Player_EnterEdgeBalanceForward
     ["shared.edge_balance_forward"] = {
         on_update = function(p)
             p.move_state = I.band(p.move_state, I.bnot(MS_2000000))
@@ -1573,7 +1573,7 @@ return {
         end,
     },
 
-    -- 22. Player_800856C
+    -- 22. PlayerState_EdgeBalanceForward
     ["shared.edge_balance_forward_update"] = {
         on_update = function(p)
             if not tag_charge_check(p) then
@@ -1628,7 +1628,7 @@ return {
         end,
     },
 
-    -- 23. sub_800E01C
+    -- 23. Player_EnterEdgeBalanceBackward
     ["shared.edge_balance_backward"] = {
         on_update = function(p)
             p.move_state = I.band(p.move_state, I.bnot(MS_2000000))
@@ -1640,7 +1640,7 @@ return {
         end,
     },
 
-    -- 24. Player_8008654
+    -- 24. PlayerState_EdgeBalanceBackward
     ["shared.edge_balance_backward_update"] = {
         on_update = function(p)
             if not tag_charge_check(p) then
@@ -1684,7 +1684,7 @@ return {
         end,
     },
 
-    -- 25. Player_800872C
+    -- 25. Player_EnterSpindash
     ["shared.spin_dash_charge"] = {
         on_update = function(p)
             reset_move_entry(p)
@@ -1706,7 +1706,7 @@ return {
         end,
     },
 
-    -- 26. Player_80087CC
+    -- 26. PlayerState_Spindash
     ["shared.spin_dash_charge_update"] = {
         on_update = function(p)
             local is_sd_anim = p:anim2_is("spin_dash")
@@ -1764,7 +1764,7 @@ return {
         end,
     },
 
-    -- 27. Player_800891C
+    -- 27. Player_EnterRoll
     ["shared.spin_roll"] = {
         on_update = function(p)
             local ms = p.move_state
@@ -1783,7 +1783,7 @@ return {
         end,
     },
 
-    -- 28. Player_80089CC
+    -- 28. PlayerState_Roll
     ["shared.spin_roll_update"] = {
         on_update = function(p)
             local ms = p.move_state
@@ -1829,7 +1829,7 @@ return {
         end,
     },
 
-    -- 29. Player_800D9F4
+    -- 29. Player_EnterTurnAround
     ["shared.skid_turn_around"] = {
         on_update = function(p)
             p.move_state = I.band(p.move_state, 0xFDFFFFBF)
@@ -1849,7 +1849,7 @@ return {
         end,
     },
 
-    -- 30. sub_800DA60
+    -- 30. PlayerState_TurnAround
     ["shared.skid_turn_around_update"] = {
         on_update = function(p)
             if not crouch_or_roll_check(p) and not look_up_check(p) then
@@ -1876,7 +1876,7 @@ return {
         end,
     },
 
-    -- 31. Player_8008CD0
+    -- 31. Player_StartHurtKnockback
     ["shared.hurt_knockback"] = {
         tunables = {
             invulnerable_frames = 120,
@@ -1936,7 +1936,7 @@ return {
         end,
     },
 
-    -- 32. Player_800E1E4
+    -- 32. PlayerState_HurtKnockback
     ["shared.hurt_knockback_update"] = {
         on_update = function(p)
             if not bounds_check(p) then
@@ -1967,7 +1967,7 @@ return {
             p.speed_y_q = -p:death_impulse_q(I.band(p.move_state, MS_80) ~= 0)
             p.cam_offset_y_q = 0
 
-            if sa3.stage.level_timer == (MAX_COURSE_TIME - 1) and sa3.stage.unk2 == 0 then
+            if sa3.stage.level_timer == (COURSE_TIME_LIMIT - 1) and sa3.stage.unk2 == 0 then
                 p.invulnerable_frames = 600 -- TIME(0, 10)
             elseif I.band(p.move_state, MS_80) ~= 0 and sa3.stage.mode == "single_player" then
                 p.invulnerable_frames = 180 -- TIME(0, 3)
@@ -1993,7 +1993,7 @@ return {
         end,
     },
 
-    -- 34. Player_800913C
+    -- 34. PlayerState_DeadAwaitRespawn
     ["shared.death_update"] = {
         on_update = function(p)
             p:apply_gravity()
@@ -2008,7 +2008,7 @@ return {
         end,
     },
 
-    -- 35. Player_80095E8
+    -- 35. PlayerState_DeadWithLeader
     ["shared.partner_death_update"] = {
         on_update = function(p)
             if p.invulnerable_frames > 0 then
@@ -2018,37 +2018,49 @@ return {
         end,
     },
 
-    -- 36. Player_8007620
-    ["shared.homing_attack"] = {
-        tunables = {
-            duration = 30,
-        },
-        sounds = {
-            homing_attack = "se.air_dash",
-        },
-        on_update = function(p)
-            if p.homing_target ~= HOMING_NO_TARGET then
-                reset_move_entry(p)
-                p.move_state = I.bor(p.move_state, 0x8006)
-                p.anim_done = false
-                p:set_anim("spin_jump_b")
-                p:move_shape("curled", "feet")
-                local theta = I.band(p.homing_angle, 1023)
-                p.speed_x_q = I.asr(I.cos(theta), 4)
-                p.speed_y_q = I.asr(I.sin(theta), 4)
-                if I.band(p.move_state, MS_GRAVITY_SWITCHED) ~= 0 then
-                    p.speed_y_q = -p.speed_y_q
-                end
-                p.idle_frames = p:tunable("duration") or 30
-                p:sound("homing_attack", "se.air_dash")
-                p:set_boost(true)
-                p:set_state("shared.homing_attack_update")
-                p:run_state()
+    -- 36. Player_StartHomingAttack
+    ["shared.homing_attack"] = (function()
+        local function try_launch_homing(p)
+            if p.homing_target == HOMING_NO_TARGET then
+                return false
             end
-        end,
-    },
+            reset_move_entry(p)
+            p.move_state = I.bor(p.move_state, 0x8006)
+            p.anim_done = false
+            p:set_anim("spin_jump_b")
+            p:move_shape("curled", "feet")
+            local theta = I.band(p.homing_angle, 1023)
+            p.speed_x_q = I.asr(I.cos(theta), 4)
+            p.speed_y_q = I.asr(I.sin(theta), 4)
+            if I.band(p.move_state, MS_GRAVITY_SWITCHED) ~= 0 then
+                p.speed_y_q = -p.speed_y_q
+            end
+            p.idle_frames = p:tunable("duration") or 30
+            p:sound("homing_attack", "se.air_dash")
+            p:set_boost(true)
+            p:set_state("shared.homing_attack_update")
+            p:run_state()
+            return true
+        end
+        return {
+            tunables = {
+                duration = 30,
+            },
+            sounds = {
+                homing_attack = "se.air_dash",
+            },
+            on_enter = function(p)
+                try_launch_homing(p)
+            end,
+            on_update = function(p)
+                if not try_launch_homing(p) then
+                    p:set_state("shared.airborne_update")
+                end
+            end,
+        }
+    end)(),
 
-    -- 37. Player_8007714
+    -- 37. PlayerState_HomingAttack
     ["shared.homing_attack_update"] = {
         on_update = function(p)
             p.idle_frames = p.idle_frames - 1
@@ -2077,10 +2089,9 @@ return {
         end,
     },
 
-    -- 38. Player_8009780 (character-bound as "shared.tag_attack")
+    -- 38. Player_StartHammerAttack (character-bound as "shared.tag_attack")
     ["shared.tag_attack"] = {
         break_tier = 2,
-        no_itembox_bounce = true,
         tunables = {
             sound_delay = 10,
         },
@@ -2099,10 +2110,9 @@ return {
         end,
     },
 
-    -- 39. sub_800E2C8
+    -- 39. PlayerState_PikoHammerAttack
     ["shared.tag_attack_update"] = {
         break_tier = 2,
-        no_itembox_bounce = true,
         sounds = {
             tag_attack = "se.amy.piko_piko_neutral",
         },
@@ -2131,7 +2141,7 @@ return {
         end,
     },
 
-    -- 40. sub_801AA78
+    -- 40. PlayerState_CheeseCommandGround
     ["shared.standing_attack_update"] = {
         on_update = function(p)
             ground_friction(p)

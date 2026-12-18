@@ -59,10 +59,10 @@ return {
                 if px > q_left and px < q_right and py > q_top and py < q_bottom then
                     if not self.inside[i] then
                         local ms = p.move_state
-                        if (ms & 0x4) == 0 then -- not MOVESTATE_IN_AIR
-                            if (ms & 0x00800000) ~= 0 then -- MOVESTATE_TAG_ACTION_CHARGED
+                        if (ms & 0x4) == 0 then -- not MOVE_FLAG_IN_AIR
+                            if (ms & 0x00800000) ~= 0 then -- MOVE_FLAG_TAG_ACTION_CHARGED
                                 p:set_state("tag.hold_walk")
-                            elseif (ms & 0x2) == 0 then -- not MOVESTATE_2
+                            elseif (ms & 0x2) == 0 then -- not MOVE_FLAG_SPINNING
                                 p:set_state("shared.ground")
                             else
                                 p:set_state("shared.spin_roll")

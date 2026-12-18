@@ -78,9 +78,9 @@ int ModLua_FindMod(const char *modId);
 /* ---- Events (sa3.on) ---- */
 /*
  * sig: argument types, optionally followed by '>' and one result type.
- *   i = int, n = double, b = bool, s = const char *, P = Player * (proxy),
+ *   i = int, n = double, b = bool, s = const char *, P = PlayerActor * (proxy),
  *   R = registry ref (int), H = HUD context (u16 *fb, int w, int h -> 3 varargs),
- *   S = SaveGame * (proxy, valid only during the hook)
+ *   S = SaveProfile * (proxy, valid only during the hook)
  * Result types: i (int *), n (double *), b (bool32 *), s (char *buf, size_t n),
  *   c (int *count: false -> 0, true -> unchanged, number -> replaced),
  *   V (no argument: the value is left on top of the Lua stack for the caller to read and pop).
@@ -139,7 +139,7 @@ void ModLuaUi_Install(lua_State *L);
 void ModLuaUi_Reset(void);
 void ModLuaUi_BeginCanvas(u16 *fb, int w, int h);
 bool32 ModLuaUi_HudGet(lua_State *L, const char *k);
-/* GetInput(): returns the keys the game should see (none while a mod has captured input). */
+/* Core_PollInput(): returns the keys the game should see (none while a mod has captured input). */
 u16 ModInput_Process(u16 keys);
 bool32 ModInput_IsCaptured(void);
 

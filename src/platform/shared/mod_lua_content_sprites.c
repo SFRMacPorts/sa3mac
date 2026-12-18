@@ -15,7 +15,7 @@
 
 /*
  * Lua content registries and runtime bindings for colours (sa3.colors), looks (sa3.looks),
- * animations (sa3.animations), and sprite instances (sa3.sprites / sa3.Sprite).
+ * animations (sa3.animations), and sprite instances (sa3.sprites / sa3.SpriteInstance).
  */
 
 /* ============================== colours and looks ============================== */
@@ -573,7 +573,7 @@ static int SpriteInst_Box(lua_State *L)
     LuaSpriteUd *ud = CheckSpriteUd(L, 1);
     ModSpriteInstanceState st;
     lua_Integer slot;
-    Hitbox hb;
+    HitboxSlot hb;
     if (lua_type(L, 2) == LUA_TSTRING) {
         const char *name = lua_tostring(L, 2);
         if (strcmp(name, "hurtbox") == 0) {
@@ -598,10 +598,10 @@ static int SpriteInst_Box(lua_State *L)
         lua_pushnil(L);
         return 1;
     }
-    lua_pushnumber(L, st.x + hb.b.left);
-    lua_pushnumber(L, st.y + hb.b.top);
-    lua_pushnumber(L, st.x + hb.b.right);
-    lua_pushnumber(L, st.y + hb.b.bottom);
+    lua_pushnumber(L, st.x + hb.bounds.xMin);
+    lua_pushnumber(L, st.y + hb.bounds.yMin);
+    lua_pushnumber(L, st.x + hb.bounds.xMax);
+    lua_pushnumber(L, st.y + hb.bounds.yMax);
     return 4;
 }
 

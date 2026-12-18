@@ -742,7 +742,7 @@ bool32 ModWorld_EvalBossUnlock(int worldIndex)
     int base = lua_gettop(L);
     lua_rawgeti(L, LUA_REGISTRYINDEX, w->bossUnlockRef);
     Content_PushDef(L, &gContentWorlds, w->id);
-    ModSave_PushSaveHandle(L, LOADED_SAVE);
+    ModSave_PushSaveHandle(L, ACTIVE_SAVE_PTR);
     bool32 unlocked = TRUE;
     if (ModLua_PCall(w->ownerMod, 2, 1, "world.boss_unlock")) {
         unlocked = lua_toboolean(L, -1) ? TRUE : FALSE;

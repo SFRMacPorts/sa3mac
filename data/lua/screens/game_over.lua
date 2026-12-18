@@ -1,16 +1,16 @@
 -- Game Over & Continue Screen (`game_over`).
 -- Registered in sa3.screens as "game_over" (auto-loaded from screens/game_over.lua).
--- Matches GBA src/game/sa3/game_over.c (sub_8002414 / Task_60_8003FEC / sub_8003CA4 / Task_8004058)
+-- Matches GBA src/game/sa3/game_over.c (GameOver_Create / GameOver_TaskSlideIn / GameOver_StartFadeOut / GameOver_TaskFadeOut)
 -- 1:1 in vanilla stage Game Over mode, while preserving optional continue prompt & mod overrides.
 
-local DISPCNT_GAMEOVER = 0x1041 -- MODE_1 | OBJ_1D_MAP | OBJ_ON
-local ANIM_GAME_OVER   = 1427   -- variant 0 = "GAME", variant 1 = "OVER"
-local ANIM_DIGITS      = 1043   -- variants 0..9 (countdown digits)
-local ANIM_OUTLINE     = 1025   -- variant 3 (YES/NO selection outline)
+local DISPCNT_GAMEOVER    = 0x1041 -- MODE_1 | OBJ_1D_MAP | OBJ_ON
+local ANIMATION_GAME_OVER = 1427   -- variant 0 = "GAME", variant 1 = "OVER"
+local ANIMATION_DIGITS    = 1043   -- variants 0..9 (countdown digits)
+local ANIMATION_OUTLINE   = 1025   -- variant 3 (YES/NO selection outline)
 
-local MUS_GAME_OVER_ID = 0x52
+local BGM_GAME_OVER_ID = 0x52
 
--- YES/NO buttons by language (delete_save_data.c: gUnknown_080D7134)
+-- YES/NO buttons by language (delete_save_data.c: kDeleteSaveButtonTiles)
 local YESNO_ANIM_BY_LANG = {
     [0] = 1024, -- JP
     [1] = 1065, -- EN
@@ -48,7 +48,7 @@ local function play_game_over_music(cue)
         end
     end
     if sa3.ui and sa3.ui.play_sfx_id then
-        sa3.ui.play_sfx_id(MUS_GAME_OVER_ID)
+        sa3.ui.play_sfx_id(BGM_GAME_OVER_ID)
     elseif sa3.audio and sa3.audio.play then
         pcall(sa3.audio.play, "mus.game_over")
     end
@@ -164,13 +164,13 @@ return {
                     st.frame = 0
                 end
             elseif st.in_stage then
-                -- Exact GBA Task_60_8003FEC: slide 1px/frame up to cx for 420 frames, then fade via ScreenFade
+                -- Exact GBA GameOver_TaskSlideIn: slide 1px/frame up to cx for 420 frames, then fade via ScreenFade
                 local limit = cfg.auto_exit_frames or 420
                 if st.frame >= limit or (cfg.allow_skip and st.frame >= 60 and input_confirm()) then
                     st.pending = "quit"
                     st.phase = "fade_out"
                     if sa3.ui and sa3.ui.fade_new then
-                        -- sub_8003CA4: window=0, flags=1, brightness=0, speed=Q(0.5)=128, bldCnt=0xBF, bldAlpha=0
+                        -- GameOver_StartFadeOut: window=0, flags=1, brightness=0, speed=Q(0.5)=128, bldCnt=0xBF, bldAlpha=0
                         st.fade_obj = sa3.ui.fade_new(0, 1, 0, 128, 0xBF, 0)
                         st.fade_obj:update()
                     else
@@ -179,7 +179,7 @@ return {
                     if hud_pass then sa3.ui.end_hud_pass() end
                     return
                 end
-                local tx = math.min(st.frame, cx)
+                local tx = (vw == 240) and math.min(st.frame, cx) or math.min(cx, (st.frame * cx) // 120)
                 st.game_x = tx
                 st.over_x = vw - tx
             else
@@ -234,7 +234,7 @@ return {
                 return
             end
             if st.in_stage and not st.can_continue then
-                -- GBA Task_8004058 does not draw GAME/OVER sprites during the ScreenFade out
+                -- GBA GameOver_TaskFadeOut does not draw GAME/OVER sprites during the ScreenFade out
                 if hud_pass then sa3.ui.end_hud_pass() end
                 return
             end
@@ -242,22 +242,22 @@ return {
 
         -- Draw authentic GBA GAME / OVER sprites (anim 1427, variants 0 & 1)
         local gy = st.can_continue and (cy - 16) or cy
-        ctx:draw_gba_sprite(ANIM_GAME_OVER, 0, st.game_x, gy, { oam_flags = 0, key = "game_word" })
-        ctx:draw_gba_sprite(ANIM_GAME_OVER, 1, st.over_x, gy, { oam_flags = 0, key = "over_word" })
+        ctx:draw_gba_sprite(ANIMATION_GAME_OVER, 0, st.game_x, gy, { oam_flags = 0, key = "game_word" })
+        ctx:draw_gba_sprite(ANIMATION_GAME_OVER, 1, st.over_x, gy, { oam_flags = 0, key = "over_word" })
 
         if st.can_continue then
             local secs = math.max(0, math.ceil(st.countdown_frames / 60))
             if secs >= 10 then
-                ctx:draw_gba_sprite(ANIM_DIGITS, math.floor(secs / 10) % 10, cx - 8, cy - 50, {
+                ctx:draw_gba_sprite(ANIMATION_DIGITS, math.floor(secs / 10) % 10, cx - 8, cy - 50, {
                     oam_flags = 0,
                     key = "cnt_tens",
                 })
-                ctx:draw_gba_sprite(ANIM_DIGITS, secs % 10, cx + 8, cy - 50, {
+                ctx:draw_gba_sprite(ANIMATION_DIGITS, secs % 10, cx + 8, cy - 50, {
                     oam_flags = 0,
                     key = "cnt_ones",
                 })
             else
-                ctx:draw_gba_sprite(ANIM_DIGITS, secs % 10, cx, cy - 50, {
+                ctx:draw_gba_sprite(ANIMATION_DIGITS, secs % 10, cx, cy - 50, {
                     oam_flags = 0,
                     key = "cnt_ones",
                 })
@@ -268,7 +268,7 @@ return {
             ctx:draw_gba_sprite(yn_anim, 0, cx - 44, cy + 38, { oam_flags = 0x40, key = "cont_yes" })
             ctx:draw_gba_sprite(yn_anim, 1, cx + 32, cy + 38, { oam_flags = 0x40, key = "cont_no" })
             local ox = (st.cursor == 1) and (cx - 44) or (cx + 32)
-            ctx:draw_gba_sprite(ANIM_OUTLINE, 3, ox, cy + 38, { oam_flags = 0, key = "cont_outline" })
+            ctx:draw_gba_sprite(ANIMATION_OUTLINE, 3, ox, cy + 38, { oam_flags = 0, key = "cont_outline" })
         end
         if hud_pass then
             sa3.ui.end_hud_pass()

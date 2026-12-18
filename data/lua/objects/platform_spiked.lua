@@ -5,8 +5,8 @@ local I = sa3.int
 local OBJ = sa3.objects
 local COL = sa3.collision
 
-local MOVESTATE_40 = 0x00000040
-local MOVESTATE_GRAVITY_SWITCHED = 0x00010000
+local MOVE_FLAG_PUSHING = 0x00000040
+local MOVE_FLAG_GRAVITY_FLIPPED = 0x00010000
 local DPAD_RIGHT = 0x10
 local DPAD_LEFT = 0x20
 
@@ -147,7 +147,7 @@ return {
                         p.y_q = p.y_q + I.s16(res << 8)
                         local a = p.anim_state
                         if a == 92 or a == 93 then
-                            if (p.move_state & MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+                            if (p.move_state & MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
                                 p.y_q = p.y_q - 8192
                             else
                                 p.y_q = p.y_q + 8192
@@ -167,7 +167,7 @@ return {
                         if (p.keys & DPAD_LEFT) ~= 0 then
                             p.x_q = self.q_x + ((dx ~= 0) and 4608 or 4352) -- Q(18) / Q(17)
                             p.ground_speed_q = -dx
-                            p.move_state = p.move_state | MOVESTATE_40
+                            p.move_state = p.move_state | MOVE_FLAG_PUSHING
                         end
                         if COL.player_crush_left(p) < 0 and COL.is_player_interactive(p) then
                             p:kill()
@@ -177,7 +177,7 @@ return {
                         if (p.keys & DPAD_RIGHT) ~= 0 then
                             p.x_q = self.q_x - ((dx ~= 0) and 4608 or 4352) -- Q(18) / Q(17)
                             p.ground_speed_q = -dx
-                            p.move_state = p.move_state | MOVESTATE_40
+                            p.move_state = p.move_state | MOVE_FLAG_PUSHING
                         end
                         if COL.player_crush_right(p) < 0 and COL.is_player_interactive(p) then
                             p:kill()

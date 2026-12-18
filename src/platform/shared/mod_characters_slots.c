@@ -27,12 +27,12 @@ typedef struct {
     u32 gateValue;
 } ModCharStateInfo;
 
-/* Every animation state (Player.charFlags.anim0, EPlayerAnimStatesSA3) and the slot it shows; replaces
- * gUnknown_080CE7E2. `game` is the game's animation of a character-specific state (the one it showed
+/* Every animation state (PlayerActor.charFlags.anim0, PlayerAnimStateId) and the slot it shows; replaces
+ * kPlayerStateAnims. `game` is the game's animation of a character-specific state (the one it showed
  * before slots): ModChar_SlotState picks, among a slot's states, the one whose game animation the
  * character names, so a vanilla character gets exactly its old state number. Generated from the old
  * table by the Step 3C3 audit (scratchpad slots_final.json). */
-static const ModCharStateInfo kStates[PAS_COUNT] = {
+static const ModCharStateInfo kStates[PAS_TOTAL] = {
     [0] = { TRUE, MOD_SLOT_IDLE, FALSE, 0, NULL, GATE_ALL, 0, 0 },
     [1] = { TRUE, MOD_SLOT_LOOK_UP, FALSE, 0, NULL, GATE_ALL, 0, 0 },
     [2] = { TRUE, MOD_SLOT_LOOK_DOWN, FALSE, 0, NULL, GATE_ALL, 0, 0 },
@@ -59,13 +59,13 @@ static const ModCharStateInfo kStates[PAS_COUNT] = {
     [34] = { TRUE, MOD_SLOT_EDGE_FORWARD, FALSE, 0, NULL, GATE_ALL, 0, 0 },
     [35] = { TRUE, MOD_SLOT_EDGE_BACKWARD, FALSE, 0, NULL, GATE_ALL, 0, 0 },
     [36] = { TRUE, MOD_SLOT_BREATHE, FALSE, 0, NULL, GATE_ALL, 0, 0 },
-    [91] = { TRUE, MOD_SLOT_PIGGY_BACK, FALSE, 0, NULL, GATE_NOT_CHAR, TAILS, 0 },
-    [92] = { TRUE, MOD_SLOT_HANGING, FALSE, 0, NULL, GATE_NOT_CHAR, TAILS, 0 },
-    [93] = { TRUE, MOD_SLOT_HANGING_TURN, FALSE, 0, NULL, GATE_NONE, 0, 0 },
+    [91] = { TRUE, MOD_SLOT_PIGGY_BACK, FALSE, 0, NULL, GATE_ALL, 0, 0 },
+    [92] = { TRUE, MOD_SLOT_HANGING, FALSE, 0, NULL, GATE_ALL, 0, 0 },
+    [93] = { TRUE, MOD_SLOT_HANGING_TURN, FALSE, 0, NULL, GATE_ALL, 0, 0 },
     [98] = { TRUE, MOD_SLOT_COMMAND_CHEESE, FALSE, 0, NULL, GATE_NONE, 0, 0 },
     [99] = { TRUE, MOD_SLOT_COMMAND_CHEESE_AIR, FALSE, 0, NULL, GATE_NONE, 0, 0 },
     [100] = { TRUE, MOD_SLOT_COMMAND_CHEESE_AIR_2, FALSE, 0, NULL, GATE_NONE, 0, 0 },
-    [101] = { TRUE, MOD_SLOT_UPPER_SPIN, FALSE, 0, NULL, GATE_NOT_CHAR, AMY, 0 },
+    [101] = { TRUE, MOD_SLOT_UPPER_SPIN, FALSE, 0, NULL, GATE_ALL, 0, 0 },
     [102] = { TRUE, MOD_SLOT_HIT, FALSE, 0, NULL, GATE_ALL, 0, 0 },
     [103] = { TRUE, MOD_SLOT_DIED, FALSE, 0, NULL, GATE_ALL, 0, 0 },
     [108] = { TRUE, MOD_SLOT_JUMP, FALSE, 0, NULL, GATE_ALL, 0, 0 },
@@ -102,11 +102,11 @@ static const ModCharStateInfo kStates[PAS_COUNT] = {
     [171] = { TRUE, MOD_SLOT_JUMP_DASH, FALSE, 0, "sonic.jump_dash", GATE_NONE, 0, 0 },
     [172] = { TRUE, MOD_SLOT_UPPER_DASH, FALSE, 0, "sonic.upper_dash", GATE_NONE, 0, 0 },
     [173] = { TRUE, MOD_SLOT_TRICK_UP, FALSE, 0, "sonic.trick_up", GATE_NONE, 0, 0 },
-    [174] = { TRUE, MOD_SLOT_THROW, FALSE, 0, "sonic.throw", GATE_NOT_CHAR, KNUCKLES, 0 },
+    [174] = { TRUE, MOD_SLOT_THROW, FALSE, 0, "sonic.throw", GATE_NONE, 0, 0 },
     [175] = { TRUE, MOD_SLOT_GLIDING_ATOP, FALSE, 0, "sonic.gliding_atop", GATE_NONE, 0, 0 },
     [176] = { TRUE, MOD_SLOT_GLIDING_ATOP_TURN, TRUE, 0, "sonic.gliding_atop_turn", GATE_NONE, 0, 0 },
-    [177] = { TRUE, MOD_SLOT_GRINDING_2, FALSE, 0, "sonic.grinding_2", GATE_CHAR, SONIC, 0 },
-    [179] = { TRUE, MOD_SLOT_GRINDING_2_SPIN, FALSE, 0, "sonic.grinding_2_spin", GATE_CHAR, SONIC, 0 },
+    [177] = { TRUE, MOD_SLOT_GRINDING_2, FALSE, 0, "sonic.grinding_2", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [179] = { TRUE, MOD_SLOT_GRINDING_2_SPIN, FALSE, 0, "sonic.grinding_2_spin", GATE_CHAR, CHARACTER_SONIC, 0 },
     [180] = { TRUE, MOD_SLOT_ATK_NEUTRAL_A, FALSE, 0, "cream.atk_neutral_a", GATE_NONE, 0, 0 },
     [181] = { TRUE, MOD_SLOT_ATK_NEUTRAL_B, FALSE, 0, "cream.atk_neutral_b", GATE_NONE, 0, 0 },
     [182] = { TRUE, MOD_SLOT_NULL_40, FALSE, 0, "cream.null_40", GATE_NONE, 0, 0 },
@@ -126,58 +126,58 @@ static const ModCharStateInfo kStates[PAS_COUNT] = {
     [196] = { TRUE, MOD_SLOT_SWIM_FLOAT_MOVE, FALSE, 0, "cream.swim_float_move", GATE_FLAGS, 0x80000, 0x80000 },
     [197] = { TRUE, MOD_SLOT_TRICK_UP, FALSE, 0, "cream.trick_up", GATE_NONE, 0, 0 },
     [198] = { TRUE, MOD_SLOT_TRICK_SIDE, FALSE, 0, "cream.trick_side", GATE_NONE, 0, 0 },
-    [199] = { TRUE, MOD_SLOT_THROW, FALSE, 0, "cream.throw", GATE_NOT_CHAR, KNUCKLES, 0 },
+    [199] = { TRUE, MOD_SLOT_THROW, FALSE, 0, "cream.throw", GATE_NONE, 0, 0 },
     [200] = { TRUE, MOD_SLOT_GLIDING_ATOP, FALSE, 0, "cream.gliding_atop", GATE_NONE, 0, 0 },
     [201] = { TRUE, MOD_SLOT_GLIDING_ATOP_TURN, TRUE, 0, "cream.gliding_atop_turn", GATE_NONE, 0, 0 },
     [202] = { TRUE, MOD_SLOT_ATK_NEUTRAL_A, FALSE, 0, "tails.atk_neutral_a", GATE_NONE, 0, 0 },
     [203] = { TRUE, MOD_SLOT_ATK_NEUTRAL_B, FALSE, 0, "tails.atk_neutral_b", GATE_NONE, 0, 0 },
     [204] = { TRUE, MOD_SLOT_ATK_PIKO_PIKO, FALSE, 0, "tails.atk_piko_piko", GATE_NONE, 0, 0 },
     [205] = { TRUE, MOD_SLOT_ATK_AIR, FALSE, 0, "tails.atk_air", GATE_NONE, 0, 0 },
-    [206] = { TRUE, MOD_SLOT_FLY, FALSE, 0, "tails.fly", GATE_CHAR, TAILS, 0 },
-    [207] = { TRUE, MOD_SLOT_FLY_TURN, FALSE, 0, "tails.fly_turn", GATE_CHAR, TAILS, 0 },
-    [208] = { TRUE, MOD_SLOT_FLY_EXHAUSTED, FALSE, 0, "tails.fly_exhausted", GATE_CHAR, TAILS, 0 },
-    [209] = { TRUE, MOD_SLOT_UNNAMED_29, FALSE, 0, "tails.unnamed_29", GATE_CHAR, TAILS, 0 },
-    [210] = { TRUE, MOD_SLOT_UNNAMED_29_1, FALSE, 1, "tails.unnamed_29", GATE_CHAR, TAILS, 0 },
-    [211] = { TRUE, MOD_SLOT_NULL_30, FALSE, 0, "tails.null_30", GATE_CHAR, TAILS, 0 },
-    [212] = { TRUE, MOD_SLOT_NULL_31, FALSE, 0, "tails.null_31", GATE_CHAR, TAILS, 0 },
-    [213] = { TRUE, MOD_SLOT_NULL_32, FALSE, 0, "tails.null_32", GATE_CHAR, TAILS, 0 },
-    [214] = { TRUE, MOD_SLOT_SWIM, FALSE, 0, "tails.swim", GATE_CHAR, TAILS, 0 },
-    [215] = { TRUE, MOD_SLOT_FLY_CHANGE_DIR, FALSE, 0, "tails.fly_change_dir", GATE_CHAR, TAILS, 0 },
-    [216] = { TRUE, MOD_SLOT_FLY_EXHAUSTED_2, FALSE, 0, "tails.fly_exhausted_2", GATE_CHAR, TAILS, 0 },
-    [217] = { TRUE, MOD_SLOT_SWIM_DASH, FALSE, 0, "tails.swim_dash", GATE_CHAR, TAILS, 0 },
-    [218] = { TRUE, MOD_SLOT_SWIM_TURN, FALSE, 0, "tails.swim_turn", GATE_CHAR, TAILS, 0 },
+    [206] = { TRUE, MOD_SLOT_FLY, FALSE, 0, "tails.fly", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [207] = { TRUE, MOD_SLOT_FLY_TURN, FALSE, 0, "tails.fly_turn", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [208] = { TRUE, MOD_SLOT_FLY_EXHAUSTED, FALSE, 0, "tails.fly_exhausted", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [209] = { TRUE, MOD_SLOT_UNNAMED_29, FALSE, 0, "tails.unnamed_29", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [210] = { TRUE, MOD_SLOT_UNNAMED_29_1, FALSE, 1, "tails.unnamed_29", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [211] = { TRUE, MOD_SLOT_NULL_30, FALSE, 0, "tails.null_30", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [212] = { TRUE, MOD_SLOT_NULL_31, FALSE, 0, "tails.null_31", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [213] = { TRUE, MOD_SLOT_NULL_32, FALSE, 0, "tails.null_32", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [214] = { TRUE, MOD_SLOT_SWIM, FALSE, 0, "tails.swim", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [215] = { TRUE, MOD_SLOT_FLY_CHANGE_DIR, FALSE, 0, "tails.fly_change_dir", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [216] = { TRUE, MOD_SLOT_FLY_EXHAUSTED_2, FALSE, 0, "tails.fly_exhausted_2", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [217] = { TRUE, MOD_SLOT_SWIM_DASH, FALSE, 0, "tails.swim_dash", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [218] = { TRUE, MOD_SLOT_SWIM_TURN, FALSE, 0, "tails.swim_turn", GATE_CHAR, CHARACTER_TAILS, 0 },
     [219] = { TRUE, MOD_SLOT_TRICK_UP, FALSE, 0, "tails.trick_up", GATE_NONE, 0, 0 },
     [220] = { TRUE, MOD_SLOT_TRICK_SIDE, FALSE, 0, "tails.trick_side", GATE_NONE, 0, 0 },
     [221] = { TRUE, MOD_SLOT_TRICK_DOWN, FALSE, 0, "tails.trick_down", GATE_NONE, 0, 0 },
-    [222] = { TRUE, MOD_SLOT_NULL_85, FALSE, 0, "tails.null_85", GATE_CHAR, TAILS, 0 },
-    [223] = { TRUE, MOD_SLOT_THROW, FALSE, 0, "tails.throw", GATE_NOT_CHAR, KNUCKLES, 0 },
+    [222] = { TRUE, MOD_SLOT_NULL_85, FALSE, 0, "tails.null_85", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [223] = { TRUE, MOD_SLOT_THROW, FALSE, 0, "tails.throw", GATE_NONE, 0, 0 },
     [224] = { TRUE, MOD_SLOT_GLIDING_ATOP, FALSE, 0, "tails.gliding_atop", GATE_NONE, 0, 0 },
     [225] = { TRUE, MOD_SLOT_GLIDING_ATOP_TURN, TRUE, 0, "tails.gliding_atop_turn", GATE_NONE, 0, 0 },
     [226] = { TRUE, MOD_SLOT_ATK_NEUTRAL_A, FALSE, 0, "knuckles.atk_neutral_a", GATE_NONE, 0, 0 },
     [227] = { TRUE, MOD_SLOT_ATK_NEUTRAL_B, FALSE, 0, "knuckles.atk_neutral_b", GATE_NONE, 0, 0 },
     [229] = { TRUE, MOD_SLOT_DRILL_CLAW, FALSE, 0, "knuckles.drill_claw", GATE_NONE, 0, 0 },
     [230] = { TRUE, MOD_SLOT_ATK_PIKO_PIKO, FALSE, 0, "knuckles.atk_piko_piko", GATE_NONE, 0, 0 },
-    [231] = { TRUE, MOD_SLOT_GLIDE, FALSE, 0, "knuckles.glide", GATE_CHAR, KNUCKLES, 0 },
-    [232] = { TRUE, MOD_SLOT_GLIDE_TURN, TRUE, 0, "knuckles.glide_turn", GATE_CHAR, KNUCKLES, 0 },
-    [233] = { TRUE, MOD_SLOT_GLIDE_LAND, FALSE, 0, "knuckles.glide_land", GATE_CHAR, KNUCKLES, 0 },
-    [234] = { TRUE, MOD_SLOT_GLIDE_GROUND_SLIDE, FALSE, 0, "knuckles.glide_ground_slide", GATE_CHAR, KNUCKLES, 0 },
+    [231] = { TRUE, MOD_SLOT_GLIDE, FALSE, 0, "knuckles.glide", GATE_CHAR, CHARACTER_KNUCKLES, 0 },
+    [232] = { TRUE, MOD_SLOT_GLIDE_TURN, TRUE, 0, "knuckles.glide_turn", GATE_CHAR, CHARACTER_KNUCKLES, 0 },
+    [233] = { TRUE, MOD_SLOT_GLIDE_LAND, FALSE, 0, "knuckles.glide_land", GATE_CHAR, CHARACTER_KNUCKLES, 0 },
+    [234] = { TRUE, MOD_SLOT_GLIDE_GROUND_SLIDE, FALSE, 0, "knuckles.glide_ground_slide", GATE_CHAR, CHARACTER_KNUCKLES, 0 },
     [235] = { TRUE, MOD_SLOT_ATK_AIR_PUNCH_1, FALSE, 1, "knuckles.atk_air_punch", GATE_NONE, 0, 0 },
     [236] = { TRUE, MOD_SLOT_ATK_AIR_PUNCH, FALSE, 0, "knuckles.atk_air_punch", GATE_NONE, 0, 0 },
     [237] = { TRUE, MOD_SLOT_KNUCKLEHEAD, FALSE, 0, "knuckles.knucklehead", GATE_NONE, 0, 0 },
-    [238] = { TRUE, MOD_SLOT_WALL_ATTACH, FALSE, 0, "knuckles.wall_attach", GATE_CHAR, KNUCKLES, 0 },
-    [239] = { TRUE, MOD_SLOT_WALL_CLIMB_2, FALSE, 2, "knuckles.wall_climb", GATE_CHAR, KNUCKLES, 0 },
+    [238] = { TRUE, MOD_SLOT_WALL_ATTACH, FALSE, 0, "knuckles.wall_attach", GATE_CHAR, CHARACTER_KNUCKLES, 0 },
+    [239] = { TRUE, MOD_SLOT_WALL_CLIMB_2, FALSE, 2, "knuckles.wall_climb", GATE_CHAR, CHARACTER_KNUCKLES, 0 },
     [240] = { TRUE, MOD_SLOT_SWIM_FLOAT, FALSE, 0, "knuckles.swim_float", GATE_FLAGS, 0x100000, 0x100000 },
     [241] = { TRUE, MOD_SLOT_SWIM_FLOAT_TURN, FALSE, 0, "knuckles.swim_float_turn", GATE_FLAGS, 0x100000, 0x100000 },
     [242] = { TRUE, MOD_SLOT_SWIM_FLOAT_LOOK_UP, FALSE, 0, "knuckles.swim_float_look_up", GATE_FLAGS, 0x100000, 0x100000 },
     [243] = { TRUE, MOD_SLOT_SWIM_MOVE, FALSE, 0, "knuckles.swim_move", GATE_NONE, 0, 0 },
-    [244] = { TRUE, MOD_SLOT_WALL_SPIN_DASH, FALSE, 0, "knuckles.wall_spin_dash", GATE_CHAR, KNUCKLES, 0 },
-    [245] = { TRUE, MOD_SLOT_WALL_CLIMB_3, FALSE, 3, "knuckles.wall_climb", GATE_CHAR, KNUCKLES, 0 },
-    [246] = { TRUE, MOD_SLOT_OUTLIER_SPIN, FALSE, 0, "knuckles.outlier_spin", GATE_CHAR, KNUCKLES, 0 },
+    [244] = { TRUE, MOD_SLOT_WALL_SPIN_DASH, FALSE, 0, "knuckles.wall_spin_dash", GATE_CHAR, CHARACTER_KNUCKLES, 0 },
+    [245] = { TRUE, MOD_SLOT_WALL_CLIMB_3, FALSE, 3, "knuckles.wall_climb", GATE_CHAR, CHARACTER_KNUCKLES, 0 },
+    [246] = { TRUE, MOD_SLOT_OUTLIER_SPIN, FALSE, 0, "knuckles.outlier_spin", GATE_CHAR, CHARACTER_KNUCKLES, 0 },
     [247] = { TRUE, MOD_SLOT_SPIN_DASH_CHARGE, FALSE, 0, "amy.spin_dash_charge", GATE_FLAGS, 0x6, 0x6 },
     [248] = { TRUE, MOD_SLOT_LEAP, FALSE, 0, "amy.leap", GATE_FLAGS, 0x6, 0x4 },
-    [249] = { TRUE, MOD_SLOT_AWAIT_INPUT_AMY_HEARTS, FALSE, 0, "amy.await_input_amy_hearts", GATE_CHAR, AMY, 0 },
-    [250] = { TRUE, MOD_SLOT_RUN_2, FALSE, 0, "amy.run_2", GATE_CHAR, AMY, 0 },
-    [251] = { TRUE, MOD_SLOT_IDLE_2, FALSE, 0, "amy.idle_2", GATE_CHAR, AMY, 0 },
+    [249] = { TRUE, MOD_SLOT_AWAIT_INPUT_AMY_HEARTS, FALSE, 0, "amy.await_input_amy_hearts", GATE_CHAR, CHARACTER_AMY, 0 },
+    [250] = { TRUE, MOD_SLOT_RUN_2, FALSE, 0, "amy.run_2", GATE_CHAR, CHARACTER_AMY, 0 },
+    [251] = { TRUE, MOD_SLOT_IDLE_2, FALSE, 0, "amy.idle_2", GATE_CHAR, CHARACTER_AMY, 0 },
     [253] = { TRUE, MOD_SLOT_AIR_DASH, FALSE, 0, "amy.air_dash", GATE_NONE, 0, 0 },
     [254] = { TRUE, MOD_SLOT_ATK_PIKO_PIKO, FALSE, 0, "amy.atk_piko_piko", GATE_NONE, 0, 0 },
     [255] = { TRUE, MOD_SLOT_BIG_HAMMER_ATTACK, FALSE, 0, "amy.big_hammer_attack", GATE_NONE, 0, 0 },
@@ -190,47 +190,47 @@ static const ModCharStateInfo kStates[PAS_COUNT] = {
     [262] = { TRUE, MOD_SLOT_NULL_31, FALSE, 0, "amy.null_31", GATE_NONE, 0, 0 },
     [263] = { TRUE, MOD_SLOT_TRICK_UP, FALSE, 0, "amy.trick_up", GATE_NONE, 0, 0 },
     [264] = { TRUE, MOD_SLOT_TRICK_SIDE, FALSE, 0, "amy.trick_side", GATE_NONE, 0, 0 },
-    [265] = { TRUE, MOD_SLOT_THROW, FALSE, 0, "amy.throw", GATE_NOT_CHAR, KNUCKLES, 0 },
+    [265] = { TRUE, MOD_SLOT_THROW, FALSE, 0, "amy.throw", GATE_NONE, 0, 0 },
     [266] = { TRUE, MOD_SLOT_GLIDING_ATOP, FALSE, 0, "amy.gliding_atop", GATE_NONE, 0, 0 },
     [267] = { TRUE, MOD_SLOT_GLIDING_ATOP_TURN, TRUE, 0, "amy.gliding_atop_turn", GATE_NONE, 0, 0 },
-    [268] = { TRUE, MOD_SLOT_ATK_PIKO_PIKO, FALSE, 0, "amy.atk_piko_piko", GATE_CHAR, AMY, 0 },
-    [269] = { TRUE, MOD_SLOT_NULL_86, FALSE, 0, "amy.null_86", GATE_CHAR, AMY, 0 },
-    [270] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_0, FALSE, 2, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [271] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_1, FALSE, 1, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [272] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_2, FALSE, 3, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [273] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_3, FALSE, 0, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [274] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_4, FALSE, 6, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [275] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_5, FALSE, 14, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [276] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_6, FALSE, 18, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [277] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_7, FALSE, 10, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [278] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_8, FALSE, 4, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [279] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_9, FALSE, 8, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [280] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_10, FALSE, 16, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [281] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_11, FALSE, 12, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [282] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_12, FALSE, 7, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [283] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_13, FALSE, 15, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [284] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_14, FALSE, 19, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [285] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_15, FALSE, 11, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [286] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_16, FALSE, 5, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [287] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_17, FALSE, 9, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [288] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_18, FALSE, 17, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [289] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_19, FALSE, 13, "super_sonic_moves", GATE_CHAR, SONIC, 0 },
-    [290] = { TRUE, MOD_SLOT_SUPER_SONIC_TAG_ACTION_0, FALSE, 0, "super_sonic_tag_action_hold", GATE_CHAR, SONIC, 0 },
-    [291] = { TRUE, MOD_SLOT_SUPER_SONIC_TAG_ACTION_1, FALSE, 1, "super_sonic_tag_action_hold", GATE_CHAR, SONIC, 0 },
-    [292] = { TRUE, MOD_SLOT_SUPER_SONIC_PARALYSED, FALSE, 0, "super_sonic_paralysed", GATE_CHAR, SONIC, 0 },
-    [293] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_0, FALSE, 0, "sonic_to_super_sonic", GATE_CHAR, SONIC, 0 },
-    [294] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_1, FALSE, 1, "sonic_to_super_sonic", GATE_CHAR, SONIC, 0 },
-    [295] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_2, FALSE, 2, "sonic_to_super_sonic", GATE_CHAR, SONIC, 0 },
-    [296] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_3, FALSE, 3, "sonic_to_super_sonic", GATE_CHAR, SONIC, 0 },
-    [297] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_4, FALSE, 4, "sonic_to_super_sonic", GATE_CHAR, SONIC, 0 },
-    [298] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_5, FALSE, 5, "sonic_to_super_sonic", GATE_CHAR, SONIC, 0 },
-    [299] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_6, FALSE, 6, "sonic_to_super_sonic", GATE_CHAR, SONIC, 0 },
-    [300] = { TRUE, MOD_SLOT_NEO_EGGMOBILE_A, FALSE, 0, "neo_eggmobile", GATE_CHAR, TAILS, 0 },
-    [301] = { TRUE, MOD_SLOT_NEO_EGGMOBILE_B, FALSE, 2, "neo_eggmobile", GATE_CHAR, TAILS, 0 },
-    [302] = { TRUE, MOD_SLOT_NEO_EGGMOBILE_C, FALSE, 3, "neo_eggmobile", GATE_CHAR, TAILS, 0 },
-    [304] = { TRUE, MOD_SLOT_NEO_EGGMOBILE_E, FALSE, 4, "neo_eggmobile", GATE_CHAR, TAILS, 0 },
-    [305] = { TRUE, MOD_SLOT_NEO_EGGMOBILE_F, FALSE, 0, "neo_eggmobile", GATE_CHAR, TAILS, 0 },
-    [307] = { TRUE, MOD_SLOT_NEO_EGGMOBILE_H, FALSE, 0, "neo_eggmobile", GATE_CHAR, TAILS, 0 },
+    [268] = { TRUE, MOD_SLOT_ATK_PIKO_PIKO, FALSE, 0, "amy.atk_piko_piko", GATE_CHAR, CHARACTER_AMY, 0 },
+    [269] = { TRUE, MOD_SLOT_NULL_86, FALSE, 0, "amy.null_86", GATE_CHAR, CHARACTER_AMY, 0 },
+    [270] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_0, FALSE, 2, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [271] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_1, FALSE, 1, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [272] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_2, FALSE, 3, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [273] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_3, FALSE, 0, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [274] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_4, FALSE, 6, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [275] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_5, FALSE, 14, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [276] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_6, FALSE, 18, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [277] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_7, FALSE, 10, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [278] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_8, FALSE, 4, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [279] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_9, FALSE, 8, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [280] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_10, FALSE, 16, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [281] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_11, FALSE, 12, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [282] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_12, FALSE, 7, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [283] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_13, FALSE, 15, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [284] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_14, FALSE, 19, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [285] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_15, FALSE, 11, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [286] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_16, FALSE, 5, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [287] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_17, FALSE, 9, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [288] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_18, FALSE, 17, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [289] = { TRUE, MOD_SLOT_SUPER_SONIC_MOVE_19, FALSE, 13, "super_sonic_moves", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [290] = { TRUE, MOD_SLOT_SUPER_SONIC_TAG_ACTION_0, FALSE, 0, "super_sonic_tag_action_hold", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [291] = { TRUE, MOD_SLOT_SUPER_SONIC_TAG_ACTION_1, FALSE, 1, "super_sonic_tag_action_hold", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [292] = { TRUE, MOD_SLOT_SUPER_SONIC_PARALYSED, FALSE, 0, "super_sonic_paralysed", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [293] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_0, FALSE, 0, "sonic_to_super_sonic", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [294] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_1, FALSE, 1, "sonic_to_super_sonic", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [295] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_2, FALSE, 2, "sonic_to_super_sonic", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [296] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_3, FALSE, 3, "sonic_to_super_sonic", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [297] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_4, FALSE, 4, "sonic_to_super_sonic", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [298] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_5, FALSE, 5, "sonic_to_super_sonic", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [299] = { TRUE, MOD_SLOT_SUPER_SONIC_TRANSFORMATION_6, FALSE, 6, "sonic_to_super_sonic", GATE_CHAR, CHARACTER_SONIC, 0 },
+    [300] = { TRUE, MOD_SLOT_NEO_EGGMOBILE_A, FALSE, 0, "neo_eggmobile", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [301] = { TRUE, MOD_SLOT_NEO_EGGMOBILE_B, FALSE, 2, "neo_eggmobile", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [302] = { TRUE, MOD_SLOT_NEO_EGGMOBILE_C, FALSE, 3, "neo_eggmobile", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [304] = { TRUE, MOD_SLOT_NEO_EGGMOBILE_E, FALSE, 4, "neo_eggmobile", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [305] = { TRUE, MOD_SLOT_NEO_EGGMOBILE_F, FALSE, 0, "neo_eggmobile", GATE_CHAR, CHARACTER_TAILS, 0 },
+    [307] = { TRUE, MOD_SLOT_NEO_EGGMOBILE_H, FALSE, 0, "neo_eggmobile", GATE_CHAR, CHARACTER_TAILS, 0 },
 };
 
 /* The slots each named vanilla move shows (every state its C code and the states it hands on to set). */
@@ -342,11 +342,14 @@ static const struct {
     u8 arg;
 } kExtraSlots[] = {
     { MOD_SLOT_LANDING_TAG_ACTION, GATE_ALL, 0 },  /* the tag-action jump's landing (sub_8012AC4) */
-    { MOD_SLOT_HANGING_TURN, GATE_NONE, 0 },       /* compared only (carried by Tails) */
+    { MOD_SLOT_HANGING_TURN, GATE_ALL, 0 },        /* hanging turn while carried by flying partner */
+    { MOD_SLOT_THROW, GATE_ALL, 0 },               /* thrown by a partner (Knuckles' tag action) */
+    { MOD_SLOT_GLIDING_ATOP, GATE_ALL, 0 },        /* riding a gliding partner */
+    { MOD_SLOT_GLIDING_ATOP_TURN, GATE_ALL, 0 },   /* riding a gliding partner as it turns */
     { MOD_SLOT_SPIN_ATTACK_3, GATE_NONE, 0 },      /* compared only */
-    { MOD_SLOT_LIMBS, GATE_CHAR, CREAM },          /* the limb sprite (Cream's ears, sub_801310C) */
-    { MOD_SLOT_LIMBS, GATE_CHAR, TAILS },          /* the limb sprite (Tails' tails) */
-    { MOD_SLOT_BOSS_CLEAR, GATE_ALL, 0 },          /* the boss-clear scene (code_1_3.c; it picks the variant) */
+    { MOD_SLOT_LIMBS, GATE_CHAR, CHARACTER_CREAM },          /* the limb sprite (Cream's ears, PlayerAnim_InitLimbsSprite) */
+    { MOD_SLOT_LIMBS, GATE_CHAR, CHARACTER_TAILS },          /* the limb sprite (Tails' tails) */
+    { MOD_SLOT_BOSS_CLEAR, GATE_ALL, 0 },          /* the boss-clear scene (stage_clear_results.c; it picks the variant) */
 };
 
 static const char *const kBuiltinSlotNames[MOD_CHAR_SLOT_BUILTIN_COUNT] = {
@@ -388,7 +391,7 @@ static NameIndex sSlotIndex, sEffectIndex, sShapeNameIndex, sMoveSlotsIndex, sMo
 #define sLuaMoveShapeCount   ((int)sLuaMoveShapes.count)
 #define LUA_MOVE_SLOTS(i)    GROW_LIST_AT(&sLuaMoveSlots, LuaMoveSlots, (i))
 #define LUA_MOVE_SHAPES(i)   GROW_LIST_AT(&sLuaMoveShapes, LuaMoveShapes, (i))
-static s16 sStateGameAnim[PAS_COUNT]; /* kStates[].game resolved; -2 not yet */
+static s16 sStateGameAnim[PAS_TOTAL]; /* kStates[].game resolved; -2 not yet */
 static bool8 sStateGameResolved = FALSE;
 
 /* ---------- Collision shapes (Step 3C2) ---------- */
@@ -704,10 +707,10 @@ static const struct {
     const char *move;
     const char *shapes[2];
 } kMoveShapes[] = {
-    { "knuckles.glide", { "glide", "climb" } },        /* sub_801CCB4 glide 12x12, wall attach 12x20, ground slide */
-    { "knuckles.rising_punch", { "glide", "climb" } }, /* sub_801CFFC rises in glide, leads into the glide */
-    { "knuckles.swim", { "glide", "climb" } },         /* sub_801D950 starts with the glide set-up sub_801CCB4 */
-    { "knuckles.climb", { "climb", NULL } },           /* sub_801DDF4 climbs and pulls up by the climb box */
+    { "knuckles.glide", { "glide", "climb" } },        /* PlayerKnuckles_InitGlideMotion glide 12x12, wall attach 12x20, ground slide */
+    { "knuckles.rising_punch", { "glide", "climb" } }, /* PlayerKnuckles_StateAirPunchRise rises in glide, leads into the glide */
+    { "knuckles.swim", { "glide", "climb" } },         /* PlayerKnuckles_StartSwimGlide starts with the glide set-up PlayerKnuckles_InitGlideMotion */
+    { "knuckles.climb", { "climb", NULL } },           /* PlayerKnuckles_StateWallClimb climbs and pulls up by the climb box */
 };
 
 static void RequireShapesOf(const char *move, void (*fn)(void *ud, const char *shape, const char *moveId), void *ud,
@@ -780,7 +783,7 @@ void ModChar_ForEachRequiredShape(const ModCharDef *def, void (*fn)(void *ud, co
     }
 }
 
-bool32 ModChar_PlayerShape(const Player *p, const char *name, u16 *w, u16 *h)
+bool32 ModChar_PlayerShape(const PlayerActor *p, const char *name, u16 *w, u16 *h)
 {
     const ModCharDef *def = ModChar_GetForPlayer(p);
     int idx = ModChar_FindShape(def, name);
@@ -798,12 +801,12 @@ bool32 ModChar_PlayerShape(const Player *p, const char *name, u16 *w, u16 *h)
 
 int ModChar_StateSlot(int state)
 {
-    return (state >= 0 && state < PAS_COUNT && kStates[state].used) ? kStates[state].slot : -1;
+    return (state >= 0 && state < PAS_TOTAL && kStates[state].used) ? kStates[state].slot : -1;
 }
 
 bool32 ModChar_StateCodeSetsAnim(int state)
 {
-    return state >= 0 && state < PAS_COUNT && kStates[state].used && kStates[state].codeSetsAnim;
+    return state >= 0 && state < PAS_TOTAL && kStates[state].used && kStates[state].codeSetsAnim;
 }
 
 int ModChar_MoveSlots(const char *moveId, const int **slots)
@@ -908,7 +911,7 @@ void ModChar_ForEachRequiredSlot(const ModCharDef *def, int number, void (*fn)(v
     w.fn = fn;
     w.ud = ud;
     a = &def->abilities;
-    for (int s = 0; s < PAS_COUNT; s++) {
+    for (int s = 0; s < PAS_TOTAL; s++) {
         if (kStates[s].used && GateAllows(def, kStates[s].gate, kStates[s].gateArg, kStates[s].gateValue, number)) {
             Require(&w, kStates[s].slot, NULL);
         }
@@ -971,7 +974,7 @@ static void ResolveStateGameAnims(void)
     if (sStateGameResolved) {
         return;
     }
-    for (int s = 0; s < PAS_COUNT; s++) {
+    for (int s = 0; s < PAS_TOTAL; s++) {
         sStateGameAnim[s] = (kStates[s].used && kStates[s].game != NULL) ? (s16)SpriteStore_FindAnim(kStates[s].game) : -1;
     }
     sStateGameResolved = TRUE;
@@ -984,7 +987,7 @@ static s16 SlotStateForRef(int slot, bool32 hasRef, s16 anim, u16 variant)
         return PAS_RESET;
     }
     ResolveStateGameAnims();
-    for (int s = 0; s < PAS_COUNT; s++) {
+    for (int s = 0; s < PAS_TOTAL; s++) {
         if (!kStates[s].used || kStates[s].slot != slot) {
             continue;
         }
@@ -995,7 +998,7 @@ static s16 SlotStateForRef(int slot, bool32 hasRef, s16 anim, u16 variant)
         if (first < 0) {
             first = s;
         }
-        if (shared < 0 && s < PAS_SHARED_COUNT) {
+        if (shared < 0 && s < PAS_SHARED_TOTAL) {
             shared = s;
         }
     }
@@ -1010,7 +1013,7 @@ s16 ModChar_SlotState(int rosterId, int slot)
     return SlotStateForRef(slot, hasRef, anim, variant);
 }
 
-s16 ModChar_PlayerSlotState(const Player *p, int slot)
+s16 ModChar_PlayerSlotState(const PlayerActor *p, int slot)
 {
     s16 anim = -1;
     u16 variant = 0;
@@ -1018,7 +1021,7 @@ s16 ModChar_PlayerSlotState(const Player *p, int slot)
     return SlotStateForRef(slot, hasRef, anim, variant);
 }
 
-bool32 ModChar_LandResets(const Player *p, s16 anim0)
+bool32 ModChar_LandResets(const PlayerActor *p, s16 anim0)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     if (c == NULL || anim0 < 0) {

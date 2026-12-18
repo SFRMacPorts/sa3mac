@@ -5,429 +5,428 @@
 
 /* NOTE: Module imported from SA2 */
 
-struct UNK_8085F1C_1 *SA2_LABEL(sub_8085EC4)(struct UNK_8085F1C *p1);
+struct MathGeomMatrix *MathGeom_RefreshNodeWorldMatrix(struct MathGeomNode *node);
 
-// TODO: This is just UNK_8085F1C_1
+// TODO: This is just MathGeomMatrix
 typedef struct {
-    s16 unk0;
-    s16 unk2;
-    s16 unk4;
-    s16 unk6;
-    u16 unk8;
-    u16 unkA;
-    u16 unkC;
-    u16 unkE;
-    u16 unk10;
-    u16 unk12;
-    u32 unk14;
-    u32 unk18;
-    u32 unk1C;
-} UNK_8085D14;
+    s16 x;
+    s16 yOrM00;
+    s16 zOrM01;
+    s16 wOrM02;
+    u16 m10;
+    u16 m11;
+    u16 m12;
+    u16 m20;
+    u16 m21;
+    u16 m22;
+    u32 translateX;
+    u32 translateY;
+    u32 translateZ;
+} MathGeomVecQuatMatrix;
 
-// Something different?
+// EggescRigHeader different?
 typedef struct {
-    u16 unk0;
-    s16 unk2;
-    s16 unk4;
-    s16 unk6;
-    s32 unk8;
-    s32 unkC;
-    u16 unk10;
-    u16 unk12;
-    u32 unk14;
-    u32 unk18;
-    u32 unk1C;
-} UNK_8085D14_2;
+    u16 angle;
+    s16 qScaleX;
+    s16 qScaleY;
+    s16 pad06;
+    s32 posX;
+    s32 posY;
+    u16 pad10;
+    u16 pad12;
+    u32 pad14;
+    u32 pad18;
+    u32 pad1C;
+} MathGeomTransform2d;
 
 // Only used in here
-u32 gRngPrevValue = 0;
-u32 gRngValue = 0;
+u32 gRngOlderWord = 0;
+u32 gRngNewerWord = 0;
 
-// const u16 sa2__gUnknown_080E0290[] = { 0x0AAA, 0x02AA };
-const u16 gUnknown_080DBE54[] = { 0x0AAA, 0x02AA };
+const u16 kMathInterpBSplineBasisConstants[] = { 0x0AAA, 0x02AA };
 
 typedef struct {
-    void *unk0;
-    void *start;
-    void *next;
-    void *unkC;
-} UNK_8085DEC;
+    void *parent;
+    void *firstChild;
+    void *nextSibling;
+    void *flags;
+} MathGeomNodeLinks;
 
-bool8 SA2_LABEL(sub_8085D98)(UNK_8085DEC *thing, UNK_8085DEC *target);
+bool8 MathGeom_RemoveChildNode(MathGeomNodeLinks *parentNode, MathGeomNodeLinks *childNode);
 
-#define RAND_CONST               0x37119371;
-#define Q_6_10_MUL(qValA, qValB) ((qValA * qValB) >> 10)
+#define RNG_ADD_CONSTANT               0x37119371;
+#define FIXED10_MULTIPLY(qValA, qValB) ((qValA * qValB) >> 10)
 
-s32 SA2_LABEL(sub_80832FC)(s32 a, s32 b, s32 c, s32 d, s32 e, u8 f)
+s32 MathInterp_EvalCubicBezier(s32 p0, s32 p1, s32 p2, s32 p3, s32 t, u8 fracBits)
 {
-    s64 e64 = e;
+    s64 t64 = t;
     s32 t3_s;
-    s32 t2 = (e64 * e64) >> f;
-    s64 t3 = ((s64)t2 * e64) >> f;
+    s32 t2 = (t64 * t64) >> fracBits;
+    s64 t3 = ((s64)t2 * t64) >> fracBits;
     s32 u;
     s32 u2;
     s64 acc;
     t3_s = t3;
-    u = (1 << f) - e;
-    u2 = ((s64)u * (s64)u) >> f;
-    acc = (s64)(s32)(((s64)u2 * (s64)u) >> f) * a;
-    acc += (((s64)u2 * e64) >> f) * b * 3;
-    acc += (((s64)u * (s64)t2) >> f) * c * 3;
-    acc += (s64)t3_s * d;
-    return acc >> f;
+    u = (1 << fracBits) - t;
+    u2 = ((s64)u * (s64)u) >> fracBits;
+    acc = (s64)(s32)(((s64)u2 * (s64)u) >> fracBits) * p0;
+    acc += (((s64)u2 * t64) >> fracBits) * p1 * 3;
+    acc += (((s64)u * (s64)t2) >> fracBits) * p2 * 3;
+    acc += (s64)t3_s * p3;
+    return acc >> fracBits;
 }
 
-s32 SA2_LABEL(sub_808343C)(s32 a, s32 b, s32 c, s32 d, s32 e, u8 f)
+s32 MathInterp_EvalCubicHermite(s32 p0, s32 tangent0, s32 tangent1, s32 p1, s32 t, u8 fracBits)
 {
-    s32 e2 = ((s64)e * (s64)e) >> f;
-    s32 e3 = ((s64)e2 * (s64)e) >> f;
-    s64 acc = (s64)a * (((e3 << 1) - e2 - e2) - e2 + (1 << f));
-    acc += (s64)b * (((e3 - e2) - e2) + e);
-    acc += (s64)d * ((e2 * 2 + e2) - e3 - e3);
-    acc += (s64)c * (e3 - e2);
-    return acc >> f;
+    s32 tSquared = ((s64)t * (s64)t) >> fracBits;
+    s32 tCubed = ((s64)tSquared * (s64)t) >> fracBits;
+    s64 acc = (s64)p0 * (((tCubed << 1) - tSquared - tSquared) - tSquared + (1 << fracBits));
+    acc += (s64)tangent0 * (((tCubed - tSquared) - tSquared) + t);
+    acc += (s64)p1 * ((tSquared * 2 + tSquared) - tCubed - tCubed);
+    acc += (s64)tangent1 * (tCubed - tSquared);
+    return acc >> fracBits;
 }
 
-void SA2_LABEL(sub_8083504)(UNK_8085D14_2 *arg0, UNK_8085D14_2 *arg1, UNK_8085D14_2 *arg2)
+void MathGeom_ComposeTransform2d(MathGeomTransform2d *child, MathGeomTransform2d *parent, MathGeomTransform2d *out)
 {
-    s32 var_r3, var_r4;
+    s32 scaledX, scaledY;
 
-    if (arg1->unk2 != 0x400) {
-        var_r3 = (arg1->unk2 * arg0->unk8) >> 0xA;
-        arg2->unk2 = ((arg1->unk2 * arg0->unk2) >> 0xA);
+    if (parent->qScaleX != 0x400) {
+        scaledX = (parent->qScaleX * child->posX) >> 0xA;
+        out->qScaleX = ((parent->qScaleX * child->qScaleX) >> 0xA);
     } else {
-        var_r3 = arg0->unk8;
+        scaledX = child->posX;
     }
-    if (arg1->unk4 != 0x400) {
-        var_r4 = (arg1->unk4 * arg0->unkC) >> 0xA;
-        arg2->unk4 = ((arg1->unk4 * arg0->unk4) >> 0xA);
+    if (parent->qScaleY != 0x400) {
+        scaledY = (parent->qScaleY * child->posY) >> 0xA;
+        out->qScaleY = ((parent->qScaleY * child->qScaleY) >> 0xA);
     } else {
-        var_r4 = arg0->unkC;
+        scaledY = child->posY;
     }
 
-    if (arg1->unk0 != 0) {
-        arg2->unk8 = (arg1->unk8 + (((var_r3 * (COS(arg1->unk0) >> 6)) >> 8) - ((var_r4 * (SIN(arg1->unk0) >> 6)) >> 8)));
-        arg2->unkC = arg1->unkC + (((var_r3 * (SIN(arg1->unk0) >> 6)) >> 8) + ((var_r4 * (COS(arg1->unk0) >> 6)) >> 8));
+    if (parent->angle != 0) {
+        out->posX = (parent->posX + (((scaledX * (COS(parent->angle) >> 6)) >> 8) - ((scaledY * (SIN(parent->angle) >> 6)) >> 8)));
+        out->posY = parent->posY + (((scaledX * (SIN(parent->angle) >> 6)) >> 8) + ((scaledY * (COS(parent->angle) >> 6)) >> 8));
     } else {
-        arg2->unk8 = (arg1->unk8 + var_r3);
-        arg2->unkC = arg1->unkC + var_r4;
+        out->posX = (parent->posX + scaledX);
+        out->posY = parent->posY + scaledY;
     }
-    arg2->unk0 = ((arg0->unk0 + arg1->unk0) & (SIN_PERIOD - 1));
+    out->angle = ((child->angle + parent->angle) & (TRIG_STEPS_PER_TURN - 1));
 }
 
 // This is used in this file, but it's not used by the game
-void SA2_LABEL(sub_80835E0)(UNK_8085D14_2 *arg0, UNK_8085D14_2 *arg1)
+void MathGeom_ComposeTransform2dIntoChild(MathGeomTransform2d *child, MathGeomTransform2d *parent)
 {
-    s32 var_r3, var_r4;
+    s32 scaledX, scaledY;
 
-    if (arg1->unk2 != 0x400) {
-        var_r3 = (s32)(arg1->unk2 * arg0->unk8) >> 0xA;
-        arg0->unk2 = (s16)((s32)(arg1->unk2 * arg0->unk2) >> 0xA);
+    if (parent->qScaleX != 0x400) {
+        scaledX = (s32)(parent->qScaleX * child->posX) >> 0xA;
+        child->qScaleX = (s16)((s32)(parent->qScaleX * child->qScaleX) >> 0xA);
     } else {
-        var_r3 = arg0->unk8;
+        scaledX = child->posX;
     }
-    if (arg1->unk4 != 0x400) {
-        var_r4 = (s32)(arg1->unk4 * arg0->unkC) >> 0xA;
-        arg0->unk4 = (s16)((s32)(arg1->unk4 * arg0->unk4) >> 0xA);
+    if (parent->qScaleY != 0x400) {
+        scaledY = (s32)(parent->qScaleY * child->posY) >> 0xA;
+        child->qScaleY = (s16)((s32)(parent->qScaleY * child->qScaleY) >> 0xA);
     } else {
-        var_r4 = arg0->unkC;
+        scaledY = child->posY;
     }
-    if (arg1->unk0 != 0) {
-        arg0->unk8 = (arg1->unk8 + (((var_r3 * (COS(arg1->unk0) >> 6)) >> 8) - ((var_r4 * (SIN(arg1->unk0) >> 6)) >> 8)));
-        arg0->unkC = arg1->unkC + (((var_r3 * (SIN(arg1->unk0) >> 6)) >> 8) + ((var_r4 * (COS(arg1->unk0) >> 6)) >> 8));
+    if (parent->angle != 0) {
+        child->posX = (parent->posX + (((scaledX * (COS(parent->angle) >> 6)) >> 8) - ((scaledY * (SIN(parent->angle) >> 6)) >> 8)));
+        child->posY = parent->posY + (((scaledX * (SIN(parent->angle) >> 6)) >> 8) + ((scaledY * (COS(parent->angle) >> 6)) >> 8));
     } else {
-        arg0->unk8 = (s32)(arg1->unk8 + var_r3);
-        arg0->unkC = arg1->unkC + var_r4;
+        child->posX = (s32)(parent->posX + scaledX);
+        child->posY = parent->posY + scaledY;
     }
-    arg0->unk0 = ((arg0->unk0 + arg1->unk0) & (SIN_PERIOD - 1));
+    child->angle = ((child->angle + parent->angle) & (TRIG_STEPS_PER_TURN - 1));
 }
 
-void SA2_LABEL(sub_80836BC)(UNK_8085D14_2 *arg0, UNK_8085D14_2 *arg1)
+void MathGeom_ComposeTransform2dIntoParent(MathGeomTransform2d *child, MathGeomTransform2d *parent)
 {
-    s32 var_r3, var_r4;
+    s32 scaledX, scaledY;
 
-    if (arg1->unk2 != 0x400) {
-        var_r3 = (s32)(arg1->unk2 * arg0->unk8) >> 0xA;
-        arg1->unk2 = (s16)((s32)(arg1->unk2 * arg0->unk2) >> 0xA);
+    if (parent->qScaleX != 0x400) {
+        scaledX = (s32)(parent->qScaleX * child->posX) >> 0xA;
+        parent->qScaleX = (s16)((s32)(parent->qScaleX * child->qScaleX) >> 0xA);
     } else {
-        var_r3 = arg0->unk8;
+        scaledX = child->posX;
     }
-    if (arg1->unk4 != 0x400) {
-        var_r4 = (s32)(arg1->unk4 * arg0->unkC) >> 0xA;
-        arg1->unk4 = (s16)((s32)(arg1->unk4 * arg0->unk4) >> 0xA);
+    if (parent->qScaleY != 0x400) {
+        scaledY = (s32)(parent->qScaleY * child->posY) >> 0xA;
+        parent->qScaleY = (s16)((s32)(parent->qScaleY * child->qScaleY) >> 0xA);
     } else {
-        var_r4 = arg0->unkC;
+        scaledY = child->posY;
     }
-    if (arg1->unk0 != 0) {
-        arg1->unk8 = (arg1->unk8 + (((var_r3 * (COS(arg1->unk0) >> 6)) >> 8) - ((var_r4 * (SIN(arg1->unk0) >> 6)) >> 8)));
-        arg1->unkC = arg1->unkC + (((var_r3 * (SIN(arg1->unk0) >> 6)) >> 8) + ((var_r4 * (COS(arg1->unk0) >> 6)) >> 8));
+    if (parent->angle != 0) {
+        parent->posX = (parent->posX + (((scaledX * (COS(parent->angle) >> 6)) >> 8) - ((scaledY * (SIN(parent->angle) >> 6)) >> 8)));
+        parent->posY = parent->posY + (((scaledX * (SIN(parent->angle) >> 6)) >> 8) + ((scaledY * (COS(parent->angle) >> 6)) >> 8));
     } else {
-        arg1->unk8 = (s32)(arg1->unk8 + var_r3);
-        arg1->unkC = arg1->unkC + var_r4;
+        parent->posX = (s32)(parent->posX + scaledX);
+        parent->posY = parent->posY + scaledY;
     }
-    arg1->unk0 = ((arg0->unk0 + arg1->unk0) & (SIN_PERIOD - 1));
+    parent->angle = ((child->angle + parent->angle) & (TRIG_STEPS_PER_TURN - 1));
 }
 
-void SA2_LABEL(sub_8083798)(UNK_8085D14_2 *arg0)
+void MathGeom_InvertTransform2d(MathGeomTransform2d *xform)
 {
-    u16 temp_r0;
+    u16 negAngle;
 
-    if (arg0->unk2 != 0x400) {
-        arg0->unk2 = Div(0x100000, arg0->unk2);
-        arg0->unk8 = (arg0->unk2 * arg0->unk8) >> 0xA;
+    if (xform->qScaleX != 0x400) {
+        xform->qScaleX = Div(0x100000, xform->qScaleX);
+        xform->posX = (xform->qScaleX * xform->posX) >> 0xA;
     }
-    if (arg0->unk4 != 0x400) {
-        arg0->unk4 = Div(0x100000, arg0->unk4);
-        arg0->unkC = (arg0->unk4 * arg0->unkC) >> 0xA;
+    if (xform->qScaleY != 0x400) {
+        xform->qScaleY = Div(0x100000, xform->qScaleY);
+        xform->posY = (xform->qScaleY * xform->posY) >> 0xA;
     }
-    temp_r0 = (0x400 - arg0->unk0) & 0x3FF;
-    arg0->unk0 = temp_r0;
-    if (temp_r0 != 0) {
-        s32 unk8, unkC;
-        unk8 = ((-arg0->unk8 * (COS(arg0->unk0) >> 6)) >> 8) - ((-arg0->unkC * (SIN(arg0->unk0) >> 6)) >> 8);
-        unkC = ((-arg0->unk8 * (SIN(arg0->unk0) >> 6)) >> 8) + ((-arg0->unkC * (COS(arg0->unk0) >> 6)) >> 8);
+    negAngle = (0x400 - xform->angle) & 0x3FF;
+    xform->angle = negAngle;
+    if (negAngle != 0) {
+        s32 rotatedX, rotatedY;
+        rotatedX = ((-xform->posX * (COS(xform->angle) >> 6)) >> 8) - ((-xform->posY * (SIN(xform->angle) >> 6)) >> 8);
+        rotatedY = ((-xform->posX * (SIN(xform->angle) >> 6)) >> 8) + ((-xform->posY * (COS(xform->angle) >> 6)) >> 8);
 
-        arg0->unkC = unkC;
-        arg0->unk8 = unk8;
+        xform->posY = rotatedY;
+        xform->posX = rotatedX;
         return;
     }
-    arg0->unk8 = (0 - arg0->unk8);
-    arg0->unkC = (0 - arg0->unkC);
+    xform->posX = (0 - xform->posX);
+    xform->posY = (0 - xform->posY);
 }
 
-void SA2_LABEL(sub_8083858)(UNK_8085D14 *arg0)
+void MathGeom_NormalizeQuaternion(MathGeomVecQuatMatrix *quat)
 {
-    u16 dist = Sqrt(arg0->unk0 * arg0->unk0 + arg0->unk2 * arg0->unk2 + arg0->unk4 * arg0->unk4 + arg0->unk6 * arg0->unk6);
+    u16 dist = Sqrt(quat->x * quat->x + quat->yOrM00 * quat->yOrM00 + quat->zOrM01 * quat->zOrM01 + quat->wOrM02 * quat->wOrM02);
     s32 inv = 0x100000 / dist;
-    arg0->unk0 = (inv * arg0->unk0) >> 10;
-    arg0->unk2 = (inv * arg0->unk2) >> 10;
-    arg0->unk4 = (inv * arg0->unk4) >> 10;
-    arg0->unk6 = (inv * arg0->unk6) >> 10;
+    quat->x = (inv * quat->x) >> 10;
+    quat->yOrM00 = (inv * quat->yOrM00) >> 10;
+    quat->zOrM01 = (inv * quat->zOrM01) >> 10;
+    quat->wOrM02 = (inv * quat->wOrM02) >> 10;
 }
 
-void SA2_LABEL(sub_80838CC)(UNK_8085D14 *arg0, UNK_8085D14 *arg1, UNK_8085D14 *arg2)
+void MathGeom_MultiplyQuaternions(MathGeomVecQuatMatrix *lhs, MathGeomVecQuatMatrix *rhs, MathGeomVecQuatMatrix *out)
 {
-    arg2->unk0 = (((arg0->unk6 * arg1->unk0) + (arg0->unk0 * arg1->unk6) + (arg0->unk2 * arg1->unk4)) - (arg0->unk4 * arg1->unk2)) >> 0xA;
-    arg2->unk2 = (((arg0->unk6 * arg1->unk2) - (arg0->unk0 * arg1->unk4)) + (arg0->unk2 * arg1->unk6) + (arg0->unk4 * arg1->unk0)) >> 0xA;
-    arg2->unk4 = ((((arg0->unk6 * arg1->unk4) + (arg0->unk0 * arg1->unk2)) - (arg0->unk2 * arg1->unk0)) + (arg0->unk4 * arg1->unk6)) >> 0xA;
-    arg2->unk6 = ((((arg0->unk6 * arg1->unk6) - (arg0->unk0 * arg1->unk0)) - (arg0->unk2 * arg1->unk2)) - (arg0->unk4 * arg1->unk4)) >> 0xA;
+    out->x = (((lhs->wOrM02 * rhs->x) + (lhs->x * rhs->wOrM02) + (lhs->yOrM00 * rhs->zOrM01)) - (lhs->zOrM01 * rhs->yOrM00)) >> 0xA;
+    out->yOrM00 = (((lhs->wOrM02 * rhs->yOrM00) - (lhs->x * rhs->zOrM01)) + (lhs->yOrM00 * rhs->wOrM02) + (lhs->zOrM01 * rhs->x)) >> 0xA;
+    out->zOrM01 = ((((lhs->wOrM02 * rhs->zOrM01) + (lhs->x * rhs->yOrM00)) - (lhs->yOrM00 * rhs->x)) + (lhs->zOrM01 * rhs->wOrM02)) >> 0xA;
+    out->wOrM02 = ((((lhs->wOrM02 * rhs->wOrM02) - (lhs->x * rhs->x)) - (lhs->yOrM00 * rhs->yOrM00)) - (lhs->zOrM01 * rhs->zOrM01)) >> 0xA;
 }
 
-void SA2_LABEL(sub_808399C)(UNK_8085D14 *arg0, UNK_8085D14 *arg1)
+void MathGeom_MultiplyQuaternionIntoLeft(MathGeomVecQuatMatrix *lhs, MathGeomVecQuatMatrix *rhs)
 {
-    s16 r6 = arg0->unk0;
-    s16 r5 = arg0->unk2;
-    s16 r4 = arg0->unk4;
-    arg0->unk0 = (((arg0->unk6 * arg1->unk0) + (r6 * arg1->unk6) + (r5 * arg1->unk4)) - (r4 * arg1->unk2)) >> 10;
-    arg0->unk2 = (((arg0->unk6 * arg1->unk2) - (r6 * arg1->unk4)) + (r5 * arg1->unk6) + (r4 * arg1->unk0)) >> 10;
-    arg0->unk4 = ((((arg0->unk6 * arg1->unk4) + (r6 * arg1->unk2)) - (r5 * arg1->unk0)) + (r4 * arg1->unk6)) >> 10;
-    arg0->unk6 = ((((arg0->unk6 * arg1->unk6) - (r6 * arg1->unk0)) - (r5 * arg1->unk2)) - (r4 * arg1->unk4)) >> 10;
+    s16 lhsX = lhs->x;
+    s16 lhsY = lhs->yOrM00;
+    s16 lhsZ = lhs->zOrM01;
+    lhs->x = (((lhs->wOrM02 * rhs->x) + (lhsX * rhs->wOrM02) + (lhsY * rhs->zOrM01)) - (lhsZ * rhs->yOrM00)) >> 10;
+    lhs->yOrM00 = (((lhs->wOrM02 * rhs->yOrM00) - (lhsX * rhs->zOrM01)) + (lhsY * rhs->wOrM02) + (lhsZ * rhs->x)) >> 10;
+    lhs->zOrM01 = ((((lhs->wOrM02 * rhs->zOrM01) + (lhsX * rhs->yOrM00)) - (lhsY * rhs->x)) + (lhsZ * rhs->wOrM02)) >> 10;
+    lhs->wOrM02 = ((((lhs->wOrM02 * rhs->wOrM02) - (lhsX * rhs->x)) - (lhsY * rhs->yOrM00)) - (lhsZ * rhs->zOrM01)) >> 10;
 }
 
-void SA2_LABEL(sub_8083A48)(UNK_8085D14 *arg0, UNK_8085D14 *arg1)
+void MathGeom_MultiplyQuaternionIntoRight(MathGeomVecQuatMatrix *lhs, MathGeomVecQuatMatrix *rhs)
 {
-    s16 r8 = arg1->unk0;
-    s16 r5 = arg1->unk2;
-    s16 r6 = arg1->unk4;
-    arg1->unk0 = (((arg0->unk6 * r8) + (arg0->unk0 * arg1->unk6) + (arg0->unk2 * r6)) - (arg0->unk4 * r5)) >> 10;
-    arg1->unk2 = (((arg0->unk6 * r5) - (arg0->unk0 * r6)) + (arg0->unk2 * arg1->unk6) + (arg0->unk4 * r8)) >> 10;
-    arg1->unk4 = ((((arg0->unk6 * r6) + (arg0->unk0 * r5)) - (arg0->unk2 * r8)) + (arg0->unk4 * arg1->unk6)) >> 10;
-    arg1->unk6 = ((((arg0->unk6 * arg1->unk6) - (arg0->unk0 * r8)) - (arg0->unk2 * r5)) - (arg0->unk4 * r6)) >> 10;
+    s16 rhsX = rhs->x;
+    s16 rhsY = rhs->yOrM00;
+    s16 rhsZ = rhs->zOrM01;
+    rhs->x = (((lhs->wOrM02 * rhsX) + (lhs->x * rhs->wOrM02) + (lhs->yOrM00 * rhsZ)) - (lhs->zOrM01 * rhsY)) >> 10;
+    rhs->yOrM00 = (((lhs->wOrM02 * rhsY) - (lhs->x * rhsZ)) + (lhs->yOrM00 * rhs->wOrM02) + (lhs->zOrM01 * rhsX)) >> 10;
+    rhs->zOrM01 = ((((lhs->wOrM02 * rhsZ) + (lhs->x * rhsY)) - (lhs->yOrM00 * rhsX)) + (lhs->zOrM01 * rhs->wOrM02)) >> 10;
+    rhs->wOrM02 = ((((lhs->wOrM02 * rhs->wOrM02) - (lhs->x * rhsX)) - (lhs->yOrM00 * rhsY)) - (lhs->zOrM01 * rhsZ)) >> 10;
 }
 
-void SA2_LABEL(sub_8083B10)(UNK_8085D14 *arg0)
+void MathGeom_InvertQuaternion(MathGeomVecQuatMatrix *quat)
 {
-    u16 dist = Sqrt(arg0->unk0 * arg0->unk0 + arg0->unk2 * arg0->unk2 + arg0->unk4 * arg0->unk4 + arg0->unk6 * arg0->unk6);
+    u16 dist = Sqrt(quat->x * quat->x + quat->yOrM00 * quat->yOrM00 + quat->zOrM01 * quat->zOrM01 + quat->wOrM02 * quat->wOrM02);
     s32 inv = 0x100000 / dist;
-    arg0->unk0 = (inv * -arg0->unk0) >> 10;
-    arg0->unk2 = (inv * -arg0->unk2) >> 10;
-    arg0->unk4 = (inv * -arg0->unk4) >> 10;
-    arg0->unk6 = (inv * arg0->unk6) >> 10;
+    quat->x = (inv * -quat->x) >> 10;
+    quat->yOrM00 = (inv * -quat->yOrM00) >> 10;
+    quat->zOrM01 = (inv * -quat->zOrM01) >> 10;
+    quat->wOrM02 = (inv * quat->wOrM02) >> 10;
 }
 
-void SA2_LABEL(sub_8083B88)(struct UNK_8085F1C_1 *a, struct UNK_8085F1C_1 *b, struct UNK_8085F1C_1 *c)
+void MathGeom_MultiplyMatrices(struct MathGeomMatrix *lhs, struct MathGeomMatrix *rhs, struct MathGeomMatrix *out)
 {
-    c->unk2[0] = (a->unk2[0] * b->unk2[0] + a->unk2[1] * b->unk2[3] + a->unk2[2] * b->unk2[6]) >> 10;
-    c->unk2[1] = (a->unk2[0] * b->unk2[1] + a->unk2[1] * b->unk2[4] + a->unk2[2] * b->unk2[7]) >> 10;
-    c->unk2[2] = (a->unk2[0] * b->unk2[2] + a->unk2[1] * b->unk2[5] + a->unk2[2] * b->unk2[8]) >> 10;
+    out->qBasis[0] = (lhs->qBasis[0] * rhs->qBasis[0] + lhs->qBasis[1] * rhs->qBasis[3] + lhs->qBasis[2] * rhs->qBasis[6]) >> 10;
+    out->qBasis[1] = (lhs->qBasis[0] * rhs->qBasis[1] + lhs->qBasis[1] * rhs->qBasis[4] + lhs->qBasis[2] * rhs->qBasis[7]) >> 10;
+    out->qBasis[2] = (lhs->qBasis[0] * rhs->qBasis[2] + lhs->qBasis[1] * rhs->qBasis[5] + lhs->qBasis[2] * rhs->qBasis[8]) >> 10;
 
-    c->unk2[3] = (a->unk2[3] * b->unk2[0] + a->unk2[4] * b->unk2[3] + a->unk2[5] * b->unk2[6]) >> 10;
-    c->unk2[4] = (a->unk2[3] * b->unk2[1] + a->unk2[4] * b->unk2[4] + a->unk2[5] * b->unk2[7]) >> 10;
-    c->unk2[5] = (a->unk2[3] * b->unk2[2] + a->unk2[4] * b->unk2[5] + a->unk2[5] * b->unk2[8]) >> 10;
+    out->qBasis[3] = (lhs->qBasis[3] * rhs->qBasis[0] + lhs->qBasis[4] * rhs->qBasis[3] + lhs->qBasis[5] * rhs->qBasis[6]) >> 10;
+    out->qBasis[4] = (lhs->qBasis[3] * rhs->qBasis[1] + lhs->qBasis[4] * rhs->qBasis[4] + lhs->qBasis[5] * rhs->qBasis[7]) >> 10;
+    out->qBasis[5] = (lhs->qBasis[3] * rhs->qBasis[2] + lhs->qBasis[4] * rhs->qBasis[5] + lhs->qBasis[5] * rhs->qBasis[8]) >> 10;
 
-    c->unk2[6] = (a->unk2[6] * b->unk2[0] + a->unk2[7] * b->unk2[3] + a->unk2[8] * b->unk2[6]) >> 10;
-    c->unk2[7] = (a->unk2[6] * b->unk2[1] + a->unk2[7] * b->unk2[4] + a->unk2[8] * b->unk2[7]) >> 10;
-    c->unk2[8] = (a->unk2[6] * b->unk2[2] + a->unk2[7] * b->unk2[5] + a->unk2[8] * b->unk2[8]) >> 10;
+    out->qBasis[6] = (lhs->qBasis[6] * rhs->qBasis[0] + lhs->qBasis[7] * rhs->qBasis[3] + lhs->qBasis[8] * rhs->qBasis[6]) >> 10;
+    out->qBasis[7] = (lhs->qBasis[6] * rhs->qBasis[1] + lhs->qBasis[7] * rhs->qBasis[4] + lhs->qBasis[8] * rhs->qBasis[7]) >> 10;
+    out->qBasis[8] = (lhs->qBasis[6] * rhs->qBasis[2] + lhs->qBasis[7] * rhs->qBasis[5] + lhs->qBasis[8] * rhs->qBasis[8]) >> 10;
 
-    c->unk14 = ((s64)a->unk14 * b->unk2[0] + (s64)a->unk18 * b->unk2[3] + (s64)a->unk1C * b->unk2[6] + b->unk14) >> 10;
-    c->unk18 = ((s64)a->unk14 * b->unk2[1] + (s64)a->unk18 * b->unk2[4] + (s64)a->unk1C * b->unk2[7] + b->unk18) >> 10;
-    c->unk1C = ((s64)a->unk14 * b->unk2[2] + (s64)a->unk18 * b->unk2[5] + (s64)a->unk1C * b->unk2[8] + b->unk1C) >> 10;
+    out->translateX = ((s64)lhs->translateX * rhs->qBasis[0] + (s64)lhs->translateY * rhs->qBasis[3] + (s64)lhs->translateZ * rhs->qBasis[6] + rhs->translateX) >> 10;
+    out->translateY = ((s64)lhs->translateX * rhs->qBasis[1] + (s64)lhs->translateY * rhs->qBasis[4] + (s64)lhs->translateZ * rhs->qBasis[7] + rhs->translateY) >> 10;
+    out->translateZ = ((s64)lhs->translateX * rhs->qBasis[2] + (s64)lhs->translateY * rhs->qBasis[5] + (s64)lhs->translateZ * rhs->qBasis[8] + rhs->translateZ) >> 10;
 }
 
-void SA2_LABEL(sub_8083E44)(struct UNK_8085F1C_1 *a, struct UNK_8085F1C_1 *b)
+void MathGeom_MultiplyMatrixIntoLeft(struct MathGeomMatrix *lhs, struct MathGeomMatrix *rhs)
 {
-    s32 a0, a1, a2;
+    s32 lhs0, lhs1, lhs2;
 
-    a0 = a->unk2[0];
-    a1 = a->unk2[1];
-    a2 = a->unk2[2];
-    a->unk2[0] = (a0 * b->unk2[0] + a1 * b->unk2[3] + a2 * b->unk2[6]) >> 10;
-    a->unk2[1] = (a0 * b->unk2[1] + a1 * b->unk2[4] + a2 * b->unk2[7]) >> 10;
-    a->unk2[2] = (a0 * b->unk2[2] + a1 * b->unk2[5] + a2 * b->unk2[8]) >> 10;
+    lhs0 = lhs->qBasis[0];
+    lhs1 = lhs->qBasis[1];
+    lhs2 = lhs->qBasis[2];
+    lhs->qBasis[0] = (lhs0 * rhs->qBasis[0] + lhs1 * rhs->qBasis[3] + lhs2 * rhs->qBasis[6]) >> 10;
+    lhs->qBasis[1] = (lhs0 * rhs->qBasis[1] + lhs1 * rhs->qBasis[4] + lhs2 * rhs->qBasis[7]) >> 10;
+    lhs->qBasis[2] = (lhs0 * rhs->qBasis[2] + lhs1 * rhs->qBasis[5] + lhs2 * rhs->qBasis[8]) >> 10;
 
-    a0 = a->unk2[3];
-    a1 = a->unk2[4];
-    a2 = a->unk2[5];
-    a->unk2[3] = (a0 * b->unk2[0] + a1 * b->unk2[3] + a2 * b->unk2[6]) >> 10;
-    a->unk2[4] = (a0 * b->unk2[1] + a1 * b->unk2[4] + a2 * b->unk2[7]) >> 10;
-    a->unk2[5] = (a0 * b->unk2[2] + a1 * b->unk2[5] + a2 * b->unk2[8]) >> 10;
+    lhs0 = lhs->qBasis[3];
+    lhs1 = lhs->qBasis[4];
+    lhs2 = lhs->qBasis[5];
+    lhs->qBasis[3] = (lhs0 * rhs->qBasis[0] + lhs1 * rhs->qBasis[3] + lhs2 * rhs->qBasis[6]) >> 10;
+    lhs->qBasis[4] = (lhs0 * rhs->qBasis[1] + lhs1 * rhs->qBasis[4] + lhs2 * rhs->qBasis[7]) >> 10;
+    lhs->qBasis[5] = (lhs0 * rhs->qBasis[2] + lhs1 * rhs->qBasis[5] + lhs2 * rhs->qBasis[8]) >> 10;
 
-    a0 = a->unk2[6];
-    a1 = a->unk2[7];
-    a2 = a->unk2[8];
-    a->unk2[6] = (a0 * b->unk2[0] + a1 * b->unk2[3] + a2 * b->unk2[6]) >> 10;
-    a->unk2[7] = (a0 * b->unk2[1] + a1 * b->unk2[4] + a2 * b->unk2[7]) >> 10;
-    a->unk2[8] = (a0 * b->unk2[2] + a1 * b->unk2[5] + a2 * b->unk2[8]) >> 10;
+    lhs0 = lhs->qBasis[6];
+    lhs1 = lhs->qBasis[7];
+    lhs2 = lhs->qBasis[8];
+    lhs->qBasis[6] = (lhs0 * rhs->qBasis[0] + lhs1 * rhs->qBasis[3] + lhs2 * rhs->qBasis[6]) >> 10;
+    lhs->qBasis[7] = (lhs0 * rhs->qBasis[1] + lhs1 * rhs->qBasis[4] + lhs2 * rhs->qBasis[7]) >> 10;
+    lhs->qBasis[8] = (lhs0 * rhs->qBasis[2] + lhs1 * rhs->qBasis[5] + lhs2 * rhs->qBasis[8]) >> 10;
 
-    a0 = a->unk14;
-    a1 = a->unk18;
-    a2 = a->unk1C;
-    a->unk14 = ((s64)a0 * b->unk2[0] + (s64)a1 * b->unk2[3] + (s64)a2 * b->unk2[6] + b->unk14) >> 10;
-    a->unk18 = ((s64)a0 * b->unk2[1] + (s64)a1 * b->unk2[4] + (s64)a2 * b->unk2[7] + b->unk18) >> 10;
-    a->unk1C = ((s64)a0 * b->unk2[2] + (s64)a1 * b->unk2[5] + (s64)a2 * b->unk2[8] + b->unk1C) >> 10;
+    lhs0 = lhs->translateX;
+    lhs1 = lhs->translateY;
+    lhs2 = lhs->translateZ;
+    lhs->translateX = ((s64)lhs0 * rhs->qBasis[0] + (s64)lhs1 * rhs->qBasis[3] + (s64)lhs2 * rhs->qBasis[6] + rhs->translateX) >> 10;
+    lhs->translateY = ((s64)lhs0 * rhs->qBasis[1] + (s64)lhs1 * rhs->qBasis[4] + (s64)lhs2 * rhs->qBasis[7] + rhs->translateY) >> 10;
+    lhs->translateZ = ((s64)lhs0 * rhs->qBasis[2] + (s64)lhs1 * rhs->qBasis[5] + (s64)lhs2 * rhs->qBasis[8] + rhs->translateZ) >> 10;
 }
 
-void SA2_LABEL(sub_8084090)(struct UNK_8085F1C_1 *a, struct UNK_8085F1C_1 *b)
+void MathGeom_MultiplyMatrixIntoRight(struct MathGeomMatrix *lhs, struct MathGeomMatrix *rhs)
 {
-    s32 b0, b1, b2;
+    s32 rhs0, rhs1, rhs2;
 
-    b->unk14 = ((s64)a->unk14 * b->unk2[0] + (s64)a->unk18 * b->unk2[3] + (s64)a->unk1C * b->unk2[6] + b->unk14) >> 10;
-    b->unk18 = ((s64)a->unk14 * b->unk2[1] + (s64)a->unk18 * b->unk2[4] + (s64)a->unk1C * b->unk2[7] + b->unk18) >> 10;
-    b->unk1C = ((s64)a->unk14 * b->unk2[2] + (s64)a->unk18 * b->unk2[5] + (s64)a->unk1C * b->unk2[8] + b->unk1C) >> 10;
+    rhs->translateX = ((s64)lhs->translateX * rhs->qBasis[0] + (s64)lhs->translateY * rhs->qBasis[3] + (s64)lhs->translateZ * rhs->qBasis[6] + rhs->translateX) >> 10;
+    rhs->translateY = ((s64)lhs->translateX * rhs->qBasis[1] + (s64)lhs->translateY * rhs->qBasis[4] + (s64)lhs->translateZ * rhs->qBasis[7] + rhs->translateY) >> 10;
+    rhs->translateZ = ((s64)lhs->translateX * rhs->qBasis[2] + (s64)lhs->translateY * rhs->qBasis[5] + (s64)lhs->translateZ * rhs->qBasis[8] + rhs->translateZ) >> 10;
 
-    b0 = b->unk2[0];
-    b1 = b->unk2[3];
-    b2 = b->unk2[6];
-    b->unk2[0] = (b0 * a->unk2[0] + b1 * a->unk2[1] + b2 * a->unk2[2]) >> 10;
-    b->unk2[3] = (b0 * a->unk2[3] + b1 * a->unk2[4] + b2 * a->unk2[5]) >> 10;
-    b->unk2[6] = (b0 * a->unk2[6] + b1 * a->unk2[7] + b2 * a->unk2[8]) >> 10;
+    rhs0 = rhs->qBasis[0];
+    rhs1 = rhs->qBasis[3];
+    rhs2 = rhs->qBasis[6];
+    rhs->qBasis[0] = (rhs0 * lhs->qBasis[0] + rhs1 * lhs->qBasis[1] + rhs2 * lhs->qBasis[2]) >> 10;
+    rhs->qBasis[3] = (rhs0 * lhs->qBasis[3] + rhs1 * lhs->qBasis[4] + rhs2 * lhs->qBasis[5]) >> 10;
+    rhs->qBasis[6] = (rhs0 * lhs->qBasis[6] + rhs1 * lhs->qBasis[7] + rhs2 * lhs->qBasis[8]) >> 10;
 
-    b0 = b->unk2[1];
-    b1 = b->unk2[4];
-    b2 = b->unk2[7];
-    b->unk2[1] = (b0 * a->unk2[0] + b1 * a->unk2[1] + b2 * a->unk2[2]) >> 10;
-    b->unk2[4] = (b0 * a->unk2[3] + b1 * a->unk2[4] + b2 * a->unk2[5]) >> 10;
-    b->unk2[7] = (b0 * a->unk2[6] + b1 * a->unk2[7] + b2 * a->unk2[8]) >> 10;
+    rhs0 = rhs->qBasis[1];
+    rhs1 = rhs->qBasis[4];
+    rhs2 = rhs->qBasis[7];
+    rhs->qBasis[1] = (rhs0 * lhs->qBasis[0] + rhs1 * lhs->qBasis[1] + rhs2 * lhs->qBasis[2]) >> 10;
+    rhs->qBasis[4] = (rhs0 * lhs->qBasis[3] + rhs1 * lhs->qBasis[4] + rhs2 * lhs->qBasis[5]) >> 10;
+    rhs->qBasis[7] = (rhs0 * lhs->qBasis[6] + rhs1 * lhs->qBasis[7] + rhs2 * lhs->qBasis[8]) >> 10;
 
-    b0 = b->unk2[2];
-    b1 = b->unk2[5];
-    b2 = b->unk2[8];
-    b->unk2[2] = (b0 * a->unk2[0] + b1 * a->unk2[1] + b2 * a->unk2[2]) >> 10;
-    b->unk2[5] = (b0 * a->unk2[3] + b1 * a->unk2[4] + b2 * a->unk2[5]) >> 10;
-    b->unk2[8] = (b0 * a->unk2[6] + b1 * a->unk2[7] + b2 * a->unk2[8]) >> 10;
+    rhs0 = rhs->qBasis[2];
+    rhs1 = rhs->qBasis[5];
+    rhs2 = rhs->qBasis[8];
+    rhs->qBasis[2] = (rhs0 * lhs->qBasis[0] + rhs1 * lhs->qBasis[1] + rhs2 * lhs->qBasis[2]) >> 10;
+    rhs->qBasis[5] = (rhs0 * lhs->qBasis[3] + rhs1 * lhs->qBasis[4] + rhs2 * lhs->qBasis[5]) >> 10;
+    rhs->qBasis[8] = (rhs0 * lhs->qBasis[6] + rhs1 * lhs->qBasis[7] + rhs2 * lhs->qBasis[8]) >> 10;
 }
 
-void SA2_LABEL(sub_80842E4)(s32 *src, struct UNK_8085F1C_1 *m, s32 *dst)
+void MathGeom_TransformPoint(s32 *src, struct MathGeomMatrix *m, s32 *dst)
 {
-    dst[0] = ((s64)src[0] * m->unk2[0] + (s64)src[1] * m->unk2[3] + (s64)src[2] * m->unk2[6] + m->unk14) >> 10;
-    dst[1] = ((s64)src[0] * m->unk2[1] + (s64)src[1] * m->unk2[4] + (s64)src[2] * m->unk2[7] + m->unk18) >> 10;
-    dst[2] = ((s64)src[0] * m->unk2[2] + (s64)src[1] * m->unk2[5] + (s64)src[2] * m->unk2[8] + m->unk1C) >> 10;
+    dst[0] = ((s64)src[0] * m->qBasis[0] + (s64)src[1] * m->qBasis[3] + (s64)src[2] * m->qBasis[6] + m->translateX) >> 10;
+    dst[1] = ((s64)src[0] * m->qBasis[1] + (s64)src[1] * m->qBasis[4] + (s64)src[2] * m->qBasis[7] + m->translateY) >> 10;
+    dst[2] = ((s64)src[0] * m->qBasis[2] + (s64)src[1] * m->qBasis[5] + (s64)src[2] * m->qBasis[8] + m->translateZ) >> 10;
 }
 
-void SA2_LABEL(sub_808442C)(s32 *vec, struct UNK_8085F1C_1 *m)
+void MathGeom_TransformPointInPlace(s32 *vec, struct MathGeomMatrix *m)
 {
-    vec[0] = ((s64)vec[0] * m->unk2[0] + (s64)vec[1] * m->unk2[3] + (s64)vec[2] * m->unk2[6] + m->unk14) >> 10;
-    vec[1] = ((s64)vec[0] * m->unk2[1] + (s64)vec[1] * m->unk2[4] + (s64)vec[2] * m->unk2[7] + m->unk18) >> 10;
-    vec[2] = ((s64)vec[0] * m->unk2[2] + (s64)vec[1] * m->unk2[5] + (s64)vec[2] * m->unk2[8] + m->unk1C) >> 10;
+    vec[0] = ((s64)vec[0] * m->qBasis[0] + (s64)vec[1] * m->qBasis[3] + (s64)vec[2] * m->qBasis[6] + m->translateX) >> 10;
+    vec[1] = ((s64)vec[0] * m->qBasis[1] + (s64)vec[1] * m->qBasis[4] + (s64)vec[2] * m->qBasis[7] + m->translateY) >> 10;
+    vec[2] = ((s64)vec[0] * m->qBasis[2] + (s64)vec[1] * m->qBasis[5] + (s64)vec[2] * m->qBasis[8] + m->translateZ) >> 10;
 }
 
-void SA2_LABEL(sub_808458C)(struct UNK_8085F1C_1 *m, s32 *src, s32 *dst)
+void MathGeom_ProjectPoint(struct MathGeomMatrix *m, s32 *src, s32 *dst)
 {
-    s32 w = (s64)0x100000 / (((s64)src[0] * m->unk14 + (s64)src[1] * m->unk18 + (s64)src[2] * m->unk1C + 0x100000) >> 10);
-    dst[0] = ((((s64)src[0] * m->unk2[0] + (s64)src[1] * m->unk2[1] + (s64)src[2] * m->unk2[2]) >> 10) * (s64)w) >> 10;
-    dst[1] = ((((s64)src[0] * m->unk2[3] + (s64)src[1] * m->unk2[4] + (s64)src[2] * m->unk2[5]) >> 10) * (s64)w) >> 10;
-    dst[2] = ((((s64)src[0] * m->unk2[6] + (s64)src[1] * m->unk2[7] + (s64)src[2] * m->unk2[8]) >> 10) * (s64)w) >> 10;
+    s32 w = (s64)0x100000 / (((s64)src[0] * m->translateX + (s64)src[1] * m->translateY + (s64)src[2] * m->translateZ + 0x100000) >> 10);
+    dst[0] = ((((s64)src[0] * m->qBasis[0] + (s64)src[1] * m->qBasis[1] + (s64)src[2] * m->qBasis[2]) >> 10) * (s64)w) >> 10;
+    dst[1] = ((((s64)src[0] * m->qBasis[3] + (s64)src[1] * m->qBasis[4] + (s64)src[2] * m->qBasis[5]) >> 10) * (s64)w) >> 10;
+    dst[2] = ((((s64)src[0] * m->qBasis[6] + (s64)src[1] * m->qBasis[7] + (s64)src[2] * m->qBasis[8]) >> 10) * (s64)w) >> 10;
 }
 
-void SA2_LABEL(sub_808477C)(struct UNK_8085F1C_1 *m, s32 *vec)
+void MathGeom_ProjectPointInPlace(struct MathGeomMatrix *m, s32 *vec)
 {
     s32 x = vec[0];
     s32 y = vec[1];
-    s32 w = 0x100000 / ((x * m->unk14 + y * m->unk18 + vec[2] * m->unk1C + 0x100000) >> 10);
-    vec[0] = ((((s64)x * m->unk2[0] + (s64)y * m->unk2[1] + (s64)vec[2] * m->unk2[2]) >> 10) * (s64)w) >> 10;
-    vec[1] = ((((s64)x * m->unk2[3] + (s64)y * m->unk2[4] + (s64)vec[2] * m->unk2[5]) >> 10) * (s64)w) >> 10;
-    vec[2] = ((((s64)x * m->unk2[6] + (s64)y * m->unk2[7] + (s64)vec[2] * m->unk2[8]) >> 10) * (s64)w) >> 10;
+    s32 w = 0x100000 / ((x * m->translateX + y * m->translateY + vec[2] * m->translateZ + 0x100000) >> 10);
+    vec[0] = ((((s64)x * m->qBasis[0] + (s64)y * m->qBasis[1] + (s64)vec[2] * m->qBasis[2]) >> 10) * (s64)w) >> 10;
+    vec[1] = ((((s64)x * m->qBasis[3] + (s64)y * m->qBasis[4] + (s64)vec[2] * m->qBasis[5]) >> 10) * (s64)w) >> 10;
+    vec[2] = ((((s64)x * m->qBasis[6] + (s64)y * m->qBasis[7] + (s64)vec[2] * m->qBasis[8]) >> 10) * (s64)w) >> 10;
 }
 
-void SA2_LABEL(sub_8084904)(UNK_8085D14 *arg0, u16 arg1)
+void MathGeom_SetMatrixRotationX(MathGeomVecQuatMatrix *matrix, u16 angle)
 {
-    u32 *r1;
-    s16 temp_r0;
-    s16 temp_r1;
+    u32 *wordCursor;
+    s16 cosine;
+    s16 sine;
     u8 i;
 
-    r1 = (u32 *)arg0;
-    for (i = 0; i < sizeof(UNK_8085D14); i += 4) {
-        *r1++ = 0;
+    wordCursor = (u32 *)matrix;
+    for (i = 0; i < sizeof(MathGeomVecQuatMatrix); i += 4) {
+        *wordCursor++ = 0;
     };
-    ((UNK_8085D14 *)r1)->unk12 = 0x400;
-    ((UNK_8085D14 *)r1)->unkA = 0x400;
-    ((UNK_8085D14 *)r1)->unk2 = 0x400;
-    temp_r1 = SIN(arg1) >> 4;
-    temp_r0 = COS(arg1) >> 4;
-    arg0->unkA = temp_r0;
-    arg0->unkC = temp_r1;
-    arg0->unk10 = -temp_r1;
-    arg0->unk12 = temp_r0;
+    ((MathGeomVecQuatMatrix *)wordCursor)->m22 = 0x400;
+    ((MathGeomVecQuatMatrix *)wordCursor)->m11 = 0x400;
+    ((MathGeomVecQuatMatrix *)wordCursor)->yOrM00 = 0x400;
+    sine = SIN(angle) >> 4;
+    cosine = COS(angle) >> 4;
+    matrix->m11 = cosine;
+    matrix->m12 = sine;
+    matrix->m21 = -sine;
+    matrix->m22 = cosine;
 }
 
-void SA2_LABEL(sub_8084964)(UNK_8085D14 *arg0, u16 arg1)
+void MathGeom_SetMatrixRotationY(MathGeomVecQuatMatrix *matrix, u16 angle)
 {
-    u32 *r1;
-    s16 temp_r0;
-    s16 temp_r1;
+    u32 *wordCursor;
+    s16 cosine;
+    s16 sine;
     u8 i;
 
-    r1 = (u32 *)arg0;
-    for (i = 0; i < sizeof(UNK_8085D14); i += 4) {
-        *r1++ = 0;
+    wordCursor = (u32 *)matrix;
+    for (i = 0; i < sizeof(MathGeomVecQuatMatrix); i += 4) {
+        *wordCursor++ = 0;
     };
-    ((UNK_8085D14 *)r1)->unk12 = 0x400;
-    ((UNK_8085D14 *)r1)->unkA = 0x400;
-    ((UNK_8085D14 *)r1)->unk2 = 0x400;
-    temp_r1 = SIN(arg1) >> 4;
-    temp_r0 = COS(arg1) >> 4;
-    arg0->unk2 = temp_r0;
-    arg0->unk6 = -temp_r1;
-    arg0->unkE = temp_r1;
-    arg0->unk12 = temp_r0;
+    ((MathGeomVecQuatMatrix *)wordCursor)->m22 = 0x400;
+    ((MathGeomVecQuatMatrix *)wordCursor)->m11 = 0x400;
+    ((MathGeomVecQuatMatrix *)wordCursor)->yOrM00 = 0x400;
+    sine = SIN(angle) >> 4;
+    cosine = COS(angle) >> 4;
+    matrix->yOrM00 = cosine;
+    matrix->wOrM02 = -sine;
+    matrix->m20 = sine;
+    matrix->m22 = cosine;
 }
 
-void SA2_LABEL(sub_80849C4)(UNK_8085D14 *arg0, u16 arg1)
+void MathGeom_SetMatrixRotationZ(MathGeomVecQuatMatrix *matrix, u16 angle)
 {
-    u32 *r1;
-    s16 temp_r0;
-    s16 temp_r1;
+    u32 *wordCursor;
+    s16 cosine;
+    s16 sine;
     u8 i;
 
-    r1 = (u32 *)arg0;
-    for (i = 0; i < sizeof(UNK_8085D14); i += 4) {
-        *r1++ = 0;
+    wordCursor = (u32 *)matrix;
+    for (i = 0; i < sizeof(MathGeomVecQuatMatrix); i += 4) {
+        *wordCursor++ = 0;
     };
-    ((UNK_8085D14 *)r1)->unk12 = 0x400;
-    ((UNK_8085D14 *)r1)->unkA = 0x400;
-    ((UNK_8085D14 *)r1)->unk2 = 0x400;
-    temp_r1 = SIN(arg1) >> 4;
-    temp_r0 = COS(arg1) >> 4;
-    arg0->unk2 = temp_r0;
-    arg0->unk4 = temp_r1;
-    arg0->unk8 = -temp_r1;
-    arg0->unkA = temp_r0;
+    ((MathGeomVecQuatMatrix *)wordCursor)->m22 = 0x400;
+    ((MathGeomVecQuatMatrix *)wordCursor)->m11 = 0x400;
+    ((MathGeomVecQuatMatrix *)wordCursor)->yOrM00 = 0x400;
+    sine = SIN(angle) >> 4;
+    cosine = COS(angle) >> 4;
+    matrix->yOrM00 = cosine;
+    matrix->zOrM01 = sine;
+    matrix->m10 = -sine;
+    matrix->m11 = cosine;
 }
 
-void SA2_LABEL(sub_8084A24)(UNK_8085D14 *arg0, u16 arg1, UNK_8085D14 *arg2)
+void MathGeom_SetMatrixAxisAngle(MathGeomVecQuatMatrix *matrix, u16 angle, MathGeomVecQuatMatrix *axis)
 {
-    u32 *r1;
+    u32 *wordCursor;
     u8 i;
     s32 sin, cos;
     s32 oneMinusCos;
@@ -435,228 +434,228 @@ void SA2_LABEL(sub_8084A24)(UNK_8085D14 *arg0, u16 arg1, UNK_8085D14 *arg2)
     s32 xy, yz, zx;
     s32 tmp;
 
-    r1 = (u32 *)arg0;
-    for (i = 0; i < sizeof(UNK_8085D14); i += 4) {
-        *r1++ = 0;
+    wordCursor = (u32 *)matrix;
+    for (i = 0; i < sizeof(MathGeomVecQuatMatrix); i += 4) {
+        *wordCursor++ = 0;
     }
-    ((UNK_8085D14 *)r1)->unk12 = 0x400;
-    ((UNK_8085D14 *)r1)->unkA = 0x400;
-    ((UNK_8085D14 *)r1)->unk2 = 0x400;
+    ((MathGeomVecQuatMatrix *)wordCursor)->m22 = 0x400;
+    ((MathGeomVecQuatMatrix *)wordCursor)->m11 = 0x400;
+    ((MathGeomVecQuatMatrix *)wordCursor)->yOrM00 = 0x400;
 
-    sin = (u16)SIN(arg1) << 16;
-    cos = COS(arg1) >> 4;
-    x = arg2->unk0;
-    y = arg2->unk2;
+    sin = (u16)SIN(angle) << 16;
+    cos = COS(angle) >> 4;
+    x = axis->x;
+    y = axis->yOrM00;
     xy = (((x * y) >> 10) * (oneMinusCos = 0x400 - cos)) << 6;
-    z = arg2->unk4;
+    z = axis->zOrM01;
     yz = (((y * z) >> 10) * oneMinusCos) << 6;
     zx = (((x * z) >> 10) * oneMinusCos) << 6;
 
-    arg0->unk2 = cos + ((((x * x) >> 10) * oneMinusCos) >> 10);
-    tmp = (arg2->unk4 * (sin >> 20)) >> 10;
-    arg0->unk4 = (xy >> 16) + tmp;
-    tmp = (arg2->unk2 * (sin >> 20)) >> 10;
-    arg0->unk6 = (zx >> 16) - tmp;
-    arg0->unk8 = (xy >> 16) - ((arg2->unk4 * (sin >> 20)) >> 10);
-    arg0->unkA = cos + ((((arg2->unk2 * arg2->unk2) >> 10) * oneMinusCos) >> 10);
-    tmp = (arg2->unk0 * (sin >> 20)) >> 10;
-    arg0->unkC = (yz >> 16) + tmp;
-    arg0->unkE = (zx >> 16) + ((arg2->unk2 * (sin >> 20)) >> 10);
-    arg0->unk10 = (yz >> 16) - ((arg2->unk0 * (sin >> 20)) >> 10);
-    arg0->unk12 = cos + ((((arg2->unk4 * arg2->unk4) >> 10) * oneMinusCos) >> 10);
+    matrix->yOrM00 = cos + ((((x * x) >> 10) * oneMinusCos) >> 10);
+    tmp = (axis->zOrM01 * (sin >> 20)) >> 10;
+    matrix->zOrM01 = (xy >> 16) + tmp;
+    tmp = (axis->yOrM00 * (sin >> 20)) >> 10;
+    matrix->wOrM02 = (zx >> 16) - tmp;
+    matrix->m10 = (xy >> 16) - ((axis->zOrM01 * (sin >> 20)) >> 10);
+    matrix->m11 = cos + ((((axis->yOrM00 * axis->yOrM00) >> 10) * oneMinusCos) >> 10);
+    tmp = (axis->x * (sin >> 20)) >> 10;
+    matrix->m12 = (yz >> 16) + tmp;
+    matrix->m20 = (zx >> 16) + ((axis->yOrM00 * (sin >> 20)) >> 10);
+    matrix->m21 = (yz >> 16) - ((axis->x * (sin >> 20)) >> 10);
+    matrix->m22 = cos + ((((axis->zOrM01 * axis->zOrM01) >> 10) * oneMinusCos) >> 10);
 }
 
-void SA2_LABEL(sub_8084B54)(struct UNK_8085F1C_1 *matrix, u16 anglez, u16 angley, u16 anglex)
+void MathGeom_SetMatrixFromEuler(struct MathGeomMatrix *matrix, u16 angleY, u16 angleX, u16 angleZ)
 {
-    s16 sy = SIN(angley) >> 4;
-    s16 cy = COS(angley) >> 4;
-    s16 sz = SIN(anglez) >> 4;
-    s16 cz = COS(anglez) >> 4;
-    s16 sx = SIN(anglex) >> 4;
-    s16 cx = COS(anglex) >> 4;
+    s16 sinX = SIN(angleX) >> 4;
+    s16 cosX = COS(angleX) >> 4;
+    s16 sinY = SIN(angleY) >> 4;
+    s16 cosY = COS(angleY) >> 4;
+    s16 sinZ = SIN(angleZ) >> 4;
+    s16 cosZ = COS(angleZ) >> 4;
 
-    matrix->unk2[0] = Q_6_10_MUL(cx, cz) + Q_6_10_MUL(Q_6_10_MUL(sx, sy), sz);
-    matrix->unk2[1] = Q_6_10_MUL(sx, cy);
-    matrix->unk2[2] = Q_6_10_MUL(-cx, sz) + Q_6_10_MUL(Q_6_10_MUL(sx, sy), cz);
-    matrix->unk2[3] = Q_6_10_MUL(-sx, cz) + Q_6_10_MUL(sz, Q_6_10_MUL(sy, cx));
-    matrix->unk2[4] = Q_6_10_MUL(cx, cy);
-    matrix->unk2[5] = Q_6_10_MUL(sz, sx) + Q_6_10_MUL(cz, Q_6_10_MUL(sy, cx));
-    matrix->unk2[6] = Q_6_10_MUL(cy, sz);
-    matrix->unk2[7] = -sy;
-    matrix->unk2[8] = Q_6_10_MUL(cy, cz);
+    matrix->qBasis[0] = FIXED10_MULTIPLY(cosZ, cosY) + FIXED10_MULTIPLY(FIXED10_MULTIPLY(sinZ, sinX), sinY);
+    matrix->qBasis[1] = FIXED10_MULTIPLY(sinZ, cosX);
+    matrix->qBasis[2] = FIXED10_MULTIPLY(-cosZ, sinY) + FIXED10_MULTIPLY(FIXED10_MULTIPLY(sinZ, sinX), cosY);
+    matrix->qBasis[3] = FIXED10_MULTIPLY(-sinZ, cosY) + FIXED10_MULTIPLY(sinY, FIXED10_MULTIPLY(sinX, cosZ));
+    matrix->qBasis[4] = FIXED10_MULTIPLY(cosZ, cosX);
+    matrix->qBasis[5] = FIXED10_MULTIPLY(sinY, sinZ) + FIXED10_MULTIPLY(cosY, FIXED10_MULTIPLY(sinX, cosZ));
+    matrix->qBasis[6] = FIXED10_MULTIPLY(cosX, sinY);
+    matrix->qBasis[7] = -sinX;
+    matrix->qBasis[8] = FIXED10_MULTIPLY(cosX, cosY);
 
-    matrix->unk1C = 0;
-    matrix->unk18 = 0;
-    matrix->unk14 = 0;
+    matrix->translateZ = 0;
+    matrix->translateY = 0;
+    matrix->translateX = 0;
 }
 
-void SA2_LABEL(sub_8084C70)(struct UNK_8085F1C_1 *m, s32 *eye, s32 *target, s16 *up)
+void MathGeom_SetMatrixLookAt(struct MathGeomMatrix *m, s32 *eye, s32 *target, s16 *up)
 {
     s32 sum;
 
-    m->unk14 = eye[0];
-    m->unk18 = eye[1];
-    m->unk1C = eye[2];
+    m->translateX = eye[0];
+    m->translateY = eye[1];
+    m->translateZ = eye[2];
 
     {
-        s16 *fwd = &m->unk2[6];
-        m->unk2[6] = target[0] - eye[0];
+        s16 *fwd = &m->qBasis[6];
+        m->qBasis[6] = target[0] - eye[0];
         fwd[1] = target[1] - eye[1];
         fwd[2] = target[2] - eye[2];
-        sum = m->unk2[6] + m->unk2[7] + m->unk2[8];
+        sum = m->qBasis[6] + m->qBasis[7] + m->qBasis[8];
         if (sum < 0) {
             sum = -sum;
         }
         if (sum > 0x20) {
-            s32 inv = 0x100000 / (u16)Sqrt(m->unk2[6] * m->unk2[6] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
-            m->unk2[6] = (inv * m->unk2[6]) >> 10;
+            s32 inv = 0x100000 / (u16)Sqrt(m->qBasis[6] * m->qBasis[6] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
+            m->qBasis[6] = (inv * m->qBasis[6]) >> 10;
             fwd[1] = (inv * fwd[1]) >> 10;
             fwd[2] = (inv * fwd[2]) >> 10;
         } else {
-            m->unk2[6] = 0;
-            m->unk2[7] = 0;
-            m->unk2[8] = 0x400;
+            m->qBasis[6] = 0;
+            m->qBasis[7] = 0;
+            m->qBasis[8] = 0x400;
         }
     }
 
     {
-        s16 *fwd = &m->unk2[6];
-        s16 *right = &m->unk2[0];
-        m->unk2[0] = (up[1] * fwd[2] - up[2] * fwd[1]) >> 10;
-        right[1] = (up[2] * m->unk2[6] - up[0] * fwd[2]) >> 10;
-        right[2] = (up[0] * fwd[1] - up[1] * m->unk2[6]) >> 10;
-        sum = m->unk2[0] + m->unk2[1] + m->unk2[2];
+        s16 *fwd = &m->qBasis[6];
+        s16 *right = &m->qBasis[0];
+        m->qBasis[0] = (up[1] * fwd[2] - up[2] * fwd[1]) >> 10;
+        right[1] = (up[2] * m->qBasis[6] - up[0] * fwd[2]) >> 10;
+        right[2] = (up[0] * fwd[1] - up[1] * m->qBasis[6]) >> 10;
+        sum = m->qBasis[0] + m->qBasis[1] + m->qBasis[2];
         if (sum < 0) {
             sum = -sum;
         }
         if (sum > 0x20) {
-            s32 inv = 0x100000 / (u16)Sqrt(m->unk2[0] * m->unk2[0] + right[1] * right[1] + right[2] * right[2]);
-            m->unk2[0] = (inv * m->unk2[0]) >> 10;
+            s32 inv = 0x100000 / (u16)Sqrt(m->qBasis[0] * m->qBasis[0] + right[1] * right[1] + right[2] * right[2]);
+            m->qBasis[0] = (inv * m->qBasis[0]) >> 10;
             right[1] = (inv * right[1]) >> 10;
             right[2] = (inv * right[2]) >> 10;
         } else {
-            m->unk2[0] = 0x400;
-            m->unk2[1] = 0;
-            m->unk2[2] = 0;
+            m->qBasis[0] = 0x400;
+            m->qBasis[1] = 0;
+            m->qBasis[2] = 0;
         }
     }
 
     {
-        s16 *fwd = &m->unk2[6];
-        s16 *right = &m->unk2[0];
-        s16 *upOut = &m->unk2[3];
-        m->unk2[3] = (fwd[1] * right[2] - fwd[2] * right[1]) >> 10;
-        upOut[1] = (fwd[2] * m->unk2[0] - m->unk2[6] * right[2]) >> 10;
-        upOut[2] = (m->unk2[6] * right[1] - fwd[1] * m->unk2[0]) >> 10;
-        sum = m->unk2[3] + m->unk2[4] + m->unk2[5];
+        s16 *fwd = &m->qBasis[6];
+        s16 *right = &m->qBasis[0];
+        s16 *upOut = &m->qBasis[3];
+        m->qBasis[3] = (fwd[1] * right[2] - fwd[2] * right[1]) >> 10;
+        upOut[1] = (fwd[2] * m->qBasis[0] - m->qBasis[6] * right[2]) >> 10;
+        upOut[2] = (m->qBasis[6] * right[1] - fwd[1] * m->qBasis[0]) >> 10;
+        sum = m->qBasis[3] + m->qBasis[4] + m->qBasis[5];
         if (sum < 0) {
             sum = -sum;
         }
         if (sum > 0x20) {
-            s32 inv = 0x100000 / (u16)Sqrt(m->unk2[3] * m->unk2[3] + upOut[1] * upOut[1] + upOut[2] * upOut[2]);
-            m->unk2[3] = (inv * m->unk2[3]) >> 10;
+            s32 inv = 0x100000 / (u16)Sqrt(m->qBasis[3] * m->qBasis[3] + upOut[1] * upOut[1] + upOut[2] * upOut[2]);
+            m->qBasis[3] = (inv * m->qBasis[3]) >> 10;
             upOut[1] = (inv * upOut[1]) >> 10;
             upOut[2] = (inv * upOut[2]) >> 10;
         } else {
-            m->unk2[3] = 0;
-            m->unk2[4] = 0x400;
-            m->unk2[5] = 0;
+            m->qBasis[3] = 0;
+            m->qBasis[4] = 0x400;
+            m->qBasis[5] = 0;
         }
     }
 }
 
-void SA2_LABEL(sub_8084EAC)(struct UNK_8085F1C_1 *a)
+void MathGeom_TransposeMatrix(struct MathGeomMatrix *matrix)
 {
-    a->unk2[1] ^= a->unk2[3];
-    a->unk2[3] ^= a->unk2[1];
-    a->unk2[1] ^= a->unk2[3];
+    matrix->qBasis[1] ^= matrix->qBasis[3];
+    matrix->qBasis[3] ^= matrix->qBasis[1];
+    matrix->qBasis[1] ^= matrix->qBasis[3];
 
-    a->unk2[2] ^= a->unk2[6];
-    a->unk2[6] ^= a->unk2[2];
-    a->unk2[2] ^= a->unk2[6];
+    matrix->qBasis[2] ^= matrix->qBasis[6];
+    matrix->qBasis[6] ^= matrix->qBasis[2];
+    matrix->qBasis[2] ^= matrix->qBasis[6];
 
-    a->unk2[5] ^= a->unk2[7];
-    a->unk2[7] ^= a->unk2[5];
-    a->unk2[5] ^= a->unk2[7];
+    matrix->qBasis[5] ^= matrix->qBasis[7];
+    matrix->qBasis[7] ^= matrix->qBasis[5];
+    matrix->qBasis[5] ^= matrix->qBasis[7];
 }
 
-void SA2_LABEL(sub_8084EE0)(struct UNK_8085F1C_1 *m)
+void MathGeom_InvertMatrix(struct MathGeomMatrix *m)
 {
-    struct UNK_8085F1C_1 copy;
+    struct MathGeomMatrix copy;
     s32 invDet;
     s32 negInvDet;
 
     invDet = 0x100000
-        / (m->unk2[0] * ((m->unk2[4] * m->unk2[8] - m->unk2[5] * m->unk2[7]) >> 10)
-           - m->unk2[1] * ((m->unk2[3] * m->unk2[8] - m->unk2[5] * m->unk2[6]) >> 10)
-           + m->unk2[2] * ((m->unk2[3] * m->unk2[7] - m->unk2[4] * m->unk2[6]) >> 10));
+        / (m->qBasis[0] * ((m->qBasis[4] * m->qBasis[8] - m->qBasis[5] * m->qBasis[7]) >> 10)
+           - m->qBasis[1] * ((m->qBasis[3] * m->qBasis[8] - m->qBasis[5] * m->qBasis[6]) >> 10)
+           + m->qBasis[2] * ((m->qBasis[3] * m->qBasis[7] - m->qBasis[4] * m->qBasis[6]) >> 10));
 
     copy = *m;
 
-    m->unk2[0] = (invDet * ((copy.unk2[4] * copy.unk2[8] - copy.unk2[5] * copy.unk2[7]) >> 10)) >> 10;
+    m->qBasis[0] = (invDet * ((copy.qBasis[4] * copy.qBasis[8] - copy.qBasis[5] * copy.qBasis[7]) >> 10)) >> 10;
     negInvDet = -invDet;
-    m->unk2[1] = (negInvDet * ((copy.unk2[1] * copy.unk2[8] - copy.unk2[2] * copy.unk2[7]) >> 10)) >> 10;
-    m->unk2[2] = (invDet * ((copy.unk2[1] * copy.unk2[5] - copy.unk2[2] * copy.unk2[4]) >> 10)) >> 10;
+    m->qBasis[1] = (negInvDet * ((copy.qBasis[1] * copy.qBasis[8] - copy.qBasis[2] * copy.qBasis[7]) >> 10)) >> 10;
+    m->qBasis[2] = (invDet * ((copy.qBasis[1] * copy.qBasis[5] - copy.qBasis[2] * copy.qBasis[4]) >> 10)) >> 10;
 
-    m->unk2[3] = (negInvDet * ((copy.unk2[3] * copy.unk2[8] - copy.unk2[5] * copy.unk2[6]) >> 10)) >> 10;
-    m->unk2[4] = (invDet * ((copy.unk2[0] * copy.unk2[8] - copy.unk2[2] * copy.unk2[6]) >> 10)) >> 10;
-    m->unk2[5] = (negInvDet * ((copy.unk2[0] * copy.unk2[5] - copy.unk2[2] * copy.unk2[3]) >> 10)) >> 10;
+    m->qBasis[3] = (negInvDet * ((copy.qBasis[3] * copy.qBasis[8] - copy.qBasis[5] * copy.qBasis[6]) >> 10)) >> 10;
+    m->qBasis[4] = (invDet * ((copy.qBasis[0] * copy.qBasis[8] - copy.qBasis[2] * copy.qBasis[6]) >> 10)) >> 10;
+    m->qBasis[5] = (negInvDet * ((copy.qBasis[0] * copy.qBasis[5] - copy.qBasis[2] * copy.qBasis[3]) >> 10)) >> 10;
 
-    m->unk2[6] = (invDet * ((copy.unk2[3] * copy.unk2[7] - copy.unk2[4] * copy.unk2[6]) >> 10)) >> 10;
-    m->unk2[7] = (negInvDet * ((copy.unk2[0] * copy.unk2[7] - copy.unk2[1] * copy.unk2[6]) >> 10)) >> 10;
-    m->unk2[8] = (invDet * ((copy.unk2[0] * copy.unk2[4] - copy.unk2[1] * copy.unk2[3]) >> 10)) >> 10;
+    m->qBasis[6] = (invDet * ((copy.qBasis[3] * copy.qBasis[7] - copy.qBasis[4] * copy.qBasis[6]) >> 10)) >> 10;
+    m->qBasis[7] = (negInvDet * ((copy.qBasis[0] * copy.qBasis[7] - copy.qBasis[1] * copy.qBasis[6]) >> 10)) >> 10;
+    m->qBasis[8] = (invDet * ((copy.qBasis[0] * copy.qBasis[4] - copy.qBasis[1] * copy.qBasis[3]) >> 10)) >> 10;
 
-    ((s16 *)&m->unk14)[0] = -((s64)copy.unk14 * copy.unk2[0] + (s64)copy.unk18 * copy.unk2[3] + (s64)copy.unk1C * copy.unk2[6]) >> 10;
-    ((s16 *)&m->unk14)[1] = -((s64)copy.unk14 * copy.unk2[1] + (s64)copy.unk18 * copy.unk2[4] + (s64)copy.unk1C * copy.unk2[7]) >> 10;
-    ((s16 *)&m->unk14)[2] = -((s64)copy.unk14 * copy.unk2[2] + (s64)copy.unk18 * copy.unk2[5] + (s64)copy.unk1C * copy.unk2[8]) >> 10;
+    ((s16 *)&m->translateX)[0] = -((s64)copy.translateX * copy.qBasis[0] + (s64)copy.translateY * copy.qBasis[3] + (s64)copy.translateZ * copy.qBasis[6]) >> 10;
+    ((s16 *)&m->translateX)[1] = -((s64)copy.translateX * copy.qBasis[1] + (s64)copy.translateY * copy.qBasis[4] + (s64)copy.translateZ * copy.qBasis[7]) >> 10;
+    ((s16 *)&m->translateX)[2] = -((s64)copy.translateX * copy.qBasis[2] + (s64)copy.translateY * copy.qBasis[5] + (s64)copy.translateZ * copy.qBasis[8]) >> 10;
 }
 
-void SA2_LABEL(sub_80851E0)(struct UNK_8085F1C_1 *p1)
+void MathGeom_InvertRigidMatrix(struct MathGeomMatrix *matrix)
 {
     s32 x, y, z;
-    SA2_LABEL(sub_8084EAC)(p1);
-    x = -p1->unk14;
-    p1->unk14 = x;
-    y = -p1->unk18;
-    p1->unk18 = y;
-    z = -p1->unk1C;
-    p1->unk1C = z;
-    p1->unk14 = ((s64)x * p1->unk2[0] + (s64)y * p1->unk2[3] + (s64)z * p1->unk2[6]) >> 10;
-    p1->unk18 = ((s64)x * p1->unk2[1] + (s64)y * p1->unk2[4] + (s64)z * p1->unk2[7]) >> 10;
-    p1->unk1C = ((s64)x * p1->unk2[2] + (s64)y * p1->unk2[5] + (s64)z * p1->unk2[8]) >> 10;
+    MathGeom_TransposeMatrix(matrix);
+    x = -matrix->translateX;
+    matrix->translateX = x;
+    y = -matrix->translateY;
+    matrix->translateY = y;
+    z = -matrix->translateZ;
+    matrix->translateZ = z;
+    matrix->translateX = ((s64)x * matrix->qBasis[0] + (s64)y * matrix->qBasis[3] + (s64)z * matrix->qBasis[6]) >> 10;
+    matrix->translateY = ((s64)x * matrix->qBasis[1] + (s64)y * matrix->qBasis[4] + (s64)z * matrix->qBasis[7]) >> 10;
+    matrix->translateZ = ((s64)x * matrix->qBasis[2] + (s64)y * matrix->qBasis[5] + (s64)z * matrix->qBasis[8]) >> 10;
 }
 
-void SA2_LABEL(sub_8085314)(struct UNK_8085F1C_1 *p1, UNK_8085D14 *p2)
+void MathGeom_SetMatrixFromQuaternion(struct MathGeomMatrix *matrix, MathGeomVecQuatMatrix *quat)
 {
-    s32 unk0 = p2->unk0 * 2;
-    s32 unk2 = p2->unk2 * 2;
-    s32 unk4 = p2->unk4 * 2;
-    s32 t0 = (unk0 * p2->unk6) << 6;
-    s32 t1 = (unk2 * p2->unk6) << 6;
-    s32 t2 = (unk4 * p2->unk6) << 6;
-    s32 t3 = (unk0 * p2->unk0) << 6;
-    s32 t4 = (unk2 * p2->unk0) << 6;
-    s32 t5 = (unk4 * p2->unk0) << 6;
-    s32 t6 = (unk2 * p2->unk2) << 6;
-    s32 t7 = (unk4 * p2->unk2) << 6;
-    s32 t8 = (unk4 * p2->unk4) << 6;
+    s32 twoX = quat->x * 2;
+    s32 twoY = quat->yOrM00 * 2;
+    s32 twoZ = quat->zOrM01 * 2;
+    s32 xw = (twoX * quat->wOrM02) << 6;
+    s32 yw = (twoY * quat->wOrM02) << 6;
+    s32 zw = (twoZ * quat->wOrM02) << 6;
+    s32 xx = (twoX * quat->x) << 6;
+    s32 xy = (twoY * quat->x) << 6;
+    s32 xz = (twoZ * quat->x) << 6;
+    s32 yy = (twoY * quat->yOrM00) << 6;
+    s32 yz = (twoZ * quat->yOrM00) << 6;
+    s32 zz = (twoZ * quat->zOrM01) << 6;
 
-    p1->unk14 = 0;
-    p1->unk2[0] = 0x400 - ((t6 >> 16) + (t8 >> 16));
-    p1->unk2[1] = (t4 >> 16) - (t2 >> 16);
-    p1->unk2[2] = (t5 >> 16) + (t1 >> 16);
-    p1->unk2[3] = (t4 >> 16) + (t2 >> 16);
-    p1->unk2[4] = 0x400 - ((t8 >> 16) + (t3 >> 16));
-    p1->unk2[5] = (t7 >> 16) - (t0 >> 16);
-    p1->unk2[6] = (t5 >> 16) - (t1 >> 16);
-    p1->unk2[7] = (t7 >> 16) + (t0 >> 16);
-    p1->unk2[8] = 0x400 - ((t3 >> 16) + (t6 >> 16));
+    matrix->translateX = 0;
+    matrix->qBasis[0] = 0x400 - ((yy >> 16) + (zz >> 16));
+    matrix->qBasis[1] = (xy >> 16) - (zw >> 16);
+    matrix->qBasis[2] = (xz >> 16) + (yw >> 16);
+    matrix->qBasis[3] = (xy >> 16) + (zw >> 16);
+    matrix->qBasis[4] = 0x400 - ((zz >> 16) + (xx >> 16));
+    matrix->qBasis[5] = (yz >> 16) - (xw >> 16);
+    matrix->qBasis[6] = (xz >> 16) - (yw >> 16);
+    matrix->qBasis[7] = (yz >> 16) + (xw >> 16);
+    matrix->qBasis[8] = 0x400 - ((xx >> 16) + (yy >> 16));
     asm("" ::: "memory");
-    p1->unk1C = p1->unk14;
-    p1->unk18 = p1->unk14;
+    matrix->translateZ = matrix->translateX;
+    matrix->translateY = matrix->translateX;
 }
 
-// void sub_8085314(struct UNK_8085F1C_1 *p1, struct UNK_8085F1C_1 *p2)
+// void sub_8085314(struct MathGeomMatrix *p1, struct MathGeomMatrix *p2)
 // {
 //     s32 unk0 = p2->unk0 * 2;
 //     s32 unk2 = p2->unk2[0] * 2;
@@ -694,67 +693,67 @@ void SA2_LABEL(sub_8085314)(struct UNK_8085F1C_1 *p1, UNK_8085D14 *p2)
 //     p1->unk18 = p1->unk14;
 // }
 
-void sa2__sub_8084B54(struct UNK_8085F1C_1 *, u16, u16, u16);
+void MathGeom_SetMatrixFromEuler(struct MathGeomMatrix *, u16, u16, u16);
 
-struct UNK_8085F1C_1 *SA2_LABEL(sub_80853F8)(struct UNK_8085F1C *p1)
+struct MathGeomMatrix *MathGeom_UpdateNodeLocalMatrix(struct MathGeomNode *node)
 {
-    if (!(p1->unkC & 1)) {
-        if (p1->unk10 == 1) {
-            SA2_LABEL(sub_8084B54)(&p1->unk34, p1->unk54, p1->unk56, p1->unk58);
-            p1->unk34.unk2[0] = (p1->unk5C * p1->unk34.unk2[0]) >> 10;
-            p1->unk34.unk2[1] = (p1->unk5C * p1->unk34.unk2[1]) >> 10;
-            p1->unk34.unk2[2] = (p1->unk5C * p1->unk34.unk2[2]) >> 10;
+    if (!(node->flags & 1)) {
+        if (node->localMatrixMode == 1) {
+            MathGeom_SetMatrixFromEuler(&node->localMatrix, node->angleY, node->angleX, node->angleZ);
+            node->localMatrix.qBasis[0] = (node->qScaleX * node->localMatrix.qBasis[0]) >> 10;
+            node->localMatrix.qBasis[1] = (node->qScaleX * node->localMatrix.qBasis[1]) >> 10;
+            node->localMatrix.qBasis[2] = (node->qScaleX * node->localMatrix.qBasis[2]) >> 10;
 
-            p1->unk34.unk2[3] = (p1->unk5E * p1->unk34.unk2[3]) >> 10;
-            p1->unk34.unk2[4] = (p1->unk5E * p1->unk34.unk2[4]) >> 10;
-            p1->unk34.unk2[5] = (p1->unk5E * p1->unk34.unk2[5]) >> 10;
+            node->localMatrix.qBasis[3] = (node->qScaleY * node->localMatrix.qBasis[3]) >> 10;
+            node->localMatrix.qBasis[4] = (node->qScaleY * node->localMatrix.qBasis[4]) >> 10;
+            node->localMatrix.qBasis[5] = (node->qScaleY * node->localMatrix.qBasis[5]) >> 10;
 
-            p1->unk34.unk2[6] = (p1->unk60 * p1->unk34.unk2[6]) >> 10;
-            p1->unk34.unk2[7] = (p1->unk60 * p1->unk34.unk2[7]) >> 10;
-            p1->unk34.unk2[8] = (p1->unk60 * p1->unk34.unk2[8]) >> 10;
+            node->localMatrix.qBasis[6] = (node->qScaleZ * node->localMatrix.qBasis[6]) >> 10;
+            node->localMatrix.qBasis[7] = (node->qScaleZ * node->localMatrix.qBasis[7]) >> 10;
+            node->localMatrix.qBasis[8] = (node->qScaleZ * node->localMatrix.qBasis[8]) >> 10;
 
-            p1->unk34.unk14 = p1->unk64;
-            p1->unk34.unk18 = p1->unk68;
-            p1->unk34.unk1C = p1->unk6C;
+            node->localMatrix.translateX = node->posX;
+            node->localMatrix.translateY = node->posY;
+            node->localMatrix.translateZ = node->posZ;
         }
-        p1->unkC |= 1;
+        node->flags |= 1;
     }
 
-    return &p1->unk34;
+    return &node->localMatrix;
 }
 
-u16 Random(void)
+u16 Rng_NextValue(void)
 {
     u32 new;
     // These need to be loaded
     // and referenced as pointers to
     // match asm
-    u32 *pPrev = &gRngPrevValue;
-    u32 *pCurrent = &gRngValue;
+    u32 *pPrev = &gRngOlderWord;
+    u32 *pCurrent = &gRngNewerWord;
 
     u32 prev = *pPrev;
-    gRngPrevValue = *pCurrent;
+    gRngOlderWord = *pCurrent;
 
     // This calculation has to be done
     // in 2 stages to match asm
-    new = prev + RAND_CONST;
+    new = prev + RNG_ADD_CONSTANT;
     new += *pCurrent;
 
     // Could use the pointer here
     // but it's more clear when we assign
-    gRngValue = new;
+    gRngNewerWord = new;
 
     // Take the top 16 bits
-    return ((u16 *)&gRngValue)[1];
+    return ((u16 *)&gRngNewerWord)[1];
 }
 
-void SeedRng(u32 a, u32 b)
+void Rng_SetSeed(u32 a, u32 b)
 {
-    gRngPrevValue = a;
-    gRngValue = b;
+    gRngOlderWord = a;
+    gRngNewerWord = b;
 }
 
-u32 AbsMax(s32 a, s32 b)
+u32 MathGeom_LargerMagnitude(s32 a, s32 b)
 {
     if (a < 0) {
         a = -a;
@@ -773,565 +772,565 @@ u32 AbsMax(s32 a, s32 b)
 // AbsSumMul
 // NOTE(Jace): Seems to approximate the length of a vector
 // If so, 'NormalizeVector' might be a reasonable name?
-u32 SA2_LABEL(sub_8085530)(s32 a, s32 b)
+u32 MathGeom_EstimateLength2d(s32 dx, s32 dy)
 {
-    if (a < 0) {
-        a = -a;
+    if (dx < 0) {
+        dx = -dx;
     }
 
-    if (b < 0) {
-        b = -b;
+    if (dy < 0) {
+        dy = -dy;
     }
 
-    if (a > b) {
-        return (((u64)a * Q(0.9609375)) + ((u64)b * Q(0.3984375))) >> 8;
+    if (dx > dy) {
+        return (((u64)dx * Q(0.9609375)) + ((u64)dy * Q(0.3984375))) >> 8;
     } else {
-        return (((u64)b * Q(0.9609375)) + ((u64)a * Q(0.3984375))) >> 8;
+        return (((u64)dy * Q(0.9609375)) + ((u64)dx * Q(0.3984375))) >> 8;
     }
 }
 
-s16 SA2_LABEL(sub_808558C)(u16 angleA, u16 angleB, u8 numDecimalBits)
+s16 MathInterp_GetShortestAngleDelta(u16 angleA, u16 angleB, u8 angleBits)
 {
-    u32 c1 = (1 << numDecimalBits);
-    u16 c2 = c1 - 1;
+    u32 fullCircle = (1 << angleBits);
+    u16 angleMask = fullCircle - 1;
 
     angleB -= angleA;
-    angleB &= c2;
+    angleB &= angleMask;
 
-    if (angleB <= (c1 / 2)) {
+    if (angleB <= (fullCircle / 2)) {
         return angleB;
     } else {
-        return (angleB - c1);
+        return (angleB - fullCircle);
     }
 }
 
-u32 SA2_LABEL(sub_80855C0)(s32 a, s32 b, s32 c, u8 d)
+u32 MathInterp_LerpValue(s32 from, s32 to, s32 factor, u8 fracBits)
 {
-    s64 e = (s64)c * (a - b);
+    s64 scaledDelta = (s64)factor * (from - to);
 
-    return a - (e >> d);
+    return from - (scaledDelta >> fracBits);
 }
 
-u16 SA2_LABEL(sub_80855F8)(u16 r7, u16 r2, u8 r6, s16 r5, u8 r4)
+u16 MathInterp_LerpAngle(u16 fromAngle, u16 toAngle, u8 angleBits, s16 factor, u8 factorShift)
 {
-    u16 r2_2 = r2;
-    u32 r3 = (1 << r6);
-    s32 r1 = r3 - 1;
-    u32 r0 = r2_2 - r7;
-    u16 val;
-    s32 r1_2;
-    r2_2 = (r0 & r1);
-    if (r2_2 > r3 >> 1) {
-        r1_2 = (s16)(r2_2 - r3);
+    u16 wrappedDelta = toAngle;
+    u32 fullCircle = (1 << angleBits);
+    s32 angleMask = fullCircle - 1;
+    u32 rawDelta = wrappedDelta - fromAngle;
+    u16 step;
+    s32 signedDelta;
+    wrappedDelta = (rawDelta & angleMask);
+    if (wrappedDelta > fullCircle >> 1) {
+        signedDelta = (s16)(wrappedDelta - fullCircle);
     } else {
-        r1_2 = (s16)r2_2;
+        signedDelta = (s16)wrappedDelta;
     }
-    val = -((r5 * -r1_2) >> r4);
-    return (r7 + val) & ((1 << r6) - 1);
+    step = -((factor * -signedDelta) >> factorShift);
+    return (fromAngle + step) & ((1 << angleBits) - 1);
 }
 
-s32 SA2_LABEL(sub_8085654)(s32 a, s32 b, s32 c, u8 d, u8 e)
+s32 MathInterp_LerpValueRepeated(s32 value, s32 target, s32 factor, u8 fracBits, u8 extraSteps)
 {
     do {
-        a -= (((s64)c * (s64)(a - b))) >> d;
-        e -= 1;
-    } while (e != 0xFF);
+        value -= (((s64)factor * (s64)(value - target))) >> fracBits;
+        extraSteps -= 1;
+    } while (extraSteps != 0xFF);
 
-    return a;
+    return value;
 }
 
-s32 SA2_LABEL(sub_8085698)(s32 a, s32 b, s32 c, u8 d, u8 e)
+s32 MathInterp_LerpByPoweredFactor(s32 base, s32 value, s32 factor, u8 fracBits, u8 extraSteps)
 {
     do {
-        b = a - ((((s64)c * (s64)(a - b))) >> d);
-        e -= 1;
-    } while (e != 0xFF);
+        value = base - ((((s64)factor * (s64)(base - value))) >> fracBits);
+        extraSteps -= 1;
+    } while (extraSteps != 0xFF);
 
-    return b;
+    return value;
 }
 
-s32 SA2_LABEL(sub_80856DC)(s32 a, s32 b, s32 c) { return (a * 7 + b * 6 - c) / 12; }
+s32 MathInterp_CalcFirstKeyOutHandle(s32 key0, s32 key1, s32 key2) { return (key0 * 7 + key1 * 6 - key2) / 12; }
 
-s32 SA2_LABEL(sub_80856F8)(s32 a, s32 b, s32 c) { return ((b * 6 - a) + c * 7) / 12; }
+s32 MathInterp_CalcLastKeyInHandle(s32 key0, s32 key1, s32 key2) { return ((key1 * 6 - key0) + key2 * 7) / 12; }
 
-s32 SA2_LABEL(sub_8085714)(s32 a, s32 b, s32 c) { return ((a + b * 8) - c) >> 3; }
+s32 MathInterp_CalcMidKeyInHandle(s32 prevKey, s32 key, s32 nextKey) { return ((prevKey + key * 8) - nextKey) >> 3; }
 
-s32 SA2_LABEL(sub_8085720)(s32 a, s32 b, s32 c) { return ((b * 8 - a) + c) >> 3; }
+s32 MathInterp_CalcMidKeyOutHandle(s32 prevKey, s32 key, s32 nextKey) { return ((key * 8 - prevKey) + nextKey) >> 3; }
 
-s32 SA2_LABEL(sub_808572C)(s32 a, s32 b, s32 c, s32 d, u32 e, u8 f) { return ((s64)(b - a) * (s64)((1 << f) - c)) >> f; }
+s32 MathInterp_CalcChordTangentTensioned(s32 key0, s32 key1, s32 tension, s32 unusedContinuity, u32 unusedBias, u8 fracBits) { return ((s64)(key1 - key0) * (s64)((1 << fracBits) - tension)) >> fracBits; }
 
-s32 SA2_LABEL(sub_8085758)(s32 a, s32 b) { return b - a; }
+s32 MathInterp_CalcChordTangent(s32 key0, s32 key1) { return key1 - key0; }
 
-s32 SA2_LABEL(sub_808575C)(s32 a, s32 b, s32 c, s32 d, s32 e, s32 f, u8 g)
+s32 MathInterp_CalcStartTangentTensioned(s32 key0, s32 neighbourTangent, s32 key1, s32 tension, s32 unusedContinuity, s32 unusedBias, u8 fracBits)
 {
-    a = c - a;
-    a += a >> 1;
-    a -= (b >> 1);
-    return ((s64)(a) * ((1 << g) - d)) >> g;
+    key0 = key1 - key0;
+    key0 += key0 >> 1;
+    key0 -= (neighbourTangent >> 1);
+    return ((s64)(key0) * ((1 << fracBits) - tension)) >> fracBits;
 }
 
-s32 SA2_LABEL(sub_8085798)(s32 a, s32 b, s32 c) { return ((c - a) + ((c - a) >> 1)) - (b >> 1); }
+s32 MathInterp_CalcStartTangent(s32 key0, s32 neighbourTangent, s32 key1) { return ((key1 - key0) + ((key1 - key0) >> 1)) - (neighbourTangent >> 1); }
 
-// same as sa2__sub_808575C
-s32 SA2_LABEL(sub_80857A4)(s32 a, s32 b, s32 c, s32 d, s32 e, s32 f, u8 g)
+// same as MathInterp_CalcStartTangentTensioned
+s32 MathInterp_CalcEndTangentTensioned(s32 key0, s32 neighbourTangent, s32 key1, s32 tension, s32 unusedContinuity, s32 unusedBias, u8 fracBits)
 {
-    a = c - a;
-    a += a >> 1;
-    a -= (b >> 1);
-    return ((s64)(a) * ((1 << g) - d)) >> g;
+    key0 = key1 - key0;
+    key0 += key0 >> 1;
+    key0 -= (neighbourTangent >> 1);
+    return ((s64)(key0) * ((1 << fracBits) - tension)) >> fracBits;
 }
 
-s32 SA2_LABEL(sub_80857E0)(s32 a, s32 b, s32 c) { return ((c - a) + ((c - a) >> 1)) - (b >> 1); }
+s32 MathInterp_CalcEndTangent(s32 key0, s32 neighbourTangent, s32 key1) { return ((key1 - key0) + ((key1 - key0) >> 1)) - (neighbourTangent >> 1); }
 
-s32 SA2_LABEL(sub_80857EC)(s32 a, s32 b, s32 c, s32 d, s32 e, s32 f, u8 g)
+s32 MathInterp_CalcIncomingTangentTcb(s32 prevKey, s32 key, s32 nextKey, s32 tension, s32 continuity, s32 bias, u8 fracBits)
 {
-    s32 h = ((s64)(b - a) * (s64)(f + (1 << g))) >> g;
-    s64 i = ((s64)(c - b) * (s64)((1 << g) - f)) >> g;
-    s64 h64 = h;
-    s64 j = ((s32)(i - h) * (s64)((1 << (g - 1)) + (e >> 1))) >> g;
-    return ((s64)(j + h64) * (s64)((1 << g) - d)) >> g;
+    s32 prevChord = ((s64)(key - prevKey) * (s64)(bias + (1 << fracBits))) >> fracBits;
+    s64 nextChord = ((s64)(nextKey - key) * (s64)((1 << fracBits) - bias)) >> fracBits;
+    s64 prevChord64 = prevChord;
+    s64 blend = ((s32)(nextChord - prevChord) * (s64)((1 << (fracBits - 1)) + (continuity >> 1))) >> fracBits;
+    return ((s64)(blend + prevChord64) * (s64)((1 << fracBits) - tension)) >> fracBits;
 }
 
-s32 SA2_LABEL(sub_80858A4)(s32 a, s32 b, s32 c, s32 d, s32 e, s32 f, u8 g)
+s32 MathInterp_CalcOutgoingTangentTcb(s32 prevKey, s32 key, s32 nextKey, s32 tension, s32 continuity, s32 bias, u8 fracBits)
 {
-    s32 h = ((s64)(b - a) * (s64)(f + (1 << g))) >> g;
-    s64 i = ((s64)(c - b) * (s64)((1 << g) - f)) >> g;
-    s64 h64 = h;
-    s64 j = ((s32)(i - h) * (s64)((1 << (g - 1)) - (e >> 1))) >> g;
-    return ((s64)(j + h64) * (s64)((1 << g) - d)) >> g;
+    s32 prevChord = ((s64)(key - prevKey) * (s64)(bias + (1 << fracBits))) >> fracBits;
+    s64 nextChord = ((s64)(nextKey - key) * (s64)((1 << fracBits) - bias)) >> fracBits;
+    s64 prevChord64 = prevChord;
+    s64 blend = ((s32)(nextChord - prevChord) * (s64)((1 << (fracBits - 1)) - (continuity >> 1))) >> fracBits;
+    return ((s64)(blend + prevChord64) * (s64)((1 << fracBits) - tension)) >> fracBits;
 }
 
-s32 SA2_LABEL(sub_808595C)(s32 a, s32 b, s32 c)
+s32 MathInterp_CalcCentralTangent(s32 prevKey, s32 key, s32 nextKey)
 {
-    s32 e = (b - a);
-    s32 f = (c - b);
-    f -= e;
-    f >>= 1;
-    return e + f;
+    s32 prevChord = (key - prevKey);
+    s32 halfChordChange = (nextKey - key);
+    halfChordChange -= prevChord;
+    halfChordChange >>= 1;
+    return prevChord + halfChordChange;
 }
 
-s16 SA2_LABEL(sub_8085968)(s16 *unk28, u16 param1)
+s16 MathInterp_EvalBSplineSegment(s16 *controlPoints, u16 t)
 {
-    s32 r7, r3, r5;
-    u32 r0;
-    r7 = (4095 - param1);
+    s32 cubicWeight, tSquared, unusedScratch;
+    u32 weightedSum;
+    cubicWeight = (4095 - t);
 
-    r7 = (r7 * (SQUARE(r7) >> 12)) >> 12; // (r7 * ((r7 * r7) / 4096)) / 4096
-    r0 = (r7 * unk28[0] * 171) >> 10; // / 1024
-    unk28++;
+    cubicWeight = (cubicWeight * (SQUARED(cubicWeight) >> 12)) >> 12; // (r7 * ((r7 * r7) / 4096)) / 4096
+    weightedSum = (cubicWeight * controlPoints[0] * 171) >> 10; // / 1024
+    controlPoints++;
 
-    r3 = SQUARE(param1) >> 12; // (r1 * r1) / 1024
-    r7 = (r3 * param1) >> 12; // (r3 * r1) / 1024
-    r0 += (unk28[0] * (((((r3 * param1) >> 13) - r3) + gUnknown_080DBE54[0])));
-    unk28++;
+    tSquared = SQUARED(t) >> 12; // (r1 * r1) / 1024
+    cubicWeight = (tSquared * t) >> 12; // (r3 * r1) / 1024
+    weightedSum += (controlPoints[0] * (((((tSquared * t) >> 13) - tSquared) + kMathInterpBSplineBasisConstants[0])));
+    controlPoints++;
 
-    r0 += (unk28[0] * (((((param1 + r3)) - r7) >> 1) + gUnknown_080DBE54[1]));
-    r0 += ((r7 * unk28[1] * 171) >> 10);
+    weightedSum += (controlPoints[0] * (((((t + tSquared)) - cubicWeight) >> 1) + kMathInterpBSplineBasisConstants[1]));
+    weightedSum += ((cubicWeight * controlPoints[1] * 171) >> 10);
 
-    return r0 / 4096;
+    return weightedSum / 4096;
 }
 
-u16 SA2_LABEL(sub_80859F4)(s16 *unk28, u16 unk5C)
+u16 MathInterp_SampleBSplineWrap10(s16 *controlPoints, u16 position)
 {
-    s32 r7, r3, r5;
-    u32 r0;
+    s32 cubicWeight, tSquared, unusedScratch;
+    u32 weightedSum;
 
-    s16 *r4 = &unk28[unk5C / 4096];
-    u16 r1 = unk5C % 4096;
-    r7 = (4095 - r1);
+    s16 *segmentPoints = &controlPoints[position / 4096];
+    u16 t = position % 4096;
+    cubicWeight = (4095 - t);
 
-    r7 = (r7 * (SQUARE(r7) >> 12)) >> 12; // (r7 * ((r7 * r7) / 4096)) / 4096
-    r0 = (r7 * r4[0] * 171) >> 10; // / 1024
+    cubicWeight = (cubicWeight * (SQUARED(cubicWeight) >> 12)) >> 12; // (r7 * ((r7 * r7) / 4096)) / 4096
+    weightedSum = (cubicWeight * segmentPoints[0] * 171) >> 10; // / 1024
 
-    r3 = SQUARE(r1) >> 12; // (r1 * r1) / 1024
-    r7 = (r3 * r1) >> 12; // (r3 * r1) / 1024
+    tSquared = SQUARED(t) >> 12; // (r1 * r1) / 1024
+    cubicWeight = (tSquared * t) >> 12; // (r3 * r1) / 1024
 
-    r0 += (r4[1] * (((((r3 * r1) >> 13) - r3) + gUnknown_080DBE54[0])));
+    weightedSum += (segmentPoints[1] * (((((tSquared * t) >> 13) - tSquared) + kMathInterpBSplineBasisConstants[0])));
 
-    r4 += 2;
+    segmentPoints += 2;
 
-    r0 += (r4[0] * (((((r1 + r3)) - r7) >> 1) + gUnknown_080DBE54[1]));
-    r0 += ((r7 * r4[1] * 171) >> 10);
+    weightedSum += (segmentPoints[0] * (((((t + tSquared)) - cubicWeight) >> 1) + kMathInterpBSplineBasisConstants[1]));
+    weightedSum += ((cubicWeight * segmentPoints[1] * 171) >> 10);
 
-    r0 *= 1024;
-    r0 /= 1024;
-    return r0 / 4096;
+    weightedSum *= 1024;
+    weightedSum /= 1024;
+    return weightedSum / 4096;
 }
 
 // Found here in SA3
-// Almost identical to sa2__sub_80859F4,
+// Almost identical to MathInterp_SampleBSplineWrap10,
 // just mul/div by 16 at the end, not 1024.
-s16 sa3__sub_80B1560(s16 *unk28, u16 unk5C)
+s16 MathInterp_SampleBSplineS16(s16 *controlPoints, u16 position)
 {
-    s32 r7, r3, r5;
-    u32 r0;
+    s32 cubicWeight, tSquared, unusedScratch;
+    u32 weightedSum;
 
-    s16 *r4 = &unk28[unk5C / 4096];
-    u16 r1 = unk5C % 4096;
-    r7 = (4095 - r1);
+    s16 *segmentPoints = &controlPoints[position / 4096];
+    u16 t = position % 4096;
+    cubicWeight = (4095 - t);
 
-    r7 = (r7 * (SQUARE(r7) >> 12)) >> 12; // (r7 * ((r7 * r7) / 4096)) / 4096
-    r0 = (r7 * r4[0] * 171) >> 10; // / 1024
+    cubicWeight = (cubicWeight * (SQUARED(cubicWeight) >> 12)) >> 12; // (r7 * ((r7 * r7) / 4096)) / 4096
+    weightedSum = (cubicWeight * segmentPoints[0] * 171) >> 10; // / 1024
 
-    r3 = SQUARE(r1) >> 12; // (r1 * r1) / 1024
-    r7 = (r3 * r1) >> 12; // (r3 * r1) / 1024
+    tSquared = SQUARED(t) >> 12; // (r1 * r1) / 1024
+    cubicWeight = (tSquared * t) >> 12; // (r3 * r1) / 1024
 
-    r0 += (r4[1] * (((((r3 * r1) >> 13) - r3) + gUnknown_080DBE54[0])));
+    weightedSum += (segmentPoints[1] * (((((tSquared * t) >> 13) - tSquared) + kMathInterpBSplineBasisConstants[0])));
 
-    r4 += 2;
+    segmentPoints += 2;
 
-    r0 += (r4[0] * (((((r1 + r3)) - r7) >> 1) + gUnknown_080DBE54[1]));
-    r0 += ((r7 * r4[1] * 171) >> 10);
+    weightedSum += (segmentPoints[0] * (((((t + tSquared)) - cubicWeight) >> 1) + kMathInterpBSplineBasisConstants[1]));
+    weightedSum += ((cubicWeight * segmentPoints[1] * 171) >> 10);
 
-    r0 *= 16;
-    r0 /= 16;
-    return r0 / 4096;
+    weightedSum *= 16;
+    weightedSum /= 16;
+    return weightedSum / 4096;
 }
 
-void SA2_LABEL(sub_8085A88)(UNK_8085D14 *p1)
+void MathGeom_ResetTransform2d(MathGeomVecQuatMatrix *xform)
 {
-    p1->unk0 = 0;
-    p1->unk2 = 0x400;
-    p1->unk4 = 0x400;
+    xform->x = 0;
+    xform->yOrM00 = 0x400;
+    xform->zOrM01 = 0x400;
     // TODO: probably wrong type
-    *(u32 *)&p1->unk8 = 0;
-    *(u32 *)&p1->unkC = 0;
+    *(u32 *)&xform->m10 = 0;
+    *(u32 *)&xform->m12 = 0;
 }
 
-void SA2_LABEL(sub_8085A9C)(UNK_8085D14 *p1, u8 p2)
+void MathGeom_NormalizeVector(MathGeomVecQuatMatrix *vec, u8 fracBits)
 {
-    u16 dist = Sqrt(SQUARE(p1->unk0) + SQUARE(p1->unk2) + SQUARE(p1->unk4));
-    u32 thing = (p2 << 1);
-    s32 div = (1 << thing) / dist;
-    p1->unk0 = (div * p1->unk0) >> p2;
-    p1->unk2 = (div * p1->unk2) >> p2;
-    p1->unk4 = (div * p1->unk4) >> p2;
+    u16 length = Sqrt(SQUARED(vec->x) + SQUARED(vec->yOrM00) + SQUARED(vec->zOrM01));
+    u32 doubleBits = (fracBits << 1);
+    s32 invLength = (1 << doubleBits) / length;
+    vec->x = (invLength * vec->x) >> fracBits;
+    vec->yOrM00 = (invLength * vec->yOrM00) >> fracBits;
+    vec->zOrM01 = (invLength * vec->zOrM01) >> fracBits;
 }
 
-s32 SA2_LABEL(sub_8085B00)(UNK_8085D14 *p1, UNK_8085D14 *p2, u8 p4)
+s32 MathGeom_DotVectors(MathGeomVecQuatMatrix *lhs, MathGeomVecQuatMatrix *rhs, u8 fracBits)
 {
-    u32 something = p4;
-    return ((p1->unk0 * p2->unk0) + (p1->unk2 * p2->unk2) + (p1->unk4 * p2->unk4)) >> p4;
+    u32 unusedShift = fracBits;
+    return ((lhs->x * rhs->x) + (lhs->yOrM00 * rhs->yOrM00) + (lhs->zOrM01 * rhs->zOrM01)) >> fracBits;
 }
 
-void SA2_LABEL(sub_8085B34)(UNK_8085D14 *p1, UNK_8085D14 *p2, UNK_8085D14 *p3, u8 p4)
+void MathGeom_CrossVectors(MathGeomVecQuatMatrix *lhs, MathGeomVecQuatMatrix *rhs, MathGeomVecQuatMatrix *out, u8 fracBits)
 {
-    u32 something = p4;
-    p3->unk0 = ((p1->unk2 * p2->unk4) - (p1->unk4 * p2->unk2)) >> something;
-    p3->unk2 = ((p1->unk4 * p2->unk0) - (p1->unk0 * p2->unk4)) >> something;
-    p3->unk4 = ((p1->unk0 * p2->unk2) - (p1->unk2 * p2->unk0)) >> something;
+    u32 shift = fracBits;
+    out->x = ((lhs->yOrM00 * rhs->zOrM01) - (lhs->zOrM01 * rhs->yOrM00)) >> shift;
+    out->yOrM00 = ((lhs->zOrM01 * rhs->x) - (lhs->x * rhs->zOrM01)) >> shift;
+    out->zOrM01 = ((lhs->x * rhs->yOrM00) - (lhs->yOrM00 * rhs->x)) >> shift;
 }
 
-void SA2_LABEL(sub_8085B90)(UNK_8085D14 *p1)
+void MathGeom_SetQuaternionIdentity(MathGeomVecQuatMatrix *quat)
 {
-    p1->unk4 = 0;
-    p1->unk2 = 0;
-    p1->unk0 = 0;
+    quat->zOrM01 = 0;
+    quat->yOrM00 = 0;
+    quat->x = 0;
 
-    p1->unk6 = 0x400;
+    quat->wOrM02 = 0x400;
 }
 
-void SA2_LABEL(sub_8085BA0)(UNK_8085D14 *p1)
+void MathGeom_ConjugateQuaternion(MathGeomVecQuatMatrix *quat)
 {
-    p1->unk0 = -p1->unk0;
-    p1->unk2 = -p1->unk2;
-    p1->unk4 = -p1->unk4;
+    quat->x = -quat->x;
+    quat->yOrM00 = -quat->yOrM00;
+    quat->zOrM01 = -quat->zOrM01;
 }
 
-void SA2_LABEL(sub_8085BB4)(UNK_8085D14 *p1, u16 rad)
-{
-    s32 sin;
-    rad = rad >> 1;
-    sin = SIN(rad) >> 4;
-    p1->unk0 = sin;
-    p1->unk2 = 0;
-    p1->unk4 = 0;
-    p1->unk6 = COS(rad) >> 4;
-}
-
-void SA2_LABEL(sub_8085BEC)(UNK_8085D14 *p1, u16 rad)
+void MathGeom_SetQuaternionRotationX(MathGeomVecQuatMatrix *quat, u16 angle)
 {
     s32 sin;
-    rad = rad >> 1;
-    sin = SIN(rad) >> 4;
-    p1->unk0 = 0;
-    p1->unk2 = sin;
-    p1->unk4 = 0;
-    p1->unk6 = COS(rad) >> 4;
+    angle = angle >> 1;
+    sin = SIN(angle) >> 4;
+    quat->x = sin;
+    quat->yOrM00 = 0;
+    quat->zOrM01 = 0;
+    quat->wOrM02 = COS(angle) >> 4;
 }
 
-void SA2_LABEL(sub_8085C24)(UNK_8085D14 *p1, u16 rad)
+void MathGeom_SetQuaternionRotationY(MathGeomVecQuatMatrix *quat, u16 angle)
 {
     s32 sin;
-    rad = rad >> 1;
-    sin = SIN(rad) >> 4;
-    p1->unk0 = 0;
-    p1->unk2 = 0;
-    p1->unk4 = sin;
-    p1->unk6 = COS(rad) >> 4;
+    angle = angle >> 1;
+    sin = SIN(angle) >> 4;
+    quat->x = 0;
+    quat->yOrM00 = sin;
+    quat->zOrM01 = 0;
+    quat->wOrM02 = COS(angle) >> 4;
 }
 
-void SA2_LABEL(sub_8085C5C)(UNK_8085D14 *p1, u16 rad, UNK_8085D14 *p3)
+void MathGeom_SetQuaternionRotationZ(MathGeomVecQuatMatrix *quat, u16 angle)
 {
     s32 sin;
-    rad = rad >> 1;
-    sin = SIN(rad) >> 4;
-    p1->unk0 = (sin * p3->unk0) >> 10;
-    p1->unk2 = (sin * p3->unk2) >> 10;
-    p1->unk4 = (sin * p3->unk4) >> 10;
-    p1->unk6 = COS(rad) >> 4;
+    angle = angle >> 1;
+    sin = SIN(angle) >> 4;
+    quat->x = 0;
+    quat->yOrM00 = 0;
+    quat->zOrM01 = sin;
+    quat->wOrM02 = COS(angle) >> 4;
 }
 
-void SA2_LABEL(sub_8085CA8)(UNK_8085D14 *p1)
+void MathGeom_SetQuaternionAxisAngle(MathGeomVecQuatMatrix *quat, u16 angle, MathGeomVecQuatMatrix *axis)
+{
+    s32 sin;
+    angle = angle >> 1;
+    sin = SIN(angle) >> 4;
+    quat->x = (sin * axis->x) >> 10;
+    quat->yOrM00 = (sin * axis->yOrM00) >> 10;
+    quat->zOrM01 = (sin * axis->zOrM01) >> 10;
+    quat->wOrM02 = COS(angle) >> 4;
+}
+
+void MathGeom_ClearMatrix(MathGeomVecQuatMatrix *matrix)
 {
     u8 i;
-    UNK_8085D14 *curr = p1;
+    MathGeomVecQuatMatrix *curr = matrix;
     // memset
     for (i = 0; i < 32; i += 4) {
         u32 *p = (u32 *)curr;
         *p = 0;
         p++;
-        curr = (UNK_8085D14 *)p;
+        curr = (MathGeomVecQuatMatrix *)p;
     }
 }
 
-void SA2_LABEL(sub_8085CC0)(UNK_8085D14 *p1)
+void MathGeom_SetMatrixIdentity(MathGeomVecQuatMatrix *matrix)
 {
     u8 i;
-    UNK_8085D14 *curr = p1;
+    MathGeomVecQuatMatrix *curr = matrix;
     // memset
     for (i = 0; i < 32; i += 4) {
         u32 *p = (u32 *)curr;
         *p = 0;
         p++;
-        curr = (UNK_8085D14 *)p;
+        curr = (MathGeomVecQuatMatrix *)p;
     }
-    curr->unk12 = 0x400;
-    curr->unkA = 0x400;
-    curr->unk2 = 0x400;
+    curr->m22 = 0x400;
+    curr->m11 = 0x400;
+    curr->yOrM00 = 0x400;
 }
 
-void SA2_LABEL(sub_8085CE4)(UNK_8085D14 *p1, u32 p2, u32 p3, u32 p4)
+void MathGeom_SetMatrixTranslation(MathGeomVecQuatMatrix *matrix, u32 x, u32 y, u32 z)
 {
     u8 i;
-    UNK_8085D14 *curr = p1;
+    MathGeomVecQuatMatrix *curr = matrix;
     // memset
     for (i = 0; i < 32; i += 4) {
         u32 *p = (u32 *)curr;
         *p = 0;
         p++;
-        curr = (UNK_8085D14 *)p;
+        curr = (MathGeomVecQuatMatrix *)p;
     }
-    curr->unk12 = 0x400;
-    curr->unkA = 0x400;
-    curr->unk2 = 0x400;
+    curr->m22 = 0x400;
+    curr->m11 = 0x400;
+    curr->yOrM00 = 0x400;
 
-    p1->unk14 = p2;
-    p1->unk18 = p3;
-    p1->unk1C = p4;
+    matrix->translateX = x;
+    matrix->translateY = y;
+    matrix->translateZ = z;
 }
 
-void SA2_LABEL(sub_8085D14)(UNK_8085D14 *p1, u32 p2, u32 p3, u32 p4)
+void MathGeom_SetMatrixScale(MathGeomVecQuatMatrix *matrix, u32 scaleX, u32 scaleY, u32 scaleZ)
 {
     u8 i;
-    UNK_8085D14 *curr = p1;
+    MathGeomVecQuatMatrix *curr = matrix;
     // memset
     for (i = 0; i < 32; i += 4) {
         u32 *p = (u32 *)curr;
         *p = 0;
         p++;
-        curr = (UNK_8085D14 *)p;
+        curr = (MathGeomVecQuatMatrix *)p;
     }
-    curr->unk12 = 0x400;
-    curr->unkA = 0x400;
-    curr->unk2 = 0x400;
+    curr->m22 = 0x400;
+    curr->m11 = 0x400;
+    curr->yOrM00 = 0x400;
 
-    p1->unk2 = p2;
-    p1->unkA = p3;
-    p1->unk12 = p4;
+    matrix->yOrM00 = scaleX;
+    matrix->m11 = scaleY;
+    matrix->m22 = scaleZ;
 }
 
-void SA2_LABEL(sub_8085D44)(UNK_8085DEC *thing)
+void MathGeom_InitNodeLinks(MathGeomNodeLinks *node)
 {
-    thing->unk0 = NULL;
-    thing->start = NULL;
-    thing->next = NULL;
-    thing->unkC = NULL;
+    node->parent = NULL;
+    node->firstChild = NULL;
+    node->nextSibling = NULL;
+    node->flags = NULL;
 }
 
-UNK_8085DEC *SA2_LABEL(sub_8085D50)(UNK_8085DEC *thing)
+MathGeomNodeLinks *MathGeom_GetRootNode(MathGeomNodeLinks *node)
 {
-    while (thing->unk0 != NULL) {
-        thing = thing->unk0;
+    while (node->parent != NULL) {
+        node = node->parent;
     }
 
-    return thing;
+    return node;
 }
 
-void SA2_LABEL(sub_8085D64)(UNK_8085DEC *thing)
+void MathGeom_DetachNode(MathGeomNodeLinks *node)
 {
-    if (thing->unk0 != NULL) {
-        SA2_LABEL(sub_8085D98)(thing->unk0, thing);
+    if (node->parent != NULL) {
+        MathGeom_RemoveChildNode(node->parent, node);
     }
 }
 
-void SA2_LABEL(sub_8085D78)(UNK_8085DEC *thing, UNK_8085DEC *target)
+void MathGeom_AttachChildNode(MathGeomNodeLinks *parentNode, MathGeomNodeLinks *childNode)
 {
-    if (target->unk0 != NULL) {
-        SA2_LABEL(sub_8085D98)(target->unk0, target);
+    if (childNode->parent != NULL) {
+        MathGeom_RemoveChildNode(childNode->parent, childNode);
     }
-    target->unk0 = thing;
-    target->next = thing->start;
-    thing->start = target;
+    childNode->parent = parentNode;
+    childNode->nextSibling = parentNode->firstChild;
+    parentNode->firstChild = childNode;
 }
 
-bool8 SA2_LABEL(sub_8085D98)(UNK_8085DEC *thing, UNK_8085DEC *target)
+bool8 MathGeom_RemoveChildNode(MathGeomNodeLinks *parentNode, MathGeomNodeLinks *childNode)
 {
-    UNK_8085DEC *curr = thing->start;
-    UNK_8085DEC *prev = NULL;
+    MathGeomNodeLinks *curr = parentNode->firstChild;
+    MathGeomNodeLinks *prev = NULL;
 
     while (curr != NULL) {
-        if (curr == target) {
+        if (curr == childNode) {
             if (prev == NULL) {
-                thing->start = curr->next;
+                parentNode->firstChild = curr->nextSibling;
             } else {
-                prev->next = curr->next;
+                prev->nextSibling = curr->nextSibling;
             }
-            target->unk0 = NULL;
-            target->next = NULL;
+            childNode->parent = NULL;
+            childNode->nextSibling = NULL;
 
             return TRUE;
         }
         prev = curr;
-        curr = curr->next;
+        curr = curr->nextSibling;
     }
 
     return FALSE;
 }
 
-u16 SA2_LABEL(sub_8085DD0)(UNK_8085DEC *thing)
+u16 MathGeom_CountChildNodes(MathGeomNodeLinks *node)
 {
-    u16 num = 0;
-    thing = thing->start;
-    while (thing != NULL) {
-        num++;
-        thing = thing->next;
+    u16 count = 0;
+    node = node->firstChild;
+    while (node != NULL) {
+        count++;
+        node = node->nextSibling;
     }
 
-    return num;
+    return count;
 }
 
-UNK_8085DEC *SA2_LABEL(sub_8085DEC)(UNK_8085DEC *thing, u16 num)
+MathGeomNodeLinks *MathGeom_GetChildNode(MathGeomNodeLinks *node, u16 childIndex)
 {
-    thing = thing->start;
-    while (thing != NULL && num != 0) {
-        num--;
-        thing = thing->next;
+    node = node->firstChild;
+    while (node != NULL && childIndex != 0) {
+        childIndex--;
+        node = node->nextSibling;
     }
 
-    return thing;
+    return node;
 }
 
-UNUSED void SA2_LABEL(sub_8085E10)(struct UNK_8085F1C *p1, struct UNK_8085F1C *p2) { memcpy(p2, &p1->unk10, 0x10); }
+UNUSED void MathGeom_GetNodeTransform2d(struct MathGeomNode *node, struct MathGeomNode *outXform) { memcpy(outXform, &node->localMatrixMode, 0x10); }
 
-UNUSED void SA2_LABEL(sub_8085E24)(struct UNK_8085F1C *p1, struct UNK_8085F1C *p2) { memcpy(&p1->unk10, p2, 0x10); }
+UNUSED void MathGeom_SetNodeTransform2d(struct MathGeomNode *node, struct MathGeomNode *srcXform) { memcpy(&node->localMatrixMode, srcXform, 0x10); }
 
-UNUSED void SA2_LABEL(sub_8085E38)(struct UNK_8085F1C *p1, struct UNK_8085F1C *p2)
+UNUSED void MathGeom_GetNodeWorldTransform2d(struct MathGeomNode *node, struct MathGeomNode *outXform)
 {
 
-    memcpy(p2, &p1->unk10, 0x10);
+    memcpy(outXform, &node->localMatrixMode, 0x10);
 
-    while (p1 = p1->unk0, p1 != NULL) {
-        SA2_LABEL(sub_80835E0)((UNK_8085D14_2 *)p2, (UNK_8085D14_2 *)&p1->unk10);
+    while (node = node->parent, node != NULL) {
+        MathGeom_ComposeTransform2dIntoChild((MathGeomTransform2d *)outXform, (MathGeomTransform2d *)&node->localMatrixMode);
     }
 }
 
-void SA2_LABEL(sub_8085E64)(struct UNK_8085F1C *p1)
+void MathGeom_SetNodeLocalIdentity(struct MathGeomNode *node)
 {
     u8 i;
-    struct UNK_8085F1C_1 *curr;
-    p1->unk10 = 0;
+    struct MathGeomMatrix *curr;
+    node->localMatrixMode = 0;
 
     // memset 0
-    curr = &p1->unk34;
+    curr = &node->localMatrix;
     for (i = 0; i < 0x20; i += 4) {
         u32 *p = (u32 *)curr;
         *p = 0;
         p++;
-        curr = (struct UNK_8085F1C_1 *)p;
+        curr = (struct MathGeomMatrix *)p;
     }
 
-    curr->unk2[8] = 0x400;
-    curr->unk2[4] = 0x400;
-    curr->unk2[0] = 0x400;
-    p1->unkC |= 1;
+    curr->qBasis[8] = 0x400;
+    curr->qBasis[4] = 0x400;
+    curr->qBasis[0] = 0x400;
+    node->flags |= 1;
 }
 
-void SA2_LABEL(sub_8085E94)(struct UNK_8085F1C *p1)
+void MathGeom_ResetNodeComponents(struct MathGeomNode *node)
 {
-    p1->unk10 = 1;
-    p1->unk58 = 0;
-    p1->unk56 = 0;
-    p1->unk54 = 0;
-    p1->unk6C = 0;
-    p1->unk68 = 0;
-    p1->unk64 = 0;
-    p1->unk60 = 0x400;
-    p1->unk5E = 0x400;
-    p1->unk5C = 0x400;
+    node->localMatrixMode = 1;
+    node->angleZ = 0;
+    node->angleX = 0;
+    node->angleY = 0;
+    node->posZ = 0;
+    node->posY = 0;
+    node->posX = 0;
+    node->qScaleZ = 0x400;
+    node->qScaleY = 0x400;
+    node->qScaleX = 0x400;
 }
 
-struct UNK_8085F1C_1 *SA2_LABEL(sub_8085EC4)(struct UNK_8085F1C *p1)
+struct MathGeomMatrix *MathGeom_RefreshNodeWorldMatrix(struct MathGeomNode *node)
 {
-    struct UNK_8085F1C_1 *sub = NULL;
+    struct MathGeomMatrix *parentWorld = NULL;
 
-    if (p1->unk0 != NULL) {
-        sub = SA2_LABEL(sub_8085EC4)(p1);
+    if (node->parent != NULL) {
+        parentWorld = MathGeom_RefreshNodeWorldMatrix(node);
     }
 
-    if ((p1->unkC & 3) == 3) {
-        if (sub == NULL) {
+    if ((node->flags & 3) == 3) {
+        if (parentWorld == NULL) {
             return NULL;
         }
     } else {
-        if (!(p1->unkC & 1)) {
-            SA2_LABEL(sub_80853F8)(p1);
+        if (!(node->flags & 1)) {
+            MathGeom_UpdateNodeLocalMatrix(node);
 
-            p1->unkC |= 0x1;
-            p1->unkC &= ~0x2;
+            node->flags |= 0x1;
+            node->flags &= ~0x2;
         }
     }
-    SA2_LABEL(sub_8083B88)(&p1->unk34, sub, &p1->unk14);
-    return &p1->unk14;
+    MathGeom_MultiplyMatrices(&node->localMatrix, parentWorld, &node->worldMatrix);
+    return &node->worldMatrix;
 }
 
-struct UNK_8085F1C_1 *SA2_LABEL(sub_8085F1C)(struct UNK_8085F1C *p1)
+struct MathGeomMatrix *MathGeom_GetNodeWorldMatrix(struct MathGeomNode *node)
 {
-    struct UNK_8085F1C_1 *sub = NULL;
+    struct MathGeomMatrix *parentWorld = NULL;
 
-    if (p1->unk0 != NULL) {
-        sub = SA2_LABEL(sub_8085EC4)(p1);
+    if (node->parent != NULL) {
+        parentWorld = MathGeom_RefreshNodeWorldMatrix(node);
     }
 
-    if ((p1->unkC & 3) == 3) {
-        if (sub != NULL) {
-            SA2_LABEL(sub_8083B88)(&p1->unk34, sub, &p1->unk14);
+    if ((node->flags & 3) == 3) {
+        if (parentWorld != NULL) {
+            MathGeom_MultiplyMatrices(&node->localMatrix, parentWorld, &node->worldMatrix);
         }
     } else {
-        if (!(p1->unkC & 1)) {
-            SA2_LABEL(sub_80853F8)(p1);
+        if (!(node->flags & 1)) {
+            MathGeom_UpdateNodeLocalMatrix(node);
 
-            p1->unkC |= 0x1;
-            p1->unkC &= ~0x2;
+            node->flags |= 0x1;
+            node->flags &= ~0x2;
         }
 
-        SA2_LABEL(sub_8083B88)(&p1->unk34, sub, &p1->unk14);
+        MathGeom_MultiplyMatrices(&node->localMatrix, parentWorld, &node->worldMatrix);
     }
 
-    return &p1->unk14;
+    return &node->worldMatrix;
 }
 
-void nullsub_8085F84(void)
+void MathGeom_DoNothing(void)
 {
     // unused
 }

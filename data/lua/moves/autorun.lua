@@ -8,10 +8,9 @@ local DPAD_RIGHT = 0x0010
 local DPAD_LEFT  = 0x0020
 local DPAD_UP    = 0x0040
 local DPAD_DOWN  = 0x0080
-local BTN_A      = 0x0001
-local BTN_B      = 0x0002
 
 local MS_FACING_LEFT = 0x00000001
+local MS_SPIN_ATTACK = 0x00000002
 local MS_IN_AIR      = 0x00000004
 local MS_JUMPING     = 0x00000006
 
@@ -38,7 +37,7 @@ local function clamp(v, lo, hi)
     return v
 end
 
--- GBA sub_80144B4 + sub_8014230 + sub_801320C(case 8/250): speed-scaled run variant & animSpeed.
+-- GBA PlayerAnim_UpdateRunSpeedTier + PlayerAnim_ScaleRunAnimSpeed + PlayerAnim_UpdateBodyAnim(case 8/250): speed-scaled run variant & animSpeed.
 local function play_speed_scaled_run(p, gs_q)
     local abs_gs = gs_q < 0 and -gs_q or gs_q
     local variant = 5
@@ -53,9 +52,15 @@ local function play_speed_scaled_run(p, gs_q)
     elseif abs_gs <= 0x900 then
         variant = 4
     end
-    -- Amy partnered with Sonic runs with amy.run_2 (5 variants 0..4, capped at 4 in sub_801320C).
-    if variant > 4 and p.character == "amy" and p.role ~= 1 and p.partner and p.partner.character == "sonic" then
+    -- Amy partnered with Sonic runs with amy.run_2 (5 variants 0..4, capped at 4 in PlayerAnim_UpdateBodyAnim).
+    if variant > 4 and p.char_id == "amy" and p.role ~= 1 and p.partner and p.partner.char_id == "sonic" then
         variant = 4
+    end
+    if p.slot_variants then
+        local max_v = p:slot_variants("run") - 1
+        if max_v >= 0 and variant > max_v then
+            variant = max_v
+        end
     end
     local anim_spd = I.asr(gs_q, 5) + I.asr(gs_q, 6)
     if anim_spd < 0 then
@@ -93,10 +98,13 @@ return {
             local view_w = cfg.screen_w or (sa3.camera and sa3.camera.view_width) or 240
             local min_sx = cfg.min_screen_x or 24
             local max_sx = cfg.max_screen_x or (view_w - 48)
+            if view_w ~= 240 then
+                if max_sx > view_w - 24 then max_sx = view_w - 24 end
+                if min_sx > max_sx - 16 then min_sx = math.max(8, max_sx - 16) end
+            end
             local fall_x = cfg.fall_behind_x or -16
 
             local keys = p.keys or 0
-            local pressed = p.keys_pressed or 0
             local rel_vx = 0.0
 
             if I.band(keys, DPAD_RIGHT) ~= 0 then
@@ -127,7 +135,7 @@ return {
 
             local in_air = I.band(p.move_state, MS_IN_AIR) ~= 0
             if not in_air then
-                if I.band(pressed, BTN_A) ~= 0 then
+                if p:pressed("jump") then
                     p.move_state = I.bor(p.move_state, MS_JUMPING)
                     p.speed_y = JUMP_VEL_Q / 256.0
                     p:play("jump")
@@ -151,8 +159,8 @@ return {
             end
 
             -- Attack action (B button) while running
-            if I.band(pressed, BTN_B) ~= 0 then
-                p.move_state = I.bor(p.move_state, MS_JUMPING)
+            if p:pressed("attack") then
+                p.move_state = I.bor(p.move_state, MS_SPIN_ATTACK)
             end
         end,
     },
@@ -224,8 +232,12 @@ return {
             local view_h = cfg.screen_h or (sa3.camera and sa3.camera.view_height) or 160
             local min_sx = cfg.min_screen_x or 20
             local max_sx = cfg.max_screen_x or (view_w - 40)
+            if view_w ~= 240 then
+                if max_sx > view_w - 24 then max_sx = view_w - 24 end
+                if min_sx > max_sx - 16 then min_sx = math.max(8, max_sx - 16) end
+            end
             local min_sy = 20
-            local max_sy = view_h - 20
+            local max_sy = math.max(min_sy, view_h - 20)
 
             local keys = p.keys or 0
             local rx, ry = 0.0, 0.0

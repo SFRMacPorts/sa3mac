@@ -14,6 +14,9 @@ return {
         if ctx and ctx.campaign_id and ctx.campaign_id ~= "" and ctx.campaign_id ~= "vanilla_sa3" then
             return false
         end
+        if ctx and ctx.ending_kind == "true" then
+            return false
+        end
         return true
     end,
 }

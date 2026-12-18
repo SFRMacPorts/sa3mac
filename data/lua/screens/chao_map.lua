@@ -5,7 +5,7 @@
 -- If a mod adds custom worlds beyond the 7 vanilla zones (or sets use_custom_list = true),
 -- falls back to a scrollable multi-world collectible tracker.
 
--- GBA display / BG register constants matching chao_map.c: sub_802304C
+-- GBA display / BG register constants matching chao_map.c: ChaoMap_InitBackgrounds
 local DISPCNT_CHAOMAP = 0x1740 -- MODE_0 | OBJ_1D_MAP | BG0_ON | BG1_ON | BG2_ON | OBJ_ON
 local BGCNT_BG0       = 0x0700 -- CHARBASE(0) | SCREENBASE(7)  | 16COLOR | TXT256x256 | PRIORITY(0)
 local BGCNT_BG1       = 0x8E06 -- CHARBASE(1) | SCREENBASE(14) | 16COLOR | TXT256x512 | PRIORITY(2)
@@ -20,24 +20,37 @@ local TM_NOTIF_BY_LANG = {
     [4] = 451, -- TM_NOTIFICATION_CHAO_MAP_ES
     [5] = 452, -- TM_NOTIFICATION_CHAO_MAP_IT
 }
-local TM_CHAO_MAP_LIST = 453
-local TM_CHAO_MAP_BG   = 454
+local TILEMAP_CHAO_MAP_LIST = 453
+local TILEMAP_CHAO_MAP_BG   = 454
+
+local function resolve_color(hud, val, def_col)
+    if type(val) == "number" then
+        return val
+    end
+    if type(val) == "string" then
+        local hex = val:match("^#?(%x%x%x%x%x%x)$")
+        if hex then
+            return hud:rgb(tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16))
+        end
+    end
+    return def_col
+end
 
 -- sChaoIATilesInfo[6][2] (src/game/sa3/interactables/chao.c)
 local CHAO_ANIMS = {
-    [0] = 1001, -- ANIM_CHAO_NEUTRAL
-    [1] = 1002, -- ANIM_CHAO_UNSURE
-    [2] = 1003, -- ANIM_CHAO_LOOK_OUT
-    [3] = 1004, -- ANIM_CHAO_SITTING
-    [4] = 1005, -- ANIM_CHAO_STANDING
-    [5] = 1006, -- ANIM_CHAO_WALKING
+    [0] = 1001, -- ANIMATION_CHAO_NEUTRAL
+    [1] = 1002, -- ANIMATION_CHAO_UNSURE
+    [2] = 1003, -- ANIMATION_CHAO_LOOK_OUT
+    [3] = 1004, -- ANIMATION_CHAO_SITTING
+    [4] = 1005, -- ANIMATION_CHAO_STANDING
+    [5] = 1006, -- ANIMATION_CHAO_WALKING
 }
-local ANIM_CHAOS_EMERALD_BIG = 854
+local ANIMATION_CHAOS_EMERALD_BIG = 854
 
 -- Display order of the 10 Chao per zone (chao_map.c: chaoIds[10])
 local CHAO_IDS = { 0, 2, 4, 6, 8, 1, 3, 5, 7, 9 }
 
--- gUnknown_080D0410[7][10][0]: Chao animation kind (0..5) per zone & display slot
+-- kChaoPlaygroundPlacement[7][10][0]: Chao animation kind (0..5) per zone & display slot
 local CHAO_KINDS = {
     [0] = { 3, 4, 5, 0, 1, 2, 0, 4, 3, 5 }, -- ZONE_1
     [1] = { 3, 4, 0, 1, 5, 3, 4, 2, 3, 1 }, -- ZONE_2
@@ -179,7 +192,7 @@ local function build_vanilla_positions()
 end
 
 local function draw_vanilla_sprites(ctx, s)
-    -- Mirrors chao_map.c: sub_8023440
+    -- Mirrors chao_map.c: ChaoMap_DrawSprites
     local z_start = (s.unk0 > 4) and 4 or s.unk0
     local i_start = z_start * 10
     local i_end = math.min((z_start + 4) * 10, 70) - 1
@@ -218,7 +231,7 @@ local function draw_vanilla_sprites(ctx, s)
             if espr ~= nil then
                 espr:draw(120, ey, { update = false })
             else
-                ctx:draw_gba_sprite(ANIM_CHAOS_EMERALD_BIG, z, 120, ey, {
+                ctx:draw_gba_sprite(ANIMATION_CHAOS_EMERALD_BIG, z, 120, ey, {
                     oam_flags = 0,
                     frame_flags = 0x1000,
                     static_frame = true,
@@ -264,7 +277,7 @@ return {
         local lang = get_language(p)
         local notif_tm = TM_NOTIF_BY_LANG[lang] or TM_NOTIF_BY_LANG[1]
 
-        -- Set up exact GBA Chao Map backgrounds (chao_map.c: sub_802304C)
+        -- Set up exact GBA Chao Map backgrounds (chao_map.c: ChaoMap_InitBackgrounds)
         ctx:set_dispcnt(DISPCNT_CHAOMAP)
         ctx:set_bgcnt(0, BGCNT_BG0)
         ctx:set_bgcnt(1, BGCNT_BG1)
@@ -274,8 +287,8 @@ return {
         ctx:bg_scroll(2, 0, 0)
 
         ctx:bg_load_tilemap(0, notif_tm, 0x0000, 0x3800, 0, 32, 32)
-        ctx:bg_load_tilemap(1, TM_CHAO_MAP_LIST, 0x4000, 0x7000, 1, 32, 64)
-        ctx:bg_load_tilemap(2, TM_CHAO_MAP_BG, 0x8000, 0xB800, 2, 32, 32)
+        ctx:bg_load_tilemap(1, TILEMAP_CHAO_MAP_LIST, 0x4000, 0x7000, 1, 32, 64)
+        ctx:bg_load_tilemap(2, TILEMAP_CHAO_MAP_BG, 0x8000, 0xB800, 2, 32, 32)
 
         local chao_sprs = {}
         local emerald_sprs = {}
@@ -288,7 +301,7 @@ return {
                 })
             end
             for z = 0, 6 do
-                local es = sa3.ui.hud_sprite(ANIM_CHAOS_EMERALD_BIG, z, {
+                local es = sa3.ui.hud_sprite(ANIMATION_CHAOS_EMERALD_BIG, z, {
                     oam_flags = 0,
                     frame_flags = 0x1000,
                     speed = 0x10,
@@ -321,7 +334,12 @@ return {
         if s.custom_mode then
             if inp == nil then return end
             local lay = (ctx.config and ctx.config.layout) or {}
-            local max_vis = lay.visible_rows or 6
+            local _, vh = 426, 240
+            if ctx.viewport then _, vh = ctx:viewport() end
+            local ly = lay.list_y or ((vh < 200) and 28 or 44)
+            local rh = lay.row_h or ((vh < 200) and 20 or 26)
+            local fit = math.max(2, (vh - ly - 10) // rh)
+            local max_vis = math.min(lay.visible_rows or 6, fit)
             if inp.pressed("select") or inp.action_pressed("cancel") then
                 if type(s.on_close) == "function" then
                     s.on_close()
@@ -344,7 +362,7 @@ return {
             return
         end
 
-        -- Vanilla GBA Chao Map state machine (Task_ChaoMap / sub_8023354 / Task_80233C8)
+        -- Vanilla GBA Chao Map state machine (Task_ChaoMap / ChaoMap_HandleScrollInput / ChaoMap_TaskScroll)
         if s.scrolling then
             if s.unk6 < s.unk4 then
                 s.unk4 = s.unk4 - 4
@@ -399,24 +417,34 @@ return {
 
     draw = function(ctx, hud)
         local s = ctx.state
-        if not s or not s.custom_mode then
+        if not s or not s.custom_mode or hud == nil then
             return
         end
-        local ui = sa3.ui
-        if ui == nil then return end
         local lay = (ctx.config and ctx.config.layout) or {}
-        local w = (hud and hud.width) or 426
-        local h = (hud and hud.height) or 240
-        local max_vis = lay.visible_rows or 6
-        local lx = lay.list_x or 20
-        local ly = lay.list_y or 44
-        local rh = lay.row_h or 26
+        local w = hud.width or 426
+        local h = hud.height or 240
+        local compact = (w < 340 or h < 200)
+        local lx = lay.list_x or (compact and 8 or 20)
+        local ly = lay.list_y or ((h < 200) and 28 or 44)
+        local rh = lay.row_h or ((h < 200) and 20 or 26)
+        local fit = math.max(2, (h - ly - 10) // rh)
+        local max_vis = math.min(lay.visible_rows or 6, fit)
 
-        ui.fill_rect(0, 0, w, h, lay.bg_color or "#102030")
-        ui.draw_text("CHAO & COLLECTIBLE MAP", lx, 14, lay.highlight_color or "#ffd028")
+        local c_bg = resolve_color(hud, lay.bg_color, hud:rgb(16, 32, 48))
+        local c_panel = resolve_color(hud, lay.panel_color, hud:rgb(28, 51, 74))
+        local c_hi = resolve_color(hud, lay.highlight_color, hud:rgb(255, 208, 40))
+        local c_text = resolve_color(hud, lay.text_color, hud:rgb(255, 255, 255))
+        local c_dim = resolve_color(hud, lay.dim_color, hud:rgb(158, 194, 224))
+        local c_done = resolve_color(hud, lay.complete_color, hud:rgb(110, 240, 140))
+        local c_black = hud:rgb(0, 0, 0)
+
+        hud:fill_rect(0, 0, w, h, c_bg)
+        local title = compact and "CHAO MAP" or "CHAO & COLLECTIBLE MAP"
+        hud:draw_text(lx, compact and 8 or 14, title, c_hi, c_black)
         local page_info = string.format("%d / %d", math.min(s.index, #s.worlds), #s.worlds)
-        ui.draw_text(page_info, w - 72, 14, lay.dim_color or "#9ec2e0")
-        ui.fill_rect(lx - 6, ly - 6, w - (lx * 2) + 12, max_vis * rh + 12, lay.panel_color or "#1c334a")
+        hud:draw_text(w - (#page_info * 6) - lx, compact and 8 or 14, page_info, c_dim, c_black)
+        local panel_w = w - (lx * 2) + 8
+        hud:fill_rect(lx - 4, ly - 4, panel_w, max_vis * rh + 8, c_panel)
 
         for row = 0, max_vis - 1 do
             local wi = s.scroll + row + 1
@@ -424,14 +452,19 @@ return {
             if entry ~= nil then
                 local y = ly + row * rh
                 local chao_got, sring_got = world_collectible_counts(entry)
-                local col = (wi == s.index) and (lay.highlight_color or "#ffd028") or (lay.text_color or "#ffffff")
+                local col = (wi == s.index) and c_hi or c_text
                 local prefix = (wi == s.index) and "> " or "  "
-                ui.draw_text(prefix .. entry.name, lx, y + 6, col)
-                local chao_col = (chao_got >= entry.chao_total and entry.chao_total > 0)
-                    and (lay.complete_color or "#6ef08c")
-                    or (lay.dim_color or "#9ec2e0")
-                local stats = string.format("CHAO %d/%d   KEYS %d/%d", chao_got, entry.chao_total, sring_got, entry.sring_total)
-                ui.draw_text(stats, lx + 176, y + 6, chao_col)
+                local chao_col = (chao_got >= entry.chao_total and entry.chao_total > 0) and c_done or c_dim
+                local stats = compact
+                    and string.format("C:%d/%d K:%d/%d", chao_got, entry.chao_total, sring_got, entry.sring_total)
+                    or string.format("CHAO %d/%d   KEYS %d/%d", chao_got, entry.chao_total, sring_got, entry.sring_total)
+                local stats_w = #stats * 6 + 6
+                local name_lbl = prefix .. entry.name
+                local max_name_chars = math.max(6, (panel_w - stats_w - 10) // 6)
+                if #name_lbl > max_name_chars then name_lbl = name_lbl:sub(1, max_name_chars) end
+                local text_y = y + math.max(2, (rh - 10) // 2)
+                hud:draw_text(lx, text_y, name_lbl, col, c_black)
+                hud:draw_text(w - lx - stats_w + 4, text_y, stats, chao_col, c_black)
             end
         end
     end,

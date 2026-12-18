@@ -57,7 +57,7 @@ static int BoxView_AnimMaxSlot(u16 anim)
                 continue;
             }
             if (id == -6) {
-                const ACmd_Hitbox *cmd = (const ACmd_Hitbox *)&w[i];
+                const AnimOpAddHitbox *cmd = (const AnimOpAddHitbox *)&w[i];
                 int slot = (int)((u32)cmd->hitbox.index % 16u);
                 maxSlot = MAX(maxSlot, slot);
             }
@@ -70,7 +70,7 @@ static int BoxView_AnimMaxSlot(u16 anim)
     return maxSlot;
 }
 
-void BoxView_NoteSprite(const Sprite *s)
+void BoxView_NoteSprite(const SpriteInstance *s)
 {
     BoxViewSprite *n;
     int maxSlot;
@@ -78,8 +78,8 @@ void BoxView_NoteSprite(const Sprite *s)
     if (!gBoxViewOn || s == NULL) {
         return;
     }
-    if (sNotedFrame != gFrameCount) {
-        sNotedFrame = gFrameCount;
+    if (sNotedFrame != gFrameCounter) {
+        sNotedFrame = gFrameCounter;
         sNotedCount = 0;
     }
     /* a sprite put twice at one place is one; one sprite put at many places (the rings) is many */
@@ -96,20 +96,20 @@ void BoxView_NoteSprite(const Sprite *s)
     n->src = s;
     n->x = s->x;
     n->y = s->y;
-    n->anim = s->anim;
+    n->anim = s->animId;
     /* only the boxes its animation sets: a sprite has room for those (and box 0 always) */
-    maxSlot = MIN(BOX_VIEW_SLOTS - 1, BoxView_AnimMaxSlot(s->anim));
+    maxSlot = MIN(BOX_VIEW_SLOTS - 1, BoxView_AnimMaxSlot(s->animId));
     for (int k = 0; k <= maxSlot; k++) {
-        const Hitbox *hb = &s->hitboxes[k];
-        if (HITBOX_IS_ACTIVE(*hb)) {
+        const HitboxSlot *hb = &s->hitboxSlots[k];
+        if (HITBOX_SLOT_IN_USE(*hb)) {
             n->slots |= (u16)(1u << k);
-            n->boxes[k].left = hb->b.left;
-            n->boxes[k].top = hb->b.top;
-            n->boxes[k].right = hb->b.right;
-            n->boxes[k].bottom = hb->b.bottom;
+            n->boxes[k].xMin = hb->bounds.xMin;
+            n->boxes[k].yMin = hb->bounds.yMin;
+            n->boxes[k].xMax = hb->bounds.xMax;
+            n->boxes[k].yMax = hb->bounds.yMax;
         }
     }
-    if (s->anim != 0xFFFF && SpriteStore_PoseCollision(s->anim, s->variant, s->animCursor, &n->cw, &n->ch, &shapeName) && shapeName == NULL) {
+    if (s->animId != 0xFFFF && SpriteStore_PoseCollision(s->animId, s->variant, s->scriptPos, &n->cw, &n->ch, &shapeName) && shapeName == NULL) {
         n->hasCollision = TRUE; /* a shape name belongs to a character: only players resolve one */
     }
 }
@@ -157,23 +157,23 @@ int BoxView_FindNoted(u16 anim, s32 nearX, s32 nearY, s16 *x, s16 *y, Rect16 *hu
     return 0;
 }
 
-static bool32 BoxView_PlayerInPlay(const Player *p) { return p->spriteInfoBody != NULL && p->charFlags.someIndex != 0; }
+static bool32 BoxView_PlayerInPlay(const PlayerActor *p) { return p->bodyDraw != NULL && p->identityBits.inputSource != 0; }
 
 /* The ground quadrant the engine turns the player's sensors by: 0 floor below, 1 floor to the right,
  * 2 floor above, 3 floor to the left. In the air the sensors are not turned. */
-static int BoxView_Quadrant(const Player *p)
+static int BoxView_Quadrant(const PlayerActor *p)
 {
-    if (p->moveState & MOVESTATE_IN_AIR) {
+    if (p->moveState & MOVE_FLAG_IN_AIR) {
         return 0;
     }
-    return (((u8)(p->unk26 + 0x20)) >> 6) & 3;
+    return (((u8)(p->rotation + 0x20)) >> 6) & 3;
 }
 
 /* (dx, dy) in the player's own frame (floor below) to the world. */
-static void BoxView_Turn(const Player *p, int q, s32 dx, s32 dy, s32 *wx, s32 *wy)
+static void BoxView_Turn(const PlayerActor *p, int q, s32 dx, s32 dy, s32 *wx, s32 *wy)
 {
     s32 x = dx, y = dy;
-    if (p->moveState & MOVESTATE_GRAVITY_SWITCHED) {
+    if (p->moveState & MOVE_FLAG_GRAVITY_FLIPPED) {
         y = -y;
     }
     switch (q) {
@@ -192,7 +192,7 @@ static void BoxView_Turn(const Player *p, int q, s32 dx, s32 dy, s32 *wx, s32 *w
     }
 }
 
-int BoxView_PlayerTestPoints(const Player *p, s16 (*pts)[2], int max)
+int BoxView_PlayerTestPoints(const PlayerActor *p, s16 (*pts)[2], int max)
 {
     const s32 hw = p->spriteOffsetX, hh = p->spriteOffsetY;
     const s32 px = I(p->qWorldX), py = I(p->qWorldY);
@@ -262,12 +262,12 @@ int BoxView_Collect(BoxViewItem *out, int max)
         return 0;
     }
     /* other sprites first, so that the players' boxes are drawn over them */
-    if (sNotedFrame == gFrameCount || sNotedFrame + 1 == gFrameCount) {
+    if (sNotedFrame == gFrameCounter || sNotedFrame + 1 == gFrameCounter) {
         for (int i = 0; i < sNotedCount; i++) {
             const BoxViewSprite *s = &sNoted[i];
             bool32 isBody = FALSE;
             for (int k = 0; k < (int)ARRAY_COUNT(gPlayers); k++) {
-                isBody |= (gPlayers[k].spriteInfoBody != NULL && s->src == (const void *)&gPlayers[k].spriteInfoBody->s);
+                isBody |= (gPlayers[k].bodyDraw != NULL && s->src == (const void *)&gPlayers[k].bodyDraw->s);
             }
             if (isBody) {
                 continue; /* drawn with its player below */
@@ -279,24 +279,24 @@ int BoxView_Collect(BoxViewItem *out, int max)
             for (int k = BOX_VIEW_SLOTS - 1; k >= 0; k--) {
                 if (s->slots & (1u << k)) {
                     u16 c = (k == 0) ? BOX_VIEW_COLOR_HURTBOX : (k == 1) ? BOX_VIEW_COLOR_ATTACK : BOX_VIEW_COLOR_OTHER;
-                    n = BoxView_Add(out, n, max, BOX_VIEW_RECT, c, s->x + s->boxes[k].left, s->y + s->boxes[k].top, s->x + s->boxes[k].right,
-                                    s->y + s->boxes[k].bottom);
+                    n = BoxView_Add(out, n, max, BOX_VIEW_RECT, c, s->x + s->boxes[k].xMin, s->y + s->boxes[k].yMin, s->x + s->boxes[k].xMax,
+                                    s->y + s->boxes[k].yMax);
                 }
             }
         }
     }
     for (int k = 0; k < (int)ARRAY_COUNT(gPlayers); k++) {
-        const Player *p = &gPlayers[k];
-        const Sprite2 *body;
+        const PlayerActor *p = &gPlayers[k];
+        const SpriteInstanceHb2 *body;
         s32 x, y, hw, hh;
         s16 pts[160][2];
         int count;
         if (!BoxView_PlayerInPlay(p)) {
             continue;
         }
-        body = &p->spriteInfoBody->s;
-        x = I(p->qWorldX) - gCamera.x;
-        y = I(p->qWorldY) - gCamera.y;
+        body = &p->bodyDraw->s;
+        x = I(p->qWorldX) - gCameraState.x;
+        y = I(p->qWorldY) - gCameraState.y;
         hw = p->spriteOffsetX;
         hh = p->spriteOffsetY;
         if (BoxView_Quadrant(p) & 1) { /* on a wall: the box lies on its side */
@@ -305,18 +305,18 @@ int BoxView_Collect(BoxViewItem *out, int max)
             hh = t;
         }
         n = BoxView_Add(out, n, max, BOX_VIEW_RECT, BOX_VIEW_COLOR_COLLISION, x - hw, y - hh, x + hw - 1, y + hh - 1);
-        /* the boxes as the game tests them (sub_8010184, sub_8010288): around the position shifted by the camera's unk6A */
-        for (int b = (int)ARRAY_COUNT(body->hitboxes) - 1; b >= 0; b--) {
-            const Hitbox *hb = &body->hitboxes[b];
-            if (HITBOX_IS_ACTIVE(*hb)) {
+        /* the boxes as the game tests them (Player_CheckBodyHitboxOverlap, Player_CheckAttackHitboxOverlap): around the position shifted by the camera's unk6A */
+        for (int b = (int)ARRAY_COUNT(body->hitboxSlots) - 1; b >= 0; b--) {
+            const HitboxSlot *hb = &body->hitboxSlots[b];
+            if (HITBOX_SLOT_IN_USE(*hb)) {
                 u16 c = (b == 0) ? BOX_VIEW_COLOR_HURTBOX : (b == 1) ? BOX_VIEW_COLOR_ATTACK : BOX_VIEW_COLOR_OTHER;
-                s32 bx = x + gCamera.unk6A;
-                n = BoxView_Add(out, n, max, BOX_VIEW_RECT, c, bx + hb->b.left, y + hb->b.top, bx + hb->b.right, y + hb->b.bottom);
+                s32 bx = x + gCameraState.wrapDeltaX;
+                n = BoxView_Add(out, n, max, BOX_VIEW_RECT, c, bx + hb->bounds.xMin, y + hb->bounds.yMin, bx + hb->bounds.xMax, y + hb->bounds.yMax);
             }
         }
         count = BoxView_PlayerTestPoints(p, pts, (int)ARRAY_COUNT(pts));
         for (int i = 0; i < count; i++) {
-            n = BoxView_Add(out, n, max, BOX_VIEW_POINT, BOX_VIEW_COLOR_POINT, pts[i][0] - gCamera.x, pts[i][1] - gCamera.y, 0, 0);
+            n = BoxView_Add(out, n, max, BOX_VIEW_POINT, BOX_VIEW_COLOR_POINT, pts[i][0] - gCameraState.x, pts[i][1] - gCameraState.y, 0, 0);
         }
     }
     return n;

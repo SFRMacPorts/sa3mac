@@ -13,14 +13,14 @@ local BGCNT_BG2 = 0x1E0D -- SCREENBASE(30) | CHARBASE(3) | PRIORITY(1) | 16COLOR
 local TM_VS_BG0 = 351
 local TM_VS_BG2 = 356
 
--- Authentic GBA VS Record sprites (vs_record_screen.c: gUnknown_080D8BF4..080D8C74)
-local VS_HDR_BY_LANG = { [0] = 1039, [1] = 1111, [2] = 1112, [3] = 1113, [4] = 1115, [5] = 1114 }
-local ANIM_DIGITS    = 1122 -- gUnknown_080D8C54 (variant 16 + digit)
-local ANIM_GLYPH_LO  = 1028 -- gUnknown_080D8C5C
-local ANIM_GLYPH_HI  = 1029 -- gUnknown_080D8C64
-local ANIM_ARROW     = 1036 -- gUnknown_080D8C6C (variant 29)
+-- Authentic GBA VS Record sprites (vs_record_screen.c: kVsRecordHeadlineTiles..080D8C74)
+local VS_HDR_BY_LANG     = { [0] = 1039, [1] = 1111, [2] = 1112, [3] = 1113, [4] = 1115, [5] = 1114 }
+local ANIMATION_DIGITS   = 1122 -- kVsRecordDigitTile (variant 16 + digit)
+local ANIMATION_GLYPH_LO = 1028 -- kVsRecordNameCharTile
+local ANIMATION_GLYPH_HI = 1029 -- kVsRecordAltNameCharTile
+local ANIMATION_ARROW    = 1036 -- kVsRecordScrollArrowTile (variant 29)
 
-local DIGIT_X_OFF    = { 6, 14, 46, 54, 96, 104 } -- gUnknown_080D8CD4
+local DIGIT_X_OFF       = { 6, 14, 46, 54, 96, 104 } -- kVsRecordDigitOffsetsX
 local HEADER_SPRING_VEL = { [0] = 0x0C00, [1] = -0x0400, [2] = 0x0400 }
 
 local WIN_ROUND = {
@@ -179,12 +179,12 @@ end
 
 local function draw_arrows(ctx, st)
     if (st.rival_count - st.scroll_top) > 5 and st.scroll_top < 6 then
-        ctx:draw_gba_sprite(ANIM_ARROW, 29, 120, qi(st.arr_dn_y), {
+        ctx:draw_gba_sprite(ANIMATION_ARROW, 29, 120, qi(st.arr_dn_y), {
             oam_flags = 0, flip_v = true, key = "vs_arr_dn",
         })
     end
     if st.scroll_top > 0 then
-        ctx:draw_gba_sprite(ANIM_ARROW, 29, 120, qi(st.arr_up_y), {
+        ctx:draw_gba_sprite(ANIMATION_ARROW, 29, 120, qi(st.arr_up_y), {
             oam_flags = 0, flip_v = false, key = "vs_arr_up",
         })
     end
@@ -193,12 +193,12 @@ end
 local function draw_rows(ctx, st, scrolling)
     -- Row 0: Player's own name and total W/L/D (always fixed at y=69/75)
     for i = 1, 6 do
-        ctx:draw_gba_sprite(ANIM_DIGITS, 16 + st.own_digits[i], 100 + DIGIT_X_OFF[i], 0x4B, {
+        ctx:draw_gba_sprite(ANIMATION_DIGITS, 16 + st.own_digits[i], 100 + DIGIT_X_OFF[i], 0x4B, {
             oam_flags = 0, frame_flags = 0x80, static_frame = true, key = "vs_own_d_" .. i,
         })
         if i <= #st.own_name then
             local code = st.own_name[i]
-            local anim = (code >= 0x100) and ANIM_GLYPH_HI or ANIM_GLYPH_LO
+            local anim = (code >= 0x100) and ANIMATION_GLYPH_HI or ANIMATION_GLYPH_LO
             ctx:draw_gba_sprite(anim, code & 0xFF, 0x12 + (i - 1) * 10, 0x45, {
                 oam_flags = 0, frame_flags = 0x80, static_frame = true, key = "vs_own_n_" .. i,
             })
@@ -214,13 +214,13 @@ local function draw_rows(ctx, st, scrolling)
         if rival and rival.filled then
             local ry = base_y + row * 16
             for i = 1, 6 do
-                ctx:draw_gba_sprite(ANIM_DIGITS, 16 + rival.digits[i], 100 + DIGIT_X_OFF[i], ry, {
+                ctx:draw_gba_sprite(ANIMATION_DIGITS, 16 + rival.digits[i], 100 + DIGIT_X_OFF[i], ry, {
                     oam_flags = 0x40, frame_flags = 0x2080, static_frame = true,
                     key = "vs_r" .. row .. "_d_" .. i,
                 })
                 if i <= #rival.name then
                     local code = rival.name[i]
-                    local anim = (code >= 0x100) and ANIM_GLYPH_HI or ANIM_GLYPH_LO
+                    local anim = (code >= 0x100) and ANIMATION_GLYPH_HI or ANIMATION_GLYPH_LO
                     ctx:draw_gba_sprite(anim, code & 0xFF, 0x12 + (i - 1) * 10, ry - 6, {
                         oam_flags = 0x40, frame_flags = 0x2080, static_frame = true,
                         key = "vs_r" .. row .. "_n_" .. i,
@@ -280,7 +280,7 @@ return {
         ctx:bg_scroll(2, 0, 0)
         ctx:bg_load_tilemap(2, TM_VS_BG2, 0xC000, 0xF000, 2, 30, 20)
 
-        -- Render table column header onto BG1 (sub_8096C60: sprEC0)
+        -- Render table column header onto BG1 (VsRecord_InitSprites: sprEC0)
         ctx:draw_bg_sprite(VS_HDR_BY_LANG[lang] or 1111, 1, 0, 8, 1, 0x4000, 0x8000)
 
         if sa3.ui and sa3.ui.set_bg_palette0 then
@@ -293,7 +293,7 @@ return {
         local st = ctx.state
         if st == nil then return end
 
-        -- Fade in (sub_80971FC)
+        -- Fade in (VsRecord_TaskFadeIn)
         if st.phase == "fade_in" then
             if not st.fade_inited then
                 ctx:set_blend(0x3FFF, 0, 16)
@@ -322,7 +322,7 @@ return {
             return
         end
 
-        -- Open window + header spring (sub_809738C)
+        -- Open window + header spring (VsRecord_TaskSlideIn)
         if st.phase == "open_window" then
             update_hblank_win0h(ctx, st)
             update_bg0_scroll(ctx, st)
@@ -337,7 +337,7 @@ return {
             return
         end
 
-        -- Interactive browse (sub_8097474)
+        -- Interactive browse (VsRecord_TaskBrowse)
         if st.phase == "idle" then
             update_hblank_win0h(ctx, st)
             update_arrows_bob(st)
@@ -360,7 +360,7 @@ return {
             return
         end
 
-        -- Smooth vertical row scroll (sub_8097530 / sub_8097B54)
+        -- Smooth vertical row scroll (VsRecord_TaskScrollList / VsRecord_StepListScroll)
         if st.phase == "scroll" then
             update_hblank_win0h(ctx, st)
             update_bg0_scroll(ctx, st)
@@ -387,7 +387,7 @@ return {
             return
         end
 
-        -- Close window (sub_8097408)
+        -- Close window (VsRecord_TaskSlideOut)
         if st.phase == "close_window" then
             update_hblank_win0h(ctx, st)
             update_bg0_scroll(ctx, st)
@@ -402,7 +402,7 @@ return {
             return
         end
 
-        -- Fade out back to Options (sub_80972EC)
+        -- Fade out back to Options (VsRecord_TaskFadeOut)
         if st.phase == "fade_out" then
             if not st.fade_inited then
                 ctx:set_blend(0x3FFF, 0, 0)

@@ -5,11 +5,11 @@
 #include "game/sa3/stage/stage.h"
 #include "platform/shared/mod_bosses.h"
 
-Task *CreateGemerl(u8 *param0, s32 worldX, s32 worldY)
+TaskNode *Gemerl_Create(u8 *controlFlag, s32 worldX, s32 worldY)
 {
-    if (gStageData.zone == ZONE_FINAL) {
+    if (gStageData.zone == ZONE_INDEX_FINALE) {
         gStageData.act = 3;
     }
-    SetFixedRandomIfTimeAttackMode();
-    return ModBosses_Spawn("gemerl", worldX, worldY, param0);
+    BossCommon_SeedCoopRandom();
+    return ModBosses_Spawn("gemerl", worldX, worldY, controlFlag);
 }

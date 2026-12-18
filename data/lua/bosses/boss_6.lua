@@ -1,7 +1,7 @@
 -- Zone 6 Boss: Egg Pinball (Cyber Track) — Full GBA-faithful Lua port
 -- Ported from src/game/sa3/bosses/boss_6.c.
 --
--- GBA C sprites (CreateEggPinball / sub_8074148 / Task_Ball_807442C / Task_Platform_OuterPlat):
+-- GBA C sprites (CreateEggPinball / Boss6_RenderParts / Boss6Ball_TaskFly / Task_Platform_OuterPlat):
 --   - cockpit:         boss_6_cockpit (1248, var 0), ox=0, oy=0, OAM 17, prio 0 (NOT directly hurtable!)
 --   - hose:            boss_6_hose (1251, var 0), rotated around cockpit top, OAM 18, prio 0
 --   - gemerl:          boss_6_gemerl (1249, var 0), ox=0, oy=0, OAM 15, prio 0
@@ -30,7 +30,7 @@ local BOSS_BASE_Y_OFF = 182.0  -- 160 + 182 = 342 (boss_6.c:154: Q(worldY) + Q(1
 local ARENA_MIN_X_OFF = -172   -- 1492 - 172 = 1320 (trigger 1336 - 0x10, boss_6.c:379)
 local ARENA_MAX_X_OFF = 156    -- 1492 + 156 = 1648 (trigger 1632 + 0x10, boss_6.c:380)
 
--- Exact gUnknown_080D58E0[hp] ball launch cooldown (frames) from baserom_sa3.gba @ 0x0D58E0
+-- Exact kBoss6BallLaunchDelays[hp] ball launch cooldown (frames) from baserom_sa3.gba @ 0x0D58E0
 local BALL_CD_BY_HP = {
     [0] = 40,
     [1] = 20,
@@ -43,7 +43,7 @@ local BALL_CD_BY_HP = {
     [8] = 180,
 }
 
--- Parts affected by ANIM_PALETTE_BOSS_6_A (recolors boss_1_hammer_head)
+-- Parts affected by ANIMATION_PALETTE_BOSS_6_A (recolors boss_1_hammer_head)
 local FLASH_BODY_PARTS = {
     "cockpit", "hose", "gemerl", "shielding_l", "shielding_r",
 }
@@ -57,7 +57,7 @@ local function gba_rand32()
     return math.random(0, 0x7FFFFFFF)
 end
 
--- Exact signed angular difference (sa2__sub_808558C, math.c:793) in 0..1023
+-- Exact signed angular difference (MathInterp_GetShortestAngleDelta, math.c:793) in 0..1023
 local function angle_diff_1024(a, b)
     local d = (b - a) % 1024
     if d > 512 then
@@ -130,7 +130,7 @@ local function apply_hit_flash(self, step_flash)
     end
 end
 
--- Sync hose rotation/recoil & 8-frame trailing mirrored shielding (sub_8074148, boss_6.c:634-688)
+-- Sync hose rotation/recoil & 8-frame trailing mirrored shielding (Boss6_RenderParts, boss_6.c:634-688)
 local function sync_boss_parts(self)
     local I = sa3 and sa3.int
     local angle_1024 = (math.floor(self.hose_aim + 0.5) - 256) % 1024
@@ -252,10 +252,10 @@ local function update_balls(self, players)
         local b = self.balls[i]
         if b.active then
             if b.just_spawned then
-                -- GBA Task_Ball_807442C (prio 0x2000) steps starting the frame AFTER spawn
+                -- GBA Boss6Ball_TaskFly (prio 0x2000) steps starting the frame AFTER spawn
                 b.just_spawned = false
             elseif b.dying then
-                -- Dying bounce-off arc (Task_Ball_8074DC4, boss_6.c:1242-1258)
+                -- Dying bounce-off arc (Boss6Ball_TaskFall, boss_6.c:1242-1258)
                 b.vy_q = b.vy_q + 24
                 b.x_q = b.x_q + b.vx_q
                 b.y_q = b.y_q + b.vy_q
@@ -314,7 +314,7 @@ local function update_balls(self, players)
                     bounced = true
                 end
                 if bounced then
-                    self:play_sound("se.boss_6.shock") -- SE_562
+                    self:play_sound("se.boss_6.shock") -- SFX_BOSS6_BALL_FLY
                 end
 
                 b.x = b.x_q / 256.0
@@ -328,20 +328,20 @@ local function update_balls(self, players)
                     b.dying = true
                     b.hit_cd = 30
                 else
-                    -- Check attacking player / Cheese strike to deflect pinball (sub_807467C, boss_6.c:840-915)
+                    -- Check attacking player (no Cheese!) to deflect pinball (Boss6Ball_CollidePlayer, boss_6.c:840-915)
                     local deflected_now = false
                     if b.hit_cd == 0 and self.check_attack_overlap then
                         local bx_i = I and I.i(b.x_q) or math.floor(b.x)
                         local by_i = I and I.i(b.y_q) or math.floor(b.y)
                         local attacker, is_cheese = self:check_attack_overlap(
                             bx_i - BALL_RADIUS, by_i - BALL_RADIUS,
-                            bx_i + BALL_RADIUS, by_i + BALL_RADIUS
+                            bx_i + BALL_RADIUS, by_i + BALL_RADIUS,
+                            false
                         )
                         if attacker and (is_cheese or ((not I or I.band(attacker.move_state or 0, 0x10) == 0) and attacker.anim_state ~= 0xF7)) then
                             b.deflected = true
                             b.hit_cd = 10 -- 0xA in boss_6.c:870
                             b.bounces = b.bounces + 1
-                            b.decel_frames = 0
                             deflected_now = true
 
                             local dx_i, dy_i
@@ -405,7 +405,7 @@ local function update_balls(self, players)
                             if part then
                                 part:set_anim("boss_6_ball", 1)
                             end
-                            self:play_sound("se.boss_6.missile") -- SE_563
+                            self:play_sound("se.boss_6.missile") -- SFX_BOSS6_BALL_HIT
                         end
                     end
 
@@ -461,6 +461,21 @@ local function update_balls(self, players)
     end
 end
 
+local function player_on_plat(p, pl_x, top_y, bot_y)
+    if not p or p.dead or p.in_air or not p.standing_on_object then
+        return false
+    end
+    local hw = p.half_width or 8
+    local hh = p.half_height or 16
+    if (p.x + hw) < (pl_x - 24) or (p.x - hw) > (pl_x + 22) then
+        return false
+    end
+    local grav = p.gravity_flipped
+    local foot_y = grav and (p.y - hh) or (p.y + hh)
+    local surf_y = grav and bot_y or top_y
+    return math.abs(foot_y - surf_y) <= 4
+end
+
 -- Exact GBA outer weight platforms (Task_Platform_OuterPlat, boss_6.c:958-1056)
 local function update_platforms(self, players)
     local lx = self.origin_x + PLAT_L_X_OFF
@@ -477,20 +492,21 @@ local function update_platforms(self, players)
         local pl = plats[k]
         local st = pl.st
         local was_on = st.occupied
+        local top_y = base_y + st.drop - 12
+        local bot_y = base_y + st.drop + 10
         local occupied = false
         for i = 1, #players do
-            local p = players[i]
-            if p and not p.dead and not p.in_air then
-                local hw = p.half_width or 8
-                local hh = p.half_height or 16
-                if (p.x + hw) >= (pl.x - 24) and (p.x - hw) <= (pl.x + 22)
-                    and (p.y + hh) >= (base_y + st.drop - 12) and (p.y - hh) <= (base_y + st.drop + 10) then
-                    occupied = true
-                    break
-                end
+            if player_on_plat(players[i], pl.x, top_y, bot_y) then
+                occupied = true
+                break
             end
         end
         st.occupied = occupied
+
+        local grace = st.elevator_grace or 0
+        if grace >= 2 then
+            st.elevator_grace = grace - 1
+        end
 
         if st.force_rise then
             -- boss_6.c:1022-1034: unk24 == 1000 pulls platforms back to top with standing players
@@ -499,14 +515,29 @@ local function update_platforms(self, players)
                 st.drop = st.drop - step
                 for i = 1, #players do
                     local p = players[i]
-                    if p and not p.dead and not p.in_air then
-                        local hw = p.half_width or 8
-                        local hh = p.half_height or 16
-                        if (p.x + hw) >= (pl.x - 24) and (p.x - hw) <= (pl.x + 22)
-                            and (p.y + hh) >= (base_y + st.drop - 12) and (p.y - hh) <= (base_y + st.drop + step + 10) then
+                    if player_on_plat(p, pl.x, top_y, bot_y) then
+                        p.y = p.y - step
+                    end
+                end
+            end
+        elseif (st.elevator_grace or 0) == 1 then
+            -- boss_6.c:1007-1021: post-escape elevator mode (unk24 == 1) lifts standing players up to -96 px
+            if occupied then
+                if st.drop > -96.0 then
+                    local step = math.min(6.0, st.drop + 96.0)
+                    st.drop = st.drop - step
+                    for i = 1, #players do
+                        local p = players[i]
+                        if player_on_plat(p, pl.x, top_y, bot_y) then
                             p.y = p.y - step
                         end
                     end
+                end
+            elseif st.drop ~= 0.0 then
+                if st.drop > 0.0 then
+                    st.drop = math.max(0.0, st.drop - 6.0)
+                else
+                    st.drop = math.min(0.0, st.drop + 6.0)
                 end
             end
         elseif active_combat then
@@ -522,13 +553,8 @@ local function update_platforms(self, players)
                     st.drop = st.drop + step
                     for i = 1, #players do
                         local p = players[i]
-                        if p and not p.dead and not p.in_air then
-                            local hw = p.half_width or 8
-                            local hh = p.half_height or 16
-                            if (p.x + hw) >= (pl.x - 24) and (p.x - hw) <= (pl.x + 22)
-                                and (p.y + hh) >= (base_y + old_drop - 12) and (p.y - hh) <= (base_y + old_drop + 10) then
-                                p.y = p.y + step
-                            end
+                        if player_on_plat(p, pl.x, base_y + old_drop - 12, base_y + old_drop + 10) then
+                            p.y = p.y + step
                         end
                     end
                 end
@@ -762,10 +788,10 @@ local def = {
                     local ang = self.defeat_angles[k]
                     local ex = (I and I.cos) and I.asr(I.cos(ang) * 5, 12) or (math.cos(ang * TWO_PI / 1024.0) * 1.25)
                     local ey = (I and I.sin) and I.asr(I.sin(ang) * 5, 12) or (math.sin(ang * TWO_PI / 1024.0) * 1.25)
-                    escape.spawn_explosion(self, ex, ey)
+                    escape.spawn_effect_particle(self, 7, self.x + ex, self.y + ey, 0x200, ang, 0x14, 0)
                 end
                 if (self.defeat_timer % 64) == 0 then
-                    self:play_sound("se.boss_hit") -- SE_545
+                    self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
                 end
 
                 push_trail(self)
@@ -777,7 +803,7 @@ local def = {
                         local pt = self:get_part(name)
                         if pt then pt:set_visible(false) end
                     end
-                    self:play_sound("se.boss_hit") -- SE_545
+                    self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
                     self.defeat_timer = 300 -- 0x12C
                     self.defeat_stage = "post_explode"
                 end
@@ -786,8 +812,8 @@ local def = {
                 if self.defeat_timer > 0 then
                     self.defeat_timer = self.defeat_timer - 1
                     if self.defeat_timer == 240 then
-                        self:screen_shake(0x800, 8, 8)
-                        self:play_sound("se.boss_hit") -- SE_545
+                        self:screen_shake(0x800, 8, 0, -1, 0x91)
+                        self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
                     end
                     if self.defeat_timer <= 239 then
                         if (self.defeat_timer % 2) == 1 then
@@ -795,20 +821,11 @@ local def = {
                             local rad = gba_rand32() % 48
                             local ex = (I and I.cos) and I.asr(I.cos(ang) * rad, 14) or (math.cos(ang * TWO_PI / 1024.0) * rad)
                             local ey = (I and I.sin) and I.asr(I.sin(ang) * rad, 14) or (math.sin(ang * TWO_PI / 1024.0) * rad)
-                            self:spawn_projectile({
-                                x = (self.origin_x - 4) + ex, -- 0x5D0 (1488)
-                                y = (self.origin_y + 208) + ey, -- 0x170 (368)
-                                vx = 0,
-                                vy = 0,
-                                gravity = 0,
-                                radius = 0,
-                                life = 20,
-                                damage = false,
-                                anim = "explosion_1273",
-                            })
+                            local spd_q = ((rad % 4) * 256) + 0x400
+                            escape.spawn_effect_particle(self, 7, (self.origin_x - 4) + ex, (self.origin_y + 208) + ey, spd_q, ang, 0x14, 0)
                         end
                         if (self.defeat_timer % 64) == 0 then
-                            self:play_sound("se.boss_hit") -- SE_545
+                            self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
                         end
                     end
                 else
@@ -816,6 +833,7 @@ local def = {
                     self.y = self.y - 32.0
                     escape.start_escape(self, {
                         zone = 6,
+                        exact_c = true,
                         explode_frames = 150,
                         rise_frames = 400,
                         flee_vx = 1.0,
@@ -837,8 +855,24 @@ local def = {
                     end
                 end
             elseif st == "escape" then
+                self:check_player_hits()
                 if escape.tick_escape(self) then
                     set_players_ignore_input(players, false)
+                    for _, name in ipairs({ "egg_mobile", "eggman", "gemerl" }) do
+                        local pt = self:get_part(name)
+                        if pt then pt:set_visible(false) end
+                    end
+                    self.plat_l.force_rise = false
+                    self.plat_r.force_rise = false
+                    self.plat_l.elevator_grace = 10
+                    self.plat_r.elevator_grace = 10
+                    self.defeat_stage = "post_escape"
+                end
+            elseif st == "post_escape" then
+                self:check_player_hits()
+                local cam_x = (sa3 and sa3.camera and sa3.camera.x) or 0
+                local lead_x = (lead and lead.x) or 0
+                if cam_x > (self.origin_x + 600) or lead_x > (self.origin_x + 720) then
                     self:destroy()
                 end
             end
@@ -848,7 +882,7 @@ local def = {
         local eg = self:get_part("eggman")
 
         -- Wait for player to drop into the arena (y > 240) before locking camera & starting intro
-        -- (Task_Boss_80739AC -> Task_Boss_8073ACC, boss_6.c:319-398)
+        -- (Boss6_TaskIntroWaitDrop -> Boss6_TaskIntroLockCamera, boss_6.c:319-398)
         if self.state == "wait_drop" then
             clamp_entry_players(self, players)
             update_platforms(self, players)
@@ -866,7 +900,7 @@ local def = {
             return
         end
 
-        -- GBA 180f intro taunt sequence (Task_Boss_8073B5C, boss_6.c:400-424)
+        -- GBA 180f intro taunt sequence (Boss6_TaskIntroTaunt, boss_6.c:400-424)
         if self.state == "intro" then
             self.state_timer = self.state_timer + 1
             if self.state_timer == 60 and eg then
@@ -876,7 +910,7 @@ local def = {
             elseif self.state_timer >= 180 then
                 self.state = "combat"
                 self.state_timer = 0
-                -- GBA boss_6.c never calls sub_8074D44 during combat (no cockpit contact damage)
+                -- GBA boss_6.c never calls Boss6_CollidePlayerWithCockpit during combat (no cockpit contact damage)
             end
             update_platforms(self, players)
             self:check_player_hits()
@@ -884,7 +918,7 @@ local def = {
             return
         end
 
-        -- Active combat (Task_Boss_8073BE0, boss_6.c:413-460)
+        -- Active combat (Boss6_TaskFight, boss_6.c:413-460)
         self.timer = self.timer + 1
 
         -- Hit invuln / palette flash countdown (0xB4 = 180f, boss_6.c:420-425)
@@ -907,13 +941,13 @@ local def = {
             spawn_ball(self)
             self.fire_recoil = 20 -- 0x14
             self.fire_cd = BALL_CD_BY_HP[self.hp] or 180
-            self:play_sound("se.boss_6.beam") -- SE_561
+            self:play_sound("se.boss_6.beam") -- SFX_BOSS6_FIGHT
         end
 
         -- Pause movement for first 30f of the 180f hit timer (boss_6.c:453: unk3E < 0x96)
         if self.hurt_anim_timer < 150 then
             if self.fire_recoil == 0 then
-                -- Aim hose back and forth (sub_8074D1C, boss_6.c:1191-1198)
+                -- Aim hose back and forth (Boss6_UpdateHoseSway, boss_6.c:1191-1198)
                 self.aim_angle = (self.aim_angle + 7) % 1024
                 if I and I.sin and I.asr then
                     self.hose_aim = I.asr(I.sin(self.aim_angle), 7)
@@ -926,7 +960,7 @@ local def = {
                 end
                 self.sway_y_q = 0
             else
-                -- Firing recoil bob (sub_80740CC, boss_6.c:630-631)
+                -- Firing recoil bob (Boss6_UpdateHover, boss_6.c:630-631)
                 if I and I.sin and I.asr then
                     local bob1 = I.asr(I.sin((self.sway_angle * 4) % 1024) * 5, 6)
                     local bob2 = I.asr(I.sin((self.fire_recoil * 12) % 1024), 4)
@@ -964,11 +998,6 @@ local def = {
         escape.check_pinch(self, self.pinch_hp or 4, "mus.vs.boss_pinch")
     end,
 
-    on_phase_change = function(self, phase)
-        self:play_sound("se.boss_6.shock")
-        self:screen_shake(0x600, 0x10, 0x18)
-    end,
-
     on_defeat = function(self)
         self.hurt_anim_timer = 0
         apply_hit_flash(self, false)
@@ -996,7 +1025,7 @@ local def = {
         self.defeat_timer = 180 -- 0xB4
         self.defeat_angles = { 0, 0, 512, 512 }
         self.defeat_stage = "bounce"
-        self:play_sound("se.boss_hit") -- SE_545
+        self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
 
         if sa3 and sa3.camera then
             sa3.camera.max_y = self.cam_max_y

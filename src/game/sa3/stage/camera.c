@@ -21,469 +21,473 @@
 #include "platform/shared/mod_objects.h"
 #include "platform/shared/tilemap_store.h"
 
+extern void ModStageFx_ApplyCameraDefaults(void);
+extern void Background_SetSubZeroScrollOffset(u32 bgId, s16 offX, s16 offY);
+extern void Background_ResetSubZeroScrollOffsets(void);
+
 static void Task_StageFxBgScroll(void)
 {
-    ModStageFx_OnBgScroll(gCamera.x, gCamera.y);
+    ModStageFx_OnBgScroll(gCameraState.x, gCameraState.y);
 }
 
 // From SA2 - Start
-#define STGBG_SCRN_DIM(w, h, charBase, screenBase)                                                                                         \
+#define BG_DIMS_ENTRY(w, h, charBase, screenBase)                                                                                         \
     {                                                                                                                                      \
         ((w) / TILE_WIDTH), ((h) / TILE_WIDTH), charBase, screenBase                                                                       \
     }
-#define STGBG_WIDTH(arr)      ((arr)[0])
-#define STGBG_HEIGHT(arr)     ((arr)[1])
-#define STGBG_CHARBASE(arr)   ((arr)[2])
-#define STGBG_SCREENBASE(arr) ((arr)[3])
+#define BG_DIMS_TILES_X(arr)      ((arr)[0])
+#define BG_DIMS_TILES_Y(arr)     ((arr)[1])
+#define BG_DIMS_CHARBLOCK(arr)   ((arr)[2])
+#define BG_DIMS_SCREENBLOCK(arr) ((arr)[3])
 
-#define CAMBG_MAP_FRONT_LAYER 0
-#define CAMBG_MAP_BACK_LAYER  1
-#define CAMBG_BACK_A_LAYER    2
-#define CAMBG_BACK_B_LAYER    3
+#define CAM_LAYER_MAP_FRONT 0
+#define CAM_LAYER_MAP_BACK  1
+#define CAM_LAYER_FAR_A     2
+#define CAM_LAYER_FAR_B     3
 
-#define SCREENBASE_SKY_CANYON_CLOUDS 27
+#define SCRNBLK_CANYON_CLOUDS 27
 
-#define CAM_SCREENBASE_BACK_A    48
-#define CAM_SCREENBASE_BACK_B    50
-#define CAM_SCREENBASE_BACK_C    58
-#define CAM_SCREENBASE_MAP_FRONT 52
-#define CAM_SCREENBASE_MAP_BACK  56
+#define CAM_SCRNBLK_FAR_A     48
+#define CAM_SCRNBLK_FAR_B     50
+#define CAM_SCRNBLK_FAR_C     58
+#define CAM_SCRNBLK_MAP_FRONT 52
+#define CAM_SCRNBLK_MAP_BACK  56
 // From SA2 - End
 
 enum {
-    BGID_BACKGROUND_HI = 0,
-    BGID_STAGE_HI = 1,
-    BGID_STAGE_LO = 2,
-    BGID_BACKGROUND_LO = 3,
+    STAGE_BG_SLOT_FAR_HI = 0,
+    STAGE_BG_SLOT_MAP_HI = 1,
+    STAGE_BG_SLOT_MAP_LO = 2,
+    STAGE_BG_SLOT_FAR_LO = 3,
 
-    BGID_COUNT
+    STAGE_BG_SLOT_COUNT
 };
 
-#define STRC_CAM_0C_DATA_COUNT 16
-typedef struct StrcCamera0C {
+#define STAGE_BG_SCRATCH_WORDS 16
+typedef struct StageBgState {
     /* 0x00 */ s32 x;
     /* 0x04 */ s32 y;
     /* 0x08 */ u32 *data;
-} StrcCamera0C;
+} StageBgState;
 
-typedef struct CamBgFuncs {
-    /* 0x00 */ VoidFn init;
-    /* 0x04 */ TaskMain update; // gCurTask -> StrcCamera0C
-} CamBgFuncs;
+typedef struct StageBgProcPair {
+    /* 0x00 */ NoArgCallback setup;
+    /* 0x04 */ TaskEntryFn tick; // gRunningTask -> StageBgState
+} StageBgProcPair;
 
-struct Camera gCamera = { 0 };
-Background ALIGNED(16) gStageBackgroundsRam[BGID_COUNT] = { 0 };
-extern const Collision CollHeader_85D8C64_fg;
+struct CameraState gCameraState = { 0 };
+BgLayerState ALIGNED(16) gStageBgLayers[STAGE_BG_SLOT_COUNT] = { 0 };
+extern const TerrainCollisionData kStageCollisionSinglePak;
 
-void sub_80510F8(void);
-void Task_8051668(void);
-void Task_8051688(void);
-void Task_80516C0(void);
-void Task_80516CC(void);
-void Task_80516D8(void);
-void Task_8051748(void);
-void Task_80517B8(void);
-void TaskDestructor_805116C(struct Task *t);
-void TaskDestructor_80511A4(struct Task *t);
+void StageBg_InitSinglePak(void);
+void StageBg_TaskSinglePakParallax(void);
+void Camera_TaskFollowWhileAlive(void);
+void Camera_TaskFollowAlways(void);
+void Camera_TaskExtraAutoScroll(void);
+void Camera_TaskShowMapLayers(void);
+void Camera_TaskShowBossMapLayer(void);
+void Camera_TaskShowExtraMapLayer(void);
+void Camera_OnDestroy(struct TaskNode *t);
+void StageBg_OnDestroy(struct TaskNode *t);
 
 // BG Init/Update procs
-void sub_8050628(void);
-void sub_805068C(void);
-void sub_80506E8(void);
-void sub_8050A0C(void);
-void sub_8050A78(void);
-void sub_8050C08(void);
-void sub_8050D90(void);
-void sub_8050EE4(void);
-void sub_80512D8(void);
-void sub_805130C(void);
-void sub_805146C(void);
-void sub_80514A0(void);
-void Task_8051708(void);
-void sub_8051778(void);
-void sub_80517E8(void);
-void sub_8050570(void);
-void sub_805129C(void);
-void sub_80505CC(void);
-void sub_80512AC(void);
-void sub_8050440(void);
-void sub_80512F4(void);
-void sub_8050628(void);
-void sub_8051344(void);
-void sub_8050804(void);
-void sub_80514C0(void);
-void sub_8050748(void);
-void sub_8050804(void);
-void sub_8050920(void);
-void sub_80514C0(void);
-void sub_8050804(void);
-void sub_80514C0(void);
-void sub_8050570(void);
-void sub_805129C(void);
-void sub_80505CC(void);
-void sub_80512AC(void);
-void sub_8050628(void);
-void sub_805137C(void);
-void sub_8050864(void);
-void sub_80508D4(void);
-void sub_8050864(void);
-void sub_80508D4(void);
-void sub_8050864(void);
-void sub_80508D4(void);
-void sub_8050570(void);
-void sub_805129C(void);
-void sub_80505CC(void);
-void sub_80512AC(void);
-void sub_8050628(void);
-void sub_80513B4(void);
-void sub_80509B4(void);
-void sub_80509B4(void);
-void sub_80509B4(void);
-void sub_80511E4(void);
-void sub_8051514(void);
-void sub_8050570(void);
-void sub_805129C(void);
-void sub_80505CC(void);
-void sub_80512AC(void);
-void sub_8050628(void);
-void sub_80513EC(void);
-void sub_8050B14(void);
-void sub_8050B84(void);
-void sub_8050B14(void);
-void sub_8050B84(void);
-void sub_8050B14(void);
-void sub_8050B84(void);
-void sub_8050CA4(void);
-void sub_8051534(void);
-void sub_8050570(void);
-void sub_805129C(void);
-void sub_80505CC(void);
-void sub_80512AC(void);
-void sub_8050628(void);
-void sub_80513FC(void);
-void sub_805120C(void);
-void sub_8050D40(void);
-void sub_805120C(void);
-void sub_8050D40(void);
-void sub_805120C(void);
-void sub_8050D40(void);
-void sub_8050570(void);
-void sub_805129C(void);
-void sub_80505CC(void);
-void sub_80512AC(void);
-void sub_8050628(void);
-void sub_8051418(void);
-void sub_8050E18(void);
-void sub_8051558(void);
-void sub_8050E18(void);
-void sub_80515A0(void);
-void sub_8050E18(void);
-void sub_8050E78(void);
-void sub_8051250(void);
-void sub_80515FC(void);
-void sub_8050570(void);
-void sub_805129C(void);
-void sub_80505CC(void);
-void sub_80512AC(void);
-void sub_8051634(void);
-void sub_8051660(void);
-void sub_8051094(void);
-void sub_8051664(void);
+void StageBg_InitHub(void);
+void StageBg_InitZone1(void);
+void StageBg_TaskZone1Parallax(void);
+void StageBg_TaskZone4Sway(void);
+void StageBg_BuildZone4SwayLines(void);
+void StageBg_BuildZone5WaveLines(void);
+void StageBg_BuildZone6DriftLines(void);
+void StageBg_ScrollZone7LowerHalf(void);
+void StageBg_TaskSonicFactoryDrift(void);
+void StageBg_TaskZone1HubParallax(void);
+void StageBg_InitZone1Boss(void);
+void StageBg_TaskZone1BossParallax(void);
+void Camera_TaskDrawMapLayers(void);
+void Camera_TaskDrawBossMapLayer(void);
+void Camera_TaskDrawExtraMapLayer(void);
+void StageBg_InitBonusCapsule(void);
+void StageBg_TaskBonusCapsuleStatic(void);
+void StageBg_InitBonusEnemies(void);
+void StageBg_TaskBonusEnemiesParallax(void);
+void StageBg_InitChaoPlayground(void);
+void StageBg_TaskChaoPlaygroundStatic(void);
+void StageBg_InitHub(void);
+void StageBg_TaskZone2HubParallax(void);
+void StageBg_InitZone2(void);
+void StageBg_TaskZone2Parallax(void);
+void StageBg_BuildZone1ParallaxLines(void);
+void StageBg_InitZone2(void);
+void StageBg_BuildZone3WaveLines(void);
+void StageBg_TaskZone2Parallax(void);
+void StageBg_InitZone2(void);
+void StageBg_TaskZone2Parallax(void);
+void StageBg_InitBonusCapsule(void);
+void StageBg_TaskBonusCapsuleStatic(void);
+void StageBg_InitBonusEnemies(void);
+void StageBg_TaskBonusEnemiesParallax(void);
+void StageBg_InitHub(void);
+void StageBg_TaskZone3HubParallax(void);
+void StageBg_InitZone3(void);
+void StageBg_TaskZone3Parallax(void);
+void StageBg_InitZone3(void);
+void StageBg_TaskZone3Parallax(void);
+void StageBg_InitZone3(void);
+void StageBg_TaskZone3Parallax(void);
+void StageBg_InitBonusCapsule(void);
+void StageBg_TaskBonusCapsuleStatic(void);
+void StageBg_InitBonusEnemies(void);
+void StageBg_TaskBonusEnemiesParallax(void);
+void StageBg_InitHub(void);
+void StageBg_TaskZone4HubParallax(void);
+void StageBg_InitZone4(void);
+void StageBg_InitZone4(void);
+void StageBg_InitZone4(void);
+void StageBg_InitZone4Boss(void);
+void StageBg_TaskZone4BossParallax(void);
+void StageBg_InitBonusCapsule(void);
+void StageBg_TaskBonusCapsuleStatic(void);
+void StageBg_InitBonusEnemies(void);
+void StageBg_TaskBonusEnemiesParallax(void);
+void StageBg_InitHub(void);
+void StageBg_TaskZone5HubStatic(void);
+void StageBg_InitZone5(void);
+void StageBg_TaskZone5Parallax(void);
+void StageBg_InitZone5(void);
+void StageBg_TaskZone5Parallax(void);
+void StageBg_InitZone5(void);
+void StageBg_TaskZone5Parallax(void);
+void StageBg_InitZone5Boss(void);
+void StageBg_TaskZone5BossFollow(void);
+void StageBg_InitBonusCapsule(void);
+void StageBg_TaskBonusCapsuleStatic(void);
+void StageBg_InitBonusEnemies(void);
+void StageBg_TaskBonusEnemiesParallax(void);
+void StageBg_InitHub(void);
+void StageBg_TaskZone6HubParallax(void);
+void StageBg_InitZone6(void);
+void StageBg_TaskZone6Parallax(void);
+void StageBg_InitZone6(void);
+void StageBg_TaskZone6Parallax(void);
+void StageBg_InitZone6(void);
+void StageBg_TaskZone6Parallax(void);
+void StageBg_InitBonusCapsule(void);
+void StageBg_TaskBonusCapsuleStatic(void);
+void StageBg_InitBonusEnemies(void);
+void StageBg_TaskBonusEnemiesParallax(void);
+void StageBg_InitHub(void);
+void StageBg_TaskZone7HubParallax(void);
+void StageBg_InitZone7(void);
+void StageBg_TaskZone7Act1Regions(void);
+void StageBg_InitZone7(void);
+void StageBg_TaskZone7Act2Regions(void);
+void StageBg_InitZone7(void);
+void StageBg_TaskZone7Act3LowerHalf(void);
+void StageBg_InitZone7Boss(void);
+void StageBg_TaskZone7BossParallax(void);
+void StageBg_InitBonusCapsule(void);
+void StageBg_TaskBonusCapsuleStatic(void);
+void StageBg_InitBonusEnemies(void);
+void StageBg_TaskBonusEnemiesParallax(void);
+void StageBg_InitAltarEmerald(void);
+void StageBg_TaskAltarEmeraldStatic(void);
+void StageBg_InitNonaggression(void);
+void StageBg_TaskNonaggressionStatic(void);
 
-const Background gStageCameraBgTemplates[4] = {
-    [CAMBG_MAP_FRONT_LAYER] = {
-        .graphics = {  
+const BgLayerState kCameraLayerTemplates[4] = {
+    [CAM_LAYER_MAP_FRONT] = {
+        .tileGfx = {  
             .src = NULL,  
-            .dest = (void*)BG_VRAM,  
-            .size = 0,  
-            .anim = 0,
+            .dstAddr = (void*)BG_VRAM,  
+            .byteCount = 0,  
+            .animId = 0,
         },
-        .layoutVram = (void*)gExtendedStageMaps[0],
-        .layout = NULL,
-        .xTiles = 0,
-        .yTiles = 0,
-        .unk18 = 0,
-        .unk1A = 0,
-        .tilemapId = 0,
-        .unk1E = 0,
-        .unk20 = 0,
-        .unk22 = 0,
-        .unk24 = 0,
-        .targetTilesX = 0,
-        .targetTilesY = 0,
+        .vramMap = (void*)gExtendedStageMaps[0],
+        .mapSrc = NULL,
+        .srcMapTilesX = 0,
+        .srcMapTilesY = 0,
+        .reserved18 = 0,
+        .reserved1A = 0,
+        .mapAssetId = 0,
+        .srcTileX = 0,
+        .srcTileY = 0,
+        .destTileX = 0,
+        .destTileY = 0,
+        .viewTilesX = 0,
+        .viewTilesY = 0,
         .paletteOffset = 0,
-        .animFrameCounter = 0,
-        .animDelayCounter = 0,
-        .flags = BACKGROUND_FLAG_IS_LEVEL_MAP | BACKGROUND_FLAG_20 | BACKGROUND_DISABLE_PALETTE_UPDATE | BACKGROUND_DISABLE_TILESET_UPDATE | BACKGROUND_FLAGS_BG_ID(1),
+        .animFrameIdx = 0,
+        .animTicksLeft = 0,
+        .flags = BGLAYER_FLAG_STAGE_METATILES | BACKGROUND_FLAG_REDRAW_ON_SCROLL | BGLAYER_SKIP_PALETTE_UPLOAD | BGLAYER_SKIP_TILE_UPLOAD | BGLAYER_FLAGS_SLOT(1),
         .scrollX = 0,
         .scrollY = 0,
-        .prevScrollX = 32767,
-        .prevScrollY = 32767,
-        .metatileMap = NULL,
-        .mapWidth = 0,
-        .mapHeight = 0,
+        .lastScrollX = 32767,
+        .lastScrollY = 32767,
+        .metatileGrid = NULL,
+        .gridWidth = 0,
+        .gridHeight = 0,
     },
-    [CAMBG_MAP_BACK_LAYER] = {
-        .graphics = {  
+    [CAM_LAYER_MAP_BACK] = {
+        .tileGfx = {  
             .src = NULL,  
-            .dest = (void*)BG_VRAM,  
-            .size = 0,  
-            .anim = 0,
+            .dstAddr = (void*)BG_VRAM,  
+            .byteCount = 0,  
+            .animId = 0,
         },
-        .layoutVram = (void*)gExtendedStageMaps[1],
-        .layout = NULL,
-        .xTiles = 0,
-        .yTiles = 0,
-        .unk18 = 0,
-        .unk1A = 0,
-        .tilemapId = 0,
-        .unk1E = 0,
-        .unk20 = 0,
-        .unk22 = 0,
-        .unk24 = 0,
-        .targetTilesX = 0,
-        .targetTilesY = 0,
+        .vramMap = (void*)gExtendedStageMaps[1],
+        .mapSrc = NULL,
+        .srcMapTilesX = 0,
+        .srcMapTilesY = 0,
+        .reserved18 = 0,
+        .reserved1A = 0,
+        .mapAssetId = 0,
+        .srcTileX = 0,
+        .srcTileY = 0,
+        .destTileX = 0,
+        .destTileY = 0,
+        .viewTilesX = 0,
+        .viewTilesY = 0,
         .paletteOffset = 0,
-        .animFrameCounter = 0,
-        .animDelayCounter = 0,
-        .flags = BACKGROUND_FLAG_IS_LEVEL_MAP | BACKGROUND_FLAG_20 | BACKGROUND_FLAGS_BG_ID(2),
+        .animFrameIdx = 0,
+        .animTicksLeft = 0,
+        .flags = BGLAYER_FLAG_STAGE_METATILES | BACKGROUND_FLAG_REDRAW_ON_SCROLL | BGLAYER_FLAGS_SLOT(2),
         .scrollX = 0,
         .scrollY = 0,
-        .prevScrollX = 32767,
-        .prevScrollY = 32767,
-        .metatileMap = NULL,
-        .mapWidth = 0,
-        .mapHeight = 0,
+        .lastScrollX = 32767,
+        .lastScrollY = 32767,
+        .metatileGrid = NULL,
+        .gridWidth = 0,
+        .gridHeight = 0,
     },
-    [CAMBG_BACK_A_LAYER] = {
-        .graphics = {  
+    [CAM_LAYER_FAR_A] = {
+        .tileGfx = {  
             .src = NULL,  
-            .dest = (void*)BG_SCREEN_ADDR(16),  
-            .size = 0,  
-            .anim = 0,
+            .dstAddr = (void*)BG_SCREEN_ADDR(16),  
+            .byteCount = 0,  
+            .animId = 0,
         },
-        .layoutVram = (void*)BG_SCREEN_ADDR(CAM_SCREENBASE_BACK_B),
-        .layout = NULL,
-        .xTiles = 0,
-        .yTiles = 0,
-        .unk18 = 0,
-        .unk1A = 0,
-        .tilemapId = 0,
-        .unk1E = 0,
-        .unk20 = 0,
-        .unk22 = 0,
-        .unk24 = 0,
-        .targetTilesX = (256 / TILE_WIDTH),
-        .targetTilesY = (256 / TILE_WIDTH),
+        .vramMap = (void*)BG_SCREEN_ADDR(CAM_SCRNBLK_FAR_B),
+        .mapSrc = NULL,
+        .srcMapTilesX = 0,
+        .srcMapTilesY = 0,
+        .reserved18 = 0,
+        .reserved1A = 0,
+        .mapAssetId = 0,
+        .srcTileX = 0,
+        .srcTileY = 0,
+        .destTileX = 0,
+        .destTileY = 0,
+        .viewTilesX = (256 / TILE_WIDTH),
+        .viewTilesY = (256 / TILE_WIDTH),
         .paletteOffset = 0,
-        .animFrameCounter = 0,
-        .animDelayCounter = 0,
-        .flags = BACKGROUND_DISABLE_PALETTE_UPDATE | BACKGROUND_FLAGS_BG_ID(3),
+        .animFrameIdx = 0,
+        .animTicksLeft = 0,
+        .flags = BGLAYER_SKIP_PALETTE_UPLOAD | BGLAYER_FLAGS_SLOT(3),
         .scrollX = 0,
         .scrollY = 0,
-        .prevScrollX = 32767,
-        .prevScrollY = 32767,
-        .metatileMap = NULL,
-        .mapWidth = 0,
-        .mapHeight = 0,
+        .lastScrollX = 32767,
+        .lastScrollY = 32767,
+        .metatileGrid = NULL,
+        .gridWidth = 0,
+        .gridHeight = 0,
     },
-    [CAMBG_BACK_B_LAYER] = {
-        .graphics = {  
+    [CAM_LAYER_FAR_B] = {
+        .tileGfx = {  
             .src = NULL,  
-            .dest = (void*)BG_CHAR_ADDR(3),  
-            .size = 0,  
-            .anim = 0,
+            .dstAddr = (void*)BG_CHAR_ADDR(3),  
+            .byteCount = 0,  
+            .animId = 0,
         },
-        .layoutVram = (void*)BG_SCREEN_ADDR(CAM_SCREENBASE_BACK_A),
-        .layout = NULL,
-        .xTiles = 0,
-        .yTiles = 0,
-        .unk18 = 0,
-        .unk1A = 0,
-        .tilemapId = 0,
-        .unk1E = 0,
-        .unk20 = 0,
-        .unk22 = 0,
-        .unk24 = 0,
-        .targetTilesX = (256 / TILE_WIDTH),
-        .targetTilesY = (256 / TILE_WIDTH),
+        .vramMap = (void*)BG_SCREEN_ADDR(CAM_SCRNBLK_FAR_A),
+        .mapSrc = NULL,
+        .srcMapTilesX = 0,
+        .srcMapTilesY = 0,
+        .reserved18 = 0,
+        .reserved1A = 0,
+        .mapAssetId = 0,
+        .srcTileX = 0,
+        .srcTileY = 0,
+        .destTileX = 0,
+        .destTileY = 0,
+        .viewTilesX = (256 / TILE_WIDTH),
+        .viewTilesY = (256 / TILE_WIDTH),
         .paletteOffset = 0,
-        .animFrameCounter = 0,
-        .animDelayCounter = 0,
-        .flags = BACKGROUND_DISABLE_PALETTE_UPDATE | BACKGROUND_FLAGS_BG_ID(0),
+        .animFrameIdx = 0,
+        .animTicksLeft = 0,
+        .flags = BGLAYER_SKIP_PALETTE_UPLOAD | BGLAYER_FLAGS_SLOT(0),
         .scrollX = 0,
         .scrollY = 0,
-        .prevScrollX = 32767,
-        .prevScrollY = 32767,
-        .metatileMap = NULL,
-        .mapWidth = 0,
-        .mapHeight = 0,
+        .lastScrollX = 32767,
+        .lastScrollY = 32767,
+        .metatileGrid = NULL,
+        .gridWidth = 0,
+        .gridHeight = 0,
     },
 };
 
-const u16 gCameraMaxCoords[NUM_LEVEL_IDS][2] = {
+const u16 kCameraMapLimits[LEVEL_ID_COUNT][2] = {
     /*        maxX,   maxY */
-    [LEVEL_INDEX(ZONE_1, ACT_DUMMY)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_SPECIAL)] = { 0x0240, 0x0120 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_HUB)] = { 0x0B40, 0x0360 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_1)] = { 0x3300, 0x0CC0 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_2)] = { 0x3660, 0x0B40 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_3)] = { 0x3420, 0x0D20 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_4)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_BOSS)] = { 0x0960, 0x0120 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_BONUS_ENEMIES)] = { 0x0420, 0x03C0 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_DUMMY)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_SPECIAL)] = { 0x02A0, 0x0120 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_HUB)] = { 0x0660, 0x0480 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_1)] = { 0x3A20, 0x0960 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_2)] = { 0x2340, 0x0A20 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_3)] = { 0x1D40, 0x0C60 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_4)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_BOSS)] = { 0x0840, 0x01E0 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_BONUS_ENEMIES)] = { 0x0420, 0x03C0 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_DUMMY)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_SPECIAL)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_HUB)] = { 0x05A0, 0x06C0 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_1)] = { 0x14A0, 0x1860 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_2)] = { 0x1680, 0x1860 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_3)] = { 0x1860, 0x0F60 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_4)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_BOSS)] = { 0x0840, 0x0120 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_BONUS_ENEMIES)] = { 0x0360, 0x0480 }, //
-    [LEVEL_INDEX(ZONE_4, ACT_DUMMY)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_4, ACT_SPECIAL)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_4, ACT_HUB)] = { 0x0660, 0x0600 }, //
-    [LEVEL_INDEX(ZONE_4, ACT_1)] = { 0x3420, 0x0D80 }, //
-    [LEVEL_INDEX(ZONE_4, ACT_2)] = { 0x37E0, 0x0C60 }, //
-    [LEVEL_INDEX(ZONE_4, ACT_3)] = { 0x1FE0, 0x0B40 }, //
-    [LEVEL_INDEX(ZONE_4, ACT_4)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_4, ACT_BOSS)] = { 0x08A0, 0x0120 }, //
-    [LEVEL_INDEX(ZONE_4, ACT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
-    [LEVEL_INDEX(ZONE_4, ACT_BONUS_ENEMIES)] = { 0x0300, 0x0420 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_DUMMY)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_SPECIAL)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_HUB)] = { 0x0600, 0x0540 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_1)] = { 0x3480, 0x0D80 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_2)] = { 0x33C0, 0x0F60 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_3)] = { 0x4B00, 0x0BA0 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_4)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_BOSS)] = { 0x07E0, 0x0660 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_BONUS_ENEMIES)] = { 0x04E0, 0x0300 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_DUMMY)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_SPECIAL)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_HUB)] = { 0x0720, 0x0600 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_1)] = { 0x3CC0, 0x0A80 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_2)] = { 0x3240, 0x0960 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_3)] = { 0x32A0, 0x0660 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_4)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_BOSS)] = { 0x09C0, 0x01E0 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_BONUS_ENEMIES)] = { 0x0420, 0x03C0 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_DUMMY)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_SPECIAL)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_HUB)] = { 0x0780, 0x0600 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_1)] = { 0x4380, 0x0F00 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_2)] = { 0x5520, 0x1020 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_3)] = { 0x2EE0, 0x0780 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_4)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_BOSS)] = { 0x06C0, 0x0420 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_BONUS_ENEMIES)] = { 0x0420, 0x0420 }, //
-    [LEVEL_INDEX(ZONE_FINAL, ACT_DUMMY)] = { 0x0000, 0x0000 }, //
-    [LEVEL_INDEX(ZONE_FINAL, ACT_ALTAR_EMERALD)] = { 0x0960, 0x0120 }, //
-    [LEVEL_INDEX(ZONE_FINAL, ACT_NONAGGRESSION)] = { 0x0B40, 0x00F0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_PLACEHOLDER)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_SPECIAL_AREA)] = { 0x0240, 0x0120 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_HUB_AREA)] = { 0x0B40, 0x0360 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1)] = { 0x3300, 0x0CC0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_2)] = { 0x3660, 0x0B40 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_3)] = { 0x3420, 0x0D20 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_4)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BOSS)] = { 0x0960, 0x0120 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BONUS_ENEMIES)] = { 0x0420, 0x03C0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_PLACEHOLDER)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_SPECIAL_AREA)] = { 0x02A0, 0x0120 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_HUB_AREA)] = { 0x0660, 0x0480 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_STAGE_1)] = { 0x3A20, 0x0960 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_STAGE_2)] = { 0x2340, 0x0A20 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_STAGE_3)] = { 0x1D40, 0x0C60 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_STAGE_4)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BOSS)] = { 0x0840, 0x01E0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BONUS_ENEMIES)] = { 0x0420, 0x03C0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_PLACEHOLDER)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_SPECIAL_AREA)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_HUB_AREA)] = { 0x05A0, 0x06C0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_1)] = { 0x14A0, 0x1860 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_2)] = { 0x1680, 0x1860 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_3)] = { 0x1860, 0x0F60 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_4)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_BOSS)] = { 0x0840, 0x0120 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_BONUS_ENEMIES)] = { 0x0360, 0x0480 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_PLACEHOLDER)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_SPECIAL_AREA)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_HUB_AREA)] = { 0x0660, 0x0600 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_STAGE_1)] = { 0x3420, 0x0D80 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_STAGE_2)] = { 0x37E0, 0x0C60 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_STAGE_3)] = { 0x1FE0, 0x0B40 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_STAGE_4)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_BOSS)] = { 0x08A0, 0x0120 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_BONUS_ENEMIES)] = { 0x0300, 0x0420 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_PLACEHOLDER)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_SPECIAL_AREA)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_HUB_AREA)] = { 0x0600, 0x0540 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_STAGE_1)] = { 0x3480, 0x0D80 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_STAGE_2)] = { 0x33C0, 0x0F60 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_STAGE_3)] = { 0x4B00, 0x0BA0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_STAGE_4)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_BOSS)] = { 0x07E0, 0x0660 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_BONUS_ENEMIES)] = { 0x04E0, 0x0300 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_PLACEHOLDER)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_SPECIAL_AREA)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_HUB_AREA)] = { 0x0720, 0x0600 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_STAGE_1)] = { 0x3CC0, 0x0A80 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_STAGE_2)] = { 0x3240, 0x0960 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_STAGE_3)] = { 0x32A0, 0x0660 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_STAGE_4)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS)] = { 0x09C0, 0x01E0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BONUS_ENEMIES)] = { 0x0420, 0x03C0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_PLACEHOLDER)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_SPECIAL_AREA)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_HUB_AREA)] = { 0x0780, 0x0600 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_STAGE_1)] = { 0x4380, 0x0F00 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_STAGE_2)] = { 0x5520, 0x1020 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_STAGE_3)] = { 0x2EE0, 0x0780 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_STAGE_4)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_BOSS)] = { 0x06C0, 0x0420 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_BONUS_CAPSULE)] = { 0x0120, 0x00C0 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_BONUS_ENEMIES)] = { 0x0420, 0x0420 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_PLACEHOLDER)] = { 0x0000, 0x0000 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR)] = { 0x0960, 0x0120 }, //
+    [LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE)] = { 0x0B40, 0x00F0 }, //
 };
 
-const CamBgFuncs sBackgroundProcs[NUM_LEVEL_IDS] = {
-    [LEVEL_INDEX(ZONE_1, ACT_DUMMY)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_1, ACT_SPECIAL)] = { sub_805068C, sub_80512D8 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_HUB)] = { sub_8050628, sub_805130C }, //
-    [LEVEL_INDEX(ZONE_1, ACT_1)] = { sub_805068C, sub_80506E8 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_2)] = { sub_805068C, sub_80506E8 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_3)] = { sub_805068C, sub_80506E8 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_4)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_1, ACT_BOSS)] = { sub_805146C, sub_80514A0 }, //
-    [LEVEL_INDEX(ZONE_1, ACT_BONUS_CAPSULE)] = { sub_8050570, sub_805129C }, //
-    [LEVEL_INDEX(ZONE_1, ACT_BONUS_ENEMIES)] = { sub_80505CC, sub_80512AC }, //
-    [LEVEL_INDEX(ZONE_2, ACT_DUMMY)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_2, ACT_SPECIAL)] = { sub_8050440, sub_80512F4 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_HUB)] = { sub_8050628, sub_8051344 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_1)] = { sub_8050804, sub_80514C0 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_2)] = { sub_8050804, sub_80514C0 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_3)] = { sub_8050804, sub_80514C0 }, //
-    [LEVEL_INDEX(ZONE_2, ACT_4)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_2, ACT_BOSS)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_2, ACT_BONUS_CAPSULE)] = { sub_8050570, sub_805129C }, //
-    [LEVEL_INDEX(ZONE_2, ACT_BONUS_ENEMIES)] = { sub_80505CC, sub_80512AC }, //
-    [LEVEL_INDEX(ZONE_3, ACT_DUMMY)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_3, ACT_SPECIAL)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_3, ACT_HUB)] = { sub_8050628, sub_805137C }, //
-    [LEVEL_INDEX(ZONE_3, ACT_1)] = { sub_8050864, sub_80508D4 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_2)] = { sub_8050864, sub_80508D4 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_3)] = { sub_8050864, sub_80508D4 }, //
-    [LEVEL_INDEX(ZONE_3, ACT_4)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_3, ACT_BOSS)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_3, ACT_BONUS_CAPSULE)] = { sub_8050570, sub_805129C }, //
-    [LEVEL_INDEX(ZONE_3, ACT_BONUS_ENEMIES)] = { sub_80505CC, sub_80512AC }, //
-    [LEVEL_INDEX(ZONE_4, ACT_DUMMY)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_4, ACT_SPECIAL)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_4, ACT_HUB)] = { sub_8050628, sub_80513B4 }, //
-    [LEVEL_INDEX(ZONE_4, ACT_1)] = { sub_80509B4, sub_8050A0C }, //
-    [LEVEL_INDEX(ZONE_4, ACT_2)] = { sub_80509B4, sub_8050A0C }, //
-    [LEVEL_INDEX(ZONE_4, ACT_3)] = { sub_80509B4, sub_8050A0C }, //
-    [LEVEL_INDEX(ZONE_4, ACT_4)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_4, ACT_BOSS)] = { sub_80511E4, sub_8051514 }, //
-    [LEVEL_INDEX(ZONE_4, ACT_BONUS_CAPSULE)] = { sub_8050570, sub_805129C }, //
-    [LEVEL_INDEX(ZONE_4, ACT_BONUS_ENEMIES)] = { sub_80505CC, sub_80512AC }, //
-    [LEVEL_INDEX(ZONE_5, ACT_DUMMY)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_5, ACT_SPECIAL)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_5, ACT_HUB)] = { sub_8050628, sub_80513EC }, //
-    [LEVEL_INDEX(ZONE_5, ACT_1)] = { sub_8050B14, sub_8050B84 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_2)] = { sub_8050B14, sub_8050B84 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_3)] = { sub_8050B14, sub_8050B84 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_4)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_5, ACT_BOSS)] = { sub_8050CA4, sub_8051534 }, //
-    [LEVEL_INDEX(ZONE_5, ACT_BONUS_CAPSULE)] = { sub_8050570, sub_805129C }, //
-    [LEVEL_INDEX(ZONE_5, ACT_BONUS_ENEMIES)] = { sub_80505CC, sub_80512AC }, //
-    [LEVEL_INDEX(ZONE_6, ACT_DUMMY)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_6, ACT_SPECIAL)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_6, ACT_HUB)] = { sub_8050628, sub_80513FC }, //
-    [LEVEL_INDEX(ZONE_6, ACT_1)] = { sub_805120C, sub_8050D40 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_2)] = { sub_805120C, sub_8050D40 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_3)] = { sub_805120C, sub_8050D40 }, //
-    [LEVEL_INDEX(ZONE_6, ACT_4)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_6, ACT_BOSS)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_6, ACT_BONUS_CAPSULE)] = { sub_8050570, sub_805129C }, //
-    [LEVEL_INDEX(ZONE_6, ACT_BONUS_ENEMIES)] = { sub_80505CC, sub_80512AC }, //
-    [LEVEL_INDEX(ZONE_7, ACT_DUMMY)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_7, ACT_SPECIAL)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_7, ACT_HUB)] = { sub_8050628, sub_8051418 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_1)] = { sub_8050E18, sub_8051558 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_2)] = { sub_8050E18, sub_80515A0 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_3)] = { sub_8050E18, sub_8050E78 }, //
-    [LEVEL_INDEX(ZONE_7, ACT_4)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_7, ACT_BOSS)] = { sub_8051250, sub_80515FC }, //
-    [LEVEL_INDEX(ZONE_7, ACT_BONUS_CAPSULE)] = { sub_8050570, sub_805129C }, //
-    [LEVEL_INDEX(ZONE_7, ACT_BONUS_ENEMIES)] = { sub_80505CC, sub_80512AC }, //
-    [LEVEL_INDEX(ZONE_FINAL, ACT_DUMMY)] = { NULL, NULL }, //
-    [LEVEL_INDEX(ZONE_FINAL, ACT_ALTAR_EMERALD)] = { sub_8051634, sub_8051660 }, //
-    [LEVEL_INDEX(ZONE_FINAL, ACT_NONAGGRESSION)] = { sub_8051094, sub_8051664 }, //
+const StageBgProcPair kStageBgProcsByLevel[LEVEL_ID_COUNT] = {
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_PLACEHOLDER)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_SPECIAL_AREA)] = { StageBg_InitZone1, StageBg_TaskSonicFactoryDrift }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_HUB_AREA)] = { StageBg_InitHub, StageBg_TaskZone1HubParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1)] = { StageBg_InitZone1, StageBg_TaskZone1Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_2)] = { StageBg_InitZone1, StageBg_TaskZone1Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_3)] = { StageBg_InitZone1, StageBg_TaskZone1Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_4)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BOSS)] = { StageBg_InitZone1Boss, StageBg_TaskZone1BossParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BONUS_CAPSULE)] = { StageBg_InitBonusCapsule, StageBg_TaskBonusCapsuleStatic }, //
+    [LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BONUS_ENEMIES)] = { StageBg_InitBonusEnemies, StageBg_TaskBonusEnemiesParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_PLACEHOLDER)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_SPECIAL_AREA)] = { StageBg_InitChaoPlayground, StageBg_TaskChaoPlaygroundStatic }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_HUB_AREA)] = { StageBg_InitHub, StageBg_TaskZone2HubParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_STAGE_1)] = { StageBg_InitZone2, StageBg_TaskZone2Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_STAGE_2)] = { StageBg_InitZone2, StageBg_TaskZone2Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_STAGE_3)] = { StageBg_InitZone2, StageBg_TaskZone2Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_STAGE_4)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BOSS)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BONUS_CAPSULE)] = { StageBg_InitBonusCapsule, StageBg_TaskBonusCapsuleStatic }, //
+    [LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BONUS_ENEMIES)] = { StageBg_InitBonusEnemies, StageBg_TaskBonusEnemiesParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_PLACEHOLDER)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_SPECIAL_AREA)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_HUB_AREA)] = { StageBg_InitHub, StageBg_TaskZone3HubParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_1)] = { StageBg_InitZone3, StageBg_TaskZone3Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_2)] = { StageBg_InitZone3, StageBg_TaskZone3Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_3)] = { StageBg_InitZone3, StageBg_TaskZone3Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_4)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_BOSS)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_BONUS_CAPSULE)] = { StageBg_InitBonusCapsule, StageBg_TaskBonusCapsuleStatic }, //
+    [LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_BONUS_ENEMIES)] = { StageBg_InitBonusEnemies, StageBg_TaskBonusEnemiesParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_PLACEHOLDER)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_SPECIAL_AREA)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_HUB_AREA)] = { StageBg_InitHub, StageBg_TaskZone4HubParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_STAGE_1)] = { StageBg_InitZone4, StageBg_TaskZone4Sway }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_STAGE_2)] = { StageBg_InitZone4, StageBg_TaskZone4Sway }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_STAGE_3)] = { StageBg_InitZone4, StageBg_TaskZone4Sway }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_STAGE_4)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_BOSS)] = { StageBg_InitZone4Boss, StageBg_TaskZone4BossParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_BONUS_CAPSULE)] = { StageBg_InitBonusCapsule, StageBg_TaskBonusCapsuleStatic }, //
+    [LEVEL_ID_OF(ZONE_INDEX_3, ACT_SLOT_BONUS_ENEMIES)] = { StageBg_InitBonusEnemies, StageBg_TaskBonusEnemiesParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_PLACEHOLDER)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_SPECIAL_AREA)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_HUB_AREA)] = { StageBg_InitHub, StageBg_TaskZone5HubStatic }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_STAGE_1)] = { StageBg_InitZone5, StageBg_TaskZone5Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_STAGE_2)] = { StageBg_InitZone5, StageBg_TaskZone5Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_STAGE_3)] = { StageBg_InitZone5, StageBg_TaskZone5Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_STAGE_4)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_BOSS)] = { StageBg_InitZone5Boss, StageBg_TaskZone5BossFollow }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_BONUS_CAPSULE)] = { StageBg_InitBonusCapsule, StageBg_TaskBonusCapsuleStatic }, //
+    [LEVEL_ID_OF(ZONE_INDEX_4, ACT_SLOT_BONUS_ENEMIES)] = { StageBg_InitBonusEnemies, StageBg_TaskBonusEnemiesParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_PLACEHOLDER)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_SPECIAL_AREA)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_HUB_AREA)] = { StageBg_InitHub, StageBg_TaskZone6HubParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_STAGE_1)] = { StageBg_InitZone6, StageBg_TaskZone6Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_STAGE_2)] = { StageBg_InitZone6, StageBg_TaskZone6Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_STAGE_3)] = { StageBg_InitZone6, StageBg_TaskZone6Parallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_STAGE_4)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BONUS_CAPSULE)] = { StageBg_InitBonusCapsule, StageBg_TaskBonusCapsuleStatic }, //
+    [LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BONUS_ENEMIES)] = { StageBg_InitBonusEnemies, StageBg_TaskBonusEnemiesParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_PLACEHOLDER)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_SPECIAL_AREA)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_HUB_AREA)] = { StageBg_InitHub, StageBg_TaskZone7HubParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_STAGE_1)] = { StageBg_InitZone7, StageBg_TaskZone7Act1Regions }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_STAGE_2)] = { StageBg_InitZone7, StageBg_TaskZone7Act2Regions }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_STAGE_3)] = { StageBg_InitZone7, StageBg_TaskZone7Act3LowerHalf }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_STAGE_4)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_BOSS)] = { StageBg_InitZone7Boss, StageBg_TaskZone7BossParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_BONUS_CAPSULE)] = { StageBg_InitBonusCapsule, StageBg_TaskBonusCapsuleStatic }, //
+    [LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_BONUS_ENEMIES)] = { StageBg_InitBonusEnemies, StageBg_TaskBonusEnemiesParallax }, //
+    [LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_PLACEHOLDER)] = { NULL, NULL }, //
+    [LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR)] = { StageBg_InitAltarEmerald, StageBg_TaskAltarEmeraldStatic }, //
+    [LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE)] = { StageBg_InitNonaggression, StageBg_TaskNonaggressionStatic }, //
 };
-const u16 gUnknown_080D0914[] = { TM_INSTRUCTIONS_BONUS_CAPSULE_JP, TM_INSTRUCTIONS_BONUS_CAPSULE_EN, TM_INSTRUCTIONS_BONUS_CAPSULE_DE,
-                                  TM_INSTRUCTIONS_BONUS_CAPSULE_FR, TM_INSTRUCTIONS_BONUS_CAPSULE_ES, TM_INSTRUCTIONS_BONUS_CAPSULE_IT };
-const u16 gUnknown_080D0920[] = { TM_INSTRUCTIONS_BONUS_ENEMIES_JP, TM_INSTRUCTIONS_BONUS_ENEMIES_EN, TM_INSTRUCTIONS_BONUS_ENEMIES_DE,
-                                  TM_INSTRUCTIONS_BONUS_ENEMIES_FR, TM_INSTRUCTIONS_BONUS_ENEMIES_ES, TM_INSTRUCTIONS_BONUS_ENEMIES_IT };
-const s8 gUnknown_080D092C[] = { 0x01, 0x01, 0x02, 0x03, 0x03, 0x03, 0x02, 0x03, 0x03, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04,
+const u16 kStageBgBonusCapsuleInstructions[] = { TILEMAP_INSTRUCTIONS_BONUS_CAPSULE_JP, TILEMAP_INSTRUCTIONS_BONUS_CAPSULE_EN, TILEMAP_INSTRUCTIONS_BONUS_CAPSULE_DE,
+                                  TILEMAP_INSTRUCTIONS_BONUS_CAPSULE_FR, TILEMAP_INSTRUCTIONS_BONUS_CAPSULE_ES, TILEMAP_INSTRUCTIONS_BONUS_CAPSULE_IT };
+const u16 kStageBgBonusEnemiesInstructions[] = { TILEMAP_INSTRUCTIONS_BONUS_ENEMIES_JP, TILEMAP_INSTRUCTIONS_BONUS_ENEMIES_EN, TILEMAP_INSTRUCTIONS_BONUS_ENEMIES_DE,
+                                  TILEMAP_INSTRUCTIONS_BONUS_ENEMIES_FR, TILEMAP_INSTRUCTIONS_BONUS_ENEMIES_ES, TILEMAP_INSTRUCTIONS_BONUS_ENEMIES_IT };
+const s8 kStageBgZone1BandSpeeds[] = { 0x01, 0x01, 0x02, 0x03, 0x03, 0x03, 0x02, 0x03, 0x03, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04,
                                  0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 };
-const s8 gUnknown_080D094C[] = { 0x02, 0x02, 0x02, 0x02, 0x02, 0xFE, 0xFE, 0xFE, 0xFE, 0xFE, 0x01, 0x01, 0x01, 0x01, 0x01, 0xFF,
+const s8 kStageBgZone4BandSway[] = { 0x02, 0x02, 0x02, 0x02, 0x02, 0xFE, 0xFE, 0xFE, 0xFE, 0xFE, 0x01, 0x01, 0x01, 0x01, 0x01, 0xFF,
                                  0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0xFE, 0xFE, 0xFE, 0xFE, 0xFE };
-const s8 gUnknown_080D096C[] = { 0x01, 0x02, 0x02, 0x03, 0x03, 0x03, 0x02, 0x02, 0x04, 0x04, 0x04, 0x01, 0x02, 0x02, 0x02, 0x02,
+const s8 kStageBgZone6BandSpeeds[] = { 0x01, 0x02, 0x02, 0x03, 0x03, 0x03, 0x02, 0x02, 0x04, 0x04, 0x04, 0x01, 0x02, 0x02, 0x02, 0x02,
                                  0x01, 0x02, 0x02, 0x03, 0x03, 0x03, 0x02, 0x02, 0x04, 0x04, 0x04, 0x01, 0x02, 0x02, 0x02, 0x02 };
-const s8 gUnknown_080D098C[] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x02, 0x03,
+const s8 kStageBgZone7BandModes[] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x02, 0x03,
                                  0x03, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 };
 
 static const char *StageCamera_StageId(int level)
@@ -492,19 +496,19 @@ static const char *StageCamera_StageId(int level)
     return (id != NULL && id[0] != '\0') ? id : ModStageFx_VanillaStageId(level);
 }
 
-static void StageCamera_ResolveMaxCoords(int level, u16 *outMaxX, u16 *outMaxY)
+void StageCamera_ResolveMaxCoords(int level, u16 *outMaxX, u16 *outMaxY)
 {
     u16 maxX = 0;
     u16 maxY = 0;
     ModLevel_ResolveCameraMax(level, &maxX, &maxY);
-    if (level >= 0 && level < NUM_LEVEL_IDS) {
+    if (level >= 0 && level < LEVEL_ID_COUNT) {
         const ModStageMeta *meta = ModStage_GetMeta(level);
-        const Collision *coll = StageContentStore_GetCollision(level);
+        const TerrainCollisionData *coll = StageContentStore_GetCollision(level);
         bool32 isVanillaDefault = (meta == NULL || !meta->isCustom)
-            && (coll != NULL && maxX == (u16)coll->pxWidth && maxY == (u16)coll->pxHeight);
+            && (coll != NULL && maxX == (u16)coll->widthPx && maxY == (u16)coll->heightPx);
         if (isVanillaDefault || (maxX == 0 && maxY == 0)) {
-            maxX = gCameraMaxCoords[level][0];
-            maxY = gCameraMaxCoords[level][1];
+            maxX = kCameraMapLimits[level][0];
+            maxY = kCameraMapLimits[level][1];
         }
     }
     *outMaxX = maxX;
@@ -514,24 +518,24 @@ static void StageCamera_ResolveMaxCoords(int level, u16 *outMaxX, u16 *outMaxY)
 static bool32 StageCamera_SetupStageBgLayer(int level, u32 bgSlot, bool32 isBg1)
 {
     const BgPicture *customPic = isBg1 ? ModLevel_ResolveBg1Picture(level) : ModLevel_ResolveBg0Picture(level);
-    Background *bg = &gStageBackgroundsRam[bgSlot];
-    u32 bgId = bg->flags & BACKGROUND_FLAGS_MASK_BG_ID;
+    BgLayerState *bg = &gStageBgLayers[bgSlot];
+    u32 bgId = bg->flags & BGLAYER_FLAGS_SLOT_MASK;
 
     if (customPic != NULL) {
-        bg->xTiles = (u16)((customPic->width + TILE_WIDTH - 1) / TILE_WIDTH);
-        bg->yTiles = (u16)((customPic->height + TILE_WIDTH - 1) / TILE_WIDTH);
-        if (!(bg->flags & BACKGROUND_DISABLE_TILESET_UPDATE)) {
-            bg->flags ^= BACKGROUND_DISABLE_TILESET_UPDATE;
+        bg->srcMapTilesX = (u16)((customPic->width + TILE_WIDTH - 1) / TILE_WIDTH);
+        bg->srcMapTilesY = (u16)((customPic->height + TILE_WIDTH - 1) / TILE_WIDTH);
+        if (!(bg->flags & BGLAYER_SKIP_TILE_UPLOAD)) {
+            bg->flags ^= BGLAYER_SKIP_TILE_UPLOAD;
         }
         gBgPictureLayers[bgId].pic = customPic;
         gBgPictureLayers[bgId].frameIdx = 0;
         return TRUE;
     }
-    if (level >= 0 && level < NUM_LEVEL_IDS) {
-        u16 tmId = isBg1 ? TM_LEVEL_BG1(level) : TM_LEVEL_BG0(level);
-        if (gTilemaps[tmId] != NULL) {
-            bg->tilemapId = tmId;
-            DrawBackground(bg);
+    if (level >= 0 && level < LEVEL_ID_COUNT) {
+        u16 tmId = isBg1 ? TILEMAP_LEVEL_BG1(level) : TILEMAP_LEVEL_BG0(level);
+        if (kTilemapRegistry[tmId] != NULL) {
+            bg->mapAssetId = tmId;
+            BgLayer_RenderTilemap(bg);
             return TRUE;
         }
     }
@@ -540,280 +544,283 @@ static bool32 StageCamera_SetupStageBgLayer(int level, u32 bgSlot, bool32 isBg1)
     return FALSE;
 }
 
-void InitCamera(s32 level, u8 UNUSED entryIndex)
+void Camera_Setup(s32 level, u8 UNUSED entryIndex)
 {
     s16 layer;
-    StrcCamera0C *strcC;
+    StageBgState *strcC;
 
-    struct Camera *cam = &gCamera;
-    StageData *sd = &gStageData;
+    struct CameraState *cam = &gCameraState;
+    StageSession *sd = &gStageData;
 
     VideoConfig_SetInGameplayStage(TRUE);
     gIntroBg0Override = FALSE;
     gParallaxBgMask = 0;
     gUiOverlayBgMask = 0;
     gUiOverlayCenterY = FALSE;
+    Background_ResetSubZeroScrollOffsets();
     memset(gExtendedStageMaps, 0, sizeof(gExtendedStageMaps));
     memset(gExtendedStageMapValid, 0, sizeof(gExtendedStageMapValid));
 
-    gDispCnt = DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_0;
-    sd->unk10 = 0x1600;
-    if (gStageData.act != ACT_BOSS) {
+    gDisplayControl = DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_0;
+    sd->mapLayerDispCnt = 0x1600;
+    if (gStageData.act != ACT_SLOT_BOSS) {
         gParallaxBgMask = (1 << 3);
-        if (gStageData.act == ACT_BONUS_CAPSULE || gStageData.act == ACT_BONUS_ENEMIES) {
+        if (gStageData.act == ACT_SLOT_BONUS_CAPSULE || gStageData.act == ACT_SLOT_BONUS_ENEMIES) {
             gUiOverlayBgMask = (1 << 0);
             gUiOverlayCenterY = TRUE;
-        } else if (level == LEVEL_INDEX(ZONE_2, ACT_SPECIAL)) {
+        } else if (level == LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_SPECIAL_AREA)) {
             gUiOverlayBgMask = (1 << 0);
             gUiOverlayCenterY = FALSE;
-        } else if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK && level != LEVEL_INDEX(ZONE_FINAL, ACT_NONAGGRESSION)
-                   && level != LEVEL_INDEX(ZONE_FINAL, ACT_ALTAR_EMERALD)) {
+        } else if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART && level != LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE)
+                   && level != LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR)) {
             gParallaxBgMask |= (1 << 0);
         }
         /* Regular stages (non-boss) */
-        gBgCntRegs[1]
-            = BGCNT_TXT512x512 | BGCNT_PRIORITY(0) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_FRONT) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-        gBgCntRegs[2]
-            = BGCNT_TXT512x512 | BGCNT_PRIORITY(1) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-        if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-            gBgSprites_Unknown1[0] = 0;
-            gBgSprites_Unknown2[0][0] = 0;
-            gBgSprites_Unknown2[0][1] = 0;
-            gBgSprites_Unknown2[0][2] = -1;
-            gBgSprites_Unknown2[0][3] = 0x20;
-            gBgSprites_Unknown1[1] = 0;
-            gBgSprites_Unknown2[1][0] = 0;
-            gBgSprites_Unknown2[1][1] = 0;
-            gBgSprites_Unknown2[1][2] = -1;
-            gBgSprites_Unknown2[1][3] = 0x20;
-            gBgSprites_Unknown1[2] = 0;
-            gBgSprites_Unknown2[2][0] = 0;
-            gBgSprites_Unknown2[2][1] = 0;
-            gBgSprites_Unknown2[2][2] = -1;
-            gBgSprites_Unknown2[2][3] = 0x20;
-            gBgSprites_Unknown1[3] = 0;
-            gBgSprites_Unknown2[3][0] = 0;
-            gBgSprites_Unknown2[3][1] = 0;
-            gBgSprites_Unknown2[3][2] = -1;
-            gBgSprites_Unknown2[3][3] = 0x20;
+        gBgControlRegs[1]
+            = BGCNT_TXT512x512 | BGCNT_PRIORITY(0) | BGCNT_SCREENBASE(CAM_SCRNBLK_MAP_FRONT) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
+        gBgControlRegs[2]
+            = BGCNT_TXT512x512 | BGCNT_PRIORITY(1) | BGCNT_SCREENBASE(CAM_SCRNBLK_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
+        if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
+            gBgFillTiles[0] = 0;
+            gBgFillRects[0][0] = 0;
+            gBgFillRects[0][1] = 0;
+            gBgFillRects[0][2] = -1;
+            gBgFillRects[0][3] = 0x20;
+            gBgFillTiles[1] = 0;
+            gBgFillRects[1][0] = 0;
+            gBgFillRects[1][1] = 0;
+            gBgFillRects[1][2] = -1;
+            gBgFillRects[1][3] = 0x20;
+            gBgFillTiles[2] = 0;
+            gBgFillRects[2][0] = 0;
+            gBgFillRects[2][1] = 0;
+            gBgFillRects[2][2] = -1;
+            gBgFillRects[2][3] = 0x20;
+            gBgFillTiles[3] = 0;
+            gBgFillRects[3][0] = 0;
+            gBgFillRects[3][1] = 0;
+            gBgFillRects[3][2] = -1;
+            gBgFillRects[3][3] = 0x20;
         }
 
-        gStageBackgroundsRam[0] = gStageCameraBgTemplates[3];
-        gStageBackgroundsRam[1] = gStageCameraBgTemplates[0];
-        gStageBackgroundsRam[2] = gStageCameraBgTemplates[1];
-        gStageBackgroundsRam[3] = gStageCameraBgTemplates[2];
+        gStageBgLayers[0] = kCameraLayerTemplates[3];
+        gStageBgLayers[1] = kCameraLayerTemplates[0];
+        gStageBgLayers[2] = kCameraLayerTemplates[1];
+        gStageBgLayers[3] = kCameraLayerTemplates[2];
 
         for (layer = 0; layer < 2; layer++) {
-            gStageBackgroundsRam[layer + BGID_STAGE_HI].tilemapId = TM_LEVEL_METATILES_0(level) + layer;
-            DrawBackground(&gStageBackgroundsRam[layer + BGID_STAGE_HI]);
+            gStageBgLayers[layer + STAGE_BG_SLOT_MAP_HI].mapAssetId = TILEMAP_LEVEL_METATILES_0(level) + layer;
+            BgLayer_RenderTilemap(&gStageBgLayers[layer + STAGE_BG_SLOT_MAP_HI]);
         }
 
-        if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
+        if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
             ModStageFx_OnStageLoad(level, StageCamera_StageId(level));
-            cam->task50 = TaskCreate(Task_StageFxBgScroll, 0, 0x1002U, 0U, NULL);
+            cam->stageBgTask = Tasks_Spawn(Task_StageFxBgScroll, 0, 0x1002U, 0U, NULL);
 
-            if (StageCamera_SetupStageBgLayer(level, BGID_BACKGROUND_LO, FALSE)) {
-                sd->unk10 |= 0x800;
+            if (StageCamera_SetupStageBgLayer(level, STAGE_BG_SLOT_FAR_LO, FALSE)) {
+                sd->mapLayerDispCnt |= 0x800;
             }
 
-            if (StageCamera_SetupStageBgLayer(level, BGID_BACKGROUND_HI, TRUE)) {
-                sd->unk10 |= 0x100;
+            if (StageCamera_SetupStageBgLayer(level, STAGE_BG_SLOT_FAR_HI, TRUE)) {
+                sd->mapLayerDispCnt |= 0x100;
             }
         } else {
-            sub_80510F8();
-            gStageBackgroundsRam[BGID_BACKGROUND_LO].tilemapId = TM_LEVEL_BG0(level);
-            DrawBackground(&gStageBackgroundsRam[BGID_BACKGROUND_LO]);
-            sd->unk10 |= 0x800;
-            cam->task50 = TaskCreate(Task_8051668, sizeof(StrcCamera0C), 0x1002U, 0U, NULL);
-            strcC = TASK_DATA(cam->task50);
+            StageBg_InitSinglePak();
+            gStageBgLayers[STAGE_BG_SLOT_FAR_LO].mapAssetId = TILEMAP_LEVEL_BG0(level);
+            BgLayer_RenderTilemap(&gStageBgLayers[STAGE_BG_SLOT_FAR_LO]);
+            sd->mapLayerDispCnt |= 0x800;
+            cam->stageBgTask = Tasks_Spawn(StageBg_TaskSinglePakParallax, sizeof(StageBgState), 0x1002U, 0U, NULL);
+            strcC = TASK_PAYLOAD(cam->stageBgTask);
             strcC->x = 0;
             strcC->y = 0;
             strcC->data = 0;
         }
     } else {
         /* Boss Acts */
-        // Boss Acts, except for Zone 7, only render the lower stage-layer,
+        // Boss Acts, except for ZONE_LOOP_VAR 7, only render the lower stage-layer,
         // so Boss enemies are able to use the additional hardware BG layer.
         //
-        // TODO: It's a bit odd, because Zone 7 Boss's higher stage-layer is empty.
+        // TODO: It's a bit odd, because ZONE_LOOP_VAR 7 Boss's higher stage-layer is empty.
         switch (gStageData.zone) {
             default: {
                 gParallaxBgMask = (1 << 0);
-                gStageData.unk10 = 0x1301;
-                gBgCntRegs[0]
-                    = BGCNT_TXT256x256 | BGCNT_PRIORITY(3) | BGCNT_SCREENBASE(CAM_SCREENBASE_BACK_B) | BGCNT_16COLOR | BGCNT_CHARBASE(2);
-                gBgCntRegs[1]
-                    = BGCNT_TXT512x512 | BGCNT_PRIORITY(2) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-                gBgCntRegs[2] = BGCNT_TXT256x256 | BGCNT_PRIORITY(1) | BGCNT_SCREENBASE(26) | BGCNT_256COLOR | BGCNT_CHARBASE(1);
-                gBgSprites_Unknown1[0] = 0;
-                gBgSprites_Unknown2[0][0] = 0;
-                gBgSprites_Unknown2[0][1] = 0;
-                gBgSprites_Unknown2[0][2] = -1;
-                gBgSprites_Unknown2[0][3] = 0x20;
-                gBgSprites_Unknown1[1] = 0;
-                gBgSprites_Unknown2[1][0] = 0;
-                gBgSprites_Unknown2[1][1] = 0;
-                gBgSprites_Unknown2[1][2] = -1;
-                gBgSprites_Unknown2[1][3] = 0x20;
-                gBgSprites_Unknown1[2] = 0;
-                gBgSprites_Unknown2[2][0] = 0;
-                gBgSprites_Unknown2[2][1] = 0;
-                gBgSprites_Unknown2[2][2] = -1;
-                gBgSprites_Unknown2[2][3] = 0x20;
+                gStageData.mapLayerDispCnt = 0x1301;
+                gBgControlRegs[0]
+                    = BGCNT_TXT256x256 | BGCNT_PRIORITY(3) | BGCNT_SCREENBASE(CAM_SCRNBLK_FAR_B) | BGCNT_16COLOR | BGCNT_CHARBASE(2);
+                gBgControlRegs[1]
+                    = BGCNT_TXT512x512 | BGCNT_PRIORITY(2) | BGCNT_SCREENBASE(CAM_SCRNBLK_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
+                gBgControlRegs[2] = BGCNT_TXT256x256 | BGCNT_PRIORITY(1) | BGCNT_SCREENBASE(26) | BGCNT_256COLOR | BGCNT_CHARBASE(1);
+                gBgFillTiles[0] = 0;
+                gBgFillRects[0][0] = 0;
+                gBgFillRects[0][1] = 0;
+                gBgFillRects[0][2] = -1;
+                gBgFillRects[0][3] = 0x20;
+                gBgFillTiles[1] = 0;
+                gBgFillRects[1][0] = 0;
+                gBgFillRects[1][1] = 0;
+                gBgFillRects[1][2] = -1;
+                gBgFillRects[1][3] = 0x20;
+                gBgFillTiles[2] = 0;
+                gBgFillRects[2][0] = 0;
+                gBgFillRects[2][1] = 0;
+                gBgFillRects[2][2] = -1;
+                gBgFillRects[2][3] = 0x20;
                 DmaFill32(3, 0, BG_CHAR_ADDR(1), 2 * TILE_SIZE_4BPP);
 
-                gStageBackgroundsRam[0] = gStageCameraBgTemplates[2];
-                gStageBackgroundsRam[1] = gStageCameraBgTemplates[1];
-                gStageBackgroundsRam[2] = gStageCameraBgTemplates[0];
-                gStageBackgroundsRam[2].graphics.dest = BG_CHAR_ADDR(1);
-                gStageBackgroundsRam[2].layoutVram = BG_SCREEN_ADDR(26);
-                gStageBackgroundsRam[0].flags = 0x10;
-                gStageBackgroundsRam[1].flags = 0x61;
-                gStageBackgroundsRam[2].flags = 0x16;
+                gStageBgLayers[0] = kCameraLayerTemplates[2];
+                gStageBgLayers[1] = kCameraLayerTemplates[1];
+                gStageBgLayers[2] = kCameraLayerTemplates[0];
+                gStageBgLayers[2].tileGfx.dstAddr = BG_CHAR_ADDR(1);
+                gStageBgLayers[2].vramMap = BG_SCREEN_ADDR(26);
+                gStageBgLayers[0].flags = 0x10;
+                gStageBgLayers[1].flags = 0x61;
+                gStageBgLayers[2].flags = 0x16;
                 StageCamera_SetupStageBgLayer(level, 0, FALSE);
-                gStageBackgroundsRam[1].tilemapId = TM_LEVEL_METATILES_1(level);
-                DrawBackground(&gStageBackgroundsRam[1]);
+                gStageBgLayers[1].mapAssetId = TILEMAP_LEVEL_METATILES_1(level);
+                BgLayer_RenderTilemap(&gStageBgLayers[1]);
 
-                cam->task50 = NULL;
-                gBgScrollRegs[0][0] = 0;
-                gBgScrollRegs[0][1] = 0;
+                gBgScrollShadow[0][0] = 0;
+                gBgScrollShadow[0][1] = 0;
+                ModStageFx_OnStageLoad(level, StageCamera_StageId(level));
+                cam->stageBgTask = Tasks_Spawn(Task_StageFxBgScroll, 0, 0x1002U, 0U, NULL);
             } break;
 
-            case ZONE_5: {
+            case ZONE_INDEX_4: {
                 gParallaxBgMask = 0;
-                gStageData.unk10 = 0x1200;
-                gBgCntRegs[1]
-                    = BGCNT_TXT512x512 | BGCNT_PRIORITY(2) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-                gBgSprites_Unknown1[0] = 0;
-                gBgSprites_Unknown2[0][0] = 0;
-                gBgSprites_Unknown2[0][1] = 0;
-                gBgSprites_Unknown2[0][2] = -1;
-                gBgSprites_Unknown2[0][3] = 0x20;
-                gBgSprites_Unknown1[1] = 0;
-                gBgSprites_Unknown2[1][0] = 0;
-                gBgSprites_Unknown2[1][1] = 0;
-                gBgSprites_Unknown2[1][2] = -1;
-                gBgSprites_Unknown2[1][3] = 0x20;
-                gBgSprites_Unknown1[3] = 0;
-                gBgSprites_Unknown2[3][0] = 0;
-                gBgSprites_Unknown2[3][1] = 0;
-                gBgSprites_Unknown2[3][2] = -1;
-                gBgSprites_Unknown2[3][3] = 0x20;
+                gStageData.mapLayerDispCnt = 0x1200;
+                gBgControlRegs[1]
+                    = BGCNT_TXT512x512 | BGCNT_PRIORITY(2) | BGCNT_SCREENBASE(CAM_SCRNBLK_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
+                gBgFillTiles[0] = 0;
+                gBgFillRects[0][0] = 0;
+                gBgFillRects[0][1] = 0;
+                gBgFillRects[0][2] = -1;
+                gBgFillRects[0][3] = 0x20;
+                gBgFillTiles[1] = 0;
+                gBgFillRects[1][0] = 0;
+                gBgFillRects[1][1] = 0;
+                gBgFillRects[1][2] = -1;
+                gBgFillRects[1][3] = 0x20;
+                gBgFillTiles[3] = 0;
+                gBgFillRects[3][0] = 0;
+                gBgFillRects[3][1] = 0;
+                gBgFillRects[3][2] = -1;
+                gBgFillRects[3][3] = 0x20;
 
-                gStageBackgroundsRam[BGID_STAGE_HI] = gStageCameraBgTemplates[1];
-                gStageBackgroundsRam[BGID_BACKGROUND_LO] = gStageCameraBgTemplates[2];
-                gStageBackgroundsRam[BGID_STAGE_HI].flags = 0x61;
-                gStageBackgroundsRam[BGID_STAGE_HI].tilemapId = TM_LEVEL_METATILES_1(level);
-                DrawBackground(&gStageBackgroundsRam[BGID_STAGE_HI]);
+                gStageBgLayers[STAGE_BG_SLOT_MAP_HI] = kCameraLayerTemplates[1];
+                gStageBgLayers[STAGE_BG_SLOT_FAR_LO] = kCameraLayerTemplates[2];
+                gStageBgLayers[STAGE_BG_SLOT_MAP_HI].flags = 0x61;
+                gStageBgLayers[STAGE_BG_SLOT_MAP_HI].mapAssetId = TILEMAP_LEVEL_METATILES_1(level);
+                BgLayer_RenderTilemap(&gStageBgLayers[STAGE_BG_SLOT_MAP_HI]);
 
                 ModStageFx_OnStageLoad(level, StageCamera_StageId(level));
 
-                if (StageCamera_SetupStageBgLayer(level, BGID_BACKGROUND_LO, FALSE)) {
-                    sd->unk10 |= 0x800;
+                if (StageCamera_SetupStageBgLayer(level, STAGE_BG_SLOT_FAR_LO, FALSE)) {
+                    sd->mapLayerDispCnt |= 0x800;
                 }
 
-                cam->task50 = TaskCreate(Task_StageFxBgScroll, 0, 0x1002U, 0U, NULL);
+                cam->stageBgTask = Tasks_Spawn(Task_StageFxBgScroll, 0, 0x1002U, 0U, NULL);
 
             } break;
 
-            case ZONE_7: {
+            case ZONE_INDEX_6: {
                 gParallaxBgMask = (1 << 3);
-                gBgCntRegs[1]
-                    = BGCNT_TXT512x512 | BGCNT_PRIORITY(0) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_FRONT) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-                gBgCntRegs[2]
-                    = BGCNT_TXT512x512 | BGCNT_PRIORITY(1) | BGCNT_SCREENBASE(CAM_SCREENBASE_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
-                gBgSprites_Unknown1[0] = 0;
-                gBgSprites_Unknown2[0][0] = 0;
-                gBgSprites_Unknown2[0][1] = 0;
-                gBgSprites_Unknown2[0][2] = -1;
-                gBgSprites_Unknown2[0][3] = 0x20;
-                gBgSprites_Unknown1[1] = 0;
-                gBgSprites_Unknown2[1][0] = 0;
-                gBgSprites_Unknown2[1][1] = 0;
-                gBgSprites_Unknown2[1][2] = -1;
-                gBgSprites_Unknown2[1][3] = 0x20;
-                gBgSprites_Unknown1[2] = 0;
-                gBgSprites_Unknown2[2][0] = 0;
-                gBgSprites_Unknown2[2][1] = 0;
-                gBgSprites_Unknown2[2][2] = -1;
-                gBgSprites_Unknown2[2][3] = 0x20;
-                gBgSprites_Unknown1[3] = 0;
-                gBgSprites_Unknown2[3][0] = 0;
-                gBgSprites_Unknown2[3][1] = 0;
-                gBgSprites_Unknown2[3][2] = -1;
-                gBgSprites_Unknown2[3][3] = 0x20;
+                gBgControlRegs[1]
+                    = BGCNT_TXT512x512 | BGCNT_PRIORITY(0) | BGCNT_SCREENBASE(CAM_SCRNBLK_MAP_FRONT) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
+                gBgControlRegs[2]
+                    = BGCNT_TXT512x512 | BGCNT_PRIORITY(1) | BGCNT_SCREENBASE(CAM_SCRNBLK_MAP_BACK) | BGCNT_16COLOR | BGCNT_CHARBASE(0);
+                gBgFillTiles[0] = 0;
+                gBgFillRects[0][0] = 0;
+                gBgFillRects[0][1] = 0;
+                gBgFillRects[0][2] = -1;
+                gBgFillRects[0][3] = 0x20;
+                gBgFillTiles[1] = 0;
+                gBgFillRects[1][0] = 0;
+                gBgFillRects[1][1] = 0;
+                gBgFillRects[1][2] = -1;
+                gBgFillRects[1][3] = 0x20;
+                gBgFillTiles[2] = 0;
+                gBgFillRects[2][0] = 0;
+                gBgFillRects[2][1] = 0;
+                gBgFillRects[2][2] = -1;
+                gBgFillRects[2][3] = 0x20;
+                gBgFillTiles[3] = 0;
+                gBgFillRects[3][0] = 0;
+                gBgFillRects[3][1] = 0;
+                gBgFillRects[3][2] = -1;
+                gBgFillRects[3][3] = 0x20;
 
-                gStageBackgroundsRam[BGID_BACKGROUND_HI] = gStageCameraBgTemplates[3];
-                gStageBackgroundsRam[BGID_STAGE_HI] = gStageCameraBgTemplates[0];
-                gStageBackgroundsRam[BGID_STAGE_LO] = gStageCameraBgTemplates[1];
-                gStageBackgroundsRam[BGID_BACKGROUND_LO] = gStageCameraBgTemplates[2];
+                gStageBgLayers[STAGE_BG_SLOT_FAR_HI] = kCameraLayerTemplates[3];
+                gStageBgLayers[STAGE_BG_SLOT_MAP_HI] = kCameraLayerTemplates[0];
+                gStageBgLayers[STAGE_BG_SLOT_MAP_LO] = kCameraLayerTemplates[1];
+                gStageBgLayers[STAGE_BG_SLOT_FAR_LO] = kCameraLayerTemplates[2];
                 for (layer = 0; layer < 2; layer++) {
-                    gStageBackgroundsRam[layer + BGID_STAGE_HI].tilemapId = TM_LEVEL_METATILES_0(level) + layer;
-                    DrawBackground(&gStageBackgroundsRam[layer + BGID_STAGE_HI]);
+                    gStageBgLayers[layer + STAGE_BG_SLOT_MAP_HI].mapAssetId = TILEMAP_LEVEL_METATILES_0(level) + layer;
+                    BgLayer_RenderTilemap(&gStageBgLayers[layer + STAGE_BG_SLOT_MAP_HI]);
                 }
 
                 ModStageFx_OnStageLoad(level, StageCamera_StageId(level));
-                cam->task50 = TaskCreate(Task_StageFxBgScroll, 0, 0x1002U, 0U, NULL);
+                cam->stageBgTask = Tasks_Spawn(Task_StageFxBgScroll, 0, 0x1002U, 0U, NULL);
 
-                if (StageCamera_SetupStageBgLayer(level, BGID_BACKGROUND_LO, FALSE)) {
-                    sd->unk10 |= 0x800;
+                if (StageCamera_SetupStageBgLayer(level, STAGE_BG_SLOT_FAR_LO, FALSE)) {
+                    sd->mapLayerDispCnt |= 0x800;
                 }
 
-                StageCamera_SetupStageBgLayer(level, BGID_BACKGROUND_HI, TRUE);
+                StageCamera_SetupStageBgLayer(level, STAGE_BG_SLOT_FAR_HI, TRUE);
             } break;
         }
     }
 
-    if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
+    if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
         TerrainCollision_SetLevel(level);
     } else {
-        gRefCollision = &CollHeader_85D8C64_fg;
+        gTerrainActiveCollision = &kStageCollisionSinglePak;
     }
 
-    cam->x = gStageData.respawnX - DISPLAY_CENTER_X;
+    cam->x = gStageData.spawnPosX - DISPLAY_CENTER_X;
     if (cam->x < 0) {
         cam->x = 0;
     }
 
-    cam->y = gStageData.respawnY - (DISPLAY_CENTER_Y + 4);
+    cam->y = gStageData.spawnPosY - (DISPLAY_CENTER_Y + 4);
     if (cam->y < 0) {
         cam->y = 0;
     }
-    if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
+    if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
         u16 maxX, maxY;
         StageCamera_ResolveMaxCoords(level, &maxX, &maxY);
-        cam->maxY = maxY;
+        cam->limitBottom = maxY;
         cam->maxX = maxX;
     } else {
-        cam->maxY = ((DISPLAY_CENTER_Y + 4) << 4);
+        cam->limitBottom = ((DISPLAY_CENTER_Y + 4) << 4);
         cam->maxX = (DISPLAY_CENTER_X << 4);
     }
-    cam->SA2_LABEL(qUnk8) = Q(16);
-    cam->SA2_LABEL(unkC) = 0xC;
-    cam->SA2_LABEL(unk10) = cam->x;
-    cam->SA2_LABEL(unk14) = cam->y;
-    cam->SA2_LABEL(unk44) = 8;
-    cam->SA2_LABEL(unk64) = 0xFFFC;
+    cam->qMaxScrollSpeedX = Q(16);
+    cam->maxScrollSpeedY = 0xC;
+    cam->targetX = cam->x;
+    cam->targetY = cam->y;
+    cam->deadZoneX = 8;
+    cam->easedSpriteOffsetY = 0xFFFC;
+    ModStageFx_ApplyCameraDefaults();
 
-    if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-        if (gStageData.zone == ZONE_EXTRA) {
-            cam->task48 = TaskCreate(Task_80516CC, 0U, 0x1000U, 0U, NULL);
-        } else if ((gStageData.act == ACT_BOSS) && (gStageData.zone == ZONE_5 || gStageData.zone == ZONE_6)
-                   && (gStageData.zone != ZONE_7)) {
-            cam->task48 = TaskCreate(Task_80516C0, 0U, 0x1000U, 0U, NULL);
+    if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
+        if (gStageData.zone == ZONE_INDEX_EXTRA) {
+            cam->updateTask = Tasks_Spawn(Camera_TaskExtraAutoScroll, 0U, 0x1000U, 0U, NULL);
+        } else if ((gStageData.act == ACT_SLOT_BOSS) && (gStageData.zone == ZONE_INDEX_4 || gStageData.zone == ZONE_INDEX_5)
+                   && (gStageData.zone != ZONE_INDEX_6)) {
+            cam->updateTask = Tasks_Spawn(Camera_TaskFollowAlways, 0U, 0x1000U, 0U, NULL);
         } else {
-            cam->task48 = TaskCreate(Task_8051688, 0U, 0x1000U, 0U, NULL);
+            cam->updateTask = Tasks_Spawn(Camera_TaskFollowWhileAlive, 0U, 0x1000U, 0U, NULL);
         }
-        if (gStageData.zone == ZONE_EXTRA) {
-            cam->task4C = TaskCreate(Task_80517B8, 0U, 0x1001U, 0U, TaskDestructor_805116C);
-        } else if ((gStageData.act == ACT_BOSS) && (gStageData.zone != ZONE_7)) {
-            cam->task4C = TaskCreate(Task_8051748, 0U, 0x1001U, 0U, TaskDestructor_805116C);
+        if (gStageData.zone == ZONE_INDEX_EXTRA) {
+            cam->mapDrawTask = Tasks_Spawn(Camera_TaskShowExtraMapLayer, 0U, 0x1001U, 0U, Camera_OnDestroy);
+        } else if ((gStageData.act == ACT_SLOT_BOSS) && (gStageData.zone != ZONE_INDEX_6)) {
+            cam->mapDrawTask = Tasks_Spawn(Camera_TaskShowBossMapLayer, 0U, 0x1001U, 0U, Camera_OnDestroy);
         } else {
-            cam->task4C = TaskCreate(Task_80516D8, 0U, 0x1001U, 0U, TaskDestructor_805116C);
+            cam->mapDrawTask = Tasks_Spawn(Camera_TaskShowMapLayers, 0U, 0x1001U, 0U, Camera_OnDestroy);
         }
     } else {
-        cam->task48 = TaskCreate(Task_8051688, 0U, 0x1000U, 0U, NULL);
-        cam->task4C = TaskCreate(Task_80516D8, 0U, 0x1001U, 0U, TaskDestructor_805116C);
+        cam->updateTask = Tasks_Spawn(Camera_TaskFollowWhileAlive, 0U, 0x1000U, 0U, NULL);
+        cam->mapDrawTask = Tasks_Spawn(Camera_TaskShowMapLayers, 0U, 0x1001U, 0U, Camera_OnDestroy);
     }
 
     Camera_UpdateStageBgTargetTiles();
@@ -830,65 +837,103 @@ void Camera_UpdateStageBgTargetTiles(void)
     if (tilesY > EXTENDED_BG_MAP_TILES_H)
         tilesY = EXTENDED_BG_MAP_TILES_H;
 
-    for (i = 0; i < BGID_COUNT; i++) {
-        if (gStageBackgroundsRam[i].flags & BACKGROUND_FLAG_IS_LEVEL_MAP) {
-            gStageBackgroundsRam[i].targetTilesX = tilesX;
-            gStageBackgroundsRam[i].targetTilesY = tilesY;
-            gStageBackgroundsRam[i].prevScrollX = 32767;
-            gStageBackgroundsRam[i].prevScrollY = 32767;
+    for (i = 0; i < STAGE_BG_SLOT_COUNT; i++) {
+        if (gStageBgLayers[i].flags & BGLAYER_FLAG_STAGE_METATILES) {
+            gStageBgLayers[i].viewTilesX = tilesX;
+            gStageBgLayers[i].viewTilesY = tilesY;
+            gStageBgLayers[i].lastScrollX = 32767;
+            gStageBgLayers[i].lastScrollY = 32767;
         }
     }
 }
 
-void UpdateCamera(s16 arg0)
+void Camera_ResolveViewClamp(s32 minVal, s32 maxVal, s32 viewSpan, s32 levelMax, bool32 centerNarrow, bool32 preEase, s32 *outLo,
+                             s32 *outHi)
 {
-    if (ModStageFx_UpdateCamera(arg0)) {
+    s32 effMax = (levelMax > 0 && maxVal > levelMax) ? levelMax : maxVal;
+    s32 span = effMax - minVal;
+    if (span >= viewSpan) {
+        s32 hi = effMax - (preEase ? (viewSpan + 1) : viewSpan);
+        if (hi < minVal) {
+            hi = minVal;
+        }
+        *outLo = minVal;
+        *outHi = hi;
+    } else {
+        s32 pos;
+        if (centerNarrow) {
+            s32 sum = minVal + effMax - viewSpan;
+            pos = (sum >= 0) ? (sum / 2) : -(((-sum) + 1) / 2);
+        } else {
+            pos = effMax - viewSpan;
+        }
+        if (levelMax > 0) {
+            s32 lvlHi = levelMax - viewSpan;
+            if (lvlHi < 0) {
+                lvlHi = 0;
+            }
+            if (pos > lvlHi) {
+                pos = lvlHi;
+            }
+        }
+        if (pos < 0) {
+            pos = 0;
+        }
+        *outLo = pos;
+        *outHi = pos;
+    }
+}
+
+void Camera_FollowLocalPlayer(s16 skipDelta)
+{
+    if (ModStageFx_UpdateCamera(skipDelta)) {
         return;
     }
-    s32 temp_r0_2;
-    s32 temp_r1_4;
-    s32 temp_r1_6;
-    s32 temp_r2_2;
-    s32 var_r0;
-    s32 var_r0_3;
-    s32 var_r0_7;
-    s32 var_r1_3;
-    s32 var_r1_5;
-    s32 temp_r1;
-    s32 temp_r2;
-    struct Camera *cam = &gCamera;
-    Player *p = &gPlayers[gStageData.playerIndex];
+    s32 excessDown;
+    s32 excessLeft;
+    s32 excessUp;
+    s32 excessRight;
+    s32 unusedStep;
+    s32 stepLeft;
+    s32 stepUp;
+    s32 stepRight;
+    s32 stepDown;
+    s32 levelMaxX = 0;
+    s32 levelMaxY = 0;
+    struct CameraState *cam = &gCameraState;
+    PlayerActor *p = &gPlayers[gStageData.playerIndex];
     s32 newX = cam->x;
     s32 newY = cam->y;
 
-    if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
+    if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
         u16 maxX, maxY;
-        StageCamera_ResolveMaxCoords(gStageData.currentLevel, &maxX, &maxY);
-        temp_r2 = maxY;
-        if (cam->maxY > temp_r2) {
-            cam->maxY = temp_r2;
+        StageCamera_ResolveMaxCoords(gStageData.mapId, &maxX, &maxY);
+        levelMaxY = maxY;
+        if (cam->limitBottom > levelMaxY) {
+            cam->limitBottom = levelMaxY;
         }
-        temp_r1 = maxX;
-        if (cam->maxX > temp_r1) {
-            cam->maxX = temp_r1;
+        levelMaxX = maxX;
+        if (cam->maxX > levelMaxX) {
+            cam->maxX = levelMaxX;
         }
-        if (cam->minY > temp_r2) {
-            cam->minY = 0;
+        if (cam->limitTop > levelMaxY) {
+            cam->limitTop = 0;
         }
-        if (cam->minX > temp_r1) {
-            cam->minX = 0;
+        if (cam->limitLeft > levelMaxX) {
+            cam->limitLeft = 0;
         }
     }
     cam->dx = newX;
     cam->dy = newY;
-    cam->shiftX = (p->qCamOffsetX >> 4);
-    cam->shiftY = (p->qCamOffsetY >> 4);
+    cam->lookOffsetX = (p->qLookShiftX >> 4);
+    cam->lookOffsetY = (p->qLookShiftY >> 4);
 
     {
-        s32 maxCamX1 = MAX(cam->minX, cam->maxX - (s32)(DISPLAY_WIDTH + 1));
-        s32 maxCamY1 = MAX(cam->minY, cam->maxY - (s32)(DISPLAY_HEIGHT + 1));
-        newX = CLAMP(newX, cam->minX, maxCamX1);
-        newY = CLAMP(newY, cam->minY, maxCamY1);
+        s32 loCamX1, hiCamX1, loCamY1, hiCamY1;
+        Camera_ResolveViewClamp(cam->limitLeft, cam->maxX, (s32)DISPLAY_WIDTH, levelMaxX, TRUE, TRUE, &loCamX1, &hiCamX1);
+        Camera_ResolveViewClamp(cam->limitTop, cam->limitBottom, (s32)DISPLAY_HEIGHT, levelMaxY, FALSE, TRUE, &loCamY1, &hiCamY1);
+        newX = CLAMP(newX, loCamX1, hiCamX1);
+        newY = CLAMP(newY, loCamY1, hiCamY1);
     }
 
     /* What the camera follows: the controlled player, unless a mod set another target
@@ -898,896 +943,935 @@ void UpdateCamera(s16 arg0)
     s16 targetSpeedX = p->qSpeedAirX;
     bool32 pointTarget = ModCamera_GetTarget(&targetX, &targetY, &targetSpeedX);
 
-    if (cam->SA2_LABEL(unk40) != 0) {
-        cam->SA2_LABEL(unk40)--;
+    if (cam->followPauseFrames != 0) {
+        cam->followPauseFrames--;
     } else {
-        if (!(cam->SA2_LABEL(unk50) & 1)) {
+        if (!(cam->targetLockFlags & 1)) {
             s16 qSpeedX = targetSpeedX;
-            cam->SA2_LABEL(unk10) = targetX + cam->shiftX - DISPLAY_CENTER_X;
-            cam->SA2_LABEL(unk56) = (qSpeedX + (cam->SA2_LABEL(unk56) * 15)) >> 4;
-            cam->SA2_LABEL(unk10) += (cam->SA2_LABEL(unk56) >> 5);
+            cam->targetX = targetX + cam->lookOffsetX - DISPLAY_CENTER_X;
+            cam->qLookAheadSpeedX = (qSpeedX + (cam->qLookAheadSpeedX * 15)) >> 4;
+            cam->targetX += (cam->qLookAheadSpeedX >> 5);
         }
-        if (!(cam->SA2_LABEL(unk50) & 2)) {
-            s32 unk64 = cam->SA2_LABEL(unk64);
-            s32 temp8 = p->spriteOffsetY - 4;
-            if (p->moveState & MOVESTATE_GRAVITY_SWITCHED) {
-                temp8 = -temp8;
+        if (!(cam->targetLockFlags & 2)) {
+            s32 easedOffsetY = cam->easedSpriteOffsetY;
+            s32 goalOffsetY = p->spriteOffsetY - 4;
+            if (p->moveState & MOVE_FLAG_GRAVITY_FLIPPED) {
+                goalOffsetY = -goalOffsetY;
             }
             if (pointTarget) {
-                temp8 = 0; /* a fixed point has no sprite to centre on */
+                goalOffsetY = 0; /* a fixed point has no sprite to centre on */
             }
-            if (unk64 != temp8) {
-                if (unk64 < temp8) {
-                    unk64 += 5;
-                    if (unk64 > temp8) {
-                        unk64 = temp8;
+            if (easedOffsetY != goalOffsetY) {
+                if (easedOffsetY < goalOffsetY) {
+                    easedOffsetY += 5;
+                    if (easedOffsetY > goalOffsetY) {
+                        easedOffsetY = goalOffsetY;
                     }
                 } else {
-                    unk64 -= 5;
-                    if (unk64 < temp8) {
-                        unk64 = temp8;
+                    easedOffsetY -= 5;
+                    if (easedOffsetY < goalOffsetY) {
+                        easedOffsetY = goalOffsetY;
                     }
                 }
-                cam->SA2_LABEL(unk64) = unk64;
+                cam->easedSpriteOffsetY = easedOffsetY;
             }
-            cam->SA2_LABEL(unk14) = targetY + cam->shiftY - DISPLAY_CENTER_Y + cam->unk40 + unk64;
+            cam->targetY = targetY + cam->lookOffsetY - DISPLAY_CENTER_Y + cam->targetBiasY + easedOffsetY;
         }
 
-        if (cam->SA2_LABEL(unk10) - newX > cam->SA2_LABEL(unk44)) {
-            temp_r2_2 = cam->SA2_LABEL(unk10) - newX - cam->SA2_LABEL(unk44);
-            var_r1_3 = cam->SA2_LABEL(qUnk8) >> 8;
-            if (var_r1_3 > temp_r2_2) {
-                var_r1_3 = temp_r2_2;
+        if (cam->targetX - newX > cam->deadZoneX) {
+            excessRight = cam->targetX - newX - cam->deadZoneX;
+            stepRight = cam->qMaxScrollSpeedX >> 8;
+            if (stepRight > excessRight) {
+                stepRight = excessRight;
             }
-            newX += var_r1_3;
-        } else if ((cam->SA2_LABEL(unk10) - newX) < -cam->SA2_LABEL(unk44)) {
-            temp_r1_4 = cam->SA2_LABEL(unk10) - newX + cam->SA2_LABEL(unk44);
-            var_r0_3 = -I(cam->SA2_LABEL(qUnk8));
-            if (var_r0_3 < temp_r1_4) {
-                var_r0_3 = temp_r1_4;
+            newX += stepRight;
+        } else if ((cam->targetX - newX) < -cam->deadZoneX) {
+            excessLeft = cam->targetX - newX + cam->deadZoneX;
+            stepLeft = -I(cam->qMaxScrollSpeedX);
+            if (stepLeft < excessLeft) {
+                stepLeft = excessLeft;
             }
-            newX += var_r0_3;
+            newX += stepLeft;
         }
         {
-            s32 maxCamX = MAX(cam->minX, cam->maxX - (s32)DISPLAY_WIDTH);
-            newX = CLAMP(newX, cam->minX, maxCamX);
+            s32 loCamX, hiCamX;
+            Camera_ResolveViewClamp(cam->limitLeft, cam->maxX, (s32)DISPLAY_WIDTH, levelMaxX, TRUE, FALSE, &loCamX, &hiCamX);
+            newX = CLAMP(newX, loCamX, hiCamX);
         }
 
-        if (cam->SA2_LABEL(qUnk8) < Q(16)) {
-            cam->SA2_LABEL(qUnk8) += Q(0.125);
+        if (cam->qMaxScrollSpeedX < Q(16)) {
+            cam->qMaxScrollSpeedX += Q(0.125);
         }
         {
             const ModCharDef *cdef = ModChar_GetForPlayer(p);
-            if ((p->moveState & MOVESTATE_IN_AIR) && (!(cdef != NULL && cdef->abilities.canClimb) || (p->charFlags.SA2_LABEL(unk61) != 9))) {
-                cam->SA2_LABEL(unk48) += 4;
-                cam->SA2_LABEL(unk48) = MIN(cam->SA2_LABEL(unk48), 24);
+            if ((p->moveState & MOVE_FLAG_IN_AIR) && (!(cdef != NULL && cdef->abilities.canClimb) || (p->identityBits.airActionPhase != 9))) {
+                cam->deadZoneY += 4;
+                cam->deadZoneY = MIN(cam->deadZoneY, 24);
             } else {
-                cam->SA2_LABEL(unk48) -= 4;
-                cam->SA2_LABEL(unk48) = MAX(cam->SA2_LABEL(unk48), 0);
+                cam->deadZoneY -= 4;
+                cam->deadZoneY = MAX(cam->deadZoneY, 0);
             }
         }
 
-        if ((cam->SA2_LABEL(unk14) - newY) > cam->SA2_LABEL(unk48)) {
-            temp_r0_2 = (cam->SA2_LABEL(unk14) - newY) - cam->SA2_LABEL(unk48);
-            var_r1_5 = cam->SA2_LABEL(unkC);
-            if (var_r1_5 > temp_r0_2) {
-                var_r1_5 = temp_r0_2;
+        if ((cam->targetY - newY) > cam->deadZoneY) {
+            excessDown = (cam->targetY - newY) - cam->deadZoneY;
+            stepDown = cam->maxScrollSpeedY;
+            if (stepDown > excessDown) {
+                stepDown = excessDown;
             }
-            newY += var_r1_5;
-        } else if ((cam->SA2_LABEL(unk14) - newY) < -cam->SA2_LABEL(unk48)) {
-            temp_r1_6 = (cam->SA2_LABEL(unk14) - newY) + cam->SA2_LABEL(unk48);
-            var_r0_7 = -cam->SA2_LABEL(unkC);
-            if (var_r0_7 < temp_r1_6) {
-                var_r0_7 = temp_r1_6;
+            newY += stepDown;
+        } else if ((cam->targetY - newY) < -cam->deadZoneY) {
+            excessUp = (cam->targetY - newY) + cam->deadZoneY;
+            stepUp = -cam->maxScrollSpeedY;
+            if (stepUp < excessUp) {
+                stepUp = excessUp;
             }
-            newY += var_r0_7;
+            newY += stepUp;
         }
 
         {
-            s32 maxCamY = MAX(cam->minY, cam->maxY - (s32)DISPLAY_HEIGHT);
-            newY = CLAMP(newY, cam->minY, maxCamY);
+            s32 loCamY, hiCamY;
+            Camera_ResolveViewClamp(cam->limitTop, cam->limitBottom, (s32)DISPLAY_HEIGHT, levelMaxY, FALSE, FALSE, &loCamY, &hiCamY);
+            newY = CLAMP(newY, loCamY, hiCamY);
         }
     }
 
     {
-        s32 maxCamX = MAX(cam->minX, cam->maxX - (s32)DISPLAY_WIDTH);
-        s32 maxCamY = MAX(cam->minY, cam->maxY - (s32)DISPLAY_HEIGHT);
-        newX = CLAMP(newX, cam->minX, maxCamX);
-        newY = CLAMP(newY, cam->minY, maxCamY);
+        s32 loCamX, hiCamX, loCamY, hiCamY;
+        Camera_ResolveViewClamp(cam->limitLeft, cam->maxX, (s32)DISPLAY_WIDTH, levelMaxX, TRUE, FALSE, &loCamX, &hiCamX);
+        Camera_ResolveViewClamp(cam->limitTop, cam->limitBottom, (s32)DISPLAY_HEIGHT, levelMaxY, FALSE, FALSE, &loCamY, &hiCamY);
+        newX = CLAMP(newX, loCamX, hiCamX);
+        newY = CLAMP(newY, loCamY, hiCamY);
     }
 
-    newX += cam->shakeOffsetX;
+    newX += cam->rumbleOffsetX;
     newY += cam->shakeOffsetY;
-    newX += cam->unk62;
-    newY += cam->unk64;
+    newX += cam->postClampOffsetX;
+    newY += cam->postClampOffsetY;
     cam->x = newX;
     cam->y = newY;
 
-    if (arg0 == 0) {
+    if (skipDelta == 0) {
         cam->dx -= newX;
         cam->dy -= newY;
     }
 }
 
-// TODO: Comparing UpdateCamera and UpdateCameraMultiplayer() could lead to some cleaner code?
+// TODO: Comparing Camera_FollowLocalPlayer and Camera_FollowLinkedPlayer() could lead to some cleaner code?
 //       The latter was derived from the former.
 //
 // TODO: Gravity checks were removed here, so maybe just Single-Pak mode?
-void UpdateCameraMultiplayer()
+void Camera_FollowLinkedPlayer()
 {
     if (ModStageFx_UpdateCameraMultiplayer()) {
         return;
     }
-    s32 temp_r0_2;
-    s32 temp_r1_4;
-    s32 temp_r1_6;
-    s32 temp_r2_2;
-    s32 var_r0;
-    s32 var_r0_3;
-    s32 var_r0_7;
-    s32 var_r1_3;
-    s32 var_r1_5;
-    s32 temp_r1;
-    s32 temp_r2;
-    struct Camera *cam = &gCamera;
-    Player *p = &gPlayers[gStageData.playerIndex];
+    s32 excessDown;
+    s32 excessLeft;
+    s32 excessUp;
+    s32 excessRight;
+    s32 unusedStep;
+    s32 stepLeft;
+    s32 stepUp;
+    s32 stepRight;
+    s32 stepDown;
+    s32 unusedMaxX = 0;
+    s32 unusedMaxY = 0;
+    struct CameraState *cam = &gCameraState;
+    PlayerActor *p = &gPlayers[gStageData.playerIndex];
     s32 newX = cam->x;
     s32 newY = cam->y;
+    s32 effMaxLvlX = unusedMaxX;
+
+    if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
+        u16 maxX, maxY;
+        StageCamera_ResolveMaxCoords(gStageData.mapId, &maxX, &maxY);
+        unusedMaxX = maxX;
+        unusedMaxY = maxY;
+        effMaxLvlX = unusedMaxX;
+    }
+    if (!(cam->targetLockFlags & 1) && effMaxLvlX > 0 && effMaxLvlX < (s32)(0xA50 + DISPLAY_WIDTH)) {
+        effMaxLvlX = 0xA50 + (s32)DISPLAY_WIDTH;
+    }
 
     cam->dx = newX;
     cam->dy = newY;
-    cam->shiftX = (p->qCamOffsetX >> 4);
-    cam->shiftY = (p->qCamOffsetY >> 4);
+    cam->lookOffsetX = (p->qLookShiftX >> 4);
+    cam->lookOffsetY = (p->qLookShiftY >> 4);
 
     {
-        s32 maxCamX1 = MAX(cam->minX, cam->maxX - (s32)(DISPLAY_WIDTH + 1));
-        s32 maxCamY1 = MAX(cam->minY, cam->maxY - (s32)(DISPLAY_HEIGHT + 1));
-        newX = CLAMP(newX, cam->minX, maxCamX1);
-        newY = CLAMP(newY, cam->minY, maxCamY1);
+        s32 loCamX1, hiCamX1, loCamY1, hiCamY1;
+        Camera_ResolveViewClamp(cam->limitLeft, cam->maxX, (s32)DISPLAY_WIDTH, effMaxLvlX, TRUE, TRUE, &loCamX1, &hiCamX1);
+        Camera_ResolveViewClamp(cam->limitTop, cam->limitBottom, (s32)DISPLAY_HEIGHT, unusedMaxY, FALSE, TRUE, &loCamY1, &hiCamY1);
+        if (gStageData.zone == ZONE_INDEX_EXTRA && (s32)DISPLAY_HEIGHT > 240) {
+            loCamY1 = (240 - (s32)DISPLAY_HEIGHT) / 2;
+            hiCamY1 = loCamY1;
+        }
+        newX = CLAMP(newX, loCamX1, hiCamX1);
+        newY = CLAMP(newY, loCamY1, hiCamY1);
     }
 
-    if (cam->SA2_LABEL(unk40) != 0) {
-        cam->SA2_LABEL(unk40)--;
+    if (cam->followPauseFrames != 0) {
+        cam->followPauseFrames--;
     } else {
-        if (!(cam->SA2_LABEL(unk50) & 1)) {
-            s32 playerCharX;
-            cam->SA2_LABEL(unk10) = (gStageData.timer * 4 % 0xA50u) & ~0x3;
-            playerCharX = ((gStageData.playerIndex * 4) + 4);
-            if ((cam->SA2_LABEL(unk10) < playerCharX) && (cam->unk6A == 0)) {
-                cam->unk6A = -0xA50;
-                cam->x = cam->SA2_LABEL(unk10);
+        if (!(cam->targetLockFlags & 1)) {
+            s32 wrapThresholdX;
+            cam->targetX = (gStageData.timer * 4 % 0xA50u) & ~0x3;
+            wrapThresholdX = ((gStageData.playerIndex * 4) + 4);
+            if ((cam->targetX < wrapThresholdX) && (cam->wrapDeltaX == 0)) {
+                cam->wrapDeltaX = -0xA50;
+                cam->x = cam->targetX;
                 newX = 0;
             } else {
-                cam->unk6A = 0;
+                cam->wrapDeltaX = 0;
             }
         }
-        if (!(cam->SA2_LABEL(unk50) & 2)) {
-            s32 unk64 = cam->SA2_LABEL(unk64);
-            s32 temp8 = p->spriteOffsetY - 4;
-            if (unk64 != temp8) {
-                if (unk64 < temp8) {
-                    unk64 += 5;
-                    if (unk64 > temp8) {
-                        unk64 = temp8;
+        if (!(cam->targetLockFlags & 2)) {
+            s32 easedOffsetY = cam->easedSpriteOffsetY;
+            s32 goalOffsetY = p->spriteOffsetY - 4;
+            if (easedOffsetY != goalOffsetY) {
+                if (easedOffsetY < goalOffsetY) {
+                    easedOffsetY += 5;
+                    if (easedOffsetY > goalOffsetY) {
+                        easedOffsetY = goalOffsetY;
                     }
                 } else {
-                    unk64 -= 5;
-                    if (unk64 < temp8) {
-                        unk64 = temp8;
+                    easedOffsetY -= 5;
+                    if (easedOffsetY < goalOffsetY) {
+                        easedOffsetY = goalOffsetY;
                     }
                 }
-                cam->SA2_LABEL(unk64) = unk64;
+                cam->easedSpriteOffsetY = easedOffsetY;
             }
-            cam->SA2_LABEL(unk14) = I(p->qWorldY) + cam->shiftY - DISPLAY_CENTER_Y + cam->unk40 + unk64;
+            cam->targetY = I(p->qWorldY) + cam->lookOffsetY - DISPLAY_CENTER_Y + cam->targetBiasY + easedOffsetY;
         }
 
-        if (cam->SA2_LABEL(unk10) - cam->x > cam->SA2_LABEL(unk44)) {
-            temp_r2_2 = cam->SA2_LABEL(unk10) - cam->x - cam->SA2_LABEL(unk44);
-            var_r1_3 = cam->SA2_LABEL(qUnk8) >> 8;
-            if (var_r1_3 > temp_r2_2) {
-                var_r1_3 = temp_r2_2;
+        if (cam->targetX - cam->x > cam->deadZoneX) {
+            excessRight = cam->targetX - cam->x - cam->deadZoneX;
+            stepRight = cam->qMaxScrollSpeedX >> 8;
+            if (stepRight > excessRight) {
+                stepRight = excessRight;
             }
-            newX += var_r1_3;
-        } else if ((cam->SA2_LABEL(unk10) - cam->x) < -cam->SA2_LABEL(unk44)) {
-            temp_r1_4 = cam->SA2_LABEL(unk10) - cam->x + cam->SA2_LABEL(unk44);
-            var_r0_3 = -I(cam->SA2_LABEL(qUnk8));
-            if (var_r0_3 < temp_r1_4) {
-                var_r0_3 = temp_r1_4;
+            newX += stepRight;
+        } else if ((cam->targetX - cam->x) < -cam->deadZoneX) {
+            excessLeft = cam->targetX - cam->x + cam->deadZoneX;
+            stepLeft = -I(cam->qMaxScrollSpeedX);
+            if (stepLeft < excessLeft) {
+                stepLeft = excessLeft;
             }
-            newX += var_r0_3;
+            newX += stepLeft;
         }
         {
-            s32 maxCamX = MAX(cam->minX, cam->maxX - (s32)DISPLAY_WIDTH);
-            newX = CLAMP(newX, cam->minX, maxCamX);
+            s32 loCamX, hiCamX;
+            Camera_ResolveViewClamp(cam->limitLeft, cam->maxX, (s32)DISPLAY_WIDTH, effMaxLvlX, TRUE, FALSE, &loCamX, &hiCamX);
+            newX = CLAMP(newX, loCamX, hiCamX);
         }
 
-        if (cam->SA2_LABEL(qUnk8) < Q(16)) {
-            cam->SA2_LABEL(qUnk8) += Q(0.125);
+        if (cam->qMaxScrollSpeedX < Q(16)) {
+            cam->qMaxScrollSpeedX += Q(0.125);
         }
         {
             const ModCharDef *cdef = ModChar_GetForPlayer(p);
-            if ((p->moveState & MOVESTATE_IN_AIR) && (!(cdef != NULL && cdef->abilities.canClimb) || (p->charFlags.SA2_LABEL(unk61) != 9))) {
-                cam->SA2_LABEL(unk48) += 4;
-                cam->SA2_LABEL(unk48) = MIN(cam->SA2_LABEL(unk48), 24);
+            if ((p->moveState & MOVE_FLAG_IN_AIR) && (!(cdef != NULL && cdef->abilities.canClimb) || (p->identityBits.airActionPhase != 9))) {
+                cam->deadZoneY += 4;
+                cam->deadZoneY = MIN(cam->deadZoneY, 24);
             } else {
-                cam->SA2_LABEL(unk48) -= 4;
-                cam->SA2_LABEL(unk48) = MAX(cam->SA2_LABEL(unk48), 0);
+                cam->deadZoneY -= 4;
+                cam->deadZoneY = MAX(cam->deadZoneY, 0);
             }
         }
 
-        if ((cam->SA2_LABEL(unk14) - newY) > cam->SA2_LABEL(unk48)) {
-            temp_r0_2 = (cam->SA2_LABEL(unk14) - newY) - cam->SA2_LABEL(unk48);
-            var_r1_5 = cam->SA2_LABEL(unkC);
-            if (var_r1_5 > temp_r0_2) {
-                var_r1_5 = temp_r0_2;
+        if ((cam->targetY - newY) > cam->deadZoneY) {
+            excessDown = (cam->targetY - newY) - cam->deadZoneY;
+            stepDown = cam->maxScrollSpeedY;
+            if (stepDown > excessDown) {
+                stepDown = excessDown;
             }
-            newY += var_r1_5;
-        } else if ((cam->SA2_LABEL(unk14) - newY) < -cam->SA2_LABEL(unk48)) {
-            temp_r1_6 = (cam->SA2_LABEL(unk14) - newY) + cam->SA2_LABEL(unk48);
-            var_r0_7 = -cam->SA2_LABEL(unkC);
-            if (var_r0_7 < temp_r1_6) {
-                var_r0_7 = temp_r1_6;
+            newY += stepDown;
+        } else if ((cam->targetY - newY) < -cam->deadZoneY) {
+            excessUp = (cam->targetY - newY) + cam->deadZoneY;
+            stepUp = -cam->maxScrollSpeedY;
+            if (stepUp < excessUp) {
+                stepUp = excessUp;
             }
-            newY += var_r0_7;
+            newY += stepUp;
         }
 
         {
-            s32 maxCamY = MAX(cam->minY, cam->maxY - (s32)DISPLAY_HEIGHT);
-            newY = CLAMP(newY, cam->minY, maxCamY);
+            s32 loCamY, hiCamY;
+            Camera_ResolveViewClamp(cam->limitTop, cam->limitBottom, (s32)DISPLAY_HEIGHT, unusedMaxY, FALSE, FALSE, &loCamY, &hiCamY);
+            if (gStageData.zone == ZONE_INDEX_EXTRA && (s32)DISPLAY_HEIGHT > 240) {
+                loCamY = (240 - (s32)DISPLAY_HEIGHT) / 2;
+                hiCamY = loCamY;
+            }
+            newY = CLAMP(newY, loCamY, hiCamY);
         }
     }
 
     {
-        s32 maxCamX = MAX(cam->minX, cam->maxX - (s32)DISPLAY_WIDTH);
-        s32 maxCamY = MAX(cam->minY, cam->maxY - (s32)DISPLAY_HEIGHT);
-        newX = CLAMP(newX, cam->minX, maxCamX);
-        newY = CLAMP(newY, cam->minY, maxCamY);
+        s32 loCamX, hiCamX, loCamY, hiCamY;
+        Camera_ResolveViewClamp(cam->limitLeft, cam->maxX, (s32)DISPLAY_WIDTH, effMaxLvlX, TRUE, FALSE, &loCamX, &hiCamX);
+        Camera_ResolveViewClamp(cam->limitTop, cam->limitBottom, (s32)DISPLAY_HEIGHT, unusedMaxY, FALSE, FALSE, &loCamY, &hiCamY);
+        if (gStageData.zone == ZONE_INDEX_EXTRA && (s32)DISPLAY_HEIGHT > 240) {
+            loCamY = (240 - (s32)DISPLAY_HEIGHT) / 2;
+            hiCamY = loCamY;
+        }
+        newX = CLAMP(newX, loCamX, hiCamX);
+        newY = CLAMP(newY, loCamY, hiCamY);
     }
 
-    newX += cam->shakeOffsetX;
+    newX += cam->rumbleOffsetX;
     newY += cam->shakeOffsetY;
-    newX += cam->unk62;
-    newY += cam->unk64;
+    newX += cam->postClampOffsetX;
+    newY += cam->postClampOffsetY;
     cam->x = newX;
     cam->y = newY;
 }
 
-void sub_80503DC(u32 x, u32 y)
+void Camera_DrawMapLayersAt(u32 x, u32 y)
 {
-    Background *bg = &gStageBackgroundsRam[BGID_STAGE_HI];
+    BgLayerState *bg = &gStageBgLayers[STAGE_BG_SLOT_MAP_HI];
+    s32 rx = (s32)x;
+    s32 ry = (s32)y;
+    u32 sx = (rx < 0) ? 0u : (u32)rx;
+    u32 sy = (ry < 0) ? 0u : (u32)ry;
+    s16 offX = (rx < 0) ? (s16)rx : 0;
+    s16 offY = (ry < 0) ? (s16)ry : 0;
 
-    gBgScrollRegs[BGID_STAGE_HI][0] = x % 8u;
-    gBgScrollRegs[BGID_STAGE_HI][1] = y % 8u;
-    bg->scrollX = x;
-    bg->scrollY = y;
-    DrawBackground(bg);
-    UpdateBgAnimationTiles(bg);
+    Background_SetSubZeroScrollOffset(STAGE_BG_SLOT_MAP_HI, offX, offY);
+    gBgScrollShadow[STAGE_BG_SLOT_MAP_HI][0] = (s16)((sx & 7u) + offX);
+    gBgScrollShadow[STAGE_BG_SLOT_MAP_HI][1] = (s16)((sy & 7u) + offY);
+    bg->scrollX = sx;
+    bg->scrollY = sy;
+    BgLayer_RenderTilemap(bg);
+    BgLayer_StreamAnimFrames(bg);
 
     bg++;
-    gBgScrollRegs[BGID_STAGE_LO][0] = x % 8u;
-    gBgScrollRegs[BGID_STAGE_LO][1] = y % 8u;
-    bg->scrollX = x;
-    bg->scrollY = y;
-    DrawBackground(bg);
+    Background_SetSubZeroScrollOffset(STAGE_BG_SLOT_MAP_LO, offX, offY);
+    gBgScrollShadow[STAGE_BG_SLOT_MAP_LO][0] = (s16)((sx & 7u) + offX);
+    gBgScrollShadow[STAGE_BG_SLOT_MAP_LO][1] = (s16)((sy & 7u) + offY);
+    bg->scrollX = sx;
+    bg->scrollY = sy;
+    BgLayer_RenderTilemap(bg);
 }
 
-void sub_8050440(void)
+void StageBg_InitChaoPlayground(void)
 {
-    Background *bg0;
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
-    bg0 = &gStageBackgroundsRam[0];
+    BgLayerState *bg0;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
+    bg0 = &gStageBgLayers[0];
 
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(29);
-    gBgCntRegs[3] = BGCNT_SCREENBASE(29) | BGCNT_CHARBASE(3) | BGCNT_PRIORITY(2);
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(29);
+    gBgControlRegs[3] = BGCNT_SCREENBASE(29) | BGCNT_CHARBASE(3) | BGCNT_PRIORITY(2);
 
-    bg0->graphics.dest = BG_CHAR_ADDR(2);
-    bg0->layoutVram = BG_SCREEN_ADDR(28);
+    bg0->tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    bg0->vramMap = BG_SCREEN_ADDR(28);
     DmaFill32(3, 0, BG_SCREEN_ADDR(28), 0x800);
-    gStageBackgroundsRam[0].tilemapId = TM_UNKNOWN_441 + gStageData.language;
-    gBgCntRegs[0] = BGCNT_SCREENBASE(28) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(0);
-    DrawBackground(&gStageBackgroundsRam[0]);
+    gStageBgLayers[0].mapAssetId = TILEMAP_CHAO_PLAYGROUND_LANG_0 + gStageData.language;
+    gBgControlRegs[0] = BGCNT_SCREENBASE(28) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(0);
+    BgLayer_RenderTilemap(&gStageBgLayers[0]);
 
-    gStageData.unk10 |= 0x100;
+    gStageData.mapLayerDispCnt |= 0x100;
 }
 
-void sub_80504C0(void)
+void StageBg_SetupBonusCapsuleLayers(void)
 {
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(20);
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(20);
     DmaFill32(3, 0, BG_SCREEN_ADDR(20), 0x800);
-    gStageBackgroundsRam[0].targetTilesX = BG_NATIVE_WIDTH / TILE_WIDTH;
-    gStageBackgroundsRam[0].targetTilesY = BG_NATIVE_HEIGHT / TILE_WIDTH;
-    gBgCntRegs[0] = BGCNT_SCREENBASE(20) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(0);
+    gStageBgLayers[0].viewTilesX = BG_NATIVE_WIDTH / TILE_WIDTH;
+    gStageBgLayers[0].viewTilesY = BG_NATIVE_HEIGHT / TILE_WIDTH;
+    gBgControlRegs[0] = BGCNT_SCREENBASE(20) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(0);
 
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(18);
-    gStageBackgroundsRam[3].targetTilesX = 256 / TILE_WIDTH;
-    gStageBackgroundsRam[3].targetTilesY = 256 / TILE_WIDTH;
-    gBgCntRegs[3] = BGCNT_SCREENBASE(18) | BGCNT_CHARBASE(3) | BGCNT_TXT256x256 | BGCNT_PRIORITY(3);
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(18);
+    gStageBgLayers[3].viewTilesX = 256 / TILE_WIDTH;
+    gStageBgLayers[3].viewTilesY = 256 / TILE_WIDTH;
+    gBgControlRegs[3] = BGCNT_SCREENBASE(18) | BGCNT_CHARBASE(3) | BGCNT_TXT256x256 | BGCNT_PRIORITY(3);
 }
 
-void sub_8050518(void)
+void StageBg_SetupBonusEnemiesLayers(void)
 {
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(20);
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(20);
     DmaFill32(3, 0, BG_SCREEN_ADDR(20), 0x800);
-    gStageBackgroundsRam[0].targetTilesX = BG_NATIVE_WIDTH / TILE_WIDTH;
-    gStageBackgroundsRam[0].targetTilesY = 64 / TILE_WIDTH;
-    gBgCntRegs[0] = BGCNT_SCREENBASE(20) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(0);
+    gStageBgLayers[0].viewTilesX = BG_NATIVE_WIDTH / TILE_WIDTH;
+    gStageBgLayers[0].viewTilesY = 64 / TILE_WIDTH;
+    gBgControlRegs[0] = BGCNT_SCREENBASE(20) | BGCNT_CHARBASE(2) | BGCNT_PRIORITY(0);
 
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(18);
-    gStageBackgroundsRam[3].targetTilesX = 256 / TILE_WIDTH;
-    gStageBackgroundsRam[3].targetTilesY = 256 / TILE_WIDTH;
-    gBgCntRegs[3] = BGCNT_SCREENBASE(18) | BGCNT_CHARBASE(3) | BGCNT_TXT256x256 | BGCNT_PRIORITY(2);
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(18);
+    gStageBgLayers[3].viewTilesX = 256 / TILE_WIDTH;
+    gStageBgLayers[3].viewTilesY = 256 / TILE_WIDTH;
+    gBgControlRegs[3] = BGCNT_SCREENBASE(18) | BGCNT_CHARBASE(3) | BGCNT_TXT256x256 | BGCNT_PRIORITY(2);
 }
 
-void sub_8050570(void)
+void StageBg_InitBonusCapsule(void)
 {
     u16 arr[6];
-    memcpy(arr, &gUnknown_080D0914, sizeof(arr));
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
-    gStageBackgroundsRam[0] = gStageCameraBgTemplates[3];
-    gStageBackgroundsRam[0].tilemapId = arr[gStageData.language];
-    sub_80504C0();
-    DrawBackground(&gStageBackgroundsRam[0]);
+    memcpy(arr, &kStageBgBonusCapsuleInstructions, sizeof(arr));
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
+    gStageBgLayers[0] = kCameraLayerTemplates[3];
+    gStageBgLayers[0].mapAssetId = arr[gStageData.language];
+    StageBg_SetupBonusCapsuleLayers();
+    BgLayer_RenderTilemap(&gStageBgLayers[0]);
 }
 
-void sub_80505CC(void)
+void StageBg_InitBonusEnemies(void)
 {
     u16 arr[6];
-    memcpy(arr, &gUnknown_080D0920, sizeof(arr));
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
-    gStageBackgroundsRam[0] = gStageCameraBgTemplates[3];
-    gStageBackgroundsRam[0].tilemapId = arr[gStageData.language];
-    sub_8050518();
-    DrawBackground(&gStageBackgroundsRam[0]);
+    memcpy(arr, &kStageBgBonusEnemiesInstructions, sizeof(arr));
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
+    gStageBgLayers[0] = kCameraLayerTemplates[3];
+    gStageBgLayers[0].mapAssetId = arr[gStageData.language];
+    StageBg_SetupBonusEnemiesLayers();
+    BgLayer_RenderTilemap(&gStageBgLayers[0]);
 }
 
-void sub_8050628(void)
+void StageBg_InitHub(void)
 {
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(28);
-    gBgCntRegs[0] = 0x1C0A;
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(29);
-    gStageBackgroundsRam[3].targetTilesX = 32;
-    gStageBackgroundsRam[3].targetTilesY = 32;
-    gStageBackgroundsRam[3].flags = 3;
-    gBgCntRegs[3] = 0x1D0E;
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(28);
+    gBgControlRegs[0] = 0x1C0A;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(29);
+    gStageBgLayers[3].viewTilesX = 32;
+    gStageBgLayers[3].viewTilesY = 32;
+    gStageBgLayers[3].flags = 3;
+    gBgControlRegs[3] = 0x1D0E;
 }
 
-void sub_805068C(void)
+void StageBg_InitZone1(void)
 {
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(29);
-    gBgCntRegs[3] = 0x1D0E;
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(20);
-    gStageBackgroundsRam[0].targetTilesX = 64;
-    gStageBackgroundsRam[0].targetTilesY = 64;
-    gBgCntRegs[0] = 0x940A;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(29);
+    gBgControlRegs[3] = 0x1D0E;
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(20);
+    gStageBgLayers[0].viewTilesX = 64;
+    gStageBgLayers[0].viewTilesY = 64;
+    gBgControlRegs[0] = 0x940A;
 }
 
-void sub_80506E8(void)
+void StageBg_TaskZone1Parallax(void)
 {
-    s32 temp_r0;
-    u32 var_r0;
+    s32 unusedA;
+    u32 unusedB;
 
-    gBgScrollRegs[3][0] = (gCamera.x >> 6) & 0xFF;
-    gBgScrollRegs[3][1] = (gCamera.y >> 9);
-    gBgScrollRegs[0][0] = ((u32)(gCamera.x << 21) >> 23);
+    gBgScrollShadow[3][0] = (gCameraState.x >> 6) & 0xFF;
+    gBgScrollShadow[3][1] = (gCameraState.y >> 9);
+    gBgScrollShadow[0][0] = ((u32)(gCameraState.x << 21) >> 23);
 
     // TODO: Find out which is the expected behavior?
-    gBgScrollRegs[0][1] = (gCamera.y >= 0) ? (gCamera.y >> 3) : 0;
-    gBgScrollRegs[0][1] = gCamera.y >> 3;
+    gBgScrollShadow[0][1] = (gCameraState.y >= 0) ? (gCameraState.y >> 3) : 0;
+    gBgScrollShadow[0][1] = gCameraState.y >> 3;
 
-    if (gBgScrollRegs[0][1] < 0) {
-        gBgScrollRegs[0][1] = 0;
+    if (gBgScrollShadow[0][1] < 0) {
+        gBgScrollShadow[0][1] = 0;
     }
-    if (gBgScrollRegs[0][1] > 0x160) {
-        gBgScrollRegs[0][1] = 0x160;
+    if (gBgScrollShadow[0][1] > 0x160) {
+        gBgScrollShadow[0][1] = 0x160;
     }
 
-    sub_8050748();
+    StageBg_BuildZone1ParallaxLines();
 }
 
-void sub_8050748(void)
+void StageBg_BuildZone1ParallaxLines(void)
 {
-    s16 temp_r3;
-    s16 var_r2;
-    u16 *var_r5;
-    s8 sp[0x20];
+    s16 bgRow;
+    s16 line;
+    u16 *lineHofs;
+    s8 bandSpeeds[0x20];
     s16 scrollY;
-    u32 var_r4 = (u32)(gStageData.timer & 0x7F) >> 3;
-    memcpy(sp, gUnknown_080D092C, sizeof(sp));
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = (void *)&REG_BG3HOFS;
-    gHBlankCopySize = 2;
-    var_r5 = gBgOffsetsHBlankPrimary;
-    scrollY = gBgScrollRegs[3][1];
+    u32 shimmerPhase = (u32)(gStageData.timer & 0x7F) >> 3;
+    memcpy(bandSpeeds, kStageBgZone1BandSpeeds, sizeof(bandSpeeds));
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+    gHBlankDmaDest = (void *)&REG_BG3HOFS;
+    gHBlankDmaBytes = 2;
+    lineHofs = gHBlankScrollFront;
+    scrollY = gBgScrollShadow[3][1];
 
-    for (var_r2 = 0; var_r2 < BG_NATIVE_HEIGHT; var_r2++) {
-        temp_r3 = var_r2 + scrollY;
+    for (line = 0; line < BG_NATIVE_HEIGHT; line++) {
+        bgRow = line + scrollY;
         {
-            s32 spIdx = temp_r3 >> 3;
+            s32 spIdx = bgRow >> 3;
             if (spIdx < 0)
                 spIdx = 0;
-            if (spIdx >= (s32)ARRAY_COUNT(sp))
-                spIdx = (s32)ARRAY_COUNT(sp) - 1;
-            *var_r5 = (gCamera.x >> (7 - sp[spIdx])) & 0xFF;
+            if (spIdx >= (s32)ARRAY_COUNT(bandSpeeds))
+                spIdx = (s32)ARRAY_COUNT(bandSpeeds) - 1;
+            *lineHofs = (gCameraState.x >> (7 - bandSpeeds[spIdx])) & 0xFF;
         }
-        if (temp_r3 > 0x90) {
-            if (!(var_r4 & 1)) {
-                *var_r5 += 1;
+        if (bgRow > 0x90) {
+            if (!(shimmerPhase & 1)) {
+                *lineHofs += 1;
             }
-            var_r4 = (var_r4 + 1) & 0xF;
-        } else if (temp_r3 > 0x80) {
-            if (!(var_r4 & 2)) {
-                *var_r5 += 1;
+            shimmerPhase = (shimmerPhase + 1) & 0xF;
+        } else if (bgRow > 0x80) {
+            if (!(shimmerPhase & 2)) {
+                *lineHofs += 1;
             }
-            var_r4 = (var_r4 + 1) & 0xF;
+            shimmerPhase = (shimmerPhase + 1) & 0xF;
         }
-        var_r5++;
+        lineHofs++;
     }
 }
 
-void sub_8050804(void)
+void StageBg_InitZone2(void)
 {
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(26);
-    gStageBackgroundsRam[0].targetTilesX = 30;
-    gStageBackgroundsRam[0].targetTilesY = 20;
-    gBgCntRegs[0] = 0x1A0E;
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(28);
-    gStageBackgroundsRam[3].targetTilesX = 30;
-    gStageBackgroundsRam[3].targetTilesY = 20;
-    gBgCntRegs[3] = 0x1C0A;
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(26);
+    gStageBgLayers[0].viewTilesX = 30;
+    gStageBgLayers[0].viewTilesY = 20;
+    gBgControlRegs[0] = 0x1A0E;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(28);
+    gStageBgLayers[3].viewTilesX = 30;
+    gStageBgLayers[3].viewTilesY = 20;
+    gBgControlRegs[3] = 0x1C0A;
 }
 
-void sub_8050864(void)
+void StageBg_InitZone3(void)
 {
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(22);
-    gStageBackgroundsRam[3].targetTilesX = 32;
-    gStageBackgroundsRam[3].targetTilesY = 64;
-    gBgCntRegs[3] = 0x960A;
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(28);
-    gStageBackgroundsRam[0].targetTilesX = 32;
-    gStageBackgroundsRam[0].targetTilesY = 64;
-    gBgCntRegs[0] = 0x9C0E;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(22);
+    gStageBgLayers[3].viewTilesX = 32;
+    gStageBgLayers[3].viewTilesY = 64;
+    gBgControlRegs[3] = 0x960A;
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(28);
+    gStageBgLayers[0].viewTilesX = 32;
+    gStageBgLayers[0].viewTilesY = 64;
+    gBgControlRegs[0] = 0x9C0E;
 }
 
-void sub_80508D4(void)
+void StageBg_TaskZone3Parallax(void)
 {
-    gBgScrollRegs[3][0] = (gCamera.x >> 3) & 0xFF;
-    gBgScrollRegs[3][1] = (gCamera.y >> 3) & 0x1FF;
-    gBgScrollRegs[0][0] = (gCamera.x >> 2) & 0xFF;
-    gBgScrollRegs[0][1] = (gCamera.y >> 2) & 0x1FF;
+    gBgScrollShadow[3][0] = (gCameraState.x >> 3) & 0xFF;
+    gBgScrollShadow[3][1] = (gCameraState.y >> 3) & 0x1FF;
+    gBgScrollShadow[0][0] = (gCameraState.x >> 2) & 0xFF;
+    gBgScrollShadow[0][1] = (gCameraState.y >> 2) & 0x1FF;
 
-    if (GAME_MODE_IS_SINGLE_PLAYER(CURRENT_GAME_MODE)) {
-        sub_8050920();
+    if (PLAY_MODE_IS_SOLO(ACTIVE_PLAY_MODE)) {
+        StageBg_BuildZone3WaveLines();
     }
 }
 
-void sub_8050920(void)
+void StageBg_BuildZone3WaveLines(void)
 {
-    u32 var_r0;
-    u32 var_r1;
-    u32 var_r3;
-    s16 var_r5;
-    u16 *var_r2;
+    u32 wrappedPhaseHi;
+    u32 nextPhaseHi;
+    u32 wavePhase;
+    s16 line;
+    u16 *lineHofs;
 
-    var_r3 = (((gStageData.timer & 0xFF) >> 3) + (u16)gBgScrollRegs[3][1]) & 0xF;
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = (void *)&REG_BG3HOFS;
-    gHBlankCopySize = 2;
-    var_r2 = gBgOffsetsHBlankPrimary;
-    for (var_r5 = 0; var_r5 < BG_NATIVE_HEIGHT; var_r5++) {
-        *var_r2 = ((gCamera.x >> 3) & 0xFF);
-        *var_r2 = ((gCamera.x >> 3) & 0xFF) + (SIN(var_r3 << 6) >> 13);
-        var_r1 = (var_r3 + 1);
-        var_r1 = (var_r1 << 16);
-        var_r0 = 0xF0000;
-        var_r0 &= var_r1;
-        var_r3 = var_r0 >> 16;
-        var_r2++;
+    wavePhase = (((gStageData.timer & 0xFF) >> 3) + (u16)gBgScrollShadow[3][1]) & 0xF;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+    gHBlankDmaDest = (void *)&REG_BG3HOFS;
+    gHBlankDmaBytes = 2;
+    lineHofs = gHBlankScrollFront;
+    for (line = 0; line < BG_NATIVE_HEIGHT; line++) {
+        *lineHofs = ((gCameraState.x >> 3) & 0xFF);
+        *lineHofs = ((gCameraState.x >> 3) & 0xFF) + (SIN(wavePhase << 6) >> 13);
+        nextPhaseHi = (wavePhase + 1);
+        nextPhaseHi = (nextPhaseHi << 16);
+        wrappedPhaseHi = 0xF0000;
+        wrappedPhaseHi &= nextPhaseHi;
+        wavePhase = wrappedPhaseHi >> 16;
+        lineHofs++;
     }
 }
 
-void sub_80509B4(void)
+void StageBg_InitZone4(void)
 {
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(28);
-    gStageBackgroundsRam[0].targetTilesX = 32;
-    gStageBackgroundsRam[0].targetTilesY = 32;
-    gBgCntRegs[0] = BGCNT_SCREENBASE(28) | BGCNT_CHARBASE(3) | BGCNT_TXT256x256 | BGCNT_16COLOR | BGCNT_PRIORITY(2);
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(28);
+    gStageBgLayers[0].viewTilesX = 32;
+    gStageBgLayers[0].viewTilesY = 32;
+    gBgControlRegs[0] = BGCNT_SCREENBASE(28) | BGCNT_CHARBASE(3) | BGCNT_TXT256x256 | BGCNT_16COLOR | BGCNT_PRIORITY(2);
 
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(26);
-    gStageBackgroundsRam[3].targetTilesX = 32;
-    gStageBackgroundsRam[3].targetTilesY = 20;
-    gBgCntRegs[3] = BGCNT_SCREENBASE(26) | BGCNT_CHARBASE(2) | BGCNT_TXT256x256 | BGCNT_16COLOR | BGCNT_PRIORITY(2);
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(26);
+    gStageBgLayers[3].viewTilesX = 32;
+    gStageBgLayers[3].viewTilesY = 20;
+    gBgControlRegs[3] = BGCNT_SCREENBASE(26) | BGCNT_CHARBASE(2) | BGCNT_TXT256x256 | BGCNT_16COLOR | BGCNT_PRIORITY(2);
 }
 
-void sub_8050A0C(void)
+void StageBg_TaskZone4Sway(void)
 {
-    s16 temp_r1_3;
+    s16 unusedA;
     s16 i;
     s32 *data;
-    StrcCamera0C *temp_r1;
-    u16 temp_r1_2;
+    StageBgState *bgState;
+    u16 unusedB;
 
-    temp_r1 = TASK_DATA(gCurTask);
-    if (temp_r1->data == NULL) {
-        data = (s32 *)(temp_r1->data = EwramMalloc(STRC_CAM_0C_DATA_COUNT * sizeof(*temp_r1->data)));
+    bgState = TASK_PAYLOAD(gRunningTask);
+    if (bgState->data == NULL) {
+        data = (s32 *)(bgState->data = EwramHeap_Acquire(STAGE_BG_SCRATCH_WORDS * sizeof(*bgState->data)));
 
-        for (i = 0; i < STRC_CAM_0C_DATA_COUNT; i++) {
+        for (i = 0; i < STAGE_BG_SCRATCH_WORDS; i++) {
             data[i] = 0;
         }
     }
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
-    temp_r1->x = (temp_r1->x + 1) & 0xFF;
-    temp_r1->y = (temp_r1->y + 1) & 0xFF;
-    gBgScrollRegs[0][1] = (gBgScrollRegs[0][1] + 1) & 0xFF;
-    sub_8050A78();
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
+    bgState->x = (bgState->x + 1) & 0xFF;
+    bgState->y = (bgState->y + 1) & 0xFF;
+    gBgScrollShadow[0][1] = (gBgScrollShadow[0][1] + 1) & 0xFF;
+    StageBg_BuildZone4SwayLines();
 }
 
-void sub_8050A78(void)
+void StageBg_BuildZone4SwayLines(void)
 {
-    s8 sp[0x20];
-    s16 temp_r1_2;
+    s8 bandAmplitudes[0x20];
+    s16 unusedA;
     s16 i;
-    u16 temp_r1;
-    u16 *var_r2;
+    u16 unusedB;
+    u16 *lineHofs;
     s16 scrollY;
-    s16 temp_r0;
-    s32 temp_r4 = gStageData.timer & 0x3FC;
-    memcpy(&sp, &gUnknown_080D094C, 0x20);
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = (void *)&REG_BG0HOFS;
-    gHBlankCopySize = 2;
-    var_r2 = gBgOffsetsHBlankPrimary;
-    scrollY = gBgScrollRegs[0][1];
+    s16 bgRow;
+    s32 swayAngle = gStageData.timer & 0x3FC;
+    memcpy(&bandAmplitudes, &kStageBgZone4BandSway, 0x20);
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+    gHBlankDmaDest = (void *)&REG_BG0HOFS;
+    gHBlankDmaBytes = 2;
+    lineHofs = gHBlankScrollFront;
+    scrollY = gBgScrollShadow[0][1];
 
     {
         s16 hblankLines = (!(gParallaxBgMask & (1 << 0))) ? (s16)DISPLAY_HEIGHT : BG_NATIVE_HEIGHT;
         for (i = 0; i < hblankLines; i++) {
-            temp_r0 = scrollY + i;
-            *var_r2++ = ((SIN(temp_r4) * sp[(temp_r0 >> 3) & 0x1F]) >> 9);
+            bgRow = scrollY + i;
+            *lineHofs++ = ((SIN(swayAngle) * bandAmplitudes[(bgRow >> 3) & 0x1F]) >> 9);
         }
     }
 }
 
-void sub_8050B14(void)
+void StageBg_InitZone5(void)
 {
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
 
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(20);
-    gStageBackgroundsRam[3].targetTilesX = 32;
-    gStageBackgroundsRam[3].targetTilesY = 64;
-    gBgCntRegs[3] = 0x940A;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(20);
+    gStageBgLayers[3].viewTilesX = 32;
+    gStageBgLayers[3].viewTilesY = 64;
+    gBgControlRegs[3] = 0x940A;
 
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(28);
-    gStageBackgroundsRam[0].targetTilesX = 32;
-    gStageBackgroundsRam[0].targetTilesY = 64;
-    gBgCntRegs[0] = 0x9C0E;
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(28);
+    gStageBgLayers[0].viewTilesX = 32;
+    gStageBgLayers[0].viewTilesY = 64;
+    gBgControlRegs[0] = 0x9C0E;
 }
 
-void sub_8050B84(void)
+void StageBg_TaskZone5Parallax(void)
 {
-    gBgScrollRegs[0][0] = 8;
-    gBgScrollRegs[0][1] = gCamera.y - 800;
-    gBgScrollRegs[0][1] = (gBgScrollRegs[0][1] >= 0) ? (gBgScrollRegs[0][1] >> 0x3) : 0;
-    if (gBgScrollRegs[0][1] > 288) {
-        gBgScrollRegs[0][1] = 288;
+    gBgScrollShadow[0][0] = 8;
+    gBgScrollShadow[0][1] = gCameraState.y - 800;
+    gBgScrollShadow[0][1] = (gBgScrollShadow[0][1] >= 0) ? (gBgScrollShadow[0][1] >> 0x3) : 0;
+    if (gBgScrollShadow[0][1] > 288) {
+        gBgScrollShadow[0][1] = 288;
     }
 
-    gBgScrollRegs[3][0] = 8;
-    gBgScrollRegs[3][1] = gCamera.y - 800;
-    gBgScrollRegs[3][1] = (gBgScrollRegs[3][1] >= 0) ? (gBgScrollRegs[3][1] >> 0x3) : 0;
-    if (gBgScrollRegs[3][1] > 288) {
-        gBgScrollRegs[3][1] = 288;
+    gBgScrollShadow[3][0] = 8;
+    gBgScrollShadow[3][1] = gCameraState.y - 800;
+    gBgScrollShadow[3][1] = (gBgScrollShadow[3][1] >= 0) ? (gBgScrollShadow[3][1] >> 0x3) : 0;
+    if (gBgScrollShadow[3][1] > 288) {
+        gBgScrollShadow[3][1] = 288;
     }
 
-    if (GAME_MODE_IS_SINGLE_PLAYER(CURRENT_GAME_MODE)) {
-        sub_8050C08();
+    if (PLAY_MODE_IS_SOLO(ACTIVE_PLAY_MODE)) {
+        StageBg_BuildZone5WaveLines();
     }
 }
 
-void sub_8050C08(void)
+void StageBg_BuildZone5WaveLines(void)
 {
-    s16 temp_r0_2;
+    s16 bgRow;
     s16 line;
-    s16 *var_r2;
+    s16 *lineHofs;
     s16 scrollY;
     s32 timer = (gStageData.timer & 0x1FF) >> 1;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = (void *)&REG_BG0HOFS;
-    gHBlankCopySize = 2;
-    var_r2 = gBgOffsetsHBlankPrimary;
-    scrollY = gBgScrollRegs[0][1];
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+    gHBlankDmaDest = (void *)&REG_BG0HOFS;
+    gHBlankDmaBytes = 2;
+    lineHofs = gHBlankScrollFront;
+    scrollY = gBgScrollShadow[0][1];
 
     {
         s16 hblankLines = (!(gParallaxBgMask & (1 << 0))) ? (s16)DISPLAY_HEIGHT : BG_NATIVE_HEIGHT;
         for (line = 0; line < hblankLines; line++) {
-            temp_r0_2 = (scrollY + line);
-            if (temp_r0_2 > 112) {
-                *var_r2++ = 8;
+            bgRow = (scrollY + line);
+            if (bgRow > 112) {
+                *lineHofs++ = 8;
             } else {
-                s16 sinVal = SIN(((timer + (temp_r0_2 * 2)) * 4) & 0x3FF) >> 11;
-                *var_r2++ = sinVal + 8;
+                s16 sinVal = SIN(((timer + (bgRow * 2)) * 4) & 0x3FF) >> 11;
+                *lineHofs++ = sinVal + 8;
             }
         }
     }
 }
 
-void sub_8050CA4(void)
+void StageBg_InitZone5Boss(void)
 {
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
 
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(20);
-    gStageBackgroundsRam[3].targetTilesX = 64;
-    gStageBackgroundsRam[3].targetTilesY = 32;
-    gBgCntRegs[3] = 0x540A;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(20);
+    gStageBgLayers[3].viewTilesX = 64;
+    gStageBgLayers[3].viewTilesY = 32;
+    gBgControlRegs[3] = 0x540A;
 }
 
-void sub_8050CEC(void)
+void StageBg_ResetZone6Layers(void)
 {
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
 
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(26);
-    gBgCntRegs[0] = 0x9A0E;
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(29);
-    gBgCntRegs[3] = 0x1D0A;
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(26);
+    gBgControlRegs[0] = 0x9A0E;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(29);
+    gBgControlRegs[3] = 0x1D0A;
 }
 
-void sub_8050D40(void)
+void StageBg_TaskZone6Parallax(void)
 {
     s32 camY;
 
-    gBgScrollRegs[0][0] = (gCamera.x >> 3) & 0xFF;
+    gBgScrollShadow[0][0] = (gCameraState.x >> 3) & 0xFF;
 
-    camY = gCamera.y >> 4;
+    camY = gCameraState.y >> 4;
     if (camY > 0x60) {
         camY = 0x60;
     }
 
-    gBgScrollRegs[0][1] = camY;
-    gBgScrollRegs[3][0] = (gCamera.x >> 6) & 0xFF;
-    gBgScrollRegs[3][1] = (gCamera.y >> 6) & 0xFF;
-    UpdateBgAnimationTiles(&gStageBackgroundsRam[3]);
+    gBgScrollShadow[0][1] = camY;
+    gBgScrollShadow[3][0] = (gCameraState.x >> 6) & 0xFF;
+    gBgScrollShadow[3][1] = (gCameraState.y >> 6) & 0xFF;
+    BgLayer_StreamAnimFrames(&gStageBgLayers[3]);
 
-    if (GAME_MODE_IS_SINGLE_PLAYER(CURRENT_GAME_MODE)) {
-        sub_8050D90();
+    if (PLAY_MODE_IS_SOLO(ACTIVE_PLAY_MODE)) {
+        StageBg_BuildZone6DriftLines();
     }
 }
 
-void sub_8050D90(void)
+void StageBg_BuildZone6DriftLines(void)
 {
-    s8 sp[0x20];
-    s16 var_r1;
+    s8 bandSpeeds[0x20];
+    s16 line;
     u32 timer;
-    s16 *var_r3;
+    s16 *lineHofs;
     s32 scrollY0;
 
     timer = (u32)(gStageData.timer << 0x15) >> 0x16;
-    memcpy(&sp, &gUnknown_080D096C, sizeof(sp));
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = (void *)&REG_BG3HOFS;
-    gHBlankCopySize = 2;
-    var_r3 = gBgOffsetsHBlankPrimary;
+    memcpy(&bandSpeeds, &kStageBgZone6BandSpeeds, sizeof(bandSpeeds));
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+    gHBlankDmaDest = (void *)&REG_BG3HOFS;
+    gHBlankDmaBytes = 2;
+    lineHofs = gHBlankScrollFront;
 
     // TODO: Fake-match
-    for (var_r1 = 0, scrollY0 = gBgScrollRegs[3][1]; var_r1 < BG_NATIVE_HEIGHT; var_r1++) {
-        s16 scrollY = (((scrollY0 + var_r1) << 16) >> 19);
-        s32 spIdx = CLAMP(scrollY, 0, (s32)ARRAY_COUNT(sp) - 1);
-        *var_r3 = (timer * sp[spIdx]) & 0xFF;
-        var_r3++;
+    for (line = 0, scrollY0 = gBgScrollShadow[3][1]; line < BG_NATIVE_HEIGHT; line++) {
+        s16 scrollY = (((scrollY0 + line) << 16) >> 19);
+        s32 spIdx = CLAMP(scrollY, 0, (s32)ARRAY_COUNT(bandSpeeds) - 1);
+        *lineHofs = (timer * bandSpeeds[spIdx]) & 0xFF;
+        lineHofs++;
     }
 }
 
-void sub_8050E18(void)
+void StageBg_InitZone7(void)
 {
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(22);
-    gStageBackgroundsRam[3].targetTilesX = 32;
-    gStageBackgroundsRam[3].targetTilesY = 64;
-    gBgCntRegs[3] = 0x960A;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(22);
+    gStageBgLayers[3].viewTilesX = 32;
+    gStageBgLayers[3].viewTilesY = 64;
+    gBgControlRegs[3] = 0x960A;
 
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(28);
-    gStageBackgroundsRam[0].targetTilesX = 32;
-    gStageBackgroundsRam[0].targetTilesY = 64;
-    gBgCntRegs[0] = 0x9C0E;
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(28);
+    gStageBgLayers[0].viewTilesX = 32;
+    gStageBgLayers[0].viewTilesY = 64;
+    gBgControlRegs[0] = 0x9C0E;
 }
 
-void sub_8050E78(void)
+void StageBg_TaskZone7Act3LowerHalf(void)
 {
-    gBgScrollRegs[3][0] = (gCamera.x >> 6) & 0xFF;
-    gBgScrollRegs[3][1] = ((gCamera.y >> 10) < 0x60) ? ((u32)gCamera.y >> 9) : 0x60;
-    gBgScrollRegs[3][1] += 256;
+    gBgScrollShadow[3][0] = (gCameraState.x >> 6) & 0xFF;
+    gBgScrollShadow[3][1] = ((gCameraState.y >> 10) < 0x60) ? ((u32)gCameraState.y >> 9) : 0x60;
+    gBgScrollShadow[3][1] += 256;
 
-    gBgScrollRegs[0][0] = (gCamera.x >> 5) & 0xFF;
-    gBgScrollRegs[0][1] = ((gCamera.y >> 10) < 0x60) ? (u32)gCamera.y >> 9 : 0x60;
-    gBgScrollRegs[0][1] = gBgScrollRegs[0][1] + 256;
-    sub_8050EE4();
+    gBgScrollShadow[0][0] = (gCameraState.x >> 5) & 0xFF;
+    gBgScrollShadow[0][1] = ((gCameraState.y >> 10) < 0x60) ? (u32)gCameraState.y >> 9 : 0x60;
+    gBgScrollShadow[0][1] = gBgScrollShadow[0][1] + 256;
+    StageBg_ScrollZone7LowerHalf();
 }
 
 //
-void sub_8050EE4(void)
+void StageBg_ScrollZone7LowerHalf(void)
 {
-    s8 sp[0x20];
-    s16 var_r1;
-    s32 temp_r6;
-    s32 var_r0_2;
-    s16 *var_r3;
+    s8 bandModes[0x20];
+    s16 line;
+    s32 frameClock;
+    s32 nearScrollY;
+    s16 *lineHofs;
     s16 oldScrollY;
 
-    temp_r6 = gStageData.timer & 0x7FF;
-    memcpy(&sp, &gUnknown_080D098C, sizeof(sp));
-    gBgScrollRegs[3][0] = (gCamera.x >> 4) & 0xFF;
-    gBgScrollRegs[3][1] = ((gCamera.y >> 0xA) < 0x60) ? (u32)gCamera.y >> 9 : 0x60;
-    oldScrollY = gBgScrollRegs[3][1];
-    gBgScrollRegs[3][1] += 256;
+    frameClock = gStageData.timer & 0x7FF;
+    memcpy(&bandModes, &kStageBgZone7BandModes, sizeof(bandModes));
+    gBgScrollShadow[3][0] = (gCameraState.x >> 4) & 0xFF;
+    gBgScrollShadow[3][1] = ((gCameraState.y >> 0xA) < 0x60) ? (u32)gCameraState.y >> 9 : 0x60;
+    oldScrollY = gBgScrollShadow[3][1];
+    gBgScrollShadow[3][1] += 256;
 
-    gBgScrollRegs[0][0] = (gCamera.x >> 3) & 0xFF;
-    var_r0_2 = gCamera.y >> 9;
-    if (var_r0_2 > 0x60) {
-        var_r0_2 = 0x60;
+    gBgScrollShadow[0][0] = (gCameraState.x >> 3) & 0xFF;
+    nearScrollY = gCameraState.y >> 9;
+    if (nearScrollY > 0x60) {
+        nearScrollY = 0x60;
     }
-    gBgScrollRegs[0][1] = var_r0_2 + 0x100;
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = (void *)&REG_BG3HOFS;
-    gHBlankCopySize = 2;
-    var_r3 = gBgOffsetsHBlankPrimary;
+    gBgScrollShadow[0][1] = nearScrollY + 0x100;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+    gHBlankDmaDest = (void *)&REG_BG3HOFS;
+    gHBlankDmaBytes = 2;
+    lineHofs = gHBlankScrollFront;
 
-    for (var_r1 = 0; var_r1 < BG_NATIVE_HEIGHT; var_r1++) {
-        s16 index = (oldScrollY + var_r1);
+    for (line = 0; line < BG_NATIVE_HEIGHT; line++) {
+        s16 index = (oldScrollY + line);
         s8 val;
         index >>= 3;
-        index = CLAMP(index, 0, (s32)ARRAY_COUNT(sp) - 1);
-        val = sp[index];
+        index = CLAMP(index, 0, (s32)ARRAY_COUNT(bandModes) - 1);
+        val = bandModes[index];
         if (val == 0) {
-            *var_r3 = 0;
+            *lineHofs = 0;
         } else if (val == -1) {
-            *var_r3 = (gCamera.x >> 6) & 0xFF;
+            *lineHofs = (gCameraState.x >> 6) & 0xFF;
         } else {
-            *var_r3 = (temp_r6 >> (4 - val)) & 0xFF;
+            *lineHofs = (frameClock >> (4 - val)) & 0xFF;
         }
 
-        var_r3++;
+        lineHofs++;
     }
 }
 
-void sub_8050FF0(void)
+void StageBg_ScrollZone7UpperHalf(void)
 {
-    s16 *var_r2;
+    s16 *lineVofs;
 
-    gBgScrollRegs[3][0] = (gCamera.x >> 6) & 0xFF;
-    gBgScrollRegs[3][1] = ((gCamera.y >> 10) < 0x60) ? (u32)gCamera.y >> 9 : 0x60;
-    gBgScrollRegs[0][0] = (gCamera.x >> 3) & 0xFF;
-    gBgScrollRegs[0][1] = (gCamera.y >> 3) & 0xFF;
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = (void *)&REG_BG0VOFS;
-    gHBlankCopySize = 2;
-    var_r2 = gBgOffsetsHBlankPrimary;
+    gBgScrollShadow[3][0] = (gCameraState.x >> 6) & 0xFF;
+    gBgScrollShadow[3][1] = ((gCameraState.y >> 10) < 0x60) ? (u32)gCameraState.y >> 9 : 0x60;
+    gBgScrollShadow[0][0] = (gCameraState.x >> 3) & 0xFF;
+    gBgScrollShadow[0][1] = (gCameraState.y >> 3) & 0xFF;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+    gHBlankDmaDest = (void *)&REG_BG0VOFS;
+    gHBlankDmaBytes = 2;
+    lineVofs = gHBlankScrollFront;
 
     {
-        s16 var_r1 = 0;
-        u16 ah = gBgScrollRegs[0][1];
-        s32 oldScroll = gBgScrollRegs[0][1];
-        s32 new0 = (oldScroll - 0x100);
+        s16 line = 0;
+        u16 unwrappedVofs = gBgScrollShadow[0][1];
+        s32 oldScroll = gBgScrollShadow[0][1];
+        s32 wrappedVofs = (oldScroll - 0x100);
         {
             s16 hblankLines = (!(gParallaxBgMask & (1 << 0))) ? (s16)DISPLAY_HEIGHT : BG_NATIVE_HEIGHT;
-            for (var_r1 = 0; var_r1 < hblankLines; var_r1++) {
-                s32 newScroll = oldScroll + var_r1;
+            for (line = 0; line < hblankLines; line++) {
+                s32 bgRow = oldScroll + line;
 
-                if (newScroll >= 0x100) {
-                    *var_r2 = new0;
+                if (bgRow >= 0x100) {
+                    *lineVofs = wrappedVofs;
                 } else {
-                    *var_r2 = ah;
+                    *lineVofs = unwrappedVofs;
                 }
-                var_r2++;
+                lineVofs++;
             }
         }
     }
 }
 
-void sub_8051094(void)
+void StageBg_InitNonaggression(void)
 {
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(27);
-    gStageBackgroundsRam[0].targetTilesX = 64;
-    gStageBackgroundsRam[0].targetTilesY = 32;
-    gBgCntRegs[0] = 0x5B0C;
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(1);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(29);
-    gStageBackgroundsRam[3].targetTilesX = 32;
-    gStageBackgroundsRam[3].targetTilesY = 32;
-    gBgCntRegs[3] = 0x1D06;
-    gStageData.unk10 = 0x1000;
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(27);
+    gStageBgLayers[0].viewTilesX = 64;
+    gStageBgLayers[0].viewTilesY = 32;
+    gBgControlRegs[0] = 0x5B0C;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(1);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(29);
+    gStageBgLayers[3].viewTilesX = 32;
+    gStageBgLayers[3].viewTilesY = 32;
+    gBgControlRegs[3] = 0x1D06;
+    gStageData.mapLayerDispCnt = 0x1000;
 }
 
-void sub_80510F8(void)
+void StageBg_InitSinglePak(void)
 {
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
 
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(29);
-    gStageBackgroundsRam[3].targetTilesX = 32;
-    gStageBackgroundsRam[3].targetTilesY = 20;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(29);
+    gStageBgLayers[3].viewTilesX = 32;
+    gStageBgLayers[3].viewTilesY = 20;
 
-    gBgCntRegs[3] = 0x1D0A;
+    gBgControlRegs[3] = 0x1D0A;
 }
 
-void sub_8051140(void)
+void Camera_DestroyScrollTasks(void)
 {
-    if (gCamera.task48 != NULL) {
-        TaskDestroy(gCamera.task48);
-        gCamera.task48 = NULL;
+    if (gCameraState.updateTask != NULL) {
+        Tasks_Kill(gCameraState.updateTask);
+        gCameraState.updateTask = NULL;
     }
 
-    if (gCamera.task4C != NULL) {
-        TaskDestroy(gCamera.task4C);
-        gCamera.task4C = NULL;
+    if (gCameraState.mapDrawTask != NULL) {
+        Tasks_Kill(gCameraState.mapDrawTask);
+        gCameraState.mapDrawTask = NULL;
     }
 }
 
-void TaskDestructor_805116C(struct Task *t)
+void Camera_OnDestroy(struct TaskNode *t)
 {
     s32 bgId;
 
-    gCamera.task48 = NULL;
-    gCamera.task4C = NULL;
+    gCameraState.updateTask = NULL;
+    gCameraState.mapDrawTask = NULL;
 
     for (bgId = 0; bgId < 4; bgId++) {
-        gBgScrollRegs[bgId][0] = 0;
-        gBgScrollRegs[bgId][1] = 0;
+        gBgScrollShadow[bgId][0] = 0;
+        gBgScrollShadow[bgId][1] = 0;
     }
 
-    gFlags &= ~4;
+    gCoreFlags &= ~4;
 
     ModStageFx_OnStageUnload();
     ModBosses_OnStageUnload();
@@ -1795,254 +1879,254 @@ void TaskDestructor_805116C(struct Task *t)
     VideoConfig_SetInGameplayStage(FALSE);
 }
 
-void TaskDestructor_80511A4(struct Task *t)
+void StageBg_OnDestroy(struct TaskNode *t)
 {
-    StrcCamera0C *strc = TASK_DATA(t);
+    StageBgState *strc = TASK_PAYLOAD(t);
 
     if (strc->data != NULL) {
-        EwramFree(strc->data);
+        EwramHeap_Release(strc->data);
     }
 }
 
-void sub_80511BC(void)
+void StageBg_InitBg1Backdrop(void)
 {
-    gStageBackgroundsRam[1].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[1].layoutVram = BG_SCREEN_ADDR(29);
-    gBgCntRegs[1] = 0x1D0E;
+    gStageBgLayers[1].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[1].vramMap = BG_SCREEN_ADDR(29);
+    gBgControlRegs[1] = 0x1D0E;
 }
 
-void sub_80511E4(void)
+void StageBg_InitZone4Boss(void)
 {
-    gStageBackgroundsRam[1].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[1].layoutVram = BG_SCREEN_ADDR(29);
-    gBgCntRegs[1] = 0x1D0E;
+    gStageBgLayers[1].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[1].vramMap = BG_SCREEN_ADDR(29);
+    gBgControlRegs[1] = 0x1D0E;
 }
 
-void sub_805120C(void)
+void StageBg_InitZone6(void)
 {
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(26);
-    gBgCntRegs[0] = 0x9A0E;
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(29);
-    gBgCntRegs[3] = 0x1D0A;
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(26);
+    gBgControlRegs[0] = 0x9A0E;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(29);
+    gBgControlRegs[3] = 0x1D0A;
 }
 
-void sub_8051250(void)
+void StageBg_InitZone7Boss(void)
 {
-    gStageBackgroundsRam[0].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[0].layoutVram = BG_SCREEN_ADDR(25);
-    gStageBackgroundsRam[0].targetTilesX = 512 / TILE_WIDTH;
-    gStageBackgroundsRam[0].targetTilesY = 512 / TILE_WIDTH;
-    gBgCntRegs[0] = 0x990D;
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(29);
-    gBgCntRegs[3] = 0x1D0A;
+    gStageBgLayers[0].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[0].vramMap = BG_SCREEN_ADDR(25);
+    gStageBgLayers[0].viewTilesX = 512 / TILE_WIDTH;
+    gStageBgLayers[0].viewTilesY = 512 / TILE_WIDTH;
+    gBgControlRegs[0] = 0x990D;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(29);
+    gBgControlRegs[3] = 0x1D0A;
 }
 
-void sub_805129C(void)
+void StageBg_TaskBonusCapsuleStatic(void)
 {
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
 }
 
-void sub_80512AC(void)
+void StageBg_TaskBonusEnemiesParallax(void)
 {
-    gBgScrollRegs[3][0] = 0;
+    gBgScrollShadow[3][0] = 0;
 
     if (gStageData.zone == 4) {
-        gBgScrollRegs[3][1] = (gCamera.y >> 3) + (gCamera.y >> 4);
+        gBgScrollShadow[3][1] = (gCameraState.y >> 3) + (gCameraState.y >> 4);
     } else {
-        gBgScrollRegs[3][1] = 0;
+        gBgScrollShadow[3][1] = 0;
     }
 }
 
-void sub_80512D8(void)
+void StageBg_TaskSonicFactoryDrift(void)
 {
-    gBgScrollRegs[3][0] = ((u16)gBgScrollRegs[3][0] + 1) & 0xFF;
-    gBgScrollRegs[3][1] = ((u16)gBgScrollRegs[3][1] - 1) & 0xFF;
+    gBgScrollShadow[3][0] = ((u16)gBgScrollShadow[3][0] + 1) & 0xFF;
+    gBgScrollShadow[3][1] = ((u16)gBgScrollShadow[3][1] - 1) & 0xFF;
 }
 
-void sub_80512F4(void)
+void StageBg_TaskChaoPlaygroundStatic(void)
 {
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = -0x10;
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = -0x10;
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
 }
 
-void sub_805130C(void)
+void StageBg_TaskZone1HubParallax(void)
 {
-    s32 temp_r0;
+    s32 unusedValue;
 
-    gBgScrollRegs[3][0] = (gCamera.x >> 4) & 0xFF;
-    gBgScrollRegs[3][1] = gCamera.y >> 5;
-    if (gBgScrollRegs[3][1] < 0) {
-        gBgScrollRegs[3][1] = 0;
+    gBgScrollShadow[3][0] = (gCameraState.x >> 4) & 0xFF;
+    gBgScrollShadow[3][1] = gCameraState.y >> 5;
+    if (gBgScrollShadow[3][1] < 0) {
+        gBgScrollShadow[3][1] = 0;
     }
-    if (gBgScrollRegs[3][1] > 0x1F) {
-        gBgScrollRegs[3][1] = 0x20;
-    }
-}
-
-void sub_8051344(void)
-{
-    s32 temp_r0;
-
-    gBgScrollRegs[3][0] = (gCamera.x >> 4) & 0xFF;
-    gBgScrollRegs[3][1] = gCamera.y >> 5;
-    if (gBgScrollRegs[3][1] < 0) {
-        gBgScrollRegs[3][1] = 0;
-    }
-    if (gBgScrollRegs[3][1] > 0x1F) {
-        gBgScrollRegs[3][1] = 0x20;
+    if (gBgScrollShadow[3][1] > 0x1F) {
+        gBgScrollShadow[3][1] = 0x20;
     }
 }
 
-void sub_805137C(void)
+void StageBg_TaskZone2HubParallax(void)
 {
-    gBgScrollRegs[3][0] = (gCamera.x >> 2) & 0xFF;
-    gBgScrollRegs[3][1] = gCamera.y >> 5;
-    if (gBgScrollRegs[3][1] < 0) {
-        gBgScrollRegs[3][1] = 0;
-    }
-    if (gBgScrollRegs[3][1] > 0x2F) {
-        gBgScrollRegs[3][1] = 0x30;
-    }
-}
+    s32 unusedValue;
 
-void sub_80513B4(void)
-{
-    s32 temp_r0;
-
-    gBgScrollRegs[3][0] = (gCamera.x >> 2) & 0xFF;
-    gBgScrollRegs[3][1] = gCamera.y >> 5;
-    if (gBgScrollRegs[3][1] < 0) {
-        gBgScrollRegs[3][1] = 0;
+    gBgScrollShadow[3][0] = (gCameraState.x >> 4) & 0xFF;
+    gBgScrollShadow[3][1] = gCameraState.y >> 5;
+    if (gBgScrollShadow[3][1] < 0) {
+        gBgScrollShadow[3][1] = 0;
     }
-    if (gBgScrollRegs[3][1] >= 0x30) {
-        gBgScrollRegs[3][1] = 0x30;
+    if (gBgScrollShadow[3][1] > 0x1F) {
+        gBgScrollShadow[3][1] = 0x20;
     }
 }
 
-void sub_80513EC(void)
+void StageBg_TaskZone3HubParallax(void)
 {
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
+    gBgScrollShadow[3][0] = (gCameraState.x >> 2) & 0xFF;
+    gBgScrollShadow[3][1] = gCameraState.y >> 5;
+    if (gBgScrollShadow[3][1] < 0) {
+        gBgScrollShadow[3][1] = 0;
+    }
+    if (gBgScrollShadow[3][1] > 0x2F) {
+        gBgScrollShadow[3][1] = 0x30;
+    }
 }
 
-void sub_80513FC(void)
+void StageBg_TaskZone4HubParallax(void)
 {
-    gBgScrollRegs[3][0] = (gCamera.x >> 6) & 0xFF;
-    gBgScrollRegs[3][1] = 0;
+    s32 unusedValue;
+
+    gBgScrollShadow[3][0] = (gCameraState.x >> 2) & 0xFF;
+    gBgScrollShadow[3][1] = gCameraState.y >> 5;
+    if (gBgScrollShadow[3][1] < 0) {
+        gBgScrollShadow[3][1] = 0;
+    }
+    if (gBgScrollShadow[3][1] >= 0x30) {
+        gBgScrollShadow[3][1] = 0x30;
+    }
 }
 
-void sub_8051418(void)
+void StageBg_TaskZone5HubStatic(void)
 {
-    gBgScrollRegs[3][0] = (gCamera.x >> 6) & 0xFF;
-    gBgScrollRegs[3][1] = 0;
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
 }
 
-void sub_8051434(void)
+void StageBg_TaskZone6HubParallax(void)
 {
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
-    gStageData.unk10 |= 0x100;
-    sub_805068C();
-    DrawBackground(&gStageBackgroundsRam[0]);
+    gBgScrollShadow[3][0] = (gCameraState.x >> 6) & 0xFF;
+    gBgScrollShadow[3][1] = 0;
 }
 
-void sub_805146C(void)
+void StageBg_TaskZone7HubParallax(void)
 {
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
-    gStageBackgroundsRam[1].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[1].layoutVram = BG_SCREEN_ADDR(29);
-    gBgCntRegs[1] = 0x1D0E;
+    gBgScrollShadow[3][0] = (gCameraState.x >> 6) & 0xFF;
+    gBgScrollShadow[3][1] = 0;
 }
 
-void sub_80514A0(void)
+void StageBg_ShowZone1NearLayer(void)
 {
-    gBgScrollRegs[1][0] = (gCamera.x >> 6) & 0xFF;
-    gBgScrollRegs[1][1] = (gCamera.y >> 9);
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
+    gStageData.mapLayerDispCnt |= 0x100;
+    StageBg_InitZone1();
+    BgLayer_RenderTilemap(&gStageBgLayers[0]);
 }
 
-void sub_80514C0(void)
+void StageBg_InitZone1Boss(void)
 {
-    gBgScrollRegs[3][0] = 0;
-    gBgScrollRegs[3][1] = 0;
-    gBgScrollRegs[0][0] = (gCamera.x >> 3) & 0xFF;
-    gBgScrollRegs[0][1] = 0;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
+    gStageBgLayers[1].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[1].vramMap = BG_SCREEN_ADDR(29);
+    gBgControlRegs[1] = 0x1D0E;
 }
 
-void sub_80514E0(void)
+void StageBg_TaskZone1BossParallax(void)
 {
-    gBgScrollRegs[0][0] = 0;
-    gBgScrollRegs[0][1] = 0;
-    gStageBackgroundsRam[1].graphics.dest = BG_CHAR_ADDR(3);
-    gStageBackgroundsRam[1].layoutVram = BG_SCREEN_ADDR(29);
-    gBgCntRegs[1] = 0x1D0E;
+    gBgScrollShadow[1][0] = (gCameraState.x >> 6) & 0xFF;
+    gBgScrollShadow[1][1] = (gCameraState.y >> 9);
 }
 
-void sub_8051514(void)
+void StageBg_TaskZone2Parallax(void)
 {
-    gBgScrollRegs[1][0] = (gCamera.x >> 6) & 0xFF;
-    gBgScrollRegs[1][1] = (gCamera.y >> 9);
+    gBgScrollShadow[3][0] = 0;
+    gBgScrollShadow[3][1] = 0;
+    gBgScrollShadow[0][0] = (gCameraState.x >> 3) & 0xFF;
+    gBgScrollShadow[0][1] = 0;
 }
 
-void sub_8051534(void)
+void StageBg_ResetBg1Backdrop(void)
 {
-    s32 camX = gCamera.x - Q(4.5);
-    gBgScrollRegs[3][0] = (((u32)(camX) << 0x17) >> 0x17);
-    gBgScrollRegs[3][1] = gCamera.y & 0xFF;
+    gBgScrollShadow[0][0] = 0;
+    gBgScrollShadow[0][1] = 0;
+    gStageBgLayers[1].tileGfx.dstAddr = BG_CHAR_ADDR(3);
+    gStageBgLayers[1].vramMap = BG_SCREEN_ADDR(29);
+    gBgControlRegs[1] = 0x1D0E;
 }
 
-void sub_8051558(void)
+void StageBg_TaskZone4BossParallax(void)
 {
-    s32 var_r2;
+    gBgScrollShadow[1][0] = (gCameraState.x >> 6) & 0xFF;
+    gBgScrollShadow[1][1] = (gCameraState.y >> 9);
+}
 
-    if (gCamera.x > 0x527) {
-        if (gCamera.x > 0x28FB) {
-            if (gCamera.x > 0x301B) {
-                if (gCamera.x <= 0x3647) {
-                    var_r2 = 0;
+void StageBg_TaskZone5BossFollow(void)
+{
+    s32 camX = gCameraState.x - Q(4.5);
+    gBgScrollShadow[3][0] = (((u32)(camX) << 0x17) >> 0x17);
+    gBgScrollShadow[3][1] = gCameraState.y & 0xFF;
+}
+
+void StageBg_TaskZone7Act1Regions(void)
+{
+    s32 beyondLastSplit;
+
+    if (gCameraState.x > 0x527) {
+        if (gCameraState.x > 0x28FB) {
+            if (gCameraState.x > 0x301B) {
+                if (gCameraState.x <= 0x3647) {
+                    beyondLastSplit = 0;
                 } else {
-                    var_r2 = 1;
+                    beyondLastSplit = 1;
                 }
-                if (var_r2 != 0) {
+                if (beyondLastSplit != 0) {
                     goto block_6;
                 }
                 goto block_7;
             }
         block_6:
-            sub_8050EE4();
+            StageBg_ScrollZone7LowerHalf();
             return;
         }
     block_7:
-        sub_8050FF0();
+        StageBg_ScrollZone7UpperHalf();
         return;
     } else {
         goto block_6;
     }
 }
 
-void sub_80515A0(void)
+void StageBg_TaskZone7Act2Regions(void)
 {
-    s32 var_r2;
+    s32 beyondLastSplit;
 
-    if (gCamera.x > 0x88F) {
-        if (gCamera.x > 0x2237) {
-            if (gCamera.x > 0x3493) {
-                if (gCamera.x > 0x3EBF) {
-                    if (gCamera.x > 0x439F) {
-                        if (gCamera.x <= 0x505F) {
-                            var_r2 = 0;
+    if (gCameraState.x > 0x88F) {
+        if (gCameraState.x > 0x2237) {
+            if (gCameraState.x > 0x3493) {
+                if (gCameraState.x > 0x3EBF) {
+                    if (gCameraState.x > 0x439F) {
+                        if (gCameraState.x <= 0x505F) {
+                            beyondLastSplit = 0;
                         } else {
-                            var_r2 = 1;
+                            beyondLastSplit = 1;
                         }
-                        if (var_r2 != 0) {
+                        if (beyondLastSplit != 0) {
                             goto block_8;
                         }
                         goto block_9;
@@ -2052,101 +2136,111 @@ void sub_80515A0(void)
                 goto block_9;
             }
         block_8:
-            sub_8050EE4();
+            StageBg_ScrollZone7LowerHalf();
             return;
         }
     block_9:
-        sub_8050FF0();
+        StageBg_ScrollZone7UpperHalf();
         return;
     } else {
         goto block_8;
     }
 }
 
-void sub_80515FC(void)
+void StageBg_TaskZone7BossParallax(void)
 {
-    gBgScrollRegs[0][0] = gCamera.x - 840;
-    gBgScrollRegs[0][1] = gCamera.y - 440;
-    gBgScrollRegs[3][0] = (gCamera.x >> 6) & 0xFF;
-    gBgScrollRegs[3][1] = (gCamera.y >> 9);
+    gBgScrollShadow[0][0] = gCameraState.x - 840;
+    gBgScrollShadow[0][1] = gCameraState.y - 440;
+    gBgScrollShadow[3][0] = (gCameraState.x >> 6) & 0xFF;
+    gBgScrollShadow[3][1] = (gCameraState.y >> 9);
 }
 
-void sub_8051634(void)
+void StageBg_InitAltarEmerald(void)
 {
-    gStageBackgroundsRam[3].graphics.dest = BG_CHAR_ADDR(2);
-    gStageBackgroundsRam[3].layoutVram = BG_SCREEN_ADDR(29);
-    gBgCntRegs[3] = 0x9D0A;
+    gStageBgLayers[3].tileGfx.dstAddr = BG_CHAR_ADDR(2);
+    gStageBgLayers[3].vramMap = BG_SCREEN_ADDR(29);
+    gBgControlRegs[3] = 0x9D0A;
 }
 
-void sub_8051660(void) { }
+void StageBg_TaskAltarEmeraldStatic(void) { }
 
-void sub_8051664(void) { }
+void StageBg_TaskNonaggressionStatic(void) { }
 
-void Task_8051668(void)
+void StageBg_TaskSinglePakParallax(void)
 {
-    gBgScrollRegs[3][0] = (gCamera.x >> 6) & 0xFF;
-    gBgScrollRegs[3][1] = gCamera.y >> 9;
+    gBgScrollShadow[3][0] = (gCameraState.x >> 6) & 0xFF;
+    gBgScrollShadow[3][1] = gCameraState.y >> 9;
 }
 
-void Task_8051688(void)
+void Camera_TaskFollowWhileAlive(void)
 {
-    Player *p = &gPlayers[gStageData.playerIndex];
-    if ((p->moveState & 0x80000100) != 0x100) {
-        UpdateCamera(0);
+    PlayerActor *p = &gPlayers[gStageData.playerIndex];
+    if ((p->moveState & (MOVE_FLAG_KEEP_CAMERA_ON_DEATH | MOVE_FLAG_DEAD)) != MOVE_FLAG_DEAD) {
+        Camera_FollowLocalPlayer(0);
     }
 }
 
-void Task_80516C0(void) { UpdateCamera(0); }
+void Camera_TaskFollowAlways(void) { Camera_FollowLocalPlayer(0); }
 
-void Task_80516CC(void) { UpdateCameraMultiplayer(); }
+void Camera_TaskExtraAutoScroll(void) { Camera_FollowLinkedPlayer(); }
 
-void Task_80516D8(void)
+void Camera_TaskShowMapLayers(void)
 {
-    gDispCnt |= gStageData.unk10;
-    Task_8051708();
-    gCurTask->main = Task_8051708;
+    gDisplayControl |= gStageData.mapLayerDispCnt;
+    Camera_TaskDrawMapLayers();
+    gRunningTask->entryFn = Camera_TaskDrawMapLayers;
 }
 
-void Task_8051708(void) { sub_80503DC(gCamera.x, gCamera.y); }
+void Camera_TaskDrawMapLayers(void) { Camera_DrawMapLayersAt(gCameraState.x, gCameraState.y); }
 
-void sub_805171C(s32 camX, s32 camY)
+void Camera_DrawBossMapLayerAt(s32 camX, s32 camY)
 {
-    Background *temp_r0;
+    BgLayerState *mapLayer;
+    u32 sx = (camX < 0) ? 0u : (u32)camX;
+    u32 sy = (camY < 0) ? 0u : (u32)camY;
+    s16 offX = (camX < 0) ? (s16)camX : 0;
+    s16 offY = (camY < 0) ? (s16)camY : 0;
 
-    temp_r0 = &gStageBackgroundsRam[1];
-    gBgScrollRegs[1][0] = camX & 7;
-    gBgScrollRegs[1][1] = camY & 7;
-    temp_r0->scrollX = camX;
-    temp_r0->scrollY = camY;
-    DrawBackground(temp_r0);
+    mapLayer = &gStageBgLayers[1];
+    Background_SetSubZeroScrollOffset(1, offX, offY);
+    gBgScrollShadow[1][0] = (s16)((sx & 7u) + offX);
+    gBgScrollShadow[1][1] = (s16)((sy & 7u) + offY);
+    mapLayer->scrollX = sx;
+    mapLayer->scrollY = sy;
+    BgLayer_RenderTilemap(mapLayer);
 }
 
-void Task_8051748(void)
+void Camera_TaskShowBossMapLayer(void)
 {
-    gDispCnt |= gStageData.unk10;
-    sub_8051778();
-    gCurTask->main = sub_8051778;
+    gDisplayControl |= gStageData.mapLayerDispCnt;
+    Camera_TaskDrawBossMapLayer();
+    gRunningTask->entryFn = Camera_TaskDrawBossMapLayer;
 }
 
-void sub_8051778(void) { sub_805171C(gCamera.x, gCamera.y); }
+void Camera_TaskDrawBossMapLayer(void) { Camera_DrawBossMapLayerAt(gCameraState.x, gCameraState.y); }
 
-void sub_805178C(s32 camX, s32 camY)
+void Camera_DrawExtraMapLayerAt(s32 camX, s32 camY)
 {
-    Background *temp_r0;
+    BgLayerState *mapLayer;
+    u32 sx = (camX < 0) ? 0u : (u32)camX;
+    u32 sy = (camY < 0) ? 0u : (u32)camY;
+    s16 offX = (camX < 0) ? (s16)camX : 0;
+    s16 offY = (camY < 0) ? (s16)camY : 0;
 
-    temp_r0 = &gStageBackgroundsRam[1];
-    gBgScrollRegs[1][0] = camX & 7;
-    gBgScrollRegs[1][1] = camY & 7;
-    temp_r0->scrollX = camX;
-    temp_r0->scrollY = camY;
-    DrawBackground(temp_r0);
+    mapLayer = &gStageBgLayers[1];
+    Background_SetSubZeroScrollOffset(1, offX, offY);
+    gBgScrollShadow[1][0] = (s16)((sx & 7u) + offX);
+    gBgScrollShadow[1][1] = (s16)((sy & 7u) + offY);
+    mapLayer->scrollX = sx;
+    mapLayer->scrollY = sy;
+    BgLayer_RenderTilemap(mapLayer);
 }
 
-void Task_80517B8(void)
+void Camera_TaskShowExtraMapLayer(void)
 {
-    gDispCnt |= gStageData.unk10;
-    sub_80517E8();
-    gCurTask->main = sub_80517E8;
+    gDisplayControl |= gStageData.mapLayerDispCnt;
+    Camera_TaskDrawExtraMapLayer();
+    gRunningTask->entryFn = Camera_TaskDrawExtraMapLayer;
 }
 
-void sub_80517E8(void) { sub_805178C(gCamera.x, gCamera.y); }
+void Camera_TaskDrawExtraMapLayer(void) { Camera_DrawExtraMapLayerAt(gCameraState.x, gCameraState.y); }

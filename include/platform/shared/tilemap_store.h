@@ -12,15 +12,15 @@
  * Reads portable stage foregrounds, stage background whole pictures, and
  * menu/title/cutscene tilemaps from vanilla/ (and mod overrides) into RAM,
  * populating the engine symbols:
- *   - const Tilemap *gTilemaps[469]
+ *   - const TilemapAsset *kTilemapRegistry[469]
  *   - all 48 Collision CollHeader_* structs
  *   - u16 Palette_unknown_{307,308,318,319,354,424}[256]
- *   - u16 gUnknown_082B9544[0x280]
- *   - struct MapHeader zone_85D8C64_fg0, zone_85D8C64_fg1
- *   - Tilemap tilemap_08632A9C
+ *   - u16 kGbPlayerLogoTilemap[0x280]
+ *   - struct StageMapHeader kSinglePakVsLobbyTilemapSlot0, kSinglePakVsLobbyTilemapSlot1
+ *   - Tilemap kSinglePakVsLobbyTilemapSlot2
  *
  * File layout under vanilla/ (and mods/ at identical relative paths):
- *   tilemaps/index.lua                Master manifest mapping gTilemaps[0..468],
+ *   tilemaps/index.lua                Master manifest mapping kTilemapRegistry[0..468],
  *                                     CollHeader_* names, and Palette_unknown_* aliases.
  *   stages/<name>/tiles.png           8-bit indexed tileset PNG (real colours, tRNS[0]=0).
  *   stages/<name>/anim.png            Optional animated tileset strip PNG.
@@ -47,7 +47,7 @@ typedef enum {
 
 /* Decoded stage background whole-picture layer (indexed 8-bit pixels, 0 = transparent). */
 typedef struct {
-    u8 *frames[BG_PICTURE_MAX_FRAMES]; /* row-major width * height; 0 = transparent, 1..255 = gBgPalette[idx] */
+    u8 *frames[BG_PICTURE_MAX_FRAMES]; /* row-major width * height; 0 = transparent, 1..255 = gBgPaletteShadow[idx] */
     u16 width;                         /* picture width in pixels */
     u16 height;                        /* picture height in pixels */
     u8 frameCount;                     /* 1..BG_PICTURE_MAX_FRAMES */
@@ -83,6 +83,7 @@ typedef struct {
     s32 scrollX;         /* unmasked 32-bit horizontal scroll coordinate */
     bool8 hasScrollY;
     s32 scrollY;         /* unmasked 32-bit vertical scroll coordinate */
+    bool8 clampLeftX;    /* when true & srcX < 0, repeat leftmost 8px pattern (srcX & 7) */
 } BgPictureRuntimeOpts;
 
 extern BgPictureRuntimeOpts gBgLayerRuntimeOpts[4];
@@ -111,15 +112,15 @@ void TilemapStore_Reset(void);
 /* Releases all heap memory allocated by the tilemap store (called on exit). */
 void TilemapStore_Shutdown(void);
 
-/* Returns the BgPicture for the active tilemapId (respects gTilemapsRef, including single-pak),
+/* Returns the BgPicture for the active tilemapId (respects gTilemapTable, including single-pak),
  * or NULL if this tilemap is rendered as tiles. */
 const BgPicture *TilemapStore_GetPicture(u16 tilemapId);
 
 /* Returns the BgPicture bound to a specific Tilemap header pointer, or NULL if tile-based. */
-const BgPicture *TilemapStore_GetPictureByMap(const Tilemap *tm);
+const BgPicture *TilemapStore_GetPictureByMap(const TilemapAsset *tm);
 
-/* Returns one of the 5 single-pak UI Tilemap headers (singlepak_ui_4..8, slot 0..4) for gUnknown_080D1C0C[4..8]. */
-const Tilemap *TilemapStore_GetSinglePakUi(int index);
+/* Returns one of the 5 single-pak UI Tilemap headers (singlepak_ui_4..8, slot 0..4) for kSinglePakVsLobbyTilemaps[4..8]. */
+const TilemapAsset *TilemapStore_GetSinglePakUi(int index);
 
 /* Resolves a stage Collision struct by stage name (e.g. "zone_1_act_1_fg"), or NULL. */
 const void *TilemapStore_GetStageCollision(const char *stageName);
@@ -139,7 +140,7 @@ typedef enum {
 
 typedef struct {
     TilemapFileKind kind;
-    const char *path;     /* e.g. "backgrounds/zone_1_act_1_bg0/layer.png" */
+    const char *path;     /* e.g. "backgrounds/kStageMap1Act1Bg0/layer.png" */
     const char *modId;    /* NULL if vanilla */
     /* PAL: */
     const u16 *colors;
@@ -148,7 +149,7 @@ typedef struct {
     const u8 *pixels;
     u16 width;
     u16 height;
-    /* TILES: */
+    /* ANIM_LOAD_TILES: */
     const u8 *tiles;
     u32 tilesSize;
     u8 bpp;               /* 4 or 8 */

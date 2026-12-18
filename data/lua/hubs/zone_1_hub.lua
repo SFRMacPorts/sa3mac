@@ -81,7 +81,7 @@ return {
             slot = 0,
             world_id = "route_99",
             stage_id = "route_99.special",
-            level_index = 1,
+            level_index = -1,
             warp_id = 0,
             action = "special_stage",
             is_unlocked = function(save)

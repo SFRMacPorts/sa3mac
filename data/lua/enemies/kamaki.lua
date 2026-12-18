@@ -17,7 +17,7 @@ local function spawn_sickles(self)
             qvx = is_right and 128 or -128,
             qvy = on_ceil and 0x200 or -0x200,
             qgravity = on_ceil and -0x10 or 0x10,
-            rotation = is_right and 0x100 or 0,
+            rotation = 0,
             rot_scale = true,
             rot_scale_slot = is_right and 11 or 10,
             rot_scale_double = true,
@@ -65,9 +65,9 @@ return {
 
     on_update = function(self)
         if self.on_ceiling then
-            self:snap_to_ceiling()
+            self:snap_to_ceiling(true)
         else
-            self:snap_to_floor()
+            self:snap_to_floor(true)
         end
 
         local ended = self:update_sprite()

@@ -1,5 +1,5 @@
 -- Vanilla Sonic Advance 3 Unlock / Hint Notice Screen (screens/credits_hint.lua).
--- Replaces sub_80AB120(u8 mode) from credits_related.c.
+-- Replaces CreditsEndBg_Create(u8 mode) from credits_sequence.c.
 --
 -- Modes:
 --   0 : All 7 Emeralds / Extra Zone unlock notice (from Special Stage).
@@ -20,7 +20,7 @@ local DISPCNT_BG2_ON = 0x0400
 local DISPCNT_BG3_ON = 0x0800
 local DISPCNT_OBJ_ON = 0x1000
 
--- Vanilla GBA BGCNT settings from sub_80AB120 in credits_related.c:
+-- Vanilla GBA BGCNT settings from CreditsEndBg_Create in credits_sequence.c:
 local BGCNT_TEXT    = 0x0E04 -- BG0: SCREENBASE(14) | CHARBASE(1) | PRIORITY(0)
 local BGCNT_BACK    = 0x0602 -- BG1: SCREENBASE(6)  | CHARBASE(0) | PRIORITY(2)
 local BGCNT_FRAME   = 0x1D0D -- BG2: SCREENBASE(29) | CHARBASE(3) | PRIORITY(1)
@@ -31,15 +31,15 @@ local TM_FRAME    = 334
 local TM_OVERLAY  = 341
 
 -- Animated Chao helper sprite (mp_singlepak_transfer_screen_chao).
-local ANIM_CHAO = 1453
+local ANIMATION_CHAO = 1453
 
 local BLDCNT_NONE       = 0x0000
 local BLDCNT_DARKEN_ALL = 0x00FF
 
 local FADE_FRAMES = 16
 
--- Authentic GBA BG palette for credits_hint (gUnknown_080DA360, rows 0..4 = 80 colors).
--- Applied after DrawBackground in Task_D4_80AB1C4 (credits_related.c:6250).
+-- Authentic GBA BG palette for credits_hint (kCreditsEndPalette, rows 0..4 = 80 colors).
+-- Applied after DrawBackground in CreditsEndBg_TaskLoadScreen (credits_sequence.c:6250).
 local BG_PALETTE_DA360 = {
     -- Row 0
     0x0000, 0x7FFF, 0x77BD, 0x6F7B, 0x6739, 0x5EF7, 0x56B5, 0x4E73,
@@ -198,6 +198,12 @@ return {
         if has_overlay then
             dispcnt = dispcnt | DISPCNT_BG3_ON
         end
+        local ox = (vw - 240) // 2
+        local oy = (vh - 160) // 2
+        if (vw > 240 or vh > 160) and ctx.set_win then
+            dispcnt = dispcnt | 0x2000 -- DISPCNT_WIN0_ON
+            ctx:set_win(0, ox, ox + 240, oy, oy + 160, 0x3F, 0x00)
+        end
         ctx:set_dispcnt(dispcnt)
 
         ctx:bg_clear_tilemap(0, 0, 0x20)
@@ -223,8 +229,6 @@ return {
             end
         end
 
-        local ox = (vw - 240) // 2
-        local oy = (vh - 160) // 2
         ctx:bg_scroll(0, (-ox) % 256, (-oy) % 256)
         ctx:bg_scroll(1, (-ox) % 256, (-oy) % 256)
         ctx:bg_scroll(2, (-ox) % 256, (-oy) % 256)
@@ -257,7 +261,7 @@ return {
         local ox = (vw - 240) // 2
         local oy = (vh - 160) // 2
 
-        -- Scrolling checkerboard backdrop (BG1: sub_80ABCF4 += Q(0.75), -= Q(0.75)) while text/frame stay centered.
+        -- Scrolling checkerboard backdrop (BG1: CreditsEndBg_ScrollBackground += Q(0.75), -= Q(0.75)) while text/frame stay centered.
         st.bg1_x = (st.bg1_x or 0.0) + 0.75
         st.bg1_y = (st.bg1_y or 0.0) - 0.75
         ctx:bg_scroll(0, (-ox) % 256, (-oy) % 256)
@@ -267,11 +271,11 @@ return {
             ctx:bg_scroll(3, (-ox) % 256, (-oy) % 256)
         end
 
-        -- Animate centered Chao sprite bobbing vertically (sub_80ABD10: x=120, y=122 + sin*8).
+        -- Animate centered Chao sprite bobbing vertically (CreditsEndBg_UpdateSpritePos: x=120, y=122 + sin*8).
         st.chao_phase = (st.chao_phase or 0.0) + 2.125
         local angle = (math.floor(st.chao_phase) & 0xFF) * (2.0 * math.pi / 256.0)
         local chao_y = 122 + math.floor(math.sin(angle) * 8.0)
-        ctx:draw_gba_sprite(ANIM_CHAO, 0, ox + 120, oy + chao_y, {
+        ctx:draw_gba_sprite(ANIMATION_CHAO, 0, ox + 120, oy + chao_y, {
             key = "hint_chao",
             priority = 0,
             oam_flags = 0,

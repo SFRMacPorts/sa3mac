@@ -81,7 +81,7 @@ return {
             slot = 0,
             world_id = "chaos_angel",
             stage_id = "chaos_angel.special",
-            level_index = 61,
+            level_index = -1,
             warp_id = 0,
             action = "special_stage",
             is_unlocked = function(save)

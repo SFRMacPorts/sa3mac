@@ -33,7 +33,7 @@ bool32 ModSpecialStage_IsActive(void);
 bool32 ModBonusGame_IsActive(void);
 const char *ModMpMode_ActiveId(void);
 
-/* C entry point called by sub_80B1AF4(character, zone, collectedEmeralds).
+/* C entry point called by SpecialStage_Create(character, zone, collectedEmeralds).
  * Resolves world override -> "vanilla_special" -> first enabled special stage and launches it
  * on a GBA Task host. */
 bool32 ModSpecialStage_LaunchFromC(s16 character, s16 zone, u8 collectedEmeralds);

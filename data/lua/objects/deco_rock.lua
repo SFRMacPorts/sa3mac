@@ -67,7 +67,7 @@ return {
         local wy = math.floor(self.y + 0.5)
 
         if self.broken then
-            -- Task_80379F4
+            -- DecoRock_TaskShatter
             if self.shake_timer > 0 then
                 self.shake_timer = self.shake_timer - 1
             end
@@ -101,7 +101,7 @@ return {
             return
         end
 
-        -- Task_DecoRockInit: sub_8037388 + sub_8037710
+        -- Task_DecoRockInit: DecoRock_CollidePlayers + DecoRock_DisplayShaking
         local spr = self.s
         local p0 = sa3.players.get(sa3.stage.player_index)
         local p1 = p0 and p0.partner
@@ -173,7 +173,7 @@ return {
             end
         end
 
-        -- sub_8037710
+        -- DecoRock_DisplayShaking
         local ox = ((self.shake_timer & 2) ~= 0) and -2 or 2
         local oy = ((self.shake_timer & 4) ~= 0) and -1 or 1
         if self.shake_timer > 0 then

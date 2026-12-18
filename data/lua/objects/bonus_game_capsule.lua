@@ -14,19 +14,19 @@ local I = sa3.int
 local OBJ = sa3.objects
 local COL = sa3.collision
 
-local MOVESTATE_IN_AIR        = 0x00000004
-local MOVESTATE_COLLIDING_ENT = 0x00000020
-local MOVESTATE_10            = 0x00000010
-local MOVESTATE_40            = 0x00000040
-local MOVESTATE_DEAD          = 0x00000100
-local MOVESTATE_IGNORE_INPUT  = 0x08000000
+local MOVE_FLAG_IN_AIR            = 0x00000004
+local MOVE_FLAG_ON_ENTITY         = 0x00000020
+local MOVE_FLAG_SPINDASH_CHARGING = 0x00000010
+local MOVE_FLAG_PUSHING           = 0x00000040
+local MOVE_FLAG_DEAD              = 0x00000100
+local MOVE_FLAG_IGNORE_INPUT      = 0x08000000
 
 local DPAD_RIGHT = 0x0010
 local DPAD_LEFT  = 0x0020
 
-local ACT_HUB = 2
+local ACT_SLOT_HUB_AREA = 2
 
-local DEFAULT_TARGET_SCORES = { 5, 8, 12, 15, 18, 22, 25 } -- gUnknown_080CF864[0..6]
+local DEFAULT_TARGET_SCORES = { 5, 8, 12, 15, 18, 22, 25 } -- kBonusCapsuleTargetScores[0..6]
 
 local SWITCH_POSITIONS = {
     { 144,  62 }, -- 0: top
@@ -47,10 +47,10 @@ local ANIMAL_ANIMS = {
     [6] = { 841, 849, 844 },
 }
 
--- gUnknown_080CFA3E[0..7] (Q24.8 horizontal velocities for ground-hopping animals).
+-- kBonusCapsuleAnimalVelX[0..7] (Q24.8 horizontal velocities for ground-hopping animals).
 local ANIMAL_VX = { 256, -256, 320, -320, 384, -384, 448, -448 }
 
--- gUnknown_080CF86B[character] -> ANIM_LIFE_ICONS variant.
+-- kBonusLifeIconVariants[character] -> ANIMATION_LIFE_ICONS variant.
 local LIFE_ICON_VARIANT = {
     [0] = 0, -- Sonic
     [1] = 4, -- Cream
@@ -59,7 +59,7 @@ local LIFE_ICON_VARIANT = {
     [4] = 3, -- Amy
 }
 
--- gUnknown_080CF770[0..6]: status / countdown sprite { anim, variant }.
+-- kBonusBannerTiles[0..6]: status / countdown sprite { anim, variant }.
 local STATUS_TILES = {
     [0] = { "bonus_ui_exclamation", 0 }, -- START!
     [1] = { "bonus_ui_exclamation", 1 }, -- CLEAR!
@@ -70,7 +70,7 @@ local STATUS_TILES = {
     [6] = { "bonus_ui_countdown",   2 }, -- "3"
 }
 
--- gUnknown_080CF936[0..59]: frame remainder -> small centisecond digit variants (10..19).
+-- kBonusTimerFrameDigits[0..59]: frame remainder -> small centisecond digit variants (10..19).
 local CENTISECOND_TENS = {
     10,10,10,10,10,10, 11,11,11,11,11,11, 12,12,12,12,12,12, 13,13,13,13,13,13, 14,14,14,14,14,14,
     15,15,15,15,15,15, 16,16,16,16,16,16, 17,17,17,17,17,17, 18,18,18,18,18,18, 19,19,19,19,19,19,
@@ -137,13 +137,13 @@ end
 
 local function lock_players_input()
     for_each_sp_player(function(p)
-        p.move_state = I.bor(p.move_state, MOVESTATE_IGNORE_INPUT)
+        p.move_state = I.bor(p.move_state, MOVE_FLAG_IGNORE_INPUT)
     end)
 end
 
 local function unlock_players_input()
     for_each_sp_player(function(p)
-        p.move_state = I.band(p.move_state, I.bnot(MOVESTATE_IGNORE_INPUT))
+        p.move_state = I.band(p.move_state, I.bnot(MOVE_FLAG_IGNORE_INPUT))
     end)
 end
 
@@ -153,9 +153,18 @@ local function set_status_tile(self, idx, custom_y)
     self.spr_status.anim = spec[1]
     self.spr_status.variant = spec[2]
     self.spr_status:reset()
-    if custom_y then
-        self.status_y = custom_y
-    end
+    self.status_custom_y = custom_y
+end
+
+local function with_hud_pass(fn)
+    local has_ui = sa3.ui and sa3.ui.begin_hud_pass and sa3.ui.end_hud_pass
+    if has_ui then sa3.ui.begin_hud_pass() end
+    local hud_w = (sa3.camera and sa3.camera.view_width) or 240
+    local hud_h = (sa3.camera and sa3.camera.view_height) or 160
+    local ox = (hud_w - 240) // 2
+    local oy = (hud_h - 160) // 2
+    fn(ox, oy, hud_w, hud_h)
+    if has_ui then sa3.ui.end_hud_pass() end
 end
 
 local function display_digit(self, variant, sx, sy)
@@ -166,62 +175,66 @@ local function display_digit(self, variant, sx, sy)
 end
 
 local function draw_hud(self)
-    local timer = self.timer
-    if timer < 0 then timer = 0 end
-    local seconds = I.div(timer, 60)
-    local minutes = I.div(seconds, 60)
-    seconds = seconds - minutes * 60
-    local rem_frames = timer - (minutes * 3600 + seconds * 60)
-    if rem_frames < 0 then rem_frames = 0 elseif rem_frames > 59 then rem_frames = 59 end
-    if seconds < 0 then seconds = 0 elseif seconds > 60 then seconds = 60 end
+    with_hud_pass(function(ox, _oy, hud_w, _hud_h)
+        local timer = self.timer
+        if timer < 0 then timer = 0 end
+        local seconds = I.div(timer, 60)
+        local minutes = I.div(seconds, 60)
+        seconds = seconds - minutes * 60
+        local rem_frames = timer - (minutes * 3600 + seconds * 60)
+        if rem_frames < 0 then rem_frames = 0 elseif rem_frames > 59 then rem_frames = 59 end
+        if seconds < 0 then seconds = 0 elseif seconds > 60 then seconds = 60 end
 
-    -- Decimal dot
-    display_digit(self, 20, 128, 22)
-    -- Centiseconds
-    display_digit(self, CENTISECOND_TENS[rem_frames + 1], 134, 18)
-    display_digit(self, CENTISECOND_ONES[rem_frames + 1], 140, 18)
-    -- Seconds
-    local sec_tens = I.div(seconds, 10)
-    local sec_ones = seconds - sec_tens * 10
-    if sec_tens ~= 0 then
-        display_digit(self, sec_tens, 112, 14)
-    end
-    display_digit(self, sec_ones, 120, 14)
-
-    -- Score slash backdrop
-    if self.spr_score_slash then
-        self.spr_score_slash:update()
-        self.spr_score_slash:display(200, 14)
-    end
-
-    -- Smooth score counter roll-up
-    if self.shown_score < self.score then
-        self.score_anim_tick = self.score_anim_tick - 1
-        if self.score_anim_tick == 0 then
-            self.score_anim_tick = 8
-            self.shown_score = self.shown_score + 1
+        local timer_ox = (hud_w < 192) and (ox - 24) or ox
+        -- Decimal dot
+        display_digit(self, 20, 128 + timer_ox, 22)
+        -- Centiseconds
+        display_digit(self, CENTISECOND_TENS[rem_frames + 1], 134 + timer_ox, 18)
+        display_digit(self, CENTISECOND_ONES[rem_frames + 1], 140 + timer_ox, 18)
+        -- Seconds
+        local sec_tens = I.div(seconds, 10)
+        local sec_ones = seconds - sec_tens * 10
+        if sec_tens ~= 0 then
+            display_digit(self, sec_tens, 112 + timer_ox, 14)
         end
-    end
+        display_digit(self, sec_ones, 120 + timer_ox, 14)
 
-    -- Current score (i = 0) and target score (i = 1)
-    for i = 0, 1 do
-        local val = (i ~= 0) and self.target_score or self.shown_score
-        if val > 99 then val = 99 end
-        local bounce = (i == 0 and self.score_anim_tick ~= 8) and I.asr(self.score_anim_tick, 1) or 0
-        local tens = I.div(val, 10)
-        local ones = val - tens * 10
-        local y = ((i ~= 0) and 17 or 11) - bounce
-        if tens ~= 0 then
-            display_digit(self, tens, (i ~= 0) and 210 or 180, y)
+        local right_off = hud_w - 240
+        -- Score slash backdrop
+        if self.spr_score_slash then
+            self.spr_score_slash:update()
+            self.spr_score_slash:display(200 + right_off, 14)
         end
-        local ones_x
-        if tens == 0 and i ~= 0 then
-            ones_x = 210
-        else
-            ones_x = (i ~= 0) and 220 or 190
+
+        -- Smooth score counter roll-up
+        if self.shown_score < self.score then
+            self.score_anim_tick = self.score_anim_tick - 1
+            if self.score_anim_tick == 0 then
+                self.score_anim_tick = 8
+                self.shown_score = self.shown_score + 1
+            end
         end
-        display_digit(self, ones, ones_x, y)
-    end
+
+        -- Current score (i = 0) and target score (i = 1)
+        for i = 0, 1 do
+            local val = (i ~= 0) and self.target_score or self.shown_score
+            if val > 99 then val = 99 end
+            local bounce = (i == 0 and self.score_anim_tick ~= 8) and I.asr(self.score_anim_tick, 1) or 0
+            local tens = I.div(val, 10)
+            local ones = val - tens * 10
+            local y = ((i ~= 0) and 17 or 11) - bounce
+            if tens ~= 0 then
+                display_digit(self, tens, ((i ~= 0) and 210 or 180) + right_off, y)
+            end
+            local ones_x
+            if tens == 0 and i ~= 0 then
+                ones_x = 210
+            else
+                ones_x = (i ~= 0) and 220 or 190
+            end
+            display_digit(self, ones, ones_x + right_off, y)
+        end
+    end)
 end
 
 local function draw_status(self, no_blink)
@@ -233,8 +246,10 @@ local function draw_status(self, no_blink)
             end
         end
         if self.spr_status then
-            self.spr_status:update()
-            self.spr_status:display(self.status_x, self.status_y)
+            with_hud_pass(function(ox, oy)
+                self.spr_status:update()
+                self.spr_status:display(120 + ox, (self.status_custom_y or 80) + oy)
+            end)
         end
     end
 end
@@ -322,7 +337,7 @@ local function update_popups(self)
         local pop = self.popups[i]
         pop.timer = pop.timer - 1
         if pop.timer <= 0 then
-            if pop.spr then pop.spr:remove() end
+            if pop.spr then pop.spr:destroy() end
         else
             if pop.timer >= 20 or I.band(pop.timer, 2) == 0 then
                 local lift = I.asr(I.cos(pop.timer * 4), 9)
@@ -342,9 +357,9 @@ local function collide_capsule_body(self, p, pid)
     local prev = self.player_on_hb[pid]
 
     local function check_hb(hb_idx, was_on)
-        if I.band(p.move_state, MOVESTATE_DEAD) ~= 0 then return 0 end
+        if I.band(p.move_state, MOVE_FLAG_DEAD) ~= 0 then return 0 end
         if was_on then
-            p.move_state = I.bor(I.band(p.move_state, I.bnot(MOVESTATE_COLLIDING_ENT)), MOVESTATE_IN_AIR)
+            p.move_state = I.bor(I.band(p.move_state, I.bnot(MOVE_FLAG_ON_ENTITY)), MOVE_FLAG_IN_AIR)
         end
         return s:collide_rect(p, hb_idx, 0, 0, self.wx, self.wy)
     end
@@ -362,25 +377,25 @@ local function collide_capsule_body(self, p, pid)
     if I.band(res0, 0x10000) ~= 0 then
         p.y_q = p.y_q + dy0
         prev[1] = true
-        p.move_state = I.band(p.move_state, I.bnot(MOVESTATE_IN_AIR))
+        p.move_state = I.band(p.move_state, I.bnot(MOVE_FLAG_IN_AIR))
         s:attach_player(p)
     elseif I.band(res1, 0x10000) ~= 0 then
         p.y_q = p.y_q + dy1
         prev[2] = true
-        p.move_state = I.band(p.move_state, I.bnot(MOVESTATE_IN_AIR))
+        p.move_state = I.band(p.move_state, I.bnot(MOVE_FLAG_IN_AIR))
         s:attach_player(p)
 
         if I.band(res0, 0x80000) ~= 0 then
             if I.band(p.keys, DPAD_RIGHT) ~= 0 then
                 p.x_q = p.x_q + 256
-                p.move_state = I.bor(p.move_state, MOVESTATE_40)
+                p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
             end
             p.x_q = p.x_q + dx0
             p.ground_speed_q = 0
         elseif I.band(res0, 0x40000) ~= 0 then
             if I.band(p.keys, DPAD_LEFT) ~= 0 then
                 p.x_q = p.x_q - 256
-                p.move_state = I.bor(p.move_state, MOVESTATE_40)
+                p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
             end
             p.x_q = p.x_q + dx0
             p.ground_speed_q = 0
@@ -388,28 +403,28 @@ local function collide_capsule_body(self, p, pid)
     elseif I.band(res0, 0x80000) ~= 0 then
         if I.band(p.keys, DPAD_RIGHT) ~= 0 and self.switches[2].spr:is_player_standing(p) then
             p.x_q = p.x_q + 256
-            p.move_state = I.bor(p.move_state, MOVESTATE_40)
+            p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
         end
         p.x_q = p.x_q + dx0
         p.ground_speed_q = 0
     elseif I.band(res0, 0x40000) ~= 0 then
         if I.band(p.keys, DPAD_LEFT) ~= 0 and self.switches[4].spr:is_player_standing(p) then
             p.x_q = p.x_q - 256
-            p.move_state = I.bor(p.move_state, MOVESTATE_40)
+            p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
         end
         p.x_q = p.x_q + dx0
         p.ground_speed_q = 0
     elseif I.band(res1, 0x80000) ~= 0 then
         if I.band(p.keys, DPAD_RIGHT) ~= 0 then
             p.x_q = p.x_q + 256
-            p.move_state = I.bor(p.move_state, MOVESTATE_40)
+            p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
         end
         p.x_q = p.x_q + dx1
         p.ground_speed_q = 0
     elseif I.band(res1, 0x40000) ~= 0 then
         if I.band(p.keys, DPAD_LEFT) ~= 0 then
             p.x_q = p.x_q - 256
-            p.move_state = I.bor(p.move_state, MOVESTATE_40)
+            p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
         end
         p.x_q = p.x_q + dx1
         p.ground_speed_q = 0
@@ -431,13 +446,13 @@ local function collide_switches_for_player(self, p, hit_this_frame, allow_hit)
         if i == 0 then
             if I.band(res, 0xC0000) ~= 0 then
                 if I.band(res, 0x80000) ~= 0 and I.band(p.keys, DPAD_RIGHT) ~= 0
-                    and I.band(p.move_state, MOVESTATE_IN_AIR) == 0 then
+                    and I.band(p.move_state, MOVE_FLAG_IN_AIR) == 0 then
                     p.x_q = p.x_q + 256
-                    p.move_state = I.bor(p.move_state, MOVESTATE_40)
+                    p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
                 elseif I.band(res, 0x40000) ~= 0 and I.band(p.keys, DPAD_LEFT) ~= 0
-                    and I.band(p.move_state, MOVESTATE_IN_AIR) == 0 then
+                    and I.band(p.move_state, MOVE_FLAG_IN_AIR) == 0 then
                     p.x_q = p.x_q - 256
-                    p.move_state = I.bor(p.move_state, MOVESTATE_40)
+                    p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
                 end
                 p.x_q = p.x_q + dx
                 p.ground_speed_q = 0
@@ -446,7 +461,7 @@ local function collide_switches_for_player(self, p, hit_this_frame, allow_hit)
         else
             if I.band(res, 0x10000) ~= 0 then
                 p.y_q = p.y_q + dy
-                p.move_state = I.band(p.move_state, I.bnot(MOVESTATE_IN_AIR))
+                p.move_state = I.band(p.move_state, I.bnot(MOVE_FLAG_IN_AIR))
                 s:attach_player(p)
                 skip = true
             end
@@ -477,7 +492,7 @@ local function collide_switches_for_player(self, p, hit_this_frame, allow_hit)
                     if sw.timer > 60 then
                         pts = (sw.timer <= 120) and 2 or 1
                     end
-                    if I.band(p.move_state, MOVESTATE_IGNORE_INPUT) == 0 then
+                    if I.band(p.move_state, MOVE_FLAG_IGNORE_INPUT) == 0 then
                         self.score = self.score + pts
                     end
                     spawn_points_popup(self, wx, wy, pts - 1)
@@ -490,7 +505,7 @@ local function collide_switches_for_player(self, p, hit_this_frame, allow_hit)
                 sw.state = 2
                 play_se("se.bonus_capsule_switch")
 
-                p.move_state = I.bor(I.band(p.move_state, I.bnot(MOVESTATE_10)), MOVESTATE_IN_AIR)
+                p.move_state = I.bor(I.band(p.move_state, I.bnot(MOVE_FLAG_SPINDASH_CHARGING)), MOVE_FLAG_IN_AIR)
                 if i == 0 then
                     p:set_state("bonus_capsule_switch_bounce")
                     p.speed_y_q = -512
@@ -508,19 +523,19 @@ local function collide_switches_for_player(self, p, hit_this_frame, allow_hit)
         if not skip then
             if I.band(res, 0x10000) ~= 0 then
                 p.y_q = p.y_q + dy
-                p.move_state = I.band(p.move_state, I.bnot(MOVESTATE_IN_AIR))
+                p.move_state = I.band(p.move_state, I.bnot(MOVE_FLAG_IN_AIR))
                 s:attach_player(p)
             elseif I.band(res, 0x80000) ~= 0 then
-                if I.band(p.keys, DPAD_RIGHT) ~= 0 and I.band(p.move_state, MOVESTATE_IN_AIR) == 0 then
+                if I.band(p.keys, DPAD_RIGHT) ~= 0 and I.band(p.move_state, MOVE_FLAG_IN_AIR) == 0 then
                     p.x_q = p.x_q + 256
-                    p.move_state = I.bor(p.move_state, MOVESTATE_40)
+                    p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
                 end
                 p.x_q = p.x_q + dx
                 p.ground_speed_q = 0
             elseif I.band(res, 0x40000) ~= 0 then
-                if I.band(p.keys, DPAD_LEFT) ~= 0 and I.band(p.move_state, MOVESTATE_IN_AIR) == 0 then
+                if I.band(p.keys, DPAD_LEFT) ~= 0 and I.band(p.move_state, MOVE_FLAG_IN_AIR) == 0 then
                     p.x_q = p.x_q - 256
-                    p.move_state = I.bor(p.move_state, MOVESTATE_40)
+                    p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
                 end
                 p.x_q = p.x_q + dx
                 p.ground_speed_q = 0
@@ -552,20 +567,39 @@ local function init_victory_switches(self)
 end
 
 local function init_victory_results_ui(self)
-    local cx = I.div(sa3.camera.view_width or 240, 2)
-    local cy = I.div(sa3.camera.view_height or 160, 2)
     local p1 = sa3.player()
     local p2 = p1 and p1.partner or sa3.player(1)
     local c1 = (p1 and p1.character) or 0
     local c2 = (p2 and p2.character) or 2
 
     self.result_sprites = {
-        { spr = self:add_sprite({ anim = "life_icons", variant = LIFE_ICON_VARIANT[c1] or 0, priority = 0, oam_order = 0, world_space = false, auto_update = false, update_on_spawn = true }), x = cx - 25, y = cy - 2 },
-        { spr = self:add_sprite({ anim = "life_icons", variant = LIFE_ICON_VARIANT[c2] or 2, priority = 0, oam_order = 1, world_space = false, auto_update = false, update_on_spawn = true }), x = cx - 15, y = cy - 2 },
-        { spr = self:add_sprite({ anim = "bonus_ui_x", variant = 1, priority = 0, oam_order = 2, world_space = false, auto_update = false, update_on_spawn = true }), x = cx - 12, y = cy + 5 },
-        { spr = self:add_sprite({ anim = "bonus_ui_x", variant = 0, priority = 0, oam_order = 1, world_space = false, auto_update = false, update_on_spawn = true }), x = cx + 18, y = cy + 6 },
-        { spr = self:add_sprite({ anim = "bonus_ui_timer_digits", variant = 0, priority = 0, oam_order = 1, world_space = false, auto_update = false, update_on_spawn = true }), x = cx + 30, y = cy + 5 },
+        { spr = self:add_sprite({ anim = "life_icons", variant = LIFE_ICON_VARIANT[c1] or 0, priority = 0, oam_order = 0, world_space = false, auto_update = false, update_on_spawn = true }), x = 95,  y = 78 },
+        { spr = self:add_sprite({ anim = "life_icons", variant = LIFE_ICON_VARIANT[c2] or 2, priority = 0, oam_order = 1, world_space = false, auto_update = false, update_on_spawn = true }), x = 105, y = 78 },
+        { spr = self:add_sprite({ anim = "bonus_ui_x", variant = 1, priority = 0, oam_order = 2, world_space = false, auto_update = false, update_on_spawn = true }), x = 108, y = 85 },
+        { spr = self:add_sprite({ anim = "bonus_ui_x", variant = 0, priority = 0, oam_order = 1, world_space = false, auto_update = false, update_on_spawn = true }), x = 138, y = 86 },
+        { spr = self:add_sprite({ anim = "bonus_ui_timer_digits", variant = 0, priority = 0, oam_order = 1, world_space = false, auto_update = false, update_on_spawn = true }), x = 150, y = 85 },
     }
+end
+
+local function update_and_draw_capsule_halves(self)
+    if self.halves and self.half_ticks and self.half_ticks > 0 then
+        self.half_ticks = self.half_ticks - 1
+        local cam_x = sa3.camera.x or 0
+        local cam_y = sa3.camera.y or 0
+        for i = 1, 2 do
+            local h = self.halves_pos[i]
+            h.vy_q = h.vy_q + 64 -- +Q(0.25)
+            h.x_q = h.x_q + h.vx_q
+            h.y_q = h.y_q + h.vy_q
+            local sx = I.i(h.x_q) - cam_x
+            local sy = I.i(h.y_q) - cam_y
+            if (self.half_ticks & 2) ~= 0 and i == 1 then
+                self.halves:step_and_draw(0, sx, sy)
+            elseif (self.half_ticks & 2) == 0 and i == 2 then
+                self.halves:step_and_draw(1, sx, sy)
+            end
+        end
+    end
 end
 
 local function update_and_draw_animals(self)
@@ -661,30 +695,38 @@ end
 
 local function draw_results_1up_ui(self)
     if not self.result_sprites then return end
-    for i = 1, 4 do
-        local item = self.result_sprites[i]
-        item.spr:display(item.x, item.y)
-    end
-    local counter = self.result_sprites[5]
-    if self.lives_to_count > 0 then
-        if self.lives_count_tick == 0 then
-            self.lives_count_tick = 20
-            play_se("se.bonus_1up_counter")
-            self.lives_to_count = self.lives_to_count - 1
-            counter.spr.variant = counter.spr.variant + 1
-            counter.spr:reset()
-        else
-            self.lives_count_tick = self.lives_count_tick - 1
+    with_hud_pass(function(ox, oy)
+        for i = 1, 4 do
+            local item = self.result_sprites[i]
+            item.spr:display(item.x + ox, item.y + oy)
         end
-    end
-    counter.spr:update()
-    counter.spr:display(counter.x, counter.y)
+        local counter = self.result_sprites[5]
+        if self.lives_to_count > 0 then
+            if self.lives_count_tick == 0 then
+                self.lives_count_tick = 20
+                play_se("se.bonus_1up_counter")
+                self.lives_to_count = self.lives_to_count - 1
+                counter.spr.variant = counter.spr.variant + 1
+                counter.spr:reset()
+            else
+                self.lives_count_tick = self.lives_count_tick - 1
+            end
+        end
+        counter.spr:update()
+        counter.spr:display(counter.x + ox, counter.y + oy)
+    end)
 end
 
-local function return_to_hub(self)
+local function return_to_hub(self, warp_override)
     local zone = sa3.stage.zone or 0
+    local warp_id = warp_override or self.tunables.return_warp_id
+    if self.halves then
+        self.halves:destroy()
+        self.halves = nil
+    end
+    sa3.objects.teardown_stage_for_warp()
     if sa3.stage and sa3.stage.warp then
-        sa3.stage.warp(zone * 10 + ACT_HUB, self.tunables.return_warp_id)
+        sa3.stage.warp(zone * 10 + ACT_SLOT_HUB_AREA, warp_id)
     end
     self:despawn(false)
 end
@@ -695,16 +737,31 @@ return {
 
     on_spawn = function(self)
         local zone = sa3.stage.zone or 0
-        self.wx = self.x
-        self.wy = self.y
+        self.wx = math.floor(self.x)
+        self.wy = math.floor(self.y)
         self.tunables = load_tunables(zone)
 
         self:set_map_entity_state(-2)
         OBJ.set_stage_field("unk8c", 0)
 
+        -- Camera bounds matching GBA 288x160 lock at <=160px height, or full 288x192 map when taller
+        sa3.camera.min_x = 0
+        sa3.camera.min_y = 0
+        sa3.camera.max_x = 288
+        sa3.camera.max_y = ((sa3.camera.view_height or 160) <= 160) and 160 or 192
+
+        if sa3.bonus_games and sa3.bonus_games.has_override and sa3.bonus_games.has_override("capsule")
+            and sa3.bonus_games.start then
+            if sa3.bonus_games.start("capsule", { zone = zone, return_warp_id = self.tunables.return_warp_id }) then
+                self.phase = "lua_override"
+                return
+            end
+        end
+
         if self.tunables.disabled then
             self.phase = "disabled_exit"
             self.exit_wait = 32
+            self.exit_fade_q = 0
             return
         end
 
@@ -718,13 +775,20 @@ return {
         self.active_switch = -1
         self.next_switch_delay = 1
         self.status_timer = 60
-        self.status_x = I.div(sa3.camera.view_width or 240, 2)
-        self.status_y = I.div(sa3.camera.view_height or 160, 2)
+        self.status_custom_y = nil
         self.win_step = 0
         self.win_ticks = 0
         self.lives_to_count = 0
         self.lives_count_tick = 0
         self.exit_wait = 0
+        self.exit_fade_q = 0
+        self.exit_started = false
+        self.halves = nil
+        self.half_ticks = 60
+        self.halves_pos = {
+            { x_q = self.wx * 256, y_q = self.wy * 256, vx_q = -256, vy_q = -1536 },
+            { x_q = self.wx * 256, y_q = self.wy * 256, vx_q = 256,  vy_q = -1536 },
+        }
         self.player_on_hb = { { false, false }, { false, false } }
         self.popups = {}
 
@@ -824,20 +888,52 @@ return {
                 y_q = (self.wy + 23) * 256,
             }
         end
+    end,
 
-        -- Camera bounds matching GBA CreateEntity_BonusCapsule
-        sa3.camera.max_y = sa3.camera.view_height or 160
-        sa3.camera.max_x = (sa3.camera.view_width or 240) + 48
+    on_despawn = function(self)
+        if self.halves then
+            self.halves:destroy()
+            self.halves = nil
+        end
     end,
 
     on_update = function(self)
         local phase = self.phase
 
+        if phase == "lua_override" then
+            if sa3.bonus_games and sa3.bonus_games.consume_result then
+                local ready, lives, warp_id, skip_fade = sa3.bonus_games.consume_result()
+                if ready then
+                    if lives and lives > 0 and sa3.stage and sa3.stage.add_lives then
+                        sa3.stage.add_lives(lives)
+                    end
+                    if skip_fade then
+                        return_to_hub(self, warp_id)
+                        return
+                    end
+                    self.override_warp = warp_id
+                    self.exit_fade_q = 0
+                    self.phase = "override_exit"
+                end
+            end
+            return
+        end
+
+        if phase == "override_exit" then
+            self.exit_fade_q = self.exit_fade_q + 128
+            sa3.stage_fx.set_blend(0x00BF, 0, math.min(16, I.asr(self.exit_fade_q, 8)))
+            if self.exit_fade_q >= 4096 then
+                return_to_hub(self, self.override_warp)
+            end
+            return
+        end
+
         if phase == "disabled_exit" then
             lock_players_input()
             OBJ.set_stage_field("unk4", 6)
-            self.exit_wait = self.exit_wait - 1
-            if self.exit_wait <= 0 then
+            self.exit_fade_q = self.exit_fade_q + 128
+            sa3.stage_fx.set_blend(0x00BF, 0, math.min(16, I.asr(self.exit_fade_q, 8)))
+            if self.exit_fade_q >= 4096 then
                 return_to_hub(self)
             end
             return
@@ -901,6 +997,7 @@ return {
                     draw_hud(self)
                     init_victory_switches(self)
                     lock_players_input()
+                    self.status_custom_y = 60
                     set_status_tile(self, 1, 60) -- CLEAR!
                     self.phase_timer = 100
                     self.win_step = 0
@@ -908,6 +1005,7 @@ return {
                 else
                     lock_players_input()
                     self.phase_timer = 30
+                    self.status_custom_y = nil
                     set_status_tile(self, 2) -- TIME UP!
                     collide_all_players(self, true)
                     update_switches(self)
@@ -960,8 +1058,9 @@ return {
             if self.status_timer == 1 then
                 self.status_timer = 2
                 if self.phase_timer == 0 then
-                    self.exit_wait = self.exit_wait - 1
-                    if self.exit_wait <= 0 then
+                    self.exit_fade_q = self.exit_fade_q + 128
+                    sa3.stage_fx.set_blend(0x00BF, 0, math.min(16, I.asr(self.exit_fade_q, 8)))
+                    if self.exit_fade_q >= 4096 then
                         return_to_hub(self)
                         return
                     end
@@ -982,6 +1081,12 @@ return {
             lock_players_input()
             if self.win_step == 1 then
                 init_victory_results_ui(self)
+            elseif self.win_step == 2 then
+                if self.spr_capsule then
+                    self.spr_capsule:destroy()
+                    self.spr_capsule = nil
+                end
+                self.halves = sa3.objects.bonus_capsule_halves_new()
             elseif self.win_step >= 4 then
                 local t = self.tunables
                 local lives
@@ -997,8 +1102,8 @@ return {
                 end
                 self.lives_to_count = lives
                 for_each_sp_player(function(p)
-                    if I.band(p.move_state, MOVESTATE_COLLIDING_ENT) ~= 0 and p.y_q < 129 * 256 then
-                        p.move_state = I.band(p.move_state, I.bnot(MOVESTATE_COLLIDING_ENT))
+                    if I.band(p.move_state, MOVE_FLAG_ON_ENTITY) ~= 0 and p.y_q < 129 * 256 then
+                        p.move_state = I.band(p.move_state, I.bnot(MOVE_FLAG_ON_ENTITY))
                     end
                 end)
                 play_se("se.capsule_destroy")
@@ -1021,12 +1126,14 @@ return {
                 self.status_timer = 128
                 self.lives_count_tick = 0
                 self.exit_wait = 32
+                self.exit_fade_q = 0
                 self.phase = "win_results"
             end
             update_and_draw_animals(self)
             update_and_draw_bouncing_switches(self)
             draw_hud(self)
             update_popups(self)
+            update_and_draw_capsule_halves(self)
             return
         end
 
@@ -1036,8 +1143,9 @@ return {
             if self.status_timer == 1 then
                 self.status_timer = 2
                 if self.phase_timer == 0 then
-                    self.exit_wait = self.exit_wait - 1
-                    if self.exit_wait <= 0 then
+                    self.exit_fade_q = self.exit_fade_q + 128
+                    sa3.stage_fx.set_blend(0x00BF, 0, math.min(16, I.asr(self.exit_fade_q, 8)))
+                    if self.exit_fade_q >= 4096 then
                         return_to_hub(self)
                         return
                     end
@@ -1051,6 +1159,7 @@ return {
             draw_status(self, true)
             draw_hud(self)
             update_popups(self)
+            update_and_draw_capsule_halves(self)
         end
     end,
 }

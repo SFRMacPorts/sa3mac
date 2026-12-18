@@ -20,7 +20,7 @@
 #include "platform/shared/ui_draw.h"
 #include "platform/shared/video_config.h"
 
-extern s32 sub_8001E58(void);
+extern s32 SaveGame_WriteIfChanged(void);
 
 #define QUICK_W 240
 #define QUICK_H 160
@@ -239,7 +239,7 @@ static void DrawPillText(u16 *fb, int fbW, int fbH, int x, int y, int maxRightX,
     }
 }
 
-/* ---------- In-Game ButtonConfig Helpers ---------- */
+/* ---------- In-Game PadBindings Helpers ---------- */
 
 static const u16 kGbaButtons[3] = { A_BUTTON, B_BUTTON, R_BUTTON };
 static const char *const kGbaButtonLabels[3] = { "A BUTTON", "B BUTTON", "R BUTTON" };
@@ -247,15 +247,15 @@ static const char *const kInGameActionNames[3] = { "JUMP", "ATTACK", "PARTNER" }
 
 static void EnsureValidSaveButtonConfig(void)
 {
-    ButtonConfig *bc = &LOADED_SAVE->buttonConfig;
-    u16 u = (u16)(bc->jump | bc->attack | bc->trick);
+    PadBindings *bc = &ACTIVE_SAVE_PTR->padBindings;
+    u16 u = (u16)(bc->keyJump | bc->attack | bc->keyTrick);
     if (u != (A_BUTTON | B_BUTTON | R_BUTTON)
-        || (bc->jump != A_BUTTON && bc->jump != B_BUTTON && bc->jump != R_BUTTON)
+        || (bc->keyJump != A_BUTTON && bc->keyJump != B_BUTTON && bc->keyJump != R_BUTTON)
         || (bc->attack != A_BUTTON && bc->attack != B_BUTTON && bc->attack != R_BUTTON)
-        || (bc->trick != A_BUTTON && bc->trick != B_BUTTON && bc->trick != R_BUTTON)) {
-        bc->jump = A_BUTTON;
+        || (bc->keyTrick != A_BUTTON && bc->keyTrick != B_BUTTON && bc->keyTrick != R_BUTTON)) {
+        bc->keyJump = A_BUTTON;
         bc->attack = B_BUTTON;
-        bc->trick = R_BUTTON;
+        bc->keyTrick = R_BUTTON;
     }
 }
 
@@ -263,8 +263,8 @@ static int GetInGameActionForButton(int btnIdx)
 {
     EnsureValidSaveButtonConfig();
     u16 mask = kGbaButtons[btnIdx];
-    const ButtonConfig *bc = &LOADED_SAVE->buttonConfig;
-    if (bc->jump == mask)
+    const PadBindings *bc = &ACTIVE_SAVE_PTR->padBindings;
+    if (bc->keyJump == mask)
         return 0;
     if (bc->attack == mask)
         return 1;
@@ -279,25 +279,25 @@ static void StepInGameButtonAction(int btnIdx, int dir)
     int nextAct = (curAct + ((dir < 0) ? 2 : 1)) % 3;
 
     u16 *fields[3] = {
-        &LOADED_SAVE->buttonConfig.jump,
-        &LOADED_SAVE->buttonConfig.attack,
-        &LOADED_SAVE->buttonConfig.trick,
+        &ACTIVE_SAVE_PTR->padBindings.keyJump,
+        &ACTIVE_SAVE_PTR->padBindings.attack,
+        &ACTIVE_SAVE_PTR->padBindings.keyTrick,
     };
     u16 prevOwner = *fields[nextAct];
     *fields[nextAct] = mask;
     *fields[curAct] = prevOwner;
 
-    gStageData.buttonConfig = LOADED_SAVE->buttonConfig;
-    sub_8001E58();
+    gStageData.padLayout = ACTIVE_SAVE_PTR->padBindings;
+    SaveGame_WriteIfChanged();
 }
 
 static void ResetInGameButtonDefaults(void)
 {
-    LOADED_SAVE->buttonConfig.jump = A_BUTTON;
-    LOADED_SAVE->buttonConfig.attack = B_BUTTON;
-    LOADED_SAVE->buttonConfig.trick = R_BUTTON;
-    gStageData.buttonConfig = LOADED_SAVE->buttonConfig;
-    sub_8001E58();
+    ACTIVE_SAVE_PTR->padBindings.keyJump = A_BUTTON;
+    ACTIVE_SAVE_PTR->padBindings.attack = B_BUTTON;
+    ACTIVE_SAVE_PTR->padBindings.keyTrick = R_BUTTON;
+    gStageData.padLayout = ACTIVE_SAVE_PTR->padBindings;
+    SaveGame_WriteIfChanged();
 }
 
 /* ---------- Generic Mode / State Helpers ---------- */
@@ -494,17 +494,17 @@ static void SetTabForMode(ActiveUiMode mode, int newTab)
     }
     sListeningMode = 0;
     Input_ClearTransientState();
-    m4aSongNumStart(SE_DPAD_SELECT);
+    m4aSongNumStart(SFX_DPAD_SELECT);
 }
 
 static void ClearGameInputEdges(void)
 {
-    gInput = 0;
-    gPrevInput = 0;
-    gPhysicalInput = 0;
-    gPressedKeys = 0;
-    gReleasedKeys = 0;
-    gRepeatedKeys = 0;
+    gHeldKeys = 0;
+    gHeldKeysPrev = 0;
+    gHeldKeysRaw = 0;
+    gKeysDown = 0;
+    gKeysUp = 0;
+    gKeysAutoRepeat = 0;
     REG_KEYINPUT = KEYS_MASK;
 }
 
@@ -824,7 +824,7 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                 if (m >= ASPECT_COUNT)
                     m = 0;
                 VideoConfig_SetAspectRatio((AspectRatioMode)m);
-                m4aSongNumStart(SE_DPAD_SELECT);
+                m4aSongNumStart(SFX_DPAD_SELECT);
                 if (saveImmediately)
                     Settings_Save();
                 break;
@@ -832,25 +832,25 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
             case 1:
                 if (dir != 0) {
                     VideoConfig_StepCameraZoom(dir);
-                    m4aSongNumStart(SE_DPAD_SELECT);
+                    m4aSongNumStart(SFX_DPAD_SELECT);
                     if (saveImmediately)
                         Settings_Save();
                 } else if (isConfirm) {
                     VideoConfig_ResetCameraZoom();
-                    m4aSongNumStart(SE_SELECT);
+                    m4aSongNumStart(SFX_SELECT);
                     if (saveImmediately)
                         Settings_Save();
                 }
                 break;
             case 2:
                 VideoConfig_SetHudScaleMode(gHudScaleMode == HUD_SCALE_FIXED_1X ? HUD_SCALE_WITH_ZOOM : HUD_SCALE_FIXED_1X);
-                m4aSongNumStart(SE_DPAD_SELECT);
+                m4aSongNumStart(SFX_DPAD_SELECT);
                 if (saveImmediately)
                     Settings_Save();
                 break;
             case 3:
                 VideoConfig_SetMenuPillarbox(!gMenuPillarbox);
-                m4aSongNumStart(SE_DPAD_SELECT);
+                m4aSongNumStart(SFX_DPAD_SELECT);
                 if (saveImmediately)
                     Settings_Save();
                 break;
@@ -861,7 +861,7 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                     SDL_RenderSetVSync(renderer, gUserSettings.vsync ? 1 : 0);
                 }
 #endif
-                m4aSongNumStart(SE_DPAD_SELECT);
+                m4aSongNumStart(SFX_DPAD_SELECT);
                 if (saveImmediately)
                     Settings_Save();
                 break;
@@ -875,7 +875,7 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                     }
                     SDL_SetWindowFullscreen(window, *fullScreenFlags);
                 }
-                m4aSongNumStart(SE_DPAD_SELECT);
+                m4aSongNumStart(SFX_DPAD_SELECT);
                 if (saveImmediately)
                     Settings_Save();
                 break;
@@ -895,7 +895,7 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                 } else {
                     break;
                 }
-                m4aSongNumStart(SE_DPAD_SELECT);
+                m4aSongNumStart(SFX_DPAD_SELECT);
                 if (saveImmediately)
                     Settings_Save();
                 break;
@@ -906,14 +906,14 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                         Settings_Save();
                         RequestExitForMode(mode);
                     } else {
-                        m4aSongNumStart(SE_SELECT);
+                        m4aSongNumStart(SFX_SELECT);
                         SetToast(Settings_Save() ? "SAVED SETTINGS" : "SAVE FAILED");
                     }
                 }
                 break;
             case DISPLAY_ROW_SAVE + 1:
                 if (isConfirm && !isEmbeddedInOptions) {
-                    m4aSongNumStart(SE_SELECT);
+                    m4aSongNumStart(SFX_SELECT);
                     Settings_Save();
                     if (mode == UI_MODE_PAUSE_CONFIG) {
                         OverlayMenu_OnPauseConfigExit();
@@ -927,13 +927,13 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
     } else if (kind == TAB_KIND_KEYBOARD) {
         if (cursor < INPUT_ACT_COUNT) {
             if (isConfirm) {
-                m4aSongNumStart(SE_SELECT);
+                m4aSongNumStart(SFX_SELECT);
                 sListeningMode = 1;
                 sListeningAction = cursor;
             }
         } else if (cursor == INPUT_ACT_COUNT) {
             if (isConfirm) {
-                m4aSongNumStart(SE_SELECT);
+                m4aSongNumStart(SFX_SELECT);
                 InputConfig_ResetKbMouseDefaults(gUserSettings.kbMouseBinds);
                 Settings_Save();
                 SetToast("RESET DEFAULTS");
@@ -943,18 +943,18 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                 Settings_Save();
                 RequestExitForMode(mode);
             } else {
-                m4aSongNumStart(SE_SELECT);
+                m4aSongNumStart(SFX_SELECT);
                 SetToast(Settings_Save() ? "SAVED SETTINGS" : "SAVE FAILED");
             }
         }
     } else if (kind == TAB_KIND_GAMEPAD) {
         if (cursor == 0) {
-            m4aSongNumStart(SE_DPAD_SELECT);
+            m4aSongNumStart(SFX_DPAD_SELECT);
             gUserSettings.controllerLeftStick = !gUserSettings.controllerLeftStick;
             Settings_Save();
         } else if (cursor == 1) {
             int step = (dir != 0) ? (dir * 1000) : 1000;
-            m4aSongNumStart(SE_DPAD_SELECT);
+            m4aSongNumStart(SFX_DPAD_SELECT);
             gUserSettings.controllerDeadzone += step;
             if (gUserSettings.controllerDeadzone > 20000)
                 gUserSettings.controllerDeadzone = 2000;
@@ -963,14 +963,14 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
             Settings_Save();
         } else if (cursor < 2 + INPUT_ACT_COUNT) {
             if (isConfirm) {
-                m4aSongNumStart(SE_SELECT);
+                m4aSongNumStart(SFX_SELECT);
                 sListeningMode = 2;
                 sListeningAction = cursor - 2;
                 Input_ResetPadCaptureState();
             }
         } else if (cursor == 2 + INPUT_ACT_COUNT) {
             if (isConfirm) {
-                m4aSongNumStart(SE_SELECT);
+                m4aSongNumStart(SFX_SELECT);
                 InputConfig_ResetPadDefaults(gUserSettings.padBinds);
                 gUserSettings.controllerLeftStick = TRUE;
                 gUserSettings.controllerDeadzone = 8000;
@@ -982,7 +982,7 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                 Settings_Save();
                 RequestExitForMode(mode);
             } else {
-                m4aSongNumStart(SE_SELECT);
+                m4aSongNumStart(SFX_SELECT);
                 SetToast(Settings_Save() ? "SAVED SETTINGS" : "SAVE FAILED");
             }
         }
@@ -990,20 +990,20 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
         if (cursor < 3) {
             if (isConfirm || dir != 0) {
                 StepInGameButtonAction(cursor, (dir < 0) ? -1 : +1);
-                m4aSongNumStart(SE_DPAD_SELECT);
+                m4aSongNumStart(SFX_DPAD_SELECT);
             }
         } else if (cursor == 3) {
             if (isConfirm) {
                 ResetInGameButtonDefaults();
-                m4aSongNumStart(SE_SELECT);
+                m4aSongNumStart(SFX_SELECT);
                 SetToast("RESET DEFAULTS");
             }
         } else if (isConfirm) {
-            sub_8001E58();
+            SaveGame_WriteIfChanged();
             if (isEmbeddedInOptions) {
                 RequestExitForMode(mode);
             } else {
-                m4aSongNumStart(SE_SELECT);
+                m4aSongNumStart(SFX_SELECT);
                 SetToast("SAVED ACTIONS");
             }
         }
@@ -1017,14 +1017,14 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                     SetToast("FILE MISSING: GONE ON RESET");
                 } else if (m != NULL) {
                     /* only recorded here; the mods in force change on Reset Game */
-                    m4aSongNumStart(SE_DPAD_SELECT);
+                    m4aSongNumStart(SFX_DPAD_SELECT);
                     ModLoader_SetModEnabled(cursor, !m->enabled);
                     ModLoader_SaveOrder();
                     SetToast("APPLIES ON RESET GAME");
                 }
             }
         } else if (cursor == btnStart && isConfirm) {
-            m4aSongNumStart(SE_SELECT);
+            m4aSongNumStart(SFX_SELECT);
             if (ModLoader_PromptOpenModsFolder(window)) {
                 SetToast("OPENED MOD FOLDER");
                 int newCount = ModLoader_GetModCount();
@@ -1037,7 +1037,7 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
                 SetToast("CANCELLED");
             }
         } else if (cursor == btnStart + 1 && isConfirm) {
-            m4aSongNumStart(SE_SELECT);
+            m4aSongNumStart(SFX_SELECT);
             /* the mods are applied by the reset itself, once nothing of the game is running */
             ModLoader_SaveOrder();
             Settings_Save();
@@ -1045,14 +1045,14 @@ static void ActivateRow(ActiveUiMode mode, int dir, bool32 isConfirm, SDL_Window
             Platform_RequestSoftResetApplyingMods();
         } else if (cursor == btnStart + 2 && isConfirm) {
             if (CExtractor_EnsureVanilla(TRUE)) {
-                m4aSongNumStart(SE_SELECT);
+                m4aSongNumStart(SFX_SELECT);
                 /* re-extracted vanilla/ on disk: apply cleanly via soft reset + ModLoader_Reload() */
                 ModLoader_SaveOrder();
                 Settings_Save();
                 OverlayMenu_Init();
                 Platform_RequestSoftResetApplyingMods();
             } else {
-                m4aSongNumStart(SE_ABORT);
+                m4aSongNumStart(SFX_ABORT);
                 SetToast("RE-EXTRACT FAILED");
             }
         } else if (cursor == btnStart + 3 && isConfirm) {
@@ -1098,7 +1098,7 @@ static Sa3UiLayout GetLayoutForMode(ActiveUiMode mode)
         l.drawCardBg = TRUE;
         l.opaqueMask = 0x8000u;
     } else {
-        /* Aligned directly inside real TM_UNKNOWN_350 yellow card (x=22..222, y=20..153) */
+        /* Aligned directly inside real TILEMAP_OPTIONS_BG1 yellow card (x=22..222, y=20..153) */
         l.cardX = 24 + sEmbeddedSlideX;
         l.cardY = 22;
         l.cardW = 196;
@@ -1484,7 +1484,7 @@ static bool32 HandleListeningKey(SDL_Keycode key, bool32 isRepeat)
     if (key == SDLK_ESCAPE) {
         sListeningMode = 0;
         SetToast("REMAP CANCELLED");
-        m4aSongNumStart(SE_ABORT);
+        m4aSongNumStart(SFX_ABORT);
         return TRUE;
     }
     if (key == SDLK_BACKSPACE || key == SDLK_DELETE) {
@@ -1496,7 +1496,7 @@ static bool32 HandleListeningKey(SDL_Keycode key, bool32 isRepeat)
         sListeningMode = 0;
         Settings_Save();
         SetToast("CLEARED BIND");
-        m4aSongNumStart(SE_SELECT);
+        m4aSongNumStart(SFX_SELECT);
         return TRUE;
     }
     if (sListeningMode == 1) {
@@ -1504,7 +1504,7 @@ static bool32 HandleListeningKey(SDL_Keycode key, bool32 isRepeat)
         sListeningMode = 0;
         Settings_Save();
         SetToast("UPDATED KEY BIND");
-        m4aSongNumStart(SE_SELECT);
+        m4aSongNumStart(SFX_SELECT);
     }
     return TRUE;
 }
@@ -1563,12 +1563,12 @@ bool32 OverlayMenu_HandleKeyDown(SDL_Keycode key, bool32 isRepeat, SDL_Window *w
         case SDLK_w:
         case SDLK_UP:
             *cursorPtr = (*cursorPtr - 1 + rows) % rows;
-            m4aSongNumStart(SE_DPAD_SELECT);
+            m4aSongNumStart(SFX_DPAD_SELECT);
             break;
         case SDLK_s:
         case SDLK_DOWN:
             *cursorPtr = (*cursorPtr + 1) % rows;
-            m4aSongNumStart(SE_DPAD_SELECT);
+            m4aSongNumStart(SFX_DPAD_SELECT);
             break;
         case SDLK_a:
         case SDLK_LEFT:
@@ -1663,7 +1663,7 @@ bool32 OverlayMenu_HandleMouseButtonDown(u8 button, int logicalX, int logicalY, 
         sListeningMode = 0;
         Settings_Save();
         SetToast("UPDATED MOUSE BIND");
-        m4aSongNumStart(SE_SELECT);
+        m4aSongNumStart(SFX_SELECT);
         return TRUE;
     }
     if (sListeningMode == 2) {
@@ -1734,14 +1734,14 @@ bool32 OverlayMenu_HandleMouseWheel(s32 wheelY)
         sListeningMode = 0;
         Settings_Save();
         SetToast("UPDATED WHEEL BIND");
-        m4aSongNumStart(SE_SELECT);
+        m4aSongNumStart(SFX_SELECT);
     } else {
         TabKind kind = GetTabKind(mode, GetCurrentTabIndex(mode));
         int rows = GetRowCount(mode, kind);
         int *cursorPtr = GetCursorPtr(mode);
         int dir = (wheelY > 0) ? -1 : +1;
         *cursorPtr = (*cursorPtr + dir + rows) % rows;
-        m4aSongNumStart(SE_DPAD_SELECT);
+        m4aSongNumStart(SFX_DPAD_SELECT);
     }
     return TRUE;
 }
@@ -1760,7 +1760,7 @@ void OverlayMenu_PollGamepad(SDL_Window *window, SDL_Renderer *renderer, u32 *fu
             sListeningMode = 0;
             Settings_Save();
             SetToast("UPDATED PAD BIND");
-            m4aSongNumStart(SE_SELECT);
+            m4aSongNumStart(SFX_SELECT);
             sPrevPadMask = Input_GetMenuNavMask();
         }
         return;
@@ -1789,11 +1789,11 @@ void OverlayMenu_PollGamepad(SDL_Window *window, SDL_Renderer *renderer, u32 *fu
 
     if (pressed & MENU_NAV_UP) {
         *cursorPtr = (*cursorPtr - 1 + rows) % rows;
-        m4aSongNumStart(SE_DPAD_SELECT);
+        m4aSongNumStart(SFX_DPAD_SELECT);
     }
     if (pressed & MENU_NAV_DOWN) {
         *cursorPtr = (*cursorPtr + 1) % rows;
-        m4aSongNumStart(SE_DPAD_SELECT);
+        m4aSongNumStart(SFX_DPAD_SELECT);
     }
     if (pressed & MENU_NAV_LEFT)
         ActivateRow(mode, -1, FALSE, window, renderer, fullScreenFlags);

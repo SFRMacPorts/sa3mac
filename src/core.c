@@ -20,130 +20,131 @@
 #include "platform/shared/mod_loader.h"
 #include "platform/shared/mod_bosses.h"
 #include "platform/shared/mod_objects.h"
+#include "platform/shared/mod_stage_fx.h"
 extern u16 ModInput_Process(u16 keys);
 
-extern void GameInit(void);
-extern void LaunchTitleScreen(void);
+extern void Game_BootInit(void);
+extern void Game_StartTitle(void);
 
 // TODO: Better name
-#define VBLANK_FUNC_ID_NONE 0xFF
+#define VBLANK_STAGE_COMPLETE 0xFF
 
-typedef bool32 (*VBlankProcessFunc)(void);
+typedef bool32 (*CoreVBlankStageFn)(void);
 
-IntrFunc gIntrTable[] = {};
-u32 gIntrMainBuf[] = {};
-struct Task gTasks[] = {};
-u16 gSpriteTransformScaleX ALIGNED(4) = Q(0);
-Vec2_16 gSpriteOffset ALIGNED(4) = {};
-Background *gBackgroundsCopyQueue[] ALIGNED(16) = {};
-u32 gFlags = 0;
-oam_index_t gOamMallocOrders_StartIndex[] ALIGNED(16) = {};
-IntrFunc gVBlankCallbacks[] = {};
-u16 gPhysicalInput = 0;
+IrqHandler gIrqVectorTable[] = {};
+u32 gIrqDispatcherRamCopy[] = {};
+struct TaskNode gTaskSlots[] = {};
+u16 gSpriteAffineScaleX ALIGNED(4) = Q(0);
+PointS16 gSpriteViewShift ALIGNED(4) = {};
+BgLayerState *gBgUploadQueue[] ALIGNED(16) = {};
+u32 gCoreFlags = 0;
+oam_index_t gOamOrderHeads[] ALIGNED(16) = {};
+IrqHandler gVBlankQueue[] = {};
+u16 gHeldKeysRaw = 0;
 
-void *gBgOffsetsHBlankPrimary = NULL;
+void *gHBlankScrollFront = NULL;
 
-u8 gNumHBlankCallbacks ALIGNED(4) = 0;
-union MultiSioData gMultiSioRecv[4] = {};
-u8 *gUnknown_03002BF0 = 0;
-u8 gNumHBlankIntrs = 0;
-struct BlendRegs gBldRegs ALIGNED(8) = {};
-oam_index_t gOamFreeIndex = 0;
-struct Task gEmptyTask ALIGNED(16) = {};
+u8 gHBlankQueueCount ALIGNED(4) = 0;
+union LinkPacketBlock gLinkSioInbox[4] = {};
+u8 *gGbPlayerRumbleScript = 0;
+u8 gHBlankActiveCount = 0;
+struct BlendRegMirror gBlendRegs ALIGNED(8) = {};
+oam_index_t gOamNodeNext = 0;
+struct TaskNode gNullTask ALIGNED(16) = {};
 
-// NOTE: gNextFreeAffineIndex introduced in SA3, unused before.
-u8 gNextFreeAffineIndex = 0;
-BgAffineReg gBgAffineRegs[NUM_AFFINE_BACKGROUNDS] ALIGNED(16) = {};
-u16 gSpriteTransformRotation ALIGNED(4) = 0;
-u8 gNumVBlankIntrs ALIGNED(4) = 0;
-s16 gSpriteTransformX ALIGNED(4) = 0;
+// NOTE: gAffineSlotNext introduced in SA3, unused before.
+u8 gAffineSlotNext = 0;
+BgAffineParams gBgAffineParams[AFFINE_BG_SLOTS] ALIGNED(16) = {};
+u16 gSpriteAffineRotation ALIGNED(4) = 0;
+u8 gVBlankActiveCount ALIGNED(4) = 0;
+s16 gSpriteAffineOriginX ALIGNED(4) = 0;
 
-u8 gUnknown_03002C60 ALIGNED(4) = 0;
-u32 gMultiSioStatusFlags = 0;
-bool8 gMultiSioEnabled = FALSE;
+u8 gGbPlayerRumbleFramesLeft ALIGNED(4) = 0;
+u32 gLinkSioStatus = 0;
+bool8 gLinkSioActive = FALSE;
 
-struct Task *gTaskPtrs[] ALIGNED(16) = {};
-int_vcount gBgOffsetsBuffer[2][MAX_DISPLAY_HEIGHT][4] = {}; /* TODO: Find out how this is different from gBgOffsetsHBlankPrimary */
-Tilemap **gTilemapsRef = NULL;
-u32 gFrameCount = 0;
-winreg_t gWinRegs[6] ALIGNED(16) = {};
-s32 gNumTasks = 0;
-u8 gBgSprites_Unknown2[4][4] = {};
-u16 gInput = 0;
-s32 gUnknown_030035A4 = 0;
-struct Task *gNextTaskToCheckForDestruction = NULL;
-u8 gRepeatedKeysTestCounter[] ALIGNED(16) = {};
-void *gBgOffsetsHBlankSecondary = NULL;
-u16 gBgCntRegs[] = {};
-u16 gRepeatedKeys ALIGNED(4) = 0;
-struct Task *gNextTask = NULL;
-struct GraphicsData gVramGraphicsCopyQueue[] = {};
+struct TaskNode *gTaskSlotOrder[] ALIGNED(16) = {};
+int_vcount gHBlankScrollBuffers[2][MAX_DISPLAY_HEIGHT][4] = {}; /* TODO: Find out how this is different from gHBlankScrollFront */
+TilemapAsset **gTilemapTable = NULL;
+u32 gFrameCounter = 0;
+winreg_t gWindowRegs[6] ALIGNED(16) = {};
+s32 gTaskCount = 0;
+u8 gBgFillRects[4][4] = {};
+u16 gHeldKeys = 0;
+s32 gCoreInitSentinel = 0;
+struct TaskNode *gTaskReapNext = NULL;
+u8 gKeyRepeatCountdown[] ALIGNED(16) = {};
+void *gHBlankScrollBack = NULL;
+u16 gBgControlRegs[] = {};
+u16 gKeysAutoRepeat ALIGNED(4) = 0;
+struct TaskNode *gTaskIterNext = NULL;
+struct GfxCopyDesc gGfxUploadQueue[] = {};
 
-OamData gOamMallocBuffer[OAM_ENTRY_COUNT] ALIGNED(16) = {};
+OamData gOamNodePool[OAM_ENTRY_COUNT] ALIGNED(16) = {};
 
-HBlankIntrFunc gHBlankCallbacks[4] ALIGNED(16) = {};
-struct Task *gCurTask = NULL;
-u8 sLastCalledVblankFuncId = 0;
-u8 gKeysFirstRepeatIntervals[10] ALIGNED(16) = {};
+HBlankHandler gHBlankQueue[4] ALIGNED(16) = {};
+struct TaskNode *gRunningTask = NULL;
+u8 gVBlankResumeStage = 0;
+u8 gKeyRepeatInitialDelay[10] ALIGNED(16) = {};
 
-u16 gReleasedKeys ALIGNED(4) = 0;
-oam_index_t gOamMallocCopiedOrder[OAM_ENTRY_COUNT] ALIGNED(16) = {};
-u32 gFlagsPreVBlank = 0;
-/* 0x03002794 */ const SpriteTables *gRefSpriteTables = NULL;
+u16 gKeysUp ALIGNED(4) = 0;
+oam_index_t gOamOrderScratch[OAM_ENTRY_COUNT] ALIGNED(16) = {};
+u32 gCoreFlagsLatched = 0;
+/* 0x03002794 */ const SpriteAssetSet *gSpriteTableBase = NULL;
 
 // TODO: Once SA3 works in PORTABLE, it can just use
-// the regular gVramGraphicsCopyQueue[].
-struct GraphicsData gVramGraphicsCopyQueueBuffer[32] = {};
+// the regular gGfxUploadQueue[].
+struct GfxCopyDesc gVramGraphicsCopyQueueBuffer[32] = {};
 // NOT here in SA3
-// struct GraphicsData gVramGraphicsCopyQueue[32] = {};
+// struct GfxCopyDesc gGfxUploadQueue[32] = {};
 
-Func3003C08 gUnknown_03003C08 = NULL;
-s16 gSpriteTransformY = 0;
-s16 gBgScrollRegs[][2] ALIGNED(16) = {};
-u16 gDispCnt = 0;
-u8 gKeysContinuedRepeatIntervals[10] ALIGNED(16) = {};
-union MultiSioData gMultiSioSend ALIGNED(8) = {};
-u16 SA2_LABEL(gUnknown_03002874) = 0;
+PalettePostCopyFilterFn gPalettePostCopyFilter = NULL;
+s16 gSpriteAffineOriginY = 0;
+s16 gBgScrollShadow[][2] ALIGNED(16) = {};
+u16 gDisplayControl = 0;
+u8 gKeyRepeatHoldDelay[10] ALIGNED(16) = {};
+union LinkPacketBlock gLinkSioOutbox ALIGNED(8) = {};
+u16 gVCountIntrLine = 0;
 u16 gVCountCompare = 0;
 
-void *gHBlankCopyTarget ALIGNED(4) = NULL;
+void *gHBlankDmaDest ALIGNED(4) = NULL;
 
 // Name inferred from KATAM
-ColorRaw gRgbMap[RGB_CHANNEL_COUNT][2 * PALETTE_LEN_4BPP] __attribute__((aligned(4))) = {};
+ColorBits gColorChannelMap[COLOR_CHANNELS_RGB][2 * PAL_BANK_COLORS] __attribute__((aligned(4))) = {};
 
-u8 gBackgroundsCopyQueueIndex = 0;
-u16 gBgPalette[] ALIGNED(16) = {};
+u8 gBgUploadQueueWrite = 0;
+u16 gBgPaletteShadow[] ALIGNED(16) = {};
 
-u8 gHBlankCopySize ALIGNED(4) = 0;
+u8 gHBlankDmaBytes ALIGNED(4) = 0;
 
-u8 gVramGraphicsCopyQueueIndex ALIGNED(4) = 0;
-u16 gPrevInput ALIGNED(4) = 0;
-u16 SA2_LABEL(gUnknown_03002A8C) ALIGNED(4) = 0;
+u8 gGfxUploadQueueWrite ALIGNED(4) = 0;
+u16 gHeldKeysPrev ALIGNED(4) = 0;
+u16 gSpriteTransformReservedA ALIGNED(4) = 0;
 
-struct MultiBootParam gMultiBootParam ALIGNED(8) = {};
+struct MultiBootParam gMbLoaderParams ALIGNED(8) = {};
 
-u16 gPressedKeys ALIGNED(4) = 0;
-oam_index_t gOamFirstPausedIndex ALIGNED(4) = 0;
-u8 gBackgroundsCopyQueueCursor ALIGNED(4) = 0;
-HBlankIntrFunc gHBlankIntrs[4] ALIGNED(16) = {};
+u16 gKeysDown ALIGNED(4) = 0;
+oam_index_t gOamPausedCount ALIGNED(4) = 0;
+u8 gBgUploadQueueRead ALIGNED(4) = 0;
+HBlankHandler gHBlankActive[4] ALIGNED(16) = {};
 
-u8 gIwramHeap[TASK_HEAP_SIZE] = {};
+u8 gIwramHeapArena[TASK_ARENA_BYTES] = {};
 
-Sprite *gBgSprites[] ALIGNED(16) = {};
-u8 gNumVBlankCallbacks ALIGNED(4) = 0;
-u16 SA2_LABEL(gUnknown_03004D58) ALIGNED(4) = 0;
-u8 gVramGraphicsCopyCursor ALIGNED(4) = 0;
-u8 gUnknown_0300620C ALIGNED(4) = 0;
-oam_index_t gOamMallocOrders_EndIndex[] ALIGNED(16) = {};
-u8 gBgSprites_Unknown1[] = {};
-OamData gOamBuffer[] ALIGNED(16) = {};
-u8 gBgSpritesCount ALIGNED(4) = 0;
-u16 gSpriteTransformScaleY ALIGNED(4) = Q(0);
-s16 gSpriteTransformScaleUnknown ALIGNED(4) = Q(0);
-IntrFunc gVBlankIntrs[] ALIGNED(16) = {};
-const u8 *gInputPlaybackData = NULL;
-bool8 gExecSoundMain ALIGNED(4) = FALSE;
-s32 gPseudoRandom = 0;
+SpriteInstance *gBgSpriteList[] ALIGNED(16) = {};
+u8 gVBlankQueueCount ALIGNED(4) = 0;
+u16 gSpriteTransformReservedB ALIGNED(4) = 0;
+u8 gGfxUploadQueueRead ALIGNED(4) = 0;
+u8 gGbPlayerRumbleCommand ALIGNED(4) = 0;
+oam_index_t gOamOrderTails[] ALIGNED(16) = {};
+u8 gBgFillTiles[] = {};
+OamData gOamShadow[] ALIGNED(16) = {};
+u8 gBgSpriteListCount ALIGNED(4) = 0;
+u16 gSpriteAffineScaleY ALIGNED(4) = Q(0);
+s16 gSpriteTransformPositionScale ALIGNED(4) = Q(0);
+IrqHandler gVBlankActive[] ALIGNED(16) = {};
+const u8 *gInputTapeSource = NULL;
+bool8 gSoundTickPending ALIGNED(4) = FALSE;
+s32 gRngState = 0;
 
 oam_index_t gOamMallocNext[OAM_ENTRY_COUNT] = {};
 s16 gOamMallocExtX[OAM_ENTRY_COUNT] = {};
@@ -163,7 +164,7 @@ OamPicture gOamHwExtPic[OAM_ENTRY_COUNT] = {};
 
 void OamSetExtXY(OamData *oam, s32 x, s32 y)
 {
-    ptrdiff_t idx = oam - gOamMallocBuffer;
+    ptrdiff_t idx = oam - gOamNodePool;
     if (idx >= 0 && idx < OAM_ENTRY_COUNT) {
         gOamMallocExtX[idx] = (s16)x;
         gOamMallocExtY[idx] = (s16)y;
@@ -173,7 +174,7 @@ void OamSetExtXY(OamData *oam, s32 x, s32 y)
 
 void OamSetPicture(OamData *oam, u32 picture, u16 colors, u16 look, u16 underwaterColors, u16 underwaterLook, u16 flags)
 {
-    ptrdiff_t idx = oam - gOamMallocBuffer;
+    ptrdiff_t idx = oam - gOamNodePool;
     if (idx >= 0 && idx < OAM_ENTRY_COUNT) {
         gOamMallocExtPic[idx].picture = picture;
         gOamMallocExtPic[idx].colors = colors;
@@ -188,8 +189,8 @@ void OamSetPicture(OamData *oam, u32 picture, u16 colors, u16 look, u16 underwat
 
 void OamCopyExtPicture(OamData *dst, const OamData *src)
 {
-    ptrdiff_t dIdx = dst - gOamMallocBuffer;
-    ptrdiff_t sIdx = src - gOamMallocBuffer;
+    ptrdiff_t dIdx = dst - gOamNodePool;
+    ptrdiff_t sIdx = src - gOamNodePool;
     if (dIdx >= 0 && dIdx < OAM_ENTRY_COUNT && sIdx >= 0 && sIdx < OAM_ENTRY_COUNT) {
         if (gOamMallocExtFlags[sIdx] & OAM_EXT_FLAG_PICTURE) {
             gOamMallocExtPic[dIdx] = gOamMallocExtPic[sIdx];
@@ -198,90 +199,90 @@ void OamCopyExtPicture(OamData *dst, const OamData *src)
     }
 }
 
-static void UpdateScreenDma(void);
-static void UpdateScreenCpuSet(void);
-static void ClearOamBufferCpuSet(void);
-static void ClearOamBufferDma(void);
-void GetInput(void);
-bool32 ProcessVramGraphicsCopyQueue(void);
+static void Core_PushScreenStateDma(void);
+static void Core_PushScreenStateCpu(void);
+static void Core_ResetFrameStateCpu(void);
+static void Core_ResetFrameStateDma(void);
+void Core_PollInput(void);
+bool32 Core_FlushGraphicsCopyQueue(void);
 
-static void VBlankIntr(void);
-static void HBlankIntr(void);
-static void VCountIntr(void);
-static void Timer0Intr(void);
-static void Timer1Intr(void);
-static void Timer2Intr(void);
-static void Dma0Intr(void);
-static void Dma1Intr(void);
-static void Dma2Intr(void);
-void Timer3IntrExt(void);
-static void Dma3Intr(void);
-static void KeypadIntr(void);
-static void GamepakIntr(void);
+static void Core_HandleVBlank(void);
+static void Core_RunHBlankHandlers(void);
+static void Core_AckVCountIrq(void);
+static void Core_AckTimer0Irq(void);
+static void Core_AckTimer1Irq(void);
+static void Core_AckTimer2Irq(void);
+static void Core_AckDma0Irq(void);
+static void Core_AckDma1Irq(void);
+static void Core_AckDma2Irq(void);
+void GbPlayer_HandleTimer3Interrupt(void);
+static void Core_AckDma3Irq(void);
+static void Core_AckKeypadIrq(void);
+static void Core_AckGamepakIrq(void);
 
 extern void IntrMain(void);
 
 // Warning: array contains an empty slot which would have
-// been used for a Timer3Intr function, except for SA3.
-// But in SA3, instead of using Timer3Intr() below, extern Timer3IntrExt() gets set.
-IntrFunc const gIntrTableTemplate[] = {
-    (void *)gMultiSioIntrFuncBuf,
-    VBlankIntr,
-    HBlankIntr,
-    VCountIntr,
-    Timer0Intr,
-    Timer1Intr,
-    Timer2Intr,
-    Timer3IntrExt,
-    Dma0Intr,
-    Dma1Intr,
-    Dma2Intr,
-    Dma3Intr,
-    KeypadIntr,
-    GamepakIntr,
+// been used for a Core_AckTimer3Irq function, except for SA3.
+// But in SA3, instead of using Core_AckTimer3Irq() below, extern GbPlayer_HandleTimer3Interrupt() gets set.
+IrqHandler const kIrqVectorTemplate[] = {
+    (void *)gLinkSioIrqRamCopy,
+    Core_HandleVBlank,
+    Core_RunHBlankHandlers,
+    Core_AckVCountIrq,
+    Core_AckTimer0Irq,
+    Core_AckTimer1Irq,
+    Core_AckTimer2Irq,
+    GbPlayer_HandleTimer3Interrupt,
+    Core_AckDma0Irq,
+    Core_AckDma1Irq,
+    Core_AckDma2Irq,
+    Core_AckDma3Irq,
+    Core_AckKeypadIrq,
+    Core_AckGamepakIrq,
 };
 
 // Result of these:
 // FALSE: Not currently in vblank
 // TRUE:  Currently in VBlank /
-VBlankProcessFunc const sVblankFuncs[] = {
-    ProcessVramGraphicsCopyQueue,
-    SA2_LABEL(sub_8004010),
-    SA2_LABEL(sub_80039E4),
-    SA2_LABEL(sub_8002B20),
+CoreVBlankStageFn const kVBlankStages[] = {
+    Core_FlushGraphicsCopyQueue,
+    BgLayer_FillQueuedRects,
+    BgLayer_DrawQueuedSprites,
+    BgLayer_ProcessCopyQueue,
 };
 
 // Multiboot area?
-extern u8 gUnknown_02035000[0xA000];
-extern void sub_80C4B48(void);
-extern void sub_80C6908(void);
-void sub_80BCB84(void); // inside core.c in SA3
+extern u8 gMultiBootAssetBlock[0xA000];
+extern void PaletteFilter_ResetRgbMap(void);
+extern void GbPlayer_UpdateFrame(void);
+void Core_EnterSleepMode(void); // inside core.c in SA3
 
 // TODO: All DMAs are followed by a DmaWait(3) call in SA3... is this global and should be part of the macros?
-void EngineInit(void)
+void Core_BootEngine(void)
 {
     s16 i;
     u16 errorIdentifying;
 
     REG_IME = 0;
     REG_WAITCNT = WAITCNT_PREFETCH_ENABLE | WAITCNT_WS0_S_1 | WAITCNT_WS0_N_3;
-    gFlags = 0;
-    gFlagsPreVBlank = 0;
-    gUnknown_030035A4 = ~0;
+    gCoreFlags = 0;
+    gCoreFlagsLatched = 0;
+    gCoreInitSentinel = ~0;
 
     if ((REG_RCNT & 0xC000) != 0x8000) {
-        gFlags = FLAGS_200;
+        gCoreFlags = FLAGS_SIO_ACTIVE_AT_BOOT;
 
-        DmaCopy16(3, BG_SCREEN_ADDR(24), gUnknown_02035000, sizeof(gUnknown_02035000));
+        DmaCopy16(3, BG_SCREEN_ADDR(24), gMultiBootAssetBlock, sizeof(gMultiBootAssetBlock));
         DmaWait(3);
     }
 
     // Skip the intro if these
     // 4 buttons are pressed
-    if (gInput == (START_BUTTON | SELECT_BUTTON | B_BUTTON | A_BUTTON)) {
-        gFlags |= FLAGS_SKIP_INTRO;
+    if (gHeldKeys == (START_BUTTON | SELECT_BUTTON | B_BUTTON | A_BUTTON)) {
+        gCoreFlags |= SYS_FLAG_BYPASS_INTRO;
     } else {
-        gFlags = 0;
+        gCoreFlags = 0;
     }
 
     DmaFill32(3, 0, (void *)VRAM, VRAM_SIZE);
@@ -291,39 +292,39 @@ void EngineInit(void)
     DmaFill32(3, 0, (void *)PLTT, PLTT_SIZE);
     DmaWait(3);
 
-    sLastCalledVblankFuncId = VBLANK_FUNC_ID_NONE;
-    gBackgroundsCopyQueueCursor = 0;
-    gBackgroundsCopyQueueIndex = 0;
-    gBgSpritesCount = 0;
-    gVramGraphicsCopyCursor = 0;
-    gVramGraphicsCopyQueueIndex = 0;
-    DmaFill32(3, 0, gBgSprites_Unknown2, sizeof(gBgSprites_Unknown2));
+    gVBlankResumeStage = VBLANK_STAGE_COMPLETE;
+    gBgUploadQueueRead = 0;
+    gBgUploadQueueWrite = 0;
+    gBgSpriteListCount = 0;
+    gGfxUploadQueueRead = 0;
+    gGfxUploadQueueWrite = 0;
+    DmaFill32(3, 0, gBgFillRects, sizeof(gBgFillRects));
     DmaWait(3);
 
     // TODO: sort out this type
-    *(u32 *)gBgSprites_Unknown1 = 0;
+    *(u32 *)gBgFillTiles = 0;
 
-    DmaFill32(3, 0, gBgScrollRegs, sizeof(gBgScrollRegs));
+    DmaFill32(3, 0, gBgScrollShadow, sizeof(gBgScrollShadow));
     DmaWait(3);
 
-    gSpriteOffset.x = 0;
-    gSpriteOffset.y = 0;
+    gSpriteViewShift.x = 0;
+    gSpriteViewShift.y = 0;
 
-    gDispCnt = DISPCNT_FORCED_BLANK;
+    gDisplayControl = DISPCNT_FORCED_BLANK;
 
-    DmaFill32(3, 0, gVramGraphicsCopyQueue, sizeof(gVramGraphicsCopyQueue));
+    DmaFill32(3, 0, gGfxUploadQueue, sizeof(gGfxUploadQueue));
     DmaWait(3);
 
-    gOamFreeIndex = 0;
-    gOamFirstPausedIndex = 0;
+    gOamNodeNext = 0;
+    gOamPausedCount = 0;
 
-    DmaFill16(3, 0x200, gOamBuffer, sizeof(gOamBuffer));
+    DmaFill16(3, 0x200, gOamShadow, sizeof(gOamShadow));
     DmaWait(3);
-    DmaFill16(3, 0x200, gOamMallocBuffer, sizeof(gOamMallocBuffer));
+    DmaFill16(3, 0x200, gOamNodePool, sizeof(gOamNodePool));
     DmaWait(3);
-    DmaFill32(3, ~0, gOamMallocOrders_StartIndex, sizeof(gOamMallocOrders_StartIndex));
+    DmaFill32(3, ~0, gOamOrderHeads, sizeof(gOamOrderHeads));
     DmaWait(3);
-    DmaFill32(3, ~0, gOamMallocOrders_EndIndex, sizeof(gOamMallocOrders_EndIndex));
+    DmaFill32(3, ~0, gOamOrderTails, sizeof(gOamOrderTails));
     DmaWait(3);
     memset(gOamMallocNext, 0xFF, sizeof(gOamMallocNext));
     memset(gOamMallocExtFlags, 0, sizeof(gOamMallocExtFlags));
@@ -335,102 +336,102 @@ void EngineInit(void)
     VideoConfig_SetForceNativeViewport(FALSE);
     VideoConfig_SetInSpecialStage(FALSE);
     DmaWait(3);
-    DmaFill32(3, 0, gBgPalette, sizeof(gBgPalette));
+    DmaFill32(3, 0, gBgPaletteShadow, sizeof(gBgPaletteShadow));
     DmaWait(3);
     gSpriteUnderwaterNow = FALSE;
     memset(gBgPictureLayers, 0, sizeof(gBgPictureLayers));
-    sub_80C4B48();
+    PaletteFilter_ResetRgbMap();
 
     // BG2
-    gBgAffineRegs[0].pa = 0x100;
-    gBgAffineRegs[0].pb = 0;
-    gBgAffineRegs[0].pc = 0;
-    gBgAffineRegs[0].pd = 0x100;
-    gBgAffineRegs[0].x = 0;
-    gBgAffineRegs[0].y = 0;
+    gBgAffineParams[0].dxPerCol = 0x100;
+    gBgAffineParams[0].dxPerRow = 0;
+    gBgAffineParams[0].dyPerCol = 0;
+    gBgAffineParams[0].pd = 0x100;
+    gBgAffineParams[0].x = 0;
+    gBgAffineParams[0].y = 0;
 
     // BG3
-    gBgAffineRegs[1].pa = 0x100;
-    gBgAffineRegs[1].pb = 0;
-    gBgAffineRegs[1].pc = 0;
-    gBgAffineRegs[1].pd = 0x100;
-    gBgAffineRegs[1].x = 0;
-    gBgAffineRegs[1].y = 0;
+    gBgAffineParams[1].dxPerCol = 0x100;
+    gBgAffineParams[1].dxPerRow = 0;
+    gBgAffineParams[1].dyPerCol = 0;
+    gBgAffineParams[1].pd = 0x100;
+    gBgAffineParams[1].x = 0;
+    gBgAffineParams[1].y = 0;
 
-    gNextFreeAffineIndex = 0;
-    gSpriteTransformRotation = 0;
-    gSpriteTransformScaleX = Q(1);
-    gSpriteTransformScaleY = Q(1);
-    SA2_LABEL(gUnknown_03002A8C) = 0;
-    SA2_LABEL(gUnknown_03004D58) = 0;
-    gSpriteTransformX = 0;
-    gSpriteTransformY = 0;
-    gSpriteTransformScaleUnknown = Q(1);
+    gAffineSlotNext = 0;
+    gSpriteAffineRotation = 0;
+    gSpriteAffineScaleX = Q(1);
+    gSpriteAffineScaleY = Q(1);
+    gSpriteTransformReservedA = 0;
+    gSpriteTransformReservedB = 0;
+    gSpriteAffineOriginX = 0;
+    gSpriteAffineOriginY = 0;
+    gSpriteTransformPositionScale = Q(1);
 
-    gWinRegs[WINREG_WIN0H] = 0;
-    gWinRegs[WINREG_WIN1H] = 0;
-    gWinRegs[WINREG_WIN0V] = 0;
-    gWinRegs[WINREG_WIN1V] = 0;
-    gWinRegs[WINREG_WININ] = 0;
-    gWinRegs[WINREG_WINOUT] = 0;
+    gWindowRegs[WINREG_WIN0H] = 0;
+    gWindowRegs[WINREG_WIN1H] = 0;
+    gWindowRegs[WINREG_WIN0V] = 0;
+    gWindowRegs[WINREG_WIN1V] = 0;
+    gWindowRegs[WINREG_WININ] = 0;
+    gWindowRegs[WINREG_WINOUT] = 0;
 
-    gBldRegs.bldCnt = 0;
-    gBldRegs.bldAlpha = 0;
-    gBldRegs.bldY = 0;
+    gBlendRegs.ctrlBits = 0;
+    gBlendRegs.alphaWeights = 0;
+    gBlendRegs.fadeAmount = 0;
 
-    gPseudoRandom = 0;
+    gRngState = 0;
 
     for (i = 0; i < 10; i++) {
-        gKeysFirstRepeatIntervals[i] = 20;
-        gKeysContinuedRepeatIntervals[i] = 8;
+        gKeyRepeatInitialDelay[i] = 20;
+        gKeyRepeatHoldDelay[i] = 8;
     }
 
-    gInputRecorder.mode = RECORDER_DISABLED;
-    gPhysicalInput = 0;
-    gInputPlaybackData = NULL;
-    gFrameCount = 0;
+    gInputTapeState.mode = INPUT_TAPE_IDLE;
+    gHeldKeysRaw = 0;
+    gInputTapeSource = NULL;
+    gFrameCounter = 0;
 
-    for (i = 0; i < ARRAY_COUNT(gIntrTableTemplate); i++)
+    for (i = 0; i < ARRAY_COUNT(kIrqVectorTemplate); i++)
     {
-        gIntrTable[i] = (IntrFunc)gIntrTableTemplate[i];
+        gIrqVectorTable[i] = (IrqHandler)kIrqVectorTemplate[i];
     }
 
-    DmaFill32(3, 0, &gBgOffsetsBuffer, sizeof(gBgOffsetsBuffer));
+    DmaFill32(3, 0, &gHBlankScrollBuffers, sizeof(gHBlankScrollBuffers));
     DmaWait(3);
 
-    gBgOffsetsHBlankPrimary = gBgOffsetsBuffer[0];
-    gBgOffsetsHBlankSecondary = gBgOffsetsBuffer[1];
-    gHBlankCopyTarget = NULL;
-    gHBlankCopySize = 0;
-    gNumHBlankCallbacks = 0;
-    gNumHBlankIntrs = 0;
+    gHBlankScrollFront = gHBlankScrollBuffers[0];
+    gHBlankScrollBack = gHBlankScrollBuffers[1];
+    gHBlankDmaDest = NULL;
+    gHBlankDmaBytes = 0;
+    gHBlankQueueCount = 0;
+    gHBlankActiveCount = 0;
 
-    DmaFill32(3, 0, gHBlankCallbacks, sizeof(gHBlankCallbacks));
+    DmaFill32(3, 0, gHBlankQueue, sizeof(gHBlankQueue));
     DmaWait(3);
-    DmaFill32(3, 0, gHBlankIntrs, sizeof(gHBlankCallbacks));
+    DmaFill32(3, 0, gHBlankActive, sizeof(gHBlankQueue));
     DmaWait(3);
 
-    gNumVBlankCallbacks = 0;
-    gNumVBlankIntrs = 0;
+    gVBlankQueueCount = 0;
+    gVBlankActiveCount = 0;
 
-    DmaFill32(3, 0, gVBlankCallbacks, sizeof(gVBlankCallbacks));
+    DmaFill32(3, 0, gVBlankQueue, sizeof(gVBlankQueue));
     DmaWait(3);
-    DmaFill32(3, 0, gVBlankIntrs, sizeof(gVBlankIntrs));
+    DmaFill32(3, 0, gVBlankActive, sizeof(gVBlankActive));
     DmaWait(3);
 
     m4aSoundInit();
     m4aSoundMode(DEFAULT_SOUND_MODE);
 
-    gExecSoundMain = TRUE;
+    gSoundTickPending = TRUE;
 
-    TasksInit();
-    EwramInitHeap();
+    Tasks_Reset();
+    EwramHeap_Setup();
 
     errorIdentifying = IdentifyFlash();
     if (errorIdentifying) {
-        gFlags |= FLAGS_NO_FLASH_MEMORY;
+        gCoreFlags |= SYS_FLAG_SAVE_UNAVAILABLE;
     } else {
-        SetFlashTimerIntr(1, &gIntrTable[5]);
+        SetFlashTimerIntr(1, &gIrqVectorTable[5]);
     }
 
     // Setup interrupt vector
@@ -442,31 +443,32 @@ void EngineInit(void)
     REG_IME = INTR_FLAG_VBLANK;
 
     // Setup multi sio
-    DmaFill32(3, 0, &gMultiSioSend, sizeof(gMultiSioSend));
+    DmaFill32(3, 0, &gLinkSioOutbox, sizeof(gLinkSioOutbox));
     DmaWait(3);
-    DmaFill32(3, 0, gMultiSioRecv, sizeof(gMultiSioRecv));
+    DmaFill32(3, 0, gLinkSioInbox, sizeof(gLinkSioInbox));
     DmaWait(3);
-    gMultiSioStatusFlags = 0;
-    gMultiSioEnabled = FALSE;
+    gLinkSioStatus = 0;
+    gLinkSioActive = FALSE;
 
-    MultiSioInit(0);
+    LinkSio_Setup(0);
 
-    gUnknown_0300620C = 0;
-    gUnknown_03002BF0 = 0;
-    gUnknown_03002C60 = 0;
+    gGbPlayerRumbleCommand = 0;
+    gGbPlayerRumbleScript = 0;
+    gGbPlayerRumbleFramesLeft = 0;
 }
 
-void EngineMainLoop(void)
+void Core_RunFrameLoop(void)
 {
     while (TRUE)
     {
         if (Platform_ConsumeSoftResetRequest()) {
-            TasksDestroyAll();
+            TASKS_DESTROY_EVERY();
             ModBosses_OnStageUnload();
             ModObjects_OnStageUnload();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
+            ModStageFx_OnStageUnload();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
             if (Platform_ConsumeApplyModsRequest()) {
                 /* Reset Game: the mods are applied with no stage and no sound running, before the
                  * game starts again (LUA_MOD_PLAN.md 0.0 rule 10). */
@@ -475,99 +477,100 @@ void EngineMainLoop(void)
             }
             OverlayMenu_Init();
             VideoConfig_SetInGameplayStage(FALSE);
-            EngineInit();
-            GameInit();
+            Core_BootEngine();
+            Game_BootInit();
             continue;
         }
         if (Platform_ConsumeReturnToTitleRequest()) {
             m4aMPlayAllStop();
-            TasksDestroyAll();
+            TASKS_DESTROY_EVERY();
             ModBosses_OnStageUnload();
             ModObjects_OnStageUnload();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
+            ModStageFx_OnStageUnload();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
             DmaStop(0);
             DmaStop(1);
             DmaStop(2);
             DmaStop(3);
-            gHBlankCopyTarget = NULL;
-            gHBlankCopySize = 0;
-            gNumHBlankCallbacks = 0;
-            gNumHBlankIntrs = 0;
-            gNumVBlankCallbacks = 0;
-            gNumVBlankIntrs = 0;
+            gHBlankDmaDest = NULL;
+            gHBlankDmaBytes = 0;
+            gHBlankQueueCount = 0;
+            gHBlankActiveCount = 0;
+            gVBlankQueueCount = 0;
+            gVBlankActiveCount = 0;
             gVCountCompare = 0;
-            gFlags &= ~(FLAGS_EXECUTE_HBLANK_COPY | FLAGS_EXECUTE_HBLANK_CALLBACKS | FLAGS_EXECUTE_VBLANK_CALLBACKS | FLAGS_PAUSE_GAME
-                        | FLAGS_10000 | FLAGS_20000);
-            gStageData.colorSetting = CS_GBA;
-            sub_80C4B48();
+            gCoreFlags &= ~(SYS_FLAG_HBLANK_BUFFER_COPY | SYS_FLAG_HBLANK_HOOKS_ON | SYS_FLAG_VBLANK_HOOKS_ON | SYS_FLAG_GAME_PAUSED
+                        | FLAGS_PALETTE_FILTER_BG | FLAGS_PALETTE_FILTER_OBJ);
+            gStageData.paletteMode = COLOR_MODE_GBA;
+            PaletteFilter_ResetRgbMap();
             gSpriteUnderwaterNow = FALSE;
             memset(gBgPictureLayers, 0, sizeof(gBgPictureLayers));
-            memset(gWinRegs, 0, sizeof(gWinRegs));
-            memset(&gBldRegs, 0, sizeof(gBldRegs));
-            gStageData.taskBoss = NULL;
-            gStageData.task90 = NULL;
-            gStageData.taskEntitiesManager = NULL;
-            gStageData.taskCheese = NULL;
-            gStageData.taskAfterImages = NULL;
-            gStageData.taskA0 = NULL;
-            gStageData.taskA4 = NULL;
-            gStageData.taskA8 = NULL;
+            memset(gWindowRegs, 0, sizeof(gWindowRegs));
+            memset(&gBlendRegs, 0, sizeof(gBlendRegs));
+            gStageData.bossTask = NULL;
+            gStageData.taskStageController = NULL;
+            gStageData.entitiesTask = NULL;
+            gStageData.cheeseTask = NULL;
+            gStageData.afterImageTask = NULL;
+            gStageData.taskPauseMenu = NULL;
+            gStageData.taskStageUi = NULL;
+            gStageData.taskVsMosaic = NULL;
             OverlayMenu_Init();
             OverlayMenu_SetPauseMenuActive(FALSE);
             VideoConfig_SetInGameplayStage(FALSE);
             VideoConfig_SetForceNativeViewport(FALSE);
     VideoConfig_SetInSpecialStage(FALSE);
-            LaunchTitleScreen();
+            Game_StartTitle();
             continue;
         }
-        gExecSoundMain = FALSE;
-        if (gFlags & FLAGS_40000) {
-            sub_80BCB84();
+        gSoundTickPending = FALSE;
+        if (gCoreFlags & FLAGS_REQUEST_SLEEP_MODE) {
+            Core_EnterSleepMode();
         }
 
-        if (sLastCalledVblankFuncId == VBLANK_FUNC_ID_NONE) {
-            GetInput();
+        if (gVBlankResumeStage == VBLANK_STAGE_COMPLETE) {
+            Core_PollInput();
 
-            if (gMultiSioEnabled) {
-                gMultiSioStatusFlags = MultiSioMain(&gMultiSioSend, gMultiSioRecv, 0);
+            if (gLinkSioActive) {
+                gLinkSioStatus = LinkSio_Poll(&gLinkSioOutbox, gLinkSioInbox, 0);
             }
-            else if ((gFlags & (FLAGS_RUNNING_ON_GB_PLAYER | FLAGS_10000)) == FLAGS_RUNNING_ON_GB_PLAYER) {
-                sub_80C6908();
+            else if ((gCoreFlags & (SYS_FLAG_GB_PLAYER_HOST | FLAGS_PALETTE_FILTER_BG)) == SYS_FLAG_GB_PLAYER_HOST) {
+                GbPlayer_UpdateFrame();
             }
 
-            TasksExec();
+            Tasks_RunAll();
             ModSprite_UpdateInstances();
             ModSprite_AnswerLookMaps();
         }
 
-        gFlagsPreVBlank = gFlags;
+        gCoreFlagsLatched = gCoreFlags;
         VBlankIntrWait();
 
-        gNextFreeAffineIndex = 0;
-        if (gFlags & FLAGS_4000) {
-            UpdateScreenCpuSet();
+        gAffineSlotNext = 0;
+        if (gCoreFlags & FLAGS_NO_DMA_NO_SOUND) {
+            Core_PushScreenStateCpu();
 
-            if (!(gFlags & FLAGS_PAUSE_GAME)) {
-                ClearOamBufferCpuSet();
+            if (!(gCoreFlags & SYS_FLAG_GAME_PAUSED)) {
+                Core_ResetFrameStateCpu();
             }
         } else
         {
-            UpdateScreenDma();
+            Core_PushScreenStateDma();
 
-            if (!(gFlags & FLAGS_PAUSE_GAME)) {
-                ClearOamBufferDma();
+            if (!(gCoreFlags & SYS_FLAG_GAME_PAUSED)) {
+                Core_ResetFrameStateDma();
             }
         }
 
-        ModEvent_Pause((gFlags & FLAGS_PAUSE_GAME) != 0);
-        if (gFlags & FLAGS_PAUSE_GAME) {
-            gFlags |= FLAGS_800;
+        ModEvent_Pause((gCoreFlags & SYS_FLAG_GAME_PAUSED) != 0);
+        if (gCoreFlags & SYS_FLAG_GAME_PAUSED) {
+            gCoreFlags |= FLAGS_PAUSE_LATCHED;
         } else {
-            gFlags &= ~FLAGS_800;
+            gCoreFlags &= ~FLAGS_PAUSE_LATCHED;
         }
-        if (!(gFlags & FLAGS_4000)) {
+        if (!(gCoreFlags & FLAGS_NO_DMA_NO_SOUND)) {
             m4aSoundMain();
         }
 
@@ -577,54 +580,54 @@ void EngineMainLoop(void)
     };
 }
 
-void UpdateScreenDma(void)
+void Core_PushScreenStateDma(void)
 {
     u8 i, j = 0;
-    REG_DISPCNT = gDispCnt;
-    DmaCopy32(3, gBgCntRegs, (void *)REG_ADDR_BG0CNT, sizeof(gBgCntRegs));
+    REG_DISPCNT = gDisplayControl;
+    DmaCopy32(3, gBgControlRegs, (void *)REG_ADDR_BG0CNT, sizeof(gBgControlRegs));
 
-    if (gFlags & FLAGS_UPDATE_BACKGROUND_PALETTES) {
-        DmaCopy32(3, gBgPalette, (void *)BG_PLTT, BG_PLTT_SIZE);
-        gFlags ^= FLAGS_UPDATE_BACKGROUND_PALETTES;
+    if (gCoreFlags & SYS_FLAG_BG_PAL_DIRTY) {
+        DmaCopy32(3, gBgPaletteShadow, (void *)BG_PLTT, BG_PLTT_SIZE);
+        gCoreFlags ^= SYS_FLAG_BG_PAL_DIRTY;
     }
 
-    if (gFlags & FLAGS_UPDATE_SPRITE_PALETTES) {
+    if (gCoreFlags & SYS_FLAG_OBJ_PAL_DIRTY) {
         /* the sprites' own colours again above any water line (color_store.h) */
         gSpriteUnderwaterNow = FALSE;
-        gFlags ^= FLAGS_UPDATE_SPRITE_PALETTES;
+        gCoreFlags ^= SYS_FLAG_OBJ_PAL_DIRTY;
     }
 
-    DmaCopy32(3, gWinRegs, (void *)REG_ADDR_WIN0H, sizeof(gWinRegs));
-    DmaCopy16(3, &gBldRegs, (void *)REG_ADDR_BLDCNT, 6);
-    DmaCopy16(3, gBgScrollRegs, (void *)REG_ADDR_BG0HOFS, sizeof(gBgScrollRegs));
-    DmaCopy32(3, &gBgAffineRegs, (void *)REG_ADDR_BG2PA, sizeof(gBgAffineRegs));
+    DmaCopy32(3, gWindowRegs, (void *)REG_ADDR_WIN0H, sizeof(gWindowRegs));
+    DmaCopy16(3, &gBlendRegs, (void *)REG_ADDR_BLDCNT, 6);
+    DmaCopy16(3, gBgScrollShadow, (void *)REG_ADDR_BG0HOFS, sizeof(gBgScrollShadow));
+    DmaCopy32(3, &gBgAffineParams, (void *)REG_ADDR_BG2PA, sizeof(gBgAffineParams));
 
-    if (gFlags & FLAGS_EXECUTE_HBLANK_CALLBACKS) {
+    if (gCoreFlags & SYS_FLAG_HBLANK_HOOKS_ON) {
         REG_IE |= INTR_FLAG_HBLANK;
-        DmaFill32(3, 0, gHBlankIntrs, sizeof(gHBlankIntrs));
-        if (gNumHBlankCallbacks != 0) {
-            DmaCopy32(3, gHBlankCallbacks, gHBlankIntrs, gNumHBlankCallbacks * sizeof(HBlankIntrFunc));
+        DmaFill32(3, 0, gHBlankActive, sizeof(gHBlankActive));
+        if (gHBlankQueueCount != 0) {
+            DmaCopy32(3, gHBlankQueue, gHBlankActive, gHBlankQueueCount * sizeof(HBlankHandler));
         }
-        gNumHBlankIntrs = gNumHBlankCallbacks;
+        gHBlankActiveCount = gHBlankQueueCount;
     } else {
         REG_IE &= ~INTR_FLAG_HBLANK;
-        gNumHBlankIntrs = 0;
+        gHBlankActiveCount = 0;
     }
 
-    if (gFlags & FLAGS_EXECUTE_HBLANK_COPY) {
+    if (gCoreFlags & SYS_FLAG_HBLANK_BUFFER_COPY) {
 
-        DmaCopy16(3, gBgOffsetsHBlankPrimary, gHBlankCopyTarget, gHBlankCopySize);
+        DmaCopy16(3, gHBlankScrollFront, gHBlankDmaDest, gHBlankDmaBytes);
     }
 
-    if (sLastCalledVblankFuncId == VBLANK_FUNC_ID_NONE) {
-        ProcessOamBuffers();
-        DmaCopy16(3, gOamBuffer + (OAM_ENTRY_COUNT / 4) * 0, (void *)OAM + (OAM_ENTRY_COUNT * (OAM_DATA_SIZE_AFFINE / 4) * 0),
+    if (gVBlankResumeStage == VBLANK_STAGE_COMPLETE) {
+        SpriteOam_FlushOrdered();
+        DmaCopy16(3, gOamShadow + (OAM_ENTRY_COUNT / 4) * 0, (void *)OAM + (OAM_ENTRY_COUNT * (OAM_DATA_SIZE_AFFINE / 4) * 0),
                   OAM_SIZE / 4);
-        DmaCopy16(3, gOamBuffer + (OAM_ENTRY_COUNT / 4) * 1, (void *)OAM + (OAM_ENTRY_COUNT * (OAM_DATA_SIZE_AFFINE / 4) * 1),
+        DmaCopy16(3, gOamShadow + (OAM_ENTRY_COUNT / 4) * 1, (void *)OAM + (OAM_ENTRY_COUNT * (OAM_DATA_SIZE_AFFINE / 4) * 1),
                   OAM_SIZE / 4);
-        DmaCopy16(3, gOamBuffer + (OAM_ENTRY_COUNT / 4) * 2, (void *)OAM + (OAM_ENTRY_COUNT * (OAM_DATA_SIZE_AFFINE / 4) * 2),
+        DmaCopy16(3, gOamShadow + (OAM_ENTRY_COUNT / 4) * 2, (void *)OAM + (OAM_ENTRY_COUNT * (OAM_DATA_SIZE_AFFINE / 4) * 2),
                   OAM_SIZE / 4);
-        DmaCopy16(3, gOamBuffer + (OAM_ENTRY_COUNT / 4) * 3, (void *)OAM + (OAM_ENTRY_COUNT * (OAM_DATA_SIZE_AFFINE / 4) * 3),
+        DmaCopy16(3, gOamShadow + (OAM_ENTRY_COUNT / 4) * 3, (void *)OAM + (OAM_ENTRY_COUNT * (OAM_DATA_SIZE_AFFINE / 4) * 3),
                   OAM_SIZE / 4);
         memcpy(gOamHwExtX, gOamBufferExtX, sizeof(gOamHwExtX));
         memcpy(gOamHwExtY, gOamBufferExtY, sizeof(gOamHwExtY));
@@ -632,167 +635,167 @@ void UpdateScreenDma(void)
         memcpy(gOamHwExtPic, gOamBufferExtPic, sizeof(gOamHwExtPic));
     }
 
-    for (i = 0; i < gNumVBlankIntrs; i++) {
-        if (gVBlankIntrs[i] != NULL)
+    for (i = 0; i < gVBlankActiveCount; i++) {
+        if (gVBlankActive[i] != NULL)
         {
-            gVBlankIntrs[i]();
+            gVBlankActive[i]();
         }
     }
 
-    if (gFlags & FLAGS_EXECUTE_VBLANK_CALLBACKS) {
-        DmaFill32(3, 0, gVBlankIntrs, sizeof(gVBlankIntrs));
-        if (gNumVBlankCallbacks != 0) {
-            DmaCopy32(3, gVBlankCallbacks, gVBlankIntrs, gNumVBlankCallbacks * sizeof(IntrFunc));
+    if (gCoreFlags & SYS_FLAG_VBLANK_HOOKS_ON) {
+        DmaFill32(3, 0, gVBlankActive, sizeof(gVBlankActive));
+        if (gVBlankQueueCount != 0) {
+            DmaCopy32(3, gVBlankQueue, gVBlankActive, gVBlankQueueCount * sizeof(IrqHandler));
         }
-        gNumVBlankIntrs = gNumVBlankCallbacks;
+        gVBlankActiveCount = gVBlankQueueCount;
     } else {
-        gNumVBlankIntrs = 0;
+        gVBlankActiveCount = 0;
     }
 
-    j = sLastCalledVblankFuncId;
-    if (j == VBLANK_FUNC_ID_NONE) {
+    j = gVBlankResumeStage;
+    if (j == VBLANK_STAGE_COMPLETE) {
         j = 0;
     }
 
-    sLastCalledVblankFuncId = VBLANK_FUNC_ID_NONE;
+    gVBlankResumeStage = VBLANK_STAGE_COMPLETE;
 
     // TEMP/HACK: Always call all funcs
-    //            Remove #if when all sVblankFuncs match
+    //            Remove #if when all kVBlankStages match
     j = 0;
 
-    for (; j < ARRAY_COUNT(sVblankFuncs); j++) {
+    for (; j < ARRAY_COUNT(kVBlankStages); j++) {
         // TEMP/HACK
-        sVblankFuncs[j]();
+        kVBlankStages[j]();
     }
 }
 
-void ClearOamBufferDma(void)
+void Core_ResetFrameStateDma(void)
 {
-    gNumHBlankCallbacks = 0;
+    gHBlankQueueCount = 0;
 
-    gFlags &= ~FLAGS_EXECUTE_HBLANK_CALLBACKS;
-    if (!(gFlags & FLAGS_20)) {
-        if (gBgOffsetsHBlankPrimary == gBgOffsetsBuffer[0]) {
-            gBgOffsetsHBlankPrimary = gBgOffsetsBuffer[1];
-            gBgOffsetsHBlankSecondary = gBgOffsetsBuffer[0];
+    gCoreFlags &= ~SYS_FLAG_HBLANK_HOOKS_ON;
+    if (!(gCoreFlags & FLAGS_FREEZE_HBLANK_BUFFERS)) {
+        if (gHBlankScrollFront == gHBlankScrollBuffers[0]) {
+            gHBlankScrollFront = gHBlankScrollBuffers[1];
+            gHBlankScrollBack = gHBlankScrollBuffers[0];
         } else {
-            gBgOffsetsHBlankPrimary = gBgOffsetsBuffer[0];
-            gBgOffsetsHBlankSecondary = gBgOffsetsBuffer[1];
+            gHBlankScrollFront = gHBlankScrollBuffers[0];
+            gHBlankScrollBack = gHBlankScrollBuffers[1];
         }
     }
-    gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
-    DmaFill16(3, 0x200, gOamBuffer + (OAM_ENTRY_COUNT / 4) * 0, OAM_SIZE / 4);
-    DmaFill16(3, 0x200, gOamBuffer + (OAM_ENTRY_COUNT / 4) * 1, OAM_SIZE / 4);
-    DmaFill16(3, 0x200, gOamBuffer + (OAM_ENTRY_COUNT / 4) * 2, OAM_SIZE / 4);
-    DmaFill16(3, 0x200, gOamBuffer + (OAM_ENTRY_COUNT / 4) * 3, OAM_SIZE / 4);
+    gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
+    DmaFill16(3, 0x200, gOamShadow + (OAM_ENTRY_COUNT / 4) * 0, OAM_SIZE / 4);
+    DmaFill16(3, 0x200, gOamShadow + (OAM_ENTRY_COUNT / 4) * 1, OAM_SIZE / 4);
+    DmaFill16(3, 0x200, gOamShadow + (OAM_ENTRY_COUNT / 4) * 2, OAM_SIZE / 4);
+    DmaFill16(3, 0x200, gOamShadow + (OAM_ENTRY_COUNT / 4) * 3, OAM_SIZE / 4);
     memset(gOamBufferExtFlags, 0, sizeof(gOamBufferExtFlags));
 
-    gNumVBlankCallbacks = 0;
-    gFlags &= ~FLAGS_EXECUTE_VBLANK_CALLBACKS;
+    gVBlankQueueCount = 0;
+    gCoreFlags &= ~SYS_FLAG_VBLANK_HOOKS_ON;
 }
 
-void UpdateScreenCpuSet(void)
+void Core_PushScreenStateCpu(void)
 {
     u8 i, j = 0;
-    REG_DISPCNT = gDispCnt;
-    CpuCopy32(gBgCntRegs, (void *)REG_ADDR_BG0CNT, sizeof(gBgCntRegs));
+    REG_DISPCNT = gDisplayControl;
+    CpuCopy32(gBgControlRegs, (void *)REG_ADDR_BG0CNT, sizeof(gBgControlRegs));
 
-    if (gFlags & FLAGS_UPDATE_BACKGROUND_PALETTES) {
-        CpuFastCopy(gBgPalette, (void *)BG_PLTT, BG_PLTT_SIZE);
-        gFlags ^= FLAGS_UPDATE_BACKGROUND_PALETTES;
+    if (gCoreFlags & SYS_FLAG_BG_PAL_DIRTY) {
+        CpuFastCopy(gBgPaletteShadow, (void *)BG_PLTT, BG_PLTT_SIZE);
+        gCoreFlags ^= SYS_FLAG_BG_PAL_DIRTY;
     }
 
-    if (gFlags & FLAGS_UPDATE_SPRITE_PALETTES) {
+    if (gCoreFlags & SYS_FLAG_OBJ_PAL_DIRTY) {
         gSpriteUnderwaterNow = FALSE;
-        gFlags ^= FLAGS_UPDATE_SPRITE_PALETTES;
+        gCoreFlags ^= SYS_FLAG_OBJ_PAL_DIRTY;
     }
 
-    CpuCopy32(gWinRegs, (void *)REG_ADDR_WIN0H, sizeof(gWinRegs));
-    CpuCopy16(&gBldRegs, (void *)REG_ADDR_BLDCNT, 6);
-    CpuCopy16(gBgScrollRegs, (void *)REG_ADDR_BG0HOFS, sizeof(gBgScrollRegs));
-    CpuCopy32(&gBgAffineRegs, (void *)REG_ADDR_BG2PA, sizeof(gBgAffineRegs));
+    CpuCopy32(gWindowRegs, (void *)REG_ADDR_WIN0H, sizeof(gWindowRegs));
+    CpuCopy16(&gBlendRegs, (void *)REG_ADDR_BLDCNT, 6);
+    CpuCopy16(gBgScrollShadow, (void *)REG_ADDR_BG0HOFS, sizeof(gBgScrollShadow));
+    CpuCopy32(&gBgAffineParams, (void *)REG_ADDR_BG2PA, sizeof(gBgAffineParams));
 
-    if (gFlags & FLAGS_EXECUTE_HBLANK_CALLBACKS) {
+    if (gCoreFlags & SYS_FLAG_HBLANK_HOOKS_ON) {
         REG_IE |= INTR_FLAG_HBLANK;
-        CpuFastFill(NULL, gHBlankIntrs, sizeof(gHBlankIntrs));
-        if (gNumHBlankCallbacks != 0) {
-            memcpy(gHBlankIntrs, gHBlankCallbacks, (size_t)gNumHBlankCallbacks * sizeof(gHBlankCallbacks[0]));
+        CpuFastFill(NULL, gHBlankActive, sizeof(gHBlankActive));
+        if (gHBlankQueueCount != 0) {
+            memcpy(gHBlankActive, gHBlankQueue, (size_t)gHBlankQueueCount * sizeof(gHBlankQueue[0]));
         }
-        gNumHBlankIntrs = gNumHBlankCallbacks;
+        gHBlankActiveCount = gHBlankQueueCount;
     } else {
         REG_IE &= ~INTR_FLAG_HBLANK;
-        gNumHBlankIntrs = 0;
+        gHBlankActiveCount = 0;
     }
 
-    if (gFlags & FLAGS_EXECUTE_HBLANK_COPY) {
-        CpuCopy16(gBgOffsetsHBlankPrimary, gHBlankCopyTarget, gHBlankCopySize);
+    if (gCoreFlags & SYS_FLAG_HBLANK_BUFFER_COPY) {
+        CpuCopy16(gHBlankScrollFront, gHBlankDmaDest, gHBlankDmaBytes);
     }
 
-    if (sLastCalledVblankFuncId == VBLANK_FUNC_ID_NONE) {
-        ProcessOamBuffers();
-        CpuFastCopy(gOamBuffer, (void *)OAM, OAM_SIZE);
+    if (gVBlankResumeStage == VBLANK_STAGE_COMPLETE) {
+        SpriteOam_FlushOrdered();
+        CpuFastCopy(gOamShadow, (void *)OAM, OAM_SIZE);
         memcpy(gOamHwExtX, gOamBufferExtX, sizeof(gOamHwExtX));
         memcpy(gOamHwExtY, gOamBufferExtY, sizeof(gOamHwExtY));
         memcpy(gOamHwExtFlags, gOamBufferExtFlags, sizeof(gOamHwExtFlags));
         memcpy(gOamHwExtPic, gOamBufferExtPic, sizeof(gOamHwExtPic));
     }
 
-    for (i = 0; i < gNumVBlankIntrs; i++) {
-        if (gVBlankIntrs[i] != NULL) {
-            gVBlankIntrs[i]();
+    for (i = 0; i < gVBlankActiveCount; i++) {
+        if (gVBlankActive[i] != NULL) {
+            gVBlankActive[i]();
         }
     }
 
-    if (gFlags & 0x10) {
-        CpuFastFill(NULL, gVBlankIntrs, sizeof(gVBlankIntrs));
-        if (gNumVBlankCallbacks != 0) {
-            memcpy(gVBlankIntrs, gVBlankCallbacks, (size_t)gNumVBlankCallbacks * sizeof(gVBlankCallbacks[0]));
+    if (gCoreFlags & 0x10) {
+        CpuFastFill(NULL, gVBlankActive, sizeof(gVBlankActive));
+        if (gVBlankQueueCount != 0) {
+            memcpy(gVBlankActive, gVBlankQueue, (size_t)gVBlankQueueCount * sizeof(gVBlankQueue[0]));
         }
-        gNumVBlankIntrs = gNumVBlankCallbacks;
+        gVBlankActiveCount = gVBlankQueueCount;
     } else {
-        gNumVBlankIntrs = 0;
+        gVBlankActiveCount = 0;
     }
 
-    j = sLastCalledVblankFuncId;
-    if (j == VBLANK_FUNC_ID_NONE) {
+    j = gVBlankResumeStage;
+    if (j == VBLANK_STAGE_COMPLETE) {
         j = 0;
     }
 
-    sLastCalledVblankFuncId = VBLANK_FUNC_ID_NONE;
-    for (; j < ARRAY_COUNT(sVblankFuncs); j++) {
-        if (sVblankFuncs[j]() == FALSE) {
-            sLastCalledVblankFuncId = j;
+    gVBlankResumeStage = VBLANK_STAGE_COMPLETE;
+    for (; j < ARRAY_COUNT(kVBlankStages); j++) {
+        if (kVBlankStages[j]() == FALSE) {
+            gVBlankResumeStage = j;
             break;
         }
     }
 }
 
-void VBlankIntr(void)
+void Core_HandleVBlank(void)
 {
     u16 keys;
     DmaStop(0);
     m4aSoundVSync();
     INTR_CHECK |= 1;
-    gExecSoundMain = TRUE;
+    gSoundTickPending = TRUE;
 
-    if (gFlagsPreVBlank & FLAGS_EXECUTE_HBLANK_COPY) {
+    if (gCoreFlagsLatched & SYS_FLAG_HBLANK_BUFFER_COPY) {
         REG_IE |= INTR_FLAG_HBLANK;
         DmaWait(0);
 
-        DmaCopy16(0, gBgOffsetsHBlankPrimary, gHBlankCopyTarget, gHBlankCopySize);
-        DmaSet(0, gBgOffsetsHBlankPrimary + gHBlankCopySize, gHBlankCopyTarget,
-               ((DMA_ENABLE | DMA_START_HBLANK | DMA_REPEAT | DMA_DEST_RELOAD) << 16) | (gHBlankCopySize >> 1));
+        DmaCopy16(0, gHBlankScrollFront, gHBlankDmaDest, gHBlankDmaBytes);
+        DmaSet(0, gHBlankScrollFront + gHBlankDmaBytes, gHBlankDmaDest,
+               ((DMA_ENABLE | DMA_START_HBLANK | DMA_REPEAT | DMA_DEST_RELOAD) << 16) | (gHBlankDmaBytes >> 1));
 
-    } else if (gHBlankCopyTarget) {
+    } else if (gHBlankDmaDest) {
         REG_IE &= ~INTR_FLAG_HBLANK;
-        gHBlankCopyTarget = NULL;
+        gHBlankDmaDest = NULL;
     }
 
-    if (gFlagsPreVBlank & FLAGS_40) {
+    if (gCoreFlagsLatched & FLAGS_ENABLE_VCOUNT_INTR) {
         REG_DISPSTAT |= DISPSTAT_VCOUNT_INTR;
         REG_DISPSTAT &= 0xff;
-        REG_DISPSTAT |= (SA2_LABEL(gUnknown_03002874) & 0xff) << 8;
-        gVCountCompare = SA2_LABEL(gUnknown_03002874);
+        REG_DISPSTAT |= (gVCountIntrLine & 0xff) << 8;
+        gVCountCompare = gVCountIntrLine;
         REG_DISPSTAT &= ~DISPSTAT_VCOUNT;
         REG_DISPSTAT |= DISPSTAT_VCOUNT_INTR;
         REG_IE |= INTR_FLAG_VCOUNT;
@@ -803,73 +806,73 @@ void VBlankIntr(void)
         gVCountCompare = 0;
     }
 
-    if (!(gFlagsPreVBlank & FLAGS_8000)) {
+    if (!(gCoreFlagsLatched & FLAGS_BLOCK_SOFT_RESET)) {
         keys = ~REG_KEYINPUT & (START_BUTTON | SELECT_BUTTON | B_BUTTON | A_BUTTON);
         if (keys == (START_BUTTON | SELECT_BUTTON | B_BUTTON | A_BUTTON)) {
-            gFlags |= FLAGS_8000;
+            gCoreFlags |= FLAGS_BLOCK_SOFT_RESET;
             REG_IE = 0;
             REG_IME = 0;
             REG_DISPSTAT = DISPCNT_MODE_0;
-            gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
+            gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
             DmaStop(0);
             DmaStop(1);
             DmaStop(2);
             DmaStop(3);
-            gInput = keys;
+            gHeldKeys = keys;
             SoftReset(0x20);
         }
     }
 
-    gFrameCount++;
+    gFrameCounter++;
     REG_IF = INTR_FLAG_VBLANK;
 }
 
-// TODO: Fix ProcessVramGraphicsCopyQueue so no need to cast
-struct GraphicsData_Hack {
+// TODO: Fix Core_FlushGraphicsCopyQueue so no need to cast
+struct CoreCopyJob {
     uintptr_t src;
-    uintptr_t dest;
-    u16 size;
+    uintptr_t dstAddr;
+    u16 byteCount;
 };
 
-#define COPY_CHUNK_SIZE 1024
+#define GFX_COPY_SLICE_BYTES 1024
 
-bool32 ProcessVramGraphicsCopyQueue(void)
+bool32 Core_FlushGraphicsCopyQueue(void)
 {
     u32 offset;
-    struct GraphicsData *graphics;
+    struct GfxCopyDesc *graphics;
 
-    while (gVramGraphicsCopyCursor != gVramGraphicsCopyQueueIndex) {
-        graphics = (void *)&gVramGraphicsCopyQueue[gVramGraphicsCopyCursor];
+    while (gGfxUploadQueueRead != gGfxUploadQueueWrite) {
+        graphics = (void *)&gGfxUploadQueue[gGfxUploadQueueRead];
 
-        if (graphics->size != 0) {
-            if ((void *)graphics->src == NULL || (uintptr_t)graphics->dest < 0x10000u) {
-                graphics->size = 0;
+        if (graphics->byteCount != 0) {
+            if ((void *)graphics->src == NULL || (uintptr_t)graphics->dstAddr < 0x10000u) {
+                graphics->byteCount = 0;
             }
-            for (offset = 0; graphics->size > 0; offset += COPY_CHUNK_SIZE) {
-                if (graphics->size > COPY_CHUNK_SIZE) {
-                    if ((graphics->src != 0) && (graphics->dest != 0))
+            for (offset = 0; graphics->byteCount > 0; offset += GFX_COPY_SLICE_BYTES) {
+                if (graphics->byteCount > GFX_COPY_SLICE_BYTES) {
+                    if ((graphics->src != 0) && (graphics->dstAddr != 0))
                     {
 #if (RENDERER == RENDERER_SOFTWARE)
-                        DmaCopy16(3, (void *)(graphics->src + offset), (void *)(graphics->dest + offset), COPY_CHUNK_SIZE);
+                        DmaCopy16(3, (void *)(graphics->src + offset), (void *)(graphics->dstAddr + offset), GFX_COPY_SLICE_BYTES);
 #endif
-                        graphics->size -= COPY_CHUNK_SIZE;
+                        graphics->byteCount -= GFX_COPY_SLICE_BYTES;
                     }
                     else {
-                        graphics->size = 0;
+                        graphics->byteCount = 0;
                     }
                 } else {
-                    if ((graphics->src != 0) && (graphics->dest != 0))
+                    if ((graphics->src != 0) && (graphics->dstAddr != 0))
                     {
 #if (RENDERER == RENDERER_SOFTWARE)
-                        DmaCopy16(3, (void *)(graphics->src + offset), (void *)(graphics->dest + offset), graphics->size);
+                        DmaCopy16(3, (void *)(graphics->src + offset), (void *)(graphics->dstAddr + offset), graphics->byteCount);
 #endif
                     }
-                    graphics->size = 0;
+                    graphics->byteCount = 0;
                 }
             }
         }
 
-        INC_GRAPHICS_QUEUE_CURSOR(gVramGraphicsCopyCursor);
+        VRAM_COPY_CURSOR_ADVANCE(gGfxUploadQueueRead);
 
         // TODO: Once REG_DISPSTAT gets set correctly, and all graphics functions match, remove this #if.
         //       Otherwise graphics will not get copied properly.
@@ -878,38 +881,38 @@ bool32 ProcessVramGraphicsCopyQueue(void)
     return TRUE;
 }
 
-void GetInput(void)
+void Core_PollInput(void)
 {
     s8 i;
-    u8 *repeatKeyCounters = gRepeatedKeysTestCounter, *firstIntervals = gKeysFirstRepeatIntervals,
-       *continuedHoldIntervals = gKeysContinuedRepeatIntervals;
+    u8 *repeatKeyCounters = gKeyRepeatCountdown, *firstIntervals = gKeyRepeatInitialDelay,
+       *continuedHoldIntervals = gKeyRepeatHoldDelay;
 
-    gInput = (~REG_KEYINPUT & KEYS_MASK);
+    gHeldKeys = (~REG_KEYINPUT & KEYS_MASK);
 
     // My guess is that whilst the input recorder
     // is running we still want to know the actual
     // input. For example; to be able to know when
     // to exit the demo
-    gPhysicalInput = gInput;
+    gHeldKeysRaw = gHeldKeys;
 
-    if (gInputRecorder.mode == RECORDER_RECORD) {
-        InputRecorderWrite(gInput);
-    } else if (gInputRecorder.mode == RECORDER_PLAYBACK) {
-        gInput = InputRecorderRead();
+    if (gInputTapeState.mode == INPUT_TAPE_WRITING) {
+        InputTape_Append(gHeldKeys);
+    } else if (gInputTapeState.mode == INPUT_TAPE_READING) {
+        gHeldKeys = InputTape_ReadNext();
     }
 
-    gInput = ModInput_Process(gInput);
+    gHeldKeys = ModInput_Process(gHeldKeys);
 
-    gPressedKeys = (gInput ^ gPrevInput) & gInput;
-    gReleasedKeys = (gInput ^ gPrevInput) & gPrevInput;
-    gPrevInput = gInput;
+    gKeysDown = (gHeldKeys ^ gHeldKeysPrev) & gHeldKeys;
+    gKeysUp = (gHeldKeys ^ gHeldKeysPrev) & gHeldKeysPrev;
+    gHeldKeysPrev = gHeldKeys;
 
     // Repeated keys will be the currently pressed keys
-    gRepeatedKeys = gPressedKeys;
+    gKeysAutoRepeat = gKeysDown;
 
     // Calculate the next repeated state for every key
     for (i = 0; i < 10; i++) {
-        if (!GetBit(gInput, i)) {
+        if (!BIT_EXTRACT(gHeldKeys, i)) {
             // If a key is not pressed, reset its counter
             // to the settings for that key's
             // first repeat interval
@@ -921,7 +924,7 @@ void GetInput(void)
         } else {
             // If the key is ready to be repeated,
             // add the key to the repeated keys
-            gRepeatedKeys |= 1 << i;
+            gKeysAutoRepeat |= 1 << i;
             // And reset its counter to the settings
             // for continued hold interval
             repeatKeyCounters[i] = continuedHoldIntervals[i];
@@ -929,24 +932,24 @@ void GetInput(void)
     }
 }
 
-void sub_80BCB84(void)
+void Core_EnterSleepMode(void)
 {
-    volatile u16 sp0;
-    volatile u16 sp2;
-    volatile u32 sp4;
-    volatile u16 sp8;
+    volatile u16 savedDispCnt;
+    volatile u16 savedIe;
+    volatile u32 savedFlagsPreVBlank;
+    volatile u16 savedDispStat;
 
     m4aMPlayAllStop();
     m4aSoundVSyncOff();
-    sp4 = gFlagsPreVBlank;
-    gFlagsPreVBlank |= 0x8000;
-    sp0 = REG_DISPCNT;
-    sp8 = REG_DISPSTAT;
+    savedFlagsPreVBlank = gCoreFlagsLatched;
+    gCoreFlagsLatched |= 0x8000;
+    savedDispCnt = REG_DISPCNT;
+    savedDispStat = REG_DISPSTAT;
     REG_DISPCNT = 0x80U;
     REG_KEYCNT = 0x8304;
     REG_IME = 0;
     REG_DISPSTAT = 0;
-    sp2 = REG_IE;
+    savedIe = REG_IE;
     REG_IE = INTR_FLAG_KEYPAD;
     REG_IE |= INTR_FLAG_GAMEPAK;
     REG_IME = 1;
@@ -954,60 +957,60 @@ void sub_80BCB84(void)
     Stop();
     SoundBiasSet();
     REG_IME = 0;
-    REG_IE = sp2;
+    REG_IE = savedIe;
     REG_IME = 1;
-    REG_DISPSTAT = sp8;
+    REG_DISPSTAT = savedDispStat;
     VBlankIntrWait();
-    REG_DISPCNT = sp0;
-    gFlagsPreVBlank = sp4;
-    gFlags &= ~FLAGS_40000;
+    REG_DISPCNT = savedDispCnt;
+    gCoreFlagsLatched = savedFlagsPreVBlank;
+    gCoreFlags &= ~FLAGS_REQUEST_SLEEP_MODE;
     m4aSoundVSyncOn();
 }
 
-static void HBlankIntr(void)
+static void Core_RunHBlankHandlers(void)
 {
     u8 i;
     int_vcount vcount = *(volatile int_vcount *)&REG_VCOUNT;
 
     if (vcount < DISPLAY_HEIGHT) {
-        for (i = 0; i < gNumHBlankIntrs; i++) {
-            gHBlankIntrs[i](vcount);
+        for (i = 0; i < gHBlankActiveCount; i++) {
+            gHBlankActive[i](vcount);
         }
     }
 
     REG_IF = INTR_FLAG_HBLANK;
 }
 
-static void VCountIntr(void) { REG_IF = INTR_FLAG_VCOUNT; }
-static void Dma0Intr(void) { REG_IF = INTR_FLAG_DMA0; }
-static void Dma1Intr(void) { REG_IF = INTR_FLAG_DMA1; }
-static void Dma2Intr(void) { REG_IF = INTR_FLAG_DMA2; }
-static void Dma3Intr(void) { REG_IF = INTR_FLAG_DMA3; }
-static void Timer0Intr(void) { REG_IF = INTR_FLAG_TIMER0; }
-static void Timer1Intr(void) { REG_IF = INTR_FLAG_TIMER1; }
-static void Timer2Intr(void) { REG_IF = INTR_FLAG_TIMER2; }
-static void Timer3Intr(void) { REG_IF = INTR_FLAG_TIMER3; }
-static void KeypadIntr(void) { REG_IF = INTR_FLAG_KEYPAD; }
-static void GamepakIntr(void) { REG_IF = INTR_FLAG_GAMEPAK; }
-static void DummyFunc(void) { }
+static void Core_AckVCountIrq(void) { REG_IF = INTR_FLAG_VCOUNT; }
+static void Core_AckDma0Irq(void) { REG_IF = INTR_FLAG_DMA0; }
+static void Core_AckDma1Irq(void) { REG_IF = INTR_FLAG_DMA1; }
+static void Core_AckDma2Irq(void) { REG_IF = INTR_FLAG_DMA2; }
+static void Core_AckDma3Irq(void) { REG_IF = INTR_FLAG_DMA3; }
+static void Core_AckTimer0Irq(void) { REG_IF = INTR_FLAG_TIMER0; }
+static void Core_AckTimer1Irq(void) { REG_IF = INTR_FLAG_TIMER1; }
+static void Core_AckTimer2Irq(void) { REG_IF = INTR_FLAG_TIMER2; }
+static void Core_AckTimer3Irq(void) { REG_IF = INTR_FLAG_TIMER3; }
+static void Core_AckKeypadIrq(void) { REG_IF = INTR_FLAG_KEYPAD; }
+static void Core_AckGamepakIrq(void) { REG_IF = INTR_FLAG_GAMEPAK; }
+static void Core_NoOp(void) { }
 
-static void ClearOamBufferCpuSet(void)
+static void Core_ResetFrameStateCpu(void)
 {
-    gNumHBlankCallbacks = 0;
+    gHBlankQueueCount = 0;
 
-    gFlags &= ~FLAGS_EXECUTE_HBLANK_CALLBACKS;
-    if (!(gFlags & FLAGS_20)) {
-        if (gBgOffsetsHBlankPrimary == gBgOffsetsBuffer) {
-            gBgOffsetsHBlankPrimary = &gBgOffsetsBuffer[1];
-            gBgOffsetsHBlankSecondary = &gBgOffsetsBuffer[0];
+    gCoreFlags &= ~SYS_FLAG_HBLANK_HOOKS_ON;
+    if (!(gCoreFlags & FLAGS_FREEZE_HBLANK_BUFFERS)) {
+        if (gHBlankScrollFront == gHBlankScrollBuffers) {
+            gHBlankScrollFront = &gHBlankScrollBuffers[1];
+            gHBlankScrollBack = &gHBlankScrollBuffers[0];
         } else {
-            gBgOffsetsHBlankPrimary = &gBgOffsetsBuffer[0];
-            gBgOffsetsHBlankSecondary = &gBgOffsetsBuffer[1];
+            gHBlankScrollFront = &gHBlankScrollBuffers[0];
+            gHBlankScrollBack = &gHBlankScrollBuffers[1];
         }
     }
-    gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
-    CpuFastFill(0x200, gOamBuffer, sizeof(gOamBuffer));
+    gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
+    CpuFastFill(0x200, gOamShadow, sizeof(gOamShadow));
     memset(gOamBufferExtFlags, 0, sizeof(gOamBufferExtFlags));
-    gNumVBlankCallbacks = 0;
-    gFlags &= ~FLAGS_EXECUTE_VBLANK_CALLBACKS;
+    gVBlankQueueCount = 0;
+    gCoreFlags &= ~SYS_FLAG_VBLANK_HOOKS_ON;
 }

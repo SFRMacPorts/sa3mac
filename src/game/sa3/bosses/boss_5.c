@@ -4,8 +4,8 @@
 #include "platform/shared/mod_bosses.h"
 
 // NOTE: There is also an enemy in the Sonic universe called "Egg Chaser",
-//       so we call it EggChaserBoss, to differentiate it.
-Task *CreateEggChaserBoss(u8 *bossPhase, s32 worldX, s32 worldY)
+//       so we call it Boss5Chaser, to differentiate it.
+TaskNode *Boss5_Create(u8 *bossPhase, s32 worldX, s32 worldY)
 {
     if (ModBosses_Has("boss_5")) {
         return ModBosses_Spawn("boss_5", worldX + 4, worldY, bossPhase);
@@ -16,10 +16,10 @@ Task *CreateEggChaserBoss(u8 *bossPhase, s32 worldX, s32 worldY)
 bool8 Test_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8], s32 *outPlatCount, s32 *outMinPlatY, s32 *outMaxPlatY,
                             u8 *outUnk1B, bool8 *outInCombat)
 {
-    if (gStageData.taskBoss == NULL) {
+    if (gStageData.bossTask == NULL) {
         return FALSE;
     }
-    if (ModBosses_IsLuaTask(gStageData.taskBoss)) {
+    if (ModBosses_IsLuaTask(gStageData.bossTask)) {
         return ModBosses_InspectEggChaser(outBossY, outMaceY, outChainY, outPlatCount, outMinPlatY, outMaxPlatY, outUnk1B,
                                           outInCombat)
             ? TRUE

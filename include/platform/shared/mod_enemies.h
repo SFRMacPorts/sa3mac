@@ -30,15 +30,15 @@ void ModEnemies_Reset(void);
 /* TRUE if enemy `id` is registered and not disabled. */
 bool32 ModEnemies_Has(const char *id);
 
-/* Spawns a Task_LuaEnemy for a stage MapEntity.
- * Calls SET_MAP_ENTITY_INITIALIZED(me) when spawned.
- * Returns the created Task *, or NULL if `id` is unknown or disabled. */
-struct Task *ModEnemies_Spawn(const char *id, MapEntity *me, u16 regionX, u16 regionY, u8 mapId);
+/* Spawns a Task_LuaEnemy for a stage EntityPlacement.
+ * Calls MARK_PLACEMENT_SPAWNED(me) when spawned.
+ * Returns the created TaskNode *, or NULL if `id` is unknown or disabled. */
+struct TaskNode *ModEnemies_Spawn(const char *id, EntityPlacement *me, u16 regionX, u16 regionY, u8 mapId);
 
-/* Spawns a Task_LuaEnemy at world Q24.8 coordinates (no MapEntity).
+/* Spawns a Task_LuaEnemy at world Q24.8 coordinates (no EntityPlacement).
  * `dataTableRef` is an optional Lua registry ref to a data table (or LUA_NOREF; NOT consumed).
- * Returns the created Task *, or NULL if `id` is unknown or disabled. */
-struct Task *ModEnemies_SpawnAt(const char *id, s32 qWorldX, s32 qWorldY, int dataTableRef);
+ * Returns the created TaskNode *, or NULL if `id` is unknown or disabled. */
+struct TaskNode *ModEnemies_SpawnAt(const char *id, s32 qWorldX, s32 qWorldY, int dataTableRef);
 
 /* Returns the number of currently active Lua enemy tasks (for diagnostics / tests). */
 u32 ModEnemies_ActiveCount(void);

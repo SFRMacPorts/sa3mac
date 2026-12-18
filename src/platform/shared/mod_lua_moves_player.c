@@ -1,78 +1,81 @@
 #include "mod_lua_moves_internal.h"
+#include "game/shared/stage/player_callbacks.h"
 #include "platform/shared/mod_player_states.h"
+#include "platform/shared/mod_sprites.h"
 
 /*
  * Step 3C4 / 3D — Player Move Methods & Built-in Effect Spawners.
  */
 
 /* External player.c physics & effect helpers */
-extern void Player_801479C(Player *p);
-extern void sub_8016D30(Player *p);
-extern s16 sub_8012EA8(Player *p);
-extern void sub_8014E70(Player *p);
-extern void sub_8015144(Player *p);
-extern s32 sub_8012E54(u8 arg0, Player *p);
-extern void sub_8012634(Player *p);
-extern void sub_8012BA4(Player *p);
-extern u32 sub_8016FA8(Player *p);
-extern s32 Player_PlayOrContinueSong(Player *p, u16 arg1);
-extern void sub_801EBC0(s16 arg0, Player *p);
+extern void Player_GroundSpeedToVelocity(PlayerActor *p);
+extern void Player_MoveByVelocity(PlayerActor *p);
+extern s16 Player_FollowGroundChecked(PlayerActor *p);
+extern void Player_CollideGroundWalls(PlayerActor *p);
+extern void Player_ApplySlopeGravity(PlayerActor *p);
+extern s32 Player_ProbeTerrainTowardAngle(u8 angle, PlayerActor *p);
+extern void Player_FlightCollideTerrain(PlayerActor *p);
+extern void Player_RestoreStandingFromAir(PlayerActor *p);
+extern u32 Player_HasFallenIntoPit(PlayerActor *p);
+extern s32 PlayerSfx_StartOrKeep(PlayerActor *p, u16 song);
+extern void Cheese_RequestAction(s16 requestedAction, PlayerActor *p);
 
-extern void sub_8011D08(Player *p);
-extern void sub_8011E70(Player *p);
-extern void sub_8011FB8(Player *p);
-extern void sub_8012118(Player *p);
-extern void sub_8017DB4(Player *p);
+extern void Player_AirCollideMovingDown(PlayerActor *p);
+extern void Player_AirCollideMovingUp(PlayerActor *p);
+extern void Player_AirCollideMovingLeft(PlayerActor *p);
+extern void Player_AirCollideMovingRight(PlayerActor *p);
+extern void PlayerAmy_SpawnTagAirHearts(PlayerActor *p);
 
 /* 12 C effect spawners (player.c) */
-extern void sub_80170A0(Player *p);
-extern void sub_8017134(Player *p);
-extern void Player_8017364(Player *p);
-extern void sub_8017AF4(Player *p);
-extern void sub_8017B80(Player *p);
-extern void sub_8017BFC(Player *p);
-extern void sub_8017CA8(Player *p);
-extern void Player_8017D18(Player *p);
-extern void Player_8017E50(Player *p);
-extern void sub_8017EF4(Player *p);
-extern void sub_8017F98(Player *p);
-extern void sub_8018034(Player *p);
+extern void PlayerFx_SpawnSpindashDust(PlayerActor *p);
+extern void PlayerFx_SpawnBrakeDust(PlayerActor *p);
+extern void PlayerFx_StartWaterRunSpray(PlayerActor *p);
+extern void PlayerFx_SpawnSlideDust(PlayerActor *p);
+extern void PlayerFx_SpawnSonicAirAttackOverlay(PlayerActor *p);
+extern void PlayerSonic_SpawnBoundEcho(PlayerActor *p);
+extern void PlayerKnuckles_SpawnWaterFloatFx(PlayerActor *p);
+extern void PlayerAmy_SpawnHammerHearts(PlayerActor *p);
+extern void PlayerAmy_SpawnAirAttackHearts(PlayerActor *p);
+extern void PlayerAmy_SpawnAirPikoHearts(PlayerActor *p);
+extern void PlayerAmy_SpawnDownAttackHearts(PlayerActor *p);
+extern void PlayerAmy_SpawnTrickHearts(PlayerActor *p);
+extern void PlayerFx_SpawnWarpRingBurst(PlayerActor *p);
 
 /* ============================== Player Move Methods ============================== */
 
 static int Player_ClearColliding(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:clear_colliding");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    p->sprColliding = NULL;
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    p->touchedSprite = NULL;
     return 0;
 }
 
 static int Player_GroundToAirSpeed(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:ground_to_air_speed");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    Player_801479C(p);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    Player_GroundSpeedToVelocity(p);
     return 0;
 }
 
 static int Player_Move(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:move");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    sub_8016D30(p);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    Player_MoveByVelocity(p);
     return 0;
 }
 
 static int Player_CollideAir(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:collide_air");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     if (lua_type(L, 2) == LUA_TSTRING && strcmp(lua_tostring(L, 2), "all") == 0) {
-        sub_8011D08(p);
-        sub_8011E70(p);
-        sub_8011FB8(p);
-        sub_8012118(p);
+        Player_AirCollideMovingDown(p);
+        Player_AirCollideMovingUp(p);
+        Player_AirCollideMovingLeft(p);
+        Player_AirCollideMovingRight(p);
         lua_pushnil(L);
         return 1;
     }
@@ -83,50 +86,50 @@ static int Player_CollideAir(lua_State *L)
 static int Player_CollideAirAll(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:collide_air_all");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    sub_8011D08(p);
-    sub_8011E70(p);
-    sub_8011FB8(p);
-    sub_8012118(p);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    Player_AirCollideMovingDown(p);
+    Player_AirCollideMovingUp(p);
+    Player_AirCollideMovingLeft(p);
+    Player_AirCollideMovingRight(p);
     return 0;
 }
 
 static int Player_CollideGround(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:collide_ground");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     ModLuaMovesInt_PushPhysEvent(L, PlayerPhys_CollideGround(p));
     return 1;
 }
 
-static int Player_FollowGround(lua_State *L)
+static int Player_LuaFollowGround(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:follow_ground");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_pushinteger(L, (lua_Integer)sub_8012EA8(p));
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    lua_pushinteger(L, (lua_Integer)Player_FollowGroundChecked(p));
     return 1;
 }
 
 static int Player_CollideWalls(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:collide_walls");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    sub_8014E70(p);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    Player_CollideGroundWalls(p);
     return 0;
 }
 
 static int Player_ApplySlope(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:apply_slope");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    sub_8015144(p);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    Player_ApplySlopeGravity(p);
     return 0;
 }
 
 static int Player_Sensor(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:sensor");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     lua_Integer dir = luaL_checkinteger(L, 2);
     luaL_argcheck(L, dir >= 0 && dir <= 3, 2, "sensor dir must be 0..3");
     u8 angle = 0;
@@ -140,26 +143,58 @@ static int Player_Sensor(lua_State *L)
     return 4;
 }
 
+static int Player_SensorRaw(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "player:sensor_raw");
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    lua_Integer dir = luaL_checkinteger(L, 2);
+    luaL_argcheck(L, dir >= 0 && dir <= 3, 2, "sensor dir must be 0..3");
+    u8 angle = 0;
+    u32 extra = 0;
+    s32 dist = Player_ProbeTerrainRaw((u16)dir, p, &angle, &extra);
+    lua_pushinteger(L, (lua_Integer)dist);
+    lua_pushinteger(L, (lua_Integer)angle);
+    lua_pushinteger(L, (lua_Integer)extra);
+    return 3;
+}
+
+static int Player_SlotVariants(lua_State *L)
+{
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    const char *slotName = luaL_checkstring(L, 2);
+    int slot = ModChar_FindSlot(slotName);
+    if (slot < 0) {
+        return luaL_error(L, "player:slot_variants: unknown animation slot '%s'", slotName);
+    }
+    s16 anim;
+    if (!ModChar_PlayerSlot(p, slot, &anim, NULL)) {
+        lua_pushinteger(L, 0);
+        return 1;
+    }
+    lua_pushinteger(L, (lua_Integer)ModSprite_VariantCount(anim));
+    return 1;
+}
+
 static int Player_Clearance(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     u8 angle = (u8)(u32)luaL_checkinteger(L, 2);
-    lua_pushinteger(L, (lua_Integer)sub_8012E54(angle, p));
+    lua_pushinteger(L, (lua_Integer)Player_ProbeTerrainTowardAngle(angle, p));
     return 1;
 }
 
 static int Player_CollideGlide(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:collide_glide");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    sub_8012634(p);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    Player_FlightCollideTerrain(p);
     return 0;
 }
 
 static int Player_GlideWallCheck(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:glide_wall_check");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     ModLuaMovesInt_PushPhysEvent(L, PlayerPhys_GlideCheck(p));
     return 1;
 }
@@ -167,38 +202,38 @@ static int Player_GlideWallCheck(lua_State *L)
 static int Player_Land(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:land");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    sub_8012BA4(p);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    Player_RestoreStandingFromAir(p);
     return 0;
 }
 
 static int Player_RampContact(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_pushinteger(L, (lua_Integer)sub_8031BAC(p));
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    lua_pushinteger(L, (lua_Integer)Ramp_GetRideDirection(p));
     return 1;
 }
 
 static int Player_BelowStage(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_pushboolean(L, sub_8016FA8(p) != 0);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    lua_pushboolean(L, Player_HasFallenIntoPit(p) != 0);
     return 1;
 }
 
 static int Player_RunState(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:run_state");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    if (p->callback != NULL) {
-        p->callback(p);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    if (p->stateFn != NULL) {
+        p->stateFn(p);
     }
     return 0;
 }
 
 static int Player_InState(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *id = luaL_checkstring(L, 2);
     lua_pushboolean(L, ModPlayerState_IsActive(p, id) != 0);
     return 1;
@@ -206,7 +241,7 @@ static int Player_InState(lua_State *L)
 
 static int Player_Tunable(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *path = luaL_checkstring(L, 2);
     if (!ModPlayerState_PushTunable(L, p, path)) {
         lua_pushnil(L);
@@ -216,7 +251,7 @@ static int Player_Tunable(lua_State *L)
 
 static int Player_BoundMove(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *ctx = luaL_checkstring(L, 2);
     const char *moveId = NULL;
     if (strcmp(ctx, "attack_ground") == 0) {
@@ -299,24 +334,24 @@ static int Player_BoundMove(lua_State *L)
 
 static int Player_Button(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     u16 mask = ModLuaMovesInt_ButtonMaskForName(L, 2);
-    lua_pushboolean(L, (p->keyInput & mask) != 0);
+    lua_pushboolean(L, (p->heldKeys & mask) != 0);
     return 1;
 }
 
 static int Player_Pressed(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     u16 mask = ModLuaMovesInt_ButtonMaskForName(L, 2);
-    lua_pushboolean(L, (p->keyInput2 & mask) != 0);
+    lua_pushboolean(L, (p->newKeys & mask) != 0);
     return 1;
 }
 
 static int Player_SetAnim(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:set_anim");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *slotName = luaL_checkstring(L, 2);
     int slot = ModChar_FindSlot(slotName);
     if (slot < 0) {
@@ -327,26 +362,26 @@ static int Player_SetAnim(lua_State *L)
         const ModCharDef *c = ModChar_GetForPlayer(p);
         return luaL_error(L, "player:set_anim: character '%s' has no state for slot '%s'", (c != NULL) ? c->id : "?", slotName);
     }
-    p->charFlags.anim0 = (EPlayerAnimStatesSA3)state;
+    p->identityBits.animState = (PlayerAnimStateId)state;
     return 0;
 }
 
 static int Player_AnimIs(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *slotName = luaL_checkstring(L, 2);
     int slot = ModChar_FindSlot(slotName);
     if (slot < 0) {
         return luaL_error(L, "player:anim_is: unknown animation slot '%s'", slotName);
     }
-    lua_pushboolean(L, ModChar_StateSlot((int)p->charFlags.anim0) == slot);
+    lua_pushboolean(L, ModChar_StateSlot((int)p->identityBits.animState) == slot);
     return 1;
 }
 
 static int Player_ShowSlot(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:show_slot");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *slotName = luaL_checkstring(L, 2);
     int slot = ModChar_FindSlot(slotName);
     if (slot < 0) {
@@ -354,26 +389,26 @@ static int Player_ShowSlot(lua_State *L)
     }
     s16 anim;
     if (ModChar_PlayerSlot(p, slot, &anim, NULL)) {
-        p->charFlags.anim2 = anim;
+        p->identityBits.animIndex = anim;
     }
     return 0;
 }
 
 static int Player_Anim2Is(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *slotName = luaL_checkstring(L, 2);
     int slot = ModChar_FindSlot(slotName);
     if (slot < 0) {
         return luaL_error(L, "player:anim2_is: unknown animation slot '%s'", slotName);
     }
-    lua_pushboolean(L, ModChar_IsSlotAnim(p, slot, p->charFlags.anim2) != 0);
+    lua_pushboolean(L, ModChar_IsSlotAnim(p, slot, p->identityBits.animIndex) != 0);
     return 1;
 }
 
 static int Player_WallTest(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     s32 at = (s32)luaL_checkinteger(L, 2);
     s32 along = (s32)luaL_checkinteger(L, 3);
     s32 dir = (s32)luaL_checkinteger(L, 4);
@@ -387,8 +422,8 @@ static int Player_WallTest(lua_State *L)
 
 static int Player_PartnerIsCarrying(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    Player *partner = &gPlayers[p->charFlags.partnerIndex];
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *partner = &gPlayers[p->identityBits.partnerIndex];
     const ModCharDef *def = ModChar_GetForPlayer(partner);
     if (def == NULL) {
         lua_pushboolean(L, 0);
@@ -396,13 +431,13 @@ static int Player_PartnerIsCarrying(lua_State *L)
     }
     const s32 *carry = def->abilities.partnerCarry;
     bool32 carrying;
-    if (GAME_MODE_IS_SINGLE_PLAYER(CURRENT_GAME_MODE) || p->charFlags.someIndex == 2 || partner->charFlags.someIndex == 2) {
+    if (PLAY_MODE_IS_SOLO(ACTIVE_PLAY_MODE) || p->identityBits.inputSource == 2 || partner->identityBits.inputSource == 2) {
         int partnerChar = ModChar_GetPlayerChar(partner);
-        carrying = (carry[0] >= 0 && partner->charFlags.anim0 == ModChar_SlotState(partnerChar, carry[0]))
-                   || (carry[1] >= 0 && partner->charFlags.anim0 == ModChar_SlotState(partnerChar, carry[1]));
+        carrying = (carry[0] >= 0 && partner->identityBits.animState == ModChar_SlotState(partnerChar, carry[0]))
+                   || (carry[1] >= 0 && partner->identityBits.animState == ModChar_SlotState(partnerChar, carry[1]));
     } else {
-        carrying = ModChar_IsSlotAnim(partner, carry[0], partner->charFlags.anim2)
-                   || ModChar_IsSlotAnim(partner, carry[1], partner->charFlags.anim2);
+        carrying = ModChar_IsSlotAnim(partner, carry[0], partner->identityBits.animIndex)
+                   || ModChar_IsSlotAnim(partner, carry[1], partner->identityBits.animIndex);
     }
     lua_pushboolean(L, carrying != 0);
     return 1;
@@ -410,7 +445,7 @@ static int Player_PartnerIsCarrying(lua_State *L)
 
 static int Player_SoundContinue(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *name = luaL_checkstring(L, 2);
     int ev = ModAudio_FindPlayerEvent(name);
     int cue = 0;
@@ -430,76 +465,81 @@ static int Player_SoundContinue(lua_State *L)
             return luaL_error(L, "player:sound_continue: '%s' is not a player sound event", name);
         }
     }
-    lua_pushboolean(L, cue != 0 && Player_PlayOrContinueSong(p, (u16)cue) != 0);
+    lua_pushboolean(L, cue != 0 && PlayerSfx_StartOrKeep(p, (u16)cue) != 0);
     return 1;
 }
 
 /* Built-in 12 C effect spawners; returns TRUE if name matched a built-in spawner. */
-bool32 ModLuaMoves_TrySpawnBuiltinEffect(lua_State *L, Player *p, const char *name)
+bool32 ModLuaMoves_TrySpawnBuiltinEffect(lua_State *L, PlayerActor *p, const char *name)
 {
     bool32 hasOffsets = (lua_gettop(L) >= 3 && (!lua_isnoneornil(L, 3) || !lua_isnoneornil(L, 4)));
     if (strcmp(name, "spindash_dust") == 0) {
-        sub_80170A0(p);
+        PlayerFx_SpawnSpindashDust(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
     if (strcmp(name, "skid_dust") == 0) {
-        sub_8017134(p);
+        PlayerFx_SpawnBrakeDust(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
     if (strcmp(name, "water_run") == 0) {
-        Player_8017364(p);
+        PlayerFx_StartWaterRunSpray(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
     if (strcmp(name, "run_dust") == 0) {
-        sub_8017AF4(p);
+        PlayerFx_SpawnSlideDust(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
     if (!hasOffsets && strcmp(name, "air_attack") == 0) {
-        sub_8017B80(p);
+        PlayerFx_SpawnSonicAirAttackOverlay(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
     if (!hasOffsets && strcmp(name, "bound_attack") == 0) {
-        sub_8017BFC(p);
+        PlayerSonic_SpawnBoundEcho(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
     if (strcmp(name, "water_splash") == 0) {
-        sub_8017CA8(p);
+        PlayerKnuckles_SpawnWaterFloatFx(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
     if (strcmp(name, "hearts_tag") == 0) {
-        Player_8017D18(p);
+        PlayerAmy_SpawnHammerHearts(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
     if (strcmp(name, "hearts_tag_air") == 0) {
-        sub_8017DB4(p);
+        PlayerAmy_SpawnTagAirHearts(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
     if (strcmp(name, "hearts_hammer_ground") == 0) {
-        Player_8017E50(p);
+        PlayerAmy_SpawnAirAttackHearts(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
     if (strcmp(name, "hearts_hammer_air") == 0) {
-        sub_8017EF4(p);
+        PlayerAmy_SpawnAirPikoHearts(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
     if (strcmp(name, "hearts_hammer_spin") == 0) {
-        sub_8017F98(p);
+        PlayerAmy_SpawnDownAttackHearts(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
     if (strcmp(name, "hearts_hammer_swirl") == 0) {
-        sub_8018034(p);
+        PlayerAmy_SpawnTrickHearts(p);
+        lua_pushboolean(L, 1);
+        return TRUE;
+    }
+    if (strcmp(name, "warp_sparkle") == 0) {
+        PlayerFx_SpawnWarpRingBurst(p);
         lua_pushboolean(L, 1);
         return TRUE;
     }
@@ -509,7 +549,7 @@ bool32 ModLuaMoves_TrySpawnBuiltinEffect(lua_State *L, Player *p, const char *na
 static int Player_LandEventLua(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:land_event");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     Player_LandEvent(p);
     return 0;
 }
@@ -517,7 +557,7 @@ static int Player_LandEventLua(lua_State *L)
 static int Player_CommandCompanion(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:command_companion");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     s16 cmd = -1;
     if (lua_type(L, 2) == LUA_TSTRING) {
         const char *name = lua_tostring(L, 2);
@@ -549,14 +589,14 @@ static int Player_CommandCompanion(lua_State *L)
         luaL_argcheck(L, c >= 0 && c <= 15, 2, "companion command must be 0..15 or a named command");
         cmd = (s16)c;
     }
-    sub_801EBC0(cmd, p);
+    Cheese_RequestAction(cmd, p);
     return 0;
 }
 
 static int Player_DeathEvent(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:death_event");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     lua_pushboolean(L, ModEvent_PlayerDeath(p) != 0);
     return 1;
 }
@@ -564,7 +604,7 @@ static int Player_DeathEvent(lua_State *L)
 static int Player_MoveShapeLua(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:move_shape");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *shape = luaL_checkstring(L, 2);
     int anchor = PLAYER_BOX_ANCHOR_RULE;
     if (!lua_isnoneornil(L, 3)) {
@@ -584,7 +624,7 @@ static int Player_MoveShapeLua(lua_State *L)
 /* Character-defined physics & ability query helpers for Lua moves */
 static int Player_ScaleJumpImpulse(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     s32 imp = (s32)luaL_checkinteger(L, 2);
     imp = ModLoader_ScaleJumpImpulse(imp);
     lua_pushinteger(L, (lua_Integer)ModChar_ScaleJumpImpulse(p, imp));
@@ -593,7 +633,7 @@ static int Player_ScaleJumpImpulse(lua_State *L)
 
 static int Player_SpindashReleaseQ(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     int level = (int)luaL_checkinteger(L, 2);
     lua_pushinteger(L, (lua_Integer)(s32)(ModChar_SpindashRelease(p, level) * 256.0f));
     return 1;
@@ -601,7 +641,7 @@ static int Player_SpindashReleaseQ(lua_State *L)
 
 static int Player_JumpReleaseCapQ(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     bool32 underwater = lua_toboolean(L, 2);
     lua_pushinteger(L, (lua_Integer)ModChar_JumpReleaseCap(p, underwater));
     return 1;
@@ -609,7 +649,7 @@ static int Player_JumpReleaseCapQ(lua_State *L)
 
 static int Player_DeathImpulseQ(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     bool32 underwater = lua_toboolean(L, 2);
     lua_pushinteger(L, (lua_Integer)(s32)(ModChar_DeathImpulse(p, underwater) * 256.0f));
     return 1;
@@ -617,14 +657,14 @@ static int Player_DeathImpulseQ(lua_State *L)
 
 static int Player_CanAirTrick(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     lua_pushboolean(L, ModChar_CanAirTrick(p) != 0);
     return 1;
 }
 
 static int Player_JumpAirCancelsTag(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     lua_pushboolean(L, ModChar_JumpAirCancelsTagCharge(p) != 0);
     return 1;
 }
@@ -632,7 +672,7 @@ static int Player_JumpAirCancelsTag(lua_State *L)
 static int Player_TagEffectSpawnLua(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:tag_effect_spawn");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     int variant = lua_isnoneornil(L, 2) ? -1 : (int)luaL_checkinteger(L, 2);
     ModTagEffect_Spawn(p, variant);
     return 0;
@@ -641,7 +681,7 @@ static int Player_TagEffectSpawnLua(lua_State *L)
 static int Player_TagEffectAdvanceLua(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:tag_effect_advance");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     ModTagEffect_Advance(p);
     return 0;
 }
@@ -649,22 +689,22 @@ static int Player_TagEffectAdvanceLua(lua_State *L)
 static int Player_TagEffectClearLua(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:tag_effect_clear");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     ModTagEffect_Clear(p);
     return 0;
 }
 
 static int Player_TagEffectActiveLua(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_pushboolean(L, p->taskTagAction != NULL);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    lua_pushboolean(L, p->tagChargeTask != NULL);
     return 1;
 }
 
 static int Player_TagAuraSpawnLua(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:tag_aura_spawn");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     ModLuaMovesInt_TagAuraSpawn(p);
     return 0;
 }
@@ -672,7 +712,7 @@ static int Player_TagAuraSpawnLua(lua_State *L)
 static int Player_TagAuraClearLua(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:tag_aura_clear");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     ModLuaMovesInt_TagAuraClear(p);
     return 0;
 }
@@ -680,9 +720,9 @@ static int Player_TagAuraClearLua(lua_State *L)
 /* Step 3D: Tag-action, team-up, capability & slot helpers */
 static int Player_TagActionLua(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    bool32 inAir = lua_isnoneornil(L, 2) ? ((p->moveState & MOVESTATE_IN_AIR) != 0) : (lua_toboolean(L, 2) != 0);
-    Player *partner = &gPlayers[p->charFlags.partnerIndex];
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    bool32 inAir = lua_isnoneornil(L, 2) ? ((p->moveState & MOVE_FLAG_IN_AIR) != 0) : (lua_toboolean(L, 2) != 0);
+    PlayerActor *partner = &gPlayers[p->identityBits.partnerIndex];
     int leaderId = ModChar_GetPlayerChar(p);
     int partnerId = ModChar_GetPlayerChar(partner);
     if (ModChar_PairTagActionIsFn(leaderId, partnerId, inAir)) {
@@ -701,9 +741,9 @@ static int Player_TagActionLua(lua_State *L)
 static int Player_InvokeTagActionLua(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:invoke_tag_action");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    bool32 inAir = lua_isnoneornil(L, 2) ? ((p->moveState & MOVESTATE_IN_AIR) != 0) : (lua_toboolean(L, 2) != 0);
-    Player *partner = &gPlayers[p->charFlags.partnerIndex];
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    bool32 inAir = lua_isnoneornil(L, 2) ? ((p->moveState & MOVE_FLAG_IN_AIR) != 0) : (lua_toboolean(L, 2) != 0);
+    PlayerActor *partner = &gPlayers[p->identityBits.partnerIndex];
     int leaderId = ModChar_GetPlayerChar(p);
     int partnerId = ModChar_GetPlayerChar(partner);
     if (ModChar_PairTagActionIsFn(leaderId, partnerId, inAir)) {
@@ -721,8 +761,8 @@ static int Player_InvokeTagActionLua(lua_State *L)
 
 static int Player_TeamTypeLua(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    Player *partner = &gPlayers[p->charFlags.partnerIndex];
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *partner = &gPlayers[p->identityBits.partnerIndex];
     u8 v = ModChar_TeamTypeVariant(ModChar_GetPlayerChar(p), ModChar_GetPlayerChar(partner));
     if (v == MOD_TEAM_TYPE_SPEED) {
         lua_pushliteral(L, "speed");
@@ -738,8 +778,8 @@ static int Player_TeamTypeLua(lua_State *L)
 
 static int Player_TeamNameLua(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    Player *partner = &gPlayers[p->charFlags.partnerIndex];
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *partner = &gPlayers[p->identityBits.partnerIndex];
     const char *s = ModChar_TeamName(ModChar_GetPlayerChar(p), ModChar_GetPlayerChar(partner));
     if (s != NULL && s[0] != '\0') {
         lua_pushstring(L, s);
@@ -751,8 +791,8 @@ static int Player_TeamNameLua(lua_State *L)
 
 static int Player_TeamDescriptionLua(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    Player *partner = &gPlayers[p->charFlags.partnerIndex];
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *partner = &gPlayers[p->identityBits.partnerIndex];
     const char *s = ModChar_TeamDescription(ModChar_GetPlayerChar(p), ModChar_GetPlayerChar(partner));
     if (s != NULL && s[0] != '\0') {
         lua_pushstring(L, s);
@@ -764,8 +804,8 @@ static int Player_TeamDescriptionLua(lua_State *L)
 
 static int Player_PartnerAiIdLua(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    Player *leader = &gPlayers[p->charFlags.partnerIndex];
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *leader = &gPlayers[p->identityBits.partnerIndex];
     const char *s = ModChar_GetPartnerAI(ModChar_GetPlayerChar(leader), ModChar_GetPlayerChar(p));
     if (s != NULL && s[0] != '\0') {
         lua_pushstring(L, s);
@@ -777,7 +817,7 @@ static int Player_PartnerAiIdLua(lua_State *L)
 
 static int Player_CompanionIdLua(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *s = ModChar_GetPlayerCompanion(p);
     if (s != NULL && s[0] != '\0') {
         lua_pushstring(L, s);
@@ -789,7 +829,7 @@ static int Player_CompanionIdLua(lua_State *L)
 
 static int Player_HasCapability(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *name = luaL_checkstring(L, 2);
     const ModCharDef *def = ModChar_GetForPlayer(p);
     if (def == NULL) {
@@ -831,7 +871,7 @@ static int Player_HasCapability(lua_State *L)
 
 static int Player_Capabilities(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const ModCharDef *def = ModChar_GetForPlayer(p);
     lua_createtable(L, 0, 12);
     if (def == NULL) {
@@ -867,7 +907,7 @@ static int Player_Capabilities(lua_State *L)
 
 static int Player_AbilitySlot(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *name = luaL_checkstring(L, 2);
     const ModCharDef *def = ModChar_GetForPlayer(p);
     if (def == NULL) {
@@ -910,7 +950,7 @@ static int Player_AbilitySlot(lua_State *L)
 
 static int Player_HasSlot(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *slotName = luaL_checkstring(L, 2);
     int slot = ModChar_FindSlot(slotName);
     lua_pushboolean(L, slot >= 0 && ModChar_PlayerSlot(p, slot, NULL, NULL) != 0);
@@ -919,8 +959,8 @@ static int Player_HasSlot(lua_State *L)
 
 static int Player_LandResets(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_pushboolean(L, ModChar_LandResets(p, (s16)p->charFlags.anim0) != 0);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    lua_pushboolean(L, ModChar_LandResets(p, (s16)p->identityBits.animState) != 0);
     return 1;
 }
 
@@ -931,10 +971,12 @@ static const luaL_Reg kPlayerMoveMethods[] = {
     { "collide_air", Player_CollideAir },
     { "collide_air_all", Player_CollideAirAll },
     { "collide_ground", Player_CollideGround },
-    { "follow_ground", Player_FollowGround },
+    { "follow_ground", Player_LuaFollowGround },
     { "collide_walls", Player_CollideWalls },
     { "apply_slope", Player_ApplySlope },
     { "sensor", Player_Sensor },
+    { "sensor_raw", Player_SensorRaw },
+    { "slot_variants", Player_SlotVariants },
     { "clearance", Player_Clearance },
     { "collide_glide", Player_CollideGlide },
     { "glide_wall_check", Player_GlideWallCheck },

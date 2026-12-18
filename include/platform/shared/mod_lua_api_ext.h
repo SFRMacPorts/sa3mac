@@ -8,13 +8,13 @@
 #include "lua.h"
 #include "gba/types.h"
 
-struct Player;
+struct PlayerActor;
 
-struct Player *ModLuaApi_CheckPlayer(lua_State *L, int idx);
+struct PlayerActor *ModLuaApi_CheckPlayer(lua_State *L, int idx);
 
 int ModLuaApiExt_PlayerStates(lua_State *L);
-bool32 ModLuaApiExt_PlayerGet(lua_State *L, struct Player *p, const char *k);
-bool32 ModLuaApiExt_PlayerSet(lua_State *L, struct Player *p, const char *k);
+bool32 ModLuaApiExt_PlayerGet(lua_State *L, struct PlayerActor *p, const char *k);
+bool32 ModLuaApiExt_PlayerSet(lua_State *L, struct PlayerActor *p, const char *k);
 bool32 ModLuaApiExt_StageGet(lua_State *L, const char *k);
 bool32 ModLuaApiExt_StageSet(lua_State *L, const char *k);
 bool32 ModLuaApiExt_CameraGet(lua_State *L, const char *k);

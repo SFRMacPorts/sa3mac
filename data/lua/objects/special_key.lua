@@ -5,8 +5,8 @@
 
 local I = sa3.int
 
-local GAME_MODE_SINGLE_PLAYER = 0
-local CHAO_COLLECTED_ALL      = 0x3FF
+local PLAY_MODE_SOLO       = 0
+local CHAO_FOUND_MASK_FULL = 0x3FF
 
 return {
     anim = "special_key",
@@ -31,14 +31,14 @@ return {
             local zone = sa3.stage.zone
             local chao_mask = (sa3.save and sa3.save.get_chao) and sa3.save:get_chao(zone) or 0
             local flag_sp_key = sa3.objects.get_stage_field("flag_sp_key")
-            local ok_u86, unk86 = pcall(sa3.objects.get_stage_field, "unk86")
-            local parity_ok = (not ok_u86) or (I.band(bits, 1) == I.band(unk86, 1))
+            local unk86 = sa3.objects.get_stage_field("unk86")
+            local parity_ok = (I.band(bits, 1) == I.band(unk86, 1))
 
-            if sa3.stage.game_mode ~= GAME_MODE_SINGLE_PLAYER
+            if sa3.stage.game_mode ~= PLAY_MODE_SOLO
                 or flag_sp_key ~= 0
-                or chao_mask ~= CHAO_COLLECTED_ALL
+                or chao_mask ~= CHAO_FOUND_MASK_FULL
                 or not parity_ok then
-                -- GBA CreateEntity_SpecialKey always marks map entity initialized.
+                -- GBA SpecialKey_Create always marks map entity initialized.
                 self:despawn(false)
                 return
             end
@@ -60,7 +60,7 @@ return {
         local cfg = self.config or {}
         local cue = cfg.sound_collect or "se.special_key"
 
-        -- Task_804E934: play ring collect effect to completion, then destroy permanently.
+        -- SpecialKey_TaskCollectEffect: play ring collect effect to completion, then destroy permanently.
         if self.collecting then
             if self.spr then
                 if self.spr:update() then
@@ -73,6 +73,8 @@ return {
             end
             return
         end
+
+        sa3.objects.cheese_register_target(wx, wy)
 
         local p = sa3.player()
         if p and self.spr and self.spr:collide_player(p, 0, 0, wx, wy) then
@@ -87,23 +89,18 @@ return {
             return
         end
 
-        -- Cheese companion collection check (matches special_key.c Cheese branch).
-        local comp = sa3.stage and sa3.stage.companion
-        if comp and comp.valid then
-            local owner = comp.owner
-            if owner and (owner.role == 1 or owner.role == 4) and I.band(comp.move_state, 0x6) == 0x6 then
-                local cx = I.asr(comp.x_q, 8)
-                local cy = I.asr(comp.y_q, 8)
-                if math.abs(cx - wx) <= 16 and math.abs(cy - wy) <= 16 then
-                    sa3.objects.set_stage_field("flag_sp_key", 1)
-                    sa3.objects.play_se(cue)
-                    self:despawn(false)
-                    return
-                end
+        -- Cheese companion collection check (matches special_key.c Cheese branch: require_lent=true).
+        if self.spr and self.spr:collide_cheese(true, wx, wy) then
+            sa3.objects.set_stage_field("flag_sp_key", 1)
+            sa3.objects.play_se(cue)
+            if (not self.from_map_entity) and sa3.collectibles and sa3.collectibles.collect then
+                sa3.collectibles.collect("special_key", self.world_id, 1)
             end
+            self:despawn(false)
+            return
         end
 
-        -- sub_804E8AC: cull & render.
+        -- SpecialKey_RenderOrDespawn: cull & render.
         if not sa3.collision.is_world_pt_active(wx, wy) then
             self:despawn(true)
             return

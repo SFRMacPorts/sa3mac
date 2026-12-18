@@ -6,10 +6,10 @@ return {
     order = 4,
     team_size = 2,
     is_hub = false,
-    hub_stage = "zone_4_act_hub",
+    hub_stage = "zone_4_hub",
     hub_level_id = 32,
     hub_music = "mus.overworld.toy_kingdom",
-    special_stage = "zone_4_special",
+    special_stage = "vanilla_special",
     special_stage_music = "mus.special_stage",
     unlock_sound = "mus.stage_clear",
     portal_sound = "se.big_warp_ring",
@@ -18,7 +18,7 @@ return {
 
     acts = {
         {
-            stage_id = "zone_4_act_1",
+            stage_id = "toy_kingdom.act_1",
             level_id = 33,
             name = "ACT 1",
             music = "mus.toy_kingdom.act_1",
@@ -27,7 +27,7 @@ return {
             seamless_next = false,
         },
         {
-            stage_id = "zone_4_act_2",
+            stage_id = "toy_kingdom.act_2",
             level_id = 34,
             name = "ACT 2",
             music = "mus.toy_kingdom.act_2",
@@ -36,7 +36,7 @@ return {
             seamless_next = false,
         },
         {
-            stage_id = "zone_4_act_3",
+            stage_id = "toy_kingdom.act_3",
             level_id = 35,
             name = "ACT 3",
             music = "mus.toy_kingdom.act_3",
@@ -48,7 +48,7 @@ return {
 
     boss_stages = {
         {
-            stage_id = "zone_4_act_boss",
+            stage_id = "toy_kingdom.boss",
             level_id = 37,
             name = "BOSS",
             music = "mus.vs.boss",
@@ -59,8 +59,8 @@ return {
     },
 
     bonus_stages = {
-        { stage_id = "zone_4_act_bonus_capsule", level_id = 38, name = "BONUS CAPSULE", music = "mus.minigame" },
-        { stage_id = "zone_4_act_bonus_enemy",   level_id = 39, name = "BONUS ENEMIES", music = "mus.minigame" },
+        { stage_id = "toy_kingdom.bonus_capsule", level_id = 38, name = "BONUS CAPSULE", music = "mus.minigame" },
+        { stage_id = "toy_kingdom.bonus_enemies", level_id = 39, name = "BONUS ENEMIES", music = "mus.minigame" },
     },
 
     boss_unlock = function(world, save)

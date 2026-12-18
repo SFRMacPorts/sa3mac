@@ -262,6 +262,7 @@ function Sa3Terrain.probe_far(a, b, layer, dir) end
 ---@field water_active boolean Whether a stage water task is active (read-only).
 ---@field gravity integer|"down"|"normal"|"up"|"flipped" Active stage gravity direction (`1` = down, `-1` = up).
 ---@field stage_id? string Active stage string ID (e.g. `"route_99.act_1"`, read-only).
+---@field team_size? 1|2 Resolved team size (`1` = solo, `2` = duo) for the active gameplay stage (`nil` outside stages, read-only).
 local Sa3Stage = {}
 
 --- Warp to a stage by level ID or `(zone, act)`.
@@ -294,6 +295,7 @@ function Sa3Stage:water_ranges() end
 ---@field scale_mode? "gba_stretch"|"native"|"pixel_1x" `"gba_stretch"` (default) or `"native"`/`"pixel_1x"` for full-viewport rendering without 240x160 scaling.
 ---@field wrap_x? boolean Horizontal wrapping (default `true`; `false` clips outside bounds).
 ---@field wrap_y? boolean Vertical wrapping (default `true`; `false` clips outside bounds).
+---@field clamp_left_x? boolean When `true` and `srcX < 0`, repeat leftmost 8px pattern (`srcX & 7`).
 ---@field wrap_width? integer Horizontal wrap period in pixels (`0..65535`; `0` = auto).
 ---@field wrap_height? integer Vertical wrap period in pixels (`0..65535`; `0` = auto).
 ---@field scroll_scale_x? number Horizontal parallax scroll multiplier (default `1.0`).

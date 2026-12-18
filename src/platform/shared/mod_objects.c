@@ -10,18 +10,31 @@
 #include "sprite.h"
 #include "task.h"
 #include "trig.h"
+#include "stage_entry.h"
+#include "palette_filter.h"
+#include "mp_link_sync.h"
 #include "constants/move_states.h"
+#include "constants/songs.h"
+#include "lib/m4a/m4a.h"
+#include "game/bosses.h"
 #include "game/game.h"
 #include "game/game_over.h"
+#include "game/interactables/bonus_game_ui.h"
+#include "game/notification_text.h"
+#include "game/sa3/multiplayer/singlepak/chao.h"
 #include "game/sa3/stage/stage.h"
 #include "game/shared/entities_manager.h"
 #include "game/shared/stage/camera.h"
 #include "game/shared/stage/entity.h"
+#include "game/shared/stage/intro.h"
+#include "game/shared/stage/music_manager.h"
 #include "game/shared/stage/player.h"
 #include "game/shared/stage/player_callbacks.h"
 #include "game/shared/stage/terrain_collision.h"
 #include "platform/shared/color_store.h"
 #include "platform/shared/grow_list.h"
+#include "platform/shared/misc_store.h"
+#include "platform/shared/mod_bosses.h"
 #include "platform/shared/mod_characters.h"
 #include "platform/shared/mod_content.h"
 #include "platform/shared/mod_events.h"
@@ -30,15 +43,26 @@
 #include "platform/shared/mod_objects.h"
 #include "platform/shared/mod_player_states.h"
 #include "platform/shared/mod_sprites.h"
+#include "platform/shared/mod_stage_fx.h"
 #include "platform/shared/sprite_store.h"
+#include "platform/shared/video_config.h"
 #include "mod_lua_content_internal.h"
 
 #include "lauxlib.h"
 
-/* Provided by mod_lua_api.c. */
-extern struct Player *ModLuaApi_CheckPlayer(lua_State *L, int idx);
-extern bool32 sub_805C510(Sprite *s);
-extern void sub_8004428(s32 qWorldX, s32 qWorldY);
+/* Provided by mod_lua_api.c / game modules. */
+extern struct PlayerActor *ModLuaApi_CheckPlayer(lua_State *L, int idx);
+extern bool32 Badnik_IsHitByCheese(SpriteInstance *s);
+extern void Player_OfferTarget(s32 qWorldX, s32 qWorldY);
+extern void MpSync_QueueEntityRemovedEvent(s32 entityAddr);
+extern void MpSync_QueueRegroupEvent(u32 camX, u32 camY);
+extern void MpSync_QueueCoopSyncEvent(void);
+extern void MpSync_QueueLivesSyncEvent(void);
+extern u8 kBonusCapsuleDebrisLeftAnim[0x240];
+extern u8 kBonusCapsuleDebrisLeftNodes[0x14C];
+extern u8 kBonusCapsuleDebrisRightAnim[0x2D0];
+extern u8 kBonusCapsuleDebrisRightNodes[0x14C];
+extern u8 kBonusCapsuleDebrisTransform[4];
 
 /* ============================== Constants & Types ============================== */
 
@@ -56,8 +80,8 @@ typedef struct LuaObjSprite {
     struct LuaObjSprite *next;
     GrowHandle handle;
     GrowHandle ownerHandle;
-    Sprite s;                  /* Heap-allocated so &spr->s is stable for Player::sprColliding */
-    Hitbox extraHitboxes[15];  /* Immediately follows s.hitboxes[0] so s.hitboxes[0..15] is valid */
+    SpriteInstance s;                  /* Heap-allocated so &spr->s is stable for PlayerActor::sprColliding */
+    HitboxSlot extraHitboxes[15];  /* Immediately follows s.hitboxes[0] so s.hitboxes[0..15] is valid */
     f32 x;
     f32 y;
     f32 ox;
@@ -75,6 +99,7 @@ typedef struct LuaObjSprite {
     u8 variant;
     u8 priority;
     u8 oamOrder;
+    u8 palId;
     bool8 visible;
     bool8 worldSpace;
     bool8 flipH;
@@ -103,6 +128,7 @@ typedef struct {
     int onLateUpdateRef;
     int onDrawRef;
     int onDespawnRef;
+    int onEnemyDefeatedRef;
     f32 defaultCullMargin;
     u16 priority;
     bool8 defaultPersist;
@@ -119,10 +145,10 @@ typedef struct {
     int selfRef;    /* plain Lua `self` table */
     LuaObjSprite *spritesHead;
     LuaObjSprite *spritesTail;
-    struct Task *task;
-    struct Task *lateTask;
-    struct MapEntity *me;
-    u8 *meXSlot;    /* points to me->x for both MapEntity and MapEntity_Itembox */
+    struct TaskNode *task;
+    struct TaskNode *lateTask;
+    struct EntityPlacement *me;
+    u8 *meXSlot;    /* points to me->x for both EntityPlacement and EntityPlacementIndexed */
     u16 regionX;
     u16 regionY;
     u8 meX;
@@ -195,11 +221,13 @@ static void UnrefObjDef(lua_State *L, LuaObjectDef *def)
     if (def->onLateUpdateRef != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, def->onLateUpdateRef);
     if (def->onDrawRef != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, def->onDrawRef);
     if (def->onDespawnRef != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, def->onDespawnRef);
+    if (def->onEnemyDefeatedRef != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, def->onEnemyDefeatedRef);
     def->onSpawnRef = LUA_NOREF;
     def->onUpdateRef = LUA_NOREF;
     def->onLateUpdateRef = LUA_NOREF;
     def->onDrawRef = LUA_NOREF;
     def->onDespawnRef = LUA_NOREF;
+    def->onEnemyDefeatedRef = LUA_NOREF;
 }
 
 static int RefOptFn(lua_State *L, int tblIdx, const char *field, char *err, size_t errSize, bool32 *ok)
@@ -225,7 +253,7 @@ static bool32 ObjectsApply(lua_State *L, const char *id, int defIdx, ContentMode
     int idx;
     LuaObjectDef *def;
     bool32 ok = TRUE;
-    int onSpawn, onUpdate, onLateUpdate, onDraw, onDespawn;
+    int onSpawn, onUpdate, onLateUpdate, onDraw, onDespawn, onEnemyDefeated;
     (void)mode;
     (void)file;
 
@@ -245,6 +273,7 @@ static bool32 ObjectsApply(lua_State *L, const char *id, int defIdx, ContentMode
     onLateUpdate = ok ? RefOptFn(L, defIdx, "on_late_update", err, errSize, &ok) : LUA_NOREF;
     onDraw = ok ? RefOptFn(L, defIdx, "on_draw", err, errSize, &ok) : LUA_NOREF;
     onDespawn = ok ? RefOptFn(L, defIdx, "on_despawn", err, errSize, &ok) : LUA_NOREF;
+    onEnemyDefeated = ok ? RefOptFn(L, defIdx, "on_enemy_defeated", err, errSize, &ok) : LUA_NOREF;
 
     if (!ok) {
         if (onSpawn != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, onSpawn);
@@ -252,11 +281,14 @@ static bool32 ObjectsApply(lua_State *L, const char *id, int defIdx, ContentMode
         if (onLateUpdate != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, onLateUpdate);
         if (onDraw != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, onDraw);
         if (onDespawn != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, onDespawn);
+        if (onEnemyDefeated != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, onEnemyDefeated);
         return FALSE;
     }
 
-    if (onSpawn == LUA_NOREF && onUpdate == LUA_NOREF && onLateUpdate == LUA_NOREF && onDraw == LUA_NOREF && onDespawn == LUA_NOREF) {
-        snprintf(err, errSize, "object '%s' must define at least one hook (on_spawn, on_update, on_late_update, on_draw, or on_despawn)",
+    if (onSpawn == LUA_NOREF && onUpdate == LUA_NOREF && onLateUpdate == LUA_NOREF && onDraw == LUA_NOREF && onDespawn == LUA_NOREF
+        && onEnemyDefeated == LUA_NOREF) {
+        snprintf(err, errSize,
+                 "object '%s' must define at least one hook (on_spawn, on_update, on_late_update, on_draw, on_despawn, or on_enemy_defeated)",
                  id);
         return FALSE;
     }
@@ -270,6 +302,7 @@ static bool32 ObjectsApply(lua_State *L, const char *id, int defIdx, ContentMode
             if (onLateUpdate != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, onLateUpdate);
             if (onDraw != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, onDraw);
             if (onDespawn != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, onDespawn);
+            if (onEnemyDefeated != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, onEnemyDefeated);
             return FALSE;
         }
         idx = (int)(sObjDefs.count - 1);
@@ -279,6 +312,7 @@ static bool32 ObjectsApply(lua_State *L, const char *id, int defIdx, ContentMode
         def->onLateUpdateRef = LUA_NOREF;
         def->onDrawRef = LUA_NOREF;
         def->onDespawnRef = LUA_NOREF;
+        def->onEnemyDefeatedRef = LUA_NOREF;
         def->used = TRUE;
         NameIndex_Put(&sObjDefIndex, def->id, (u32)idx, ObjDefNameOf, NULL);
     } else {
@@ -292,6 +326,7 @@ static bool32 ObjectsApply(lua_State *L, const char *id, int defIdx, ContentMode
     def->onLateUpdateRef = onLateUpdate;
     def->onDrawRef = onDraw;
     def->onDespawnRef = onDespawn;
+    def->onEnemyDefeatedRef = onEnemyDefeated;
     def->disabled = FALSE;
 
     /* Optional metadata fields on the definition table. */
@@ -493,20 +528,20 @@ static LuaObjSprite *CheckObjSprite(lua_State *L, int idx)
     return spr;
 }
 
-static void DetachSpriteFromPlayers(Sprite *s)
+static void DetachSpriteFromPlayers(SpriteInstance *s)
 {
     if (s == NULL) {
         return;
     }
-    for (int i = 0; i < NUM_MULTI_PLAYER_CHARS; i++) {
-        Player *p = &gPlayers[i];
-        ResolvePlayerSpriteCollision(s, p);
-        if (p->sprColliding == s) {
-            if (!(p->moveState & MOVESTATE_DEAD) && (p->moveState & MOVESTATE_COLLIDING_ENT)) {
-                p->moveState &= ~MOVESTATE_COLLIDING_ENT;
-                p->moveState |= MOVESTATE_IN_AIR;
+    for (int i = 0; i < MULTI_ROSTER_SIZE; i++) {
+        PlayerActor *p = &gPlayers[i];
+        PlayerCollision_DetachFromSprite(s, p);
+        if (p->touchedSprite == s) {
+            if (!(p->moveState & MOVE_FLAG_DEAD) && (p->moveState & MOVE_FLAG_ON_ENTITY)) {
+                p->moveState &= ~MOVE_FLAG_ON_ENTITY;
+                p->moveState |= MOVE_FLAG_IN_AIR;
             }
-            p->sprColliding = NULL;
+            p->touchedSprite = NULL;
         }
     }
 }
@@ -576,51 +611,51 @@ static bool32 ObjSprite_UpdateAnim(LuaObjSprite *spr)
     if (spr == NULL || !spr->alive || ModSprite_VariantCount(spr->anim) <= 0) {
         return FALSE;
     }
-    spr->s.oamFlags = SPRITE_OAM_ORDER(spr->oamOrder);
-    SPRITE_FLAG_CLEAR(&spr->s, PRIORITY);
-    SPRITE_FLAG_SET_VALUE(&spr->s, PRIORITY, spr->priority);
+    spr->s.oamOrderBits = SPRITE_OAM_ORDER_BITS(spr->oamOrder);
+    FRAME_BIT_LOWER(&spr->s, PRIORITY);
+    FRAME_BIT_ASSIGN(&spr->s, PRIORITY, spr->priority);
     if (spr->flipH) {
-        SPRITE_FLAG_SET(&spr->s, X_FLIP);
+        FRAME_BIT_RAISE(&spr->s, X_FLIP);
     } else {
-        SPRITE_FLAG_CLEAR(&spr->s, X_FLIP);
+        FRAME_BIT_LOWER(&spr->s, X_FLIP);
     }
     if (spr->flipV) {
-        SPRITE_FLAG_SET(&spr->s, Y_FLIP);
+        FRAME_BIT_RAISE(&spr->s, Y_FLIP);
     } else {
-        SPRITE_FLAG_CLEAR(&spr->s, Y_FLIP);
+        FRAME_BIT_LOWER(&spr->s, Y_FLIP);
     }
     if (spr->mosaic) {
-        SPRITE_FLAG_SET(&spr->s, MOSAIC);
+        FRAME_BIT_RAISE(&spr->s, MOSAIC);
     } else {
-        SPRITE_FLAG_CLEAR(&spr->s, MOSAIC);
+        FRAME_BIT_LOWER(&spr->s, MOSAIC);
     }
-    spr->s.animSpeed = (u8)SPRITE_ANIM_SPEED(spr->speed);
+    spr->s.playbackRate = (u8)SPRITE_PLAYBACK_RATE(spr->speed);
 
-    if (spr->speed > 0.0f || spr->s.prevVariant == 0xFF || spr->s.prevAnim != spr->s.anim) {
+    if (spr->speed > 0.0f || spr->s.lastVariantId == 0xFF || spr->s.lastAnimId != spr->s.animId) {
         s16 preX = spr->s.x;
         s16 preY = spr->s.y;
-        u32 prePrio = SPRITE_FLAG_GET(&spr->s, PRIORITY);
-        u16 preOamOrder = GET_SPRITE_OAM_ORDER(&spr->s);
-        UpdateSpriteAnimation(&spr->s);
+        u32 prePrio = FRAME_BIT_GET(&spr->s, PRIORITY);
+        u16 preOamOrder = SPRITE_READ_OAM_ORDER(&spr->s);
+        SpriteAnim_Step(&spr->s);
         if (spr->s.x != preX || spr->s.y != preY) {
             spr->x += (f32)(spr->s.x - preX);
             spr->y += (f32)(spr->s.y - preY);
         }
-        if (SPRITE_FLAG_GET(&spr->s, PRIORITY) != prePrio) {
-            spr->priority = (u8)SPRITE_FLAG_GET(&spr->s, PRIORITY);
+        if (FRAME_BIT_GET(&spr->s, PRIORITY) != prePrio) {
+            spr->priority = (u8)FRAME_BIT_GET(&spr->s, PRIORITY);
         }
-        if (GET_SPRITE_OAM_ORDER(&spr->s) != preOamOrder) {
-            spr->oamOrder = (u8)GET_SPRITE_OAM_ORDER(&spr->s);
+        if (SPRITE_READ_OAM_ORDER(&spr->s) != preOamOrder) {
+            spr->oamOrder = (u8)SPRITE_READ_OAM_ORDER(&spr->s);
         }
     }
-    spr->anim = spr->s.anim;
+    spr->anim = spr->s.animId;
     spr->variant = spr->s.variant;
     spr->s.colors = spr->colors;
     spr->s.look = spr->look;
     spr->s.underwaterColors = spr->underwaterColors;
     spr->s.underwaterLook = spr->underwaterLook;
     spr->updatedThisFrame = TRUE;
-    return (spr->s.frameFlags & SPRITE_FLAG_MASK_ANIM_OVER) != 0;
+    return (spr->s.frameFlags & FRAME_BIT_MASK_ANIM_OVER) != 0;
 }
 
 static void ObjSprite_Display(LuaObjSprite *spr, f32 wx, f32 wy)
@@ -629,16 +664,16 @@ static void ObjSprite_Display(LuaObjSprite *spr, f32 wx, f32 wy)
         return;
     }
     spr->displayedThisFrame = TRUE;
-    if (!spr->visible || spr->s.frameNum == (u32)-1) {
+    if (!spr->visible || spr->s.frameIdx == (u32)-1) {
         return;
     }
-    spr->s.oamFlags = SPRITE_OAM_ORDER(spr->oamOrder);
-    SPRITE_FLAG_CLEAR(&spr->s, PRIORITY);
-    SPRITE_FLAG_SET_VALUE(&spr->s, PRIORITY, spr->priority);
+    spr->s.oamOrderBits = SPRITE_OAM_ORDER_BITS(spr->oamOrder);
+    FRAME_BIT_LOWER(&spr->s, PRIORITY);
+    FRAME_BIT_ASSIGN(&spr->s, PRIORITY, spr->priority);
     if (spr->mosaic) {
-        SPRITE_FLAG_SET(&spr->s, MOSAIC);
+        FRAME_BIT_RAISE(&spr->s, MOSAIC);
     } else {
-        SPRITE_FLAG_CLEAR(&spr->s, MOSAIC);
+        FRAME_BIT_LOWER(&spr->s, MOSAIC);
     }
     spr->s.colors = spr->colors;
     spr->s.look = spr->look;
@@ -648,47 +683,47 @@ static void ObjSprite_Display(LuaObjSprite *spr, f32 wx, f32 wy)
     s32 sx = (s32)lroundf(wx);
     s32 sy = (s32)lroundf(wy);
     if (spr->worldSpace) {
-        sx -= gCamera.x;
-        sy -= gCamera.y;
+        sx -= gCameraState.x;
+        sy -= gCameraState.y;
     }
     if (spr->useRawRotation || spr->rotation != 0.0f || spr->scaleX != 1.0f || spr->scaleY != 1.0f) {
-        SpriteTransform tf;
+        SpriteAffineParams tf;
         u16 affIdx;
-        if (fabsf(spr->scaleX) < 0.05f || fabsf(spr->scaleY) < 0.05f || gNextFreeAffineIndex >= 32) {
+        if (fabsf(spr->scaleX) < 0.05f || fabsf(spr->scaleY) < 0.05f || gAffineSlotNext >= 32) {
             return;
         }
-        affIdx = gNextFreeAffineIndex++;
-        SPRITE_FLAG_CLEAR(&spr->s, X_FLIP);
-        SPRITE_FLAG_CLEAR(&spr->s, Y_FLIP);
-        SPRITE_FLAG_CLEAR(&spr->s, ROT_SCALE);
-        SPRITE_FLAG_SET_VALUE(&spr->s, ROT_SCALE, affIdx);
-        SPRITE_FLAG_SET(&spr->s, ROT_SCALE_ENABLE);
-        SPRITE_FLAG_SET(&spr->s, ROT_SCALE_DOUBLE_SIZE);
+        affIdx = gAffineSlotNext++;
+        FRAME_BIT_LOWER(&spr->s, X_FLIP);
+        FRAME_BIT_LOWER(&spr->s, Y_FLIP);
+        FRAME_BIT_LOWER(&spr->s, ROT_SCALE);
+        FRAME_BIT_ASSIGN(&spr->s, ROT_SCALE, affIdx);
+        FRAME_BIT_RAISE(&spr->s, ROT_SCALE_ENABLE);
+        FRAME_BIT_RAISE(&spr->s, ROT_SCALE_DOUBLE_SIZE);
         tf.rotation = spr->useRawRotation ? (u16)(spr->rotationRaw & 1023u)
                                           : (u16)(((int)lroundf(spr->rotation * 1024.0f / 360.0f)) & 1023);
         tf.qScaleX = (s16)lroundf((spr->flipH ? -spr->scaleX : spr->scaleX) * 256.0f);
         tf.qScaleY = (s16)lroundf((spr->flipV ? -spr->scaleY : spr->scaleY) * 256.0f);
         tf.x = (s16)sx;
         tf.y = (s16)sy;
-        TransformSprite(&spr->s, &tf);
-        DisplaySprite(&spr->s);
+        SpriteXform_Apply(&spr->s, &tf);
+        SpriteDraw_Emit(&spr->s);
     } else {
-        SPRITE_FLAG_CLEAR(&spr->s, ROT_SCALE_ENABLE);
-        SPRITE_FLAG_CLEAR(&spr->s, ROT_SCALE_DOUBLE_SIZE);
-        SPRITE_FLAG_CLEAR(&spr->s, ROT_SCALE);
+        FRAME_BIT_LOWER(&spr->s, ROT_SCALE_ENABLE);
+        FRAME_BIT_LOWER(&spr->s, ROT_SCALE_DOUBLE_SIZE);
+        FRAME_BIT_LOWER(&spr->s, ROT_SCALE);
         if (spr->flipH) {
-            SPRITE_FLAG_SET(&spr->s, X_FLIP);
+            FRAME_BIT_RAISE(&spr->s, X_FLIP);
         } else {
-            SPRITE_FLAG_CLEAR(&spr->s, X_FLIP);
+            FRAME_BIT_LOWER(&spr->s, X_FLIP);
         }
         if (spr->flipV) {
-            SPRITE_FLAG_SET(&spr->s, Y_FLIP);
+            FRAME_BIT_RAISE(&spr->s, Y_FLIP);
         } else {
-            SPRITE_FLAG_CLEAR(&spr->s, Y_FLIP);
+            FRAME_BIT_LOWER(&spr->s, Y_FLIP);
         }
         spr->s.x = (s16)sx;
         spr->s.y = (s16)sy;
-        DisplaySprite(&spr->s);
+        SpriteDraw_Emit(&spr->s);
     }
 }
 
@@ -749,12 +784,12 @@ static bool32 ObjSprite_SetField(lua_State *L, LuaObjSprite *spr, const char *k,
         int nextAnim = ResolveObjAnimArg(L, vi, "sprite.anim");
         if (nextAnim != (int)spr->anim) {
             spr->anim = (u16)nextAnim;
-            spr->s.anim = (u16)nextAnim;
-            spr->s.prevAnim = 0xFFFF;
-            spr->s.prevVariant = 0xFF;
-            spr->s.animCursor = 0;
-            spr->s.qAnimDelay = 0;
-            SPRITE_FLAG_CLEAR(&spr->s, ANIM_OVER);
+            spr->s.animId = (u16)nextAnim;
+            spr->s.lastAnimId = 0xFFFF;
+            spr->s.lastVariantId = 0xFF;
+            spr->s.scriptPos = 0;
+            spr->s.qFrameTimer = 0;
+            FRAME_BIT_LOWER(&spr->s, ANIM_OVER);
             if (spr->variant >= ModSprite_VariantCount(nextAnim)) {
                 spr->variant = 0;
                 spr->s.variant = 0;
@@ -769,10 +804,10 @@ static bool32 ObjSprite_SetField(lua_State *L, LuaObjSprite *spr, const char *k,
         if ((u8)v != spr->variant) {
             spr->variant = (u8)v;
             spr->s.variant = (u8)v;
-            spr->s.prevVariant = 0xFF;
-            spr->s.animCursor = 0;
-            spr->s.qAnimDelay = 0;
-            SPRITE_FLAG_CLEAR(&spr->s, ANIM_OVER);
+            spr->s.lastVariantId = 0xFF;
+            spr->s.scriptPos = 0;
+            spr->s.qFrameTimer = 0;
+            FRAME_BIT_LOWER(&spr->s, ANIM_OVER);
         }
     } else if (strcmp(k, "speed") == 0) {
         f32 spd = (f32)luaL_checknumber(L, vi);
@@ -782,23 +817,23 @@ static bool32 ObjSprite_SetField(lua_State *L, LuaObjSprite *spr, const char *k,
     } else if (strcmp(k, "flip_h") == 0) {
         spr->flipH = lua_toboolean(L, vi) ? TRUE : FALSE;
         if (spr->flipH) {
-            SPRITE_FLAG_SET(&spr->s, X_FLIP);
+            FRAME_BIT_RAISE(&spr->s, X_FLIP);
         } else {
-            SPRITE_FLAG_CLEAR(&spr->s, X_FLIP);
+            FRAME_BIT_LOWER(&spr->s, X_FLIP);
         }
     } else if (strcmp(k, "flip_v") == 0) {
         spr->flipV = lua_toboolean(L, vi) ? TRUE : FALSE;
         if (spr->flipV) {
-            SPRITE_FLAG_SET(&spr->s, Y_FLIP);
+            FRAME_BIT_RAISE(&spr->s, Y_FLIP);
         } else {
-            SPRITE_FLAG_CLEAR(&spr->s, Y_FLIP);
+            FRAME_BIT_LOWER(&spr->s, Y_FLIP);
         }
     } else if (strcmp(k, "mosaic") == 0) {
         spr->mosaic = lua_toboolean(L, vi) ? TRUE : FALSE;
         if (spr->mosaic) {
-            SPRITE_FLAG_SET(&spr->s, MOSAIC);
+            FRAME_BIT_RAISE(&spr->s, MOSAIC);
         } else {
-            SPRITE_FLAG_CLEAR(&spr->s, MOSAIC);
+            FRAME_BIT_LOWER(&spr->s, MOSAIC);
         }
     } else if (strcmp(k, "rotation") == 0) {
         spr->rotation = (f32)luaL_checknumber(L, vi);
@@ -816,6 +851,8 @@ static bool32 ObjSprite_SetField(lua_State *L, LuaObjSprite *spr, const char *k,
         spr->priority = (u8)(luaL_checkinteger(L, vi) & 3);
     } else if (strcmp(k, "order") == 0 || strcmp(k, "oam_order") == 0) {
         spr->oamOrder = (u8)(luaL_checkinteger(L, vi) & 31);
+    } else if (strcmp(k, "pal_id") == 0) {
+        spr->palId = (u8)luaL_checkinteger(L, vi);
     } else if (strcmp(k, "colors") == 0) {
         char name[COLOR_NAME_MAX];
         snprintf(name, sizeof(name), "%s.obj_sprite_colors", ModLuaContent_CurModId()[0] ? ModLuaContent_CurModId() : "vanilla");
@@ -843,10 +880,10 @@ static bool32 ObjSprite_SetField(lua_State *L, LuaObjSprite *spr, const char *k,
         spr->autoUpdate = lua_toboolean(L, vi) ? TRUE : FALSE;
     } else if (strcmp(k, "frame_flags") == 0) {
         spr->s.frameFlags = (u32)luaL_checkinteger(L, vi);
-        spr->flipH = (spr->s.frameFlags & SPRITE_FLAG_MASK_X_FLIP) != 0;
-        spr->flipV = (spr->s.frameFlags & SPRITE_FLAG_MASK_Y_FLIP) != 0;
-        spr->mosaic = (spr->s.frameFlags & SPRITE_FLAG_MASK_MOSAIC) != 0;
-        spr->priority = (u8)SPRITE_FLAG_GET(&spr->s, PRIORITY);
+        spr->flipH = (spr->s.frameFlags & FRAME_BIT_MASK_X_FLIP) != 0;
+        spr->flipV = (spr->s.frameFlags & FRAME_BIT_MASK_Y_FLIP) != 0;
+        spr->mosaic = (spr->s.frameFlags & FRAME_BIT_MASK_MOSAIC) != 0;
+        spr->priority = (u8)FRAME_BIT_GET(&spr->s, PRIORITY);
     } else {
         return FALSE;
     }
@@ -871,11 +908,11 @@ static int ObjSprite_ResetL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sprite:reset");
     LuaObjSprite *spr = CheckObjSprite(L, 1);
-    spr->s.prevAnim = 0xFFFF;
-    spr->s.prevVariant = 0xFF;
-    spr->s.animCursor = 0;
-    spr->s.qAnimDelay = 0;
-    SPRITE_FLAG_CLEAR(&spr->s, ANIM_OVER);
+    spr->s.lastAnimId = 0xFFFF;
+    spr->s.lastVariantId = 0xFF;
+    spr->s.scriptPos = 0;
+    spr->s.qFrameTimer = 0;
+    FRAME_BIT_LOWER(&spr->s, ANIM_OVER);
     return 0;
 }
 
@@ -900,15 +937,15 @@ static int ObjSprite_BoxL(lua_State *L)
     } else {
         return luaL_error(L, "sprite:box(\"hurtbox\" | \"attack\" | n): which box");
     }
-    const Hitbox *hb = &spr->s.hitboxes[slot];
-    if (!HITBOX_IS_ACTIVE(*hb)) {
+    const HitboxSlot *hb = &spr->s.hitboxSlots[slot];
+    if (!HITBOX_SLOT_IN_USE(*hb)) {
         lua_pushnil(L);
         return 1;
     }
-    lua_pushnumber(L, (lua_Number)spr->x + hb->b.left);
-    lua_pushnumber(L, (lua_Number)spr->y + hb->b.top);
-    lua_pushnumber(L, (lua_Number)spr->x + hb->b.right);
-    lua_pushnumber(L, (lua_Number)spr->y + hb->b.bottom);
+    lua_pushnumber(L, (lua_Number)spr->x + hb->bounds.xMin);
+    lua_pushnumber(L, (lua_Number)spr->y + hb->bounds.yMin);
+    lua_pushnumber(L, (lua_Number)spr->x + hb->bounds.xMax);
+    lua_pushnumber(L, (lua_Number)spr->y + hb->bounds.yMax);
     return 4;
 }
 
@@ -920,11 +957,11 @@ static int ObjSprite_SetHitboxL(lua_State *L)
     if (slot < 0 || slot > 15) {
         return luaL_argerror(L, 2, "hitbox slot must be 0..15");
     }
-    spr->s.hitboxes[slot].index = 0;
-    spr->s.hitboxes[slot].b.left = (s8)luaL_checkinteger(L, 3);
-    spr->s.hitboxes[slot].b.top = (s8)luaL_checkinteger(L, 4);
-    spr->s.hitboxes[slot].b.right = (s8)luaL_checkinteger(L, 5);
-    spr->s.hitboxes[slot].b.bottom = (s8)luaL_checkinteger(L, 6);
+    spr->s.hitboxSlots[slot].index = 0;
+    spr->s.hitboxSlots[slot].bounds.xMin = (s8)luaL_checkinteger(L, 3);
+    spr->s.hitboxSlots[slot].bounds.yMin = (s8)luaL_checkinteger(L, 4);
+    spr->s.hitboxSlots[slot].bounds.xMax = (s8)luaL_checkinteger(L, 5);
+    spr->s.hitboxSlots[slot].bounds.yMax = (s8)luaL_checkinteger(L, 6);
     return 0;
 }
 
@@ -936,7 +973,7 @@ static int ObjSprite_ClearHitboxL(lua_State *L)
     if (slot < 0 || slot > 15) {
         return luaL_argerror(L, 2, "hitbox slot must be 0..15");
     }
-    spr->s.hitboxes[slot].index = HITBOX_STATE_INACTIVE;
+    spr->s.hitboxSlots[slot].index = HITBOX_SLOT_EMPTY;
     return 0;
 }
 
@@ -959,67 +996,67 @@ static int ObjSprite_DisplayL(lua_State *L)
     return 0;
 }
 
-/* spr:collide_player(player [, hb_idx=0, player_hb_idx=0, wx, wy]) -> bool (exact GBA sub_8020700) */
+/* spr:collide_player(player [, hb_idx=0, player_hb_idx=0, wx, wy]) -> bool (exact GBA Player_HitboxOverlapsSprite) */
 static int ObjSprite_CollidePlayerL(lua_State *L)
 {
     LuaObjSprite *spr = CheckObjSprite(L, 1);
-    Player *p = ModLuaApi_CheckPlayer(L, 2);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 2);
     s16 hbIdx = (s16)luaL_optinteger(L, 3, 0);
     s16 pHbIdx = (s16)luaL_optinteger(L, 4, 0);
     s32 wx = lua_isnumber(L, 5) ? (s32)lround((double)lua_tonumber(L, 5)) : (s32)lroundf(spr->x);
     s32 wy = lua_isnumber(L, 6) ? (s32)lround((double)lua_tonumber(L, 6)) : (s32)lroundf(spr->y);
-    lua_pushboolean(L, sub_8020700(&spr->s, wx, wy, hbIdx, p, pHbIdx) ? 1 : 0);
+    lua_pushboolean(L, Player_HitboxOverlapsSprite(&spr->s, wx, wy, hbIdx, p, pHbIdx) ? 1 : 0);
     return 1;
 }
 
-/* spr:collide_solid(player [, param4=0, wx, wy]) -> u32 mask (exact GBA sub_8020950) */
+/* spr:collide_solid(player [, param4=0, wx, wy]) -> u32 mask (exact GBA Player_CollideSolidSprite) */
 static int ObjSprite_CollideSolidL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sprite:collide_solid");
     LuaObjSprite *spr = CheckObjSprite(L, 1);
-    Player *p = ModLuaApi_CheckPlayer(L, 2);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 2);
     u8 param4 = (u8)luaL_optinteger(L, 3, 0);
     s32 wx = lua_isnumber(L, 4) ? (s32)lround((double)lua_tonumber(L, 4)) : (s32)lroundf(spr->x);
     s32 wy = lua_isnumber(L, 5) ? (s32)lround((double)lua_tonumber(L, 5)) : (s32)lroundf(spr->y);
-    u32 res = sub_8020950(&spr->s, wx, wy, p, param4);
+    u32 res = Player_CollideSolidSprite(&spr->s, wx, wy, p, param4);
     lua_pushinteger(L, (lua_Integer)res);
     return 1;
 }
 
-/* spr:collide_rect(player [, hb_idx=0, player_hb_idx=0, param6=0, wx, wy]) -> u32 mask (exact GBA sub_8020874) */
+/* spr:collide_rect(player [, hb_idx=0, player_hb_idx=0, param6=0, wx, wy]) -> u32 mask (exact GBA Player_GetSpriteHitboxContact) */
 static int ObjSprite_CollideRectL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sprite:collide_rect");
     LuaObjSprite *spr = CheckObjSprite(L, 1);
-    Player *p = ModLuaApi_CheckPlayer(L, 2);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 2);
     s16 hbIdx = (s16)luaL_optinteger(L, 3, 0);
     s16 pHbIdx = (s16)luaL_optinteger(L, 4, 0);
     u8 param6 = (u8)luaL_optinteger(L, 5, 0);
     s32 wx = lua_isnumber(L, 6) ? (s32)lround((double)lua_tonumber(L, 6)) : (s32)lroundf(spr->x);
     s32 wy = lua_isnumber(L, 7) ? (s32)lround((double)lua_tonumber(L, 7)) : (s32)lroundf(spr->y);
-    u32 res = sub_8020874(&spr->s, wx, wy, hbIdx, p, pHbIdx, param6);
+    u32 res = Player_GetSpriteHitboxContact(&spr->s, wx, wy, hbIdx, p, pHbIdx, param6);
     lua_pushinteger(L, (lua_Integer)res);
     return 1;
 }
 
-/* spr:collide_hurt(player [, hb_idx=0, wx, wy]) -> bool (exact GBA sub_8020CE0) */
+/* spr:collide_hurt(player [, hb_idx=0, wx, wy]) -> bool (exact GBA Player_HurtOnSpriteHitbox) */
 static int ObjSprite_CollideHurtL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sprite:collide_hurt");
     LuaObjSprite *spr = CheckObjSprite(L, 1);
-    Player *p = ModLuaApi_CheckPlayer(L, 2);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 2);
     s16 hbIdx = (s16)luaL_optinteger(L, 3, 0);
     s32 wx = lua_isnumber(L, 4) ? (s32)lround((double)lua_tonumber(L, 4)) : (s32)lroundf(spr->x);
     s32 wy = lua_isnumber(L, 5) ? (s32)lround((double)lua_tonumber(L, 5)) : (s32)lroundf(spr->y);
-    lua_pushboolean(L, sub_8020CE0(&spr->s, wx, wy, hbIdx, p) ? 1 : 0);
+    lua_pushboolean(L, Player_HurtOnSpriteHitbox(&spr->s, wx, wy, hbIdx, p) ? 1 : 0);
     return 1;
 }
 
 static int ObjSprite_IsPlayerStandingL(lua_State *L)
 {
     LuaObjSprite *spr = CheckObjSprite(L, 1);
-    Player *p = ModLuaApi_CheckPlayer(L, 2);
-    bool32 on = ((p->moveState & MOVESTATE_COLLIDING_ENT) != 0) && (p->sprColliding == &spr->s);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 2);
+    bool32 on = ((p->moveState & MOVE_FLAG_ON_ENTITY) != 0) && (p->touchedSprite == &spr->s);
     lua_pushboolean(L, on ? 1 : 0);
     return 1;
 }
@@ -1028,14 +1065,14 @@ static int ObjSprite_DetachPlayerL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sprite:detach_player");
     LuaObjSprite *spr = CheckObjSprite(L, 1);
-    Player *p = ModLuaApi_CheckPlayer(L, 2);
-    ResolvePlayerSpriteCollision(&spr->s, p);
-    if (p->sprColliding == &spr->s) {
-        if (!(p->moveState & MOVESTATE_DEAD) && (p->moveState & MOVESTATE_COLLIDING_ENT)) {
-            p->moveState &= ~MOVESTATE_COLLIDING_ENT;
-            p->moveState |= MOVESTATE_IN_AIR;
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 2);
+    PlayerCollision_DetachFromSprite(&spr->s, p);
+    if (p->touchedSprite == &spr->s) {
+        if (!(p->moveState & MOVE_FLAG_DEAD) && (p->moveState & MOVE_FLAG_ON_ENTITY)) {
+            p->moveState &= ~MOVE_FLAG_ON_ENTITY;
+            p->moveState |= MOVE_FLAG_IN_AIR;
         }
-        p->sprColliding = NULL;
+        p->touchedSprite = NULL;
     }
     return 0;
 }
@@ -1044,26 +1081,44 @@ static int ObjSprite_AttachPlayerL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sprite:attach_player");
     LuaObjSprite *spr = CheckObjSprite(L, 1);
-    Player *p = ModLuaApi_CheckPlayer(L, 2);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 2);
     bool32 clearInAir = lua_toboolean(L, 3) ? TRUE : FALSE;
-    p->moveState |= MOVESTATE_COLLIDING_ENT;
+    p->moveState |= MOVE_FLAG_ON_ENTITY;
     if (clearInAir) {
-        p->moveState &= ~MOVESTATE_IN_AIR;
+        p->moveState &= ~MOVE_FLAG_IN_AIR;
     }
-    p->sprColliding = &spr->s;
+    p->touchedSprite = &spr->s;
     return 0;
 }
 
 static int ObjSprite_CollideCheeseL(lua_State *L)
 {
     LuaObjSprite *spr = CheckObjSprite(L, 1);
+    bool32 requireLent = lua_toboolean(L, 2) ? TRUE : FALSE;
+    bool32 hasCustomXY = lua_isnumber(L, 3) && lua_isnumber(L, 4);
+    s32 wx = hasCustomXY ? (s32)lround((double)lua_tonumber(L, 3)) : (s32)lroundf(spr->x);
+    s32 wy = hasCustomXY ? (s32)lround((double)lua_tonumber(L, 4)) : (s32)lroundf(spr->y);
     bool32 hit = FALSE;
-    if (gStageData.taskCheese != NULL) {
-        Cheese *cheese = TASK_DATA(gStageData.taskCheese);
-        Player *p2 = cheese->player;
-        if (p2 != NULL && ((p2->charFlags.someIndex == 1) || (p2->charFlags.someIndex == 4))) {
-            if (((cheese->moveState & 0x6) == 0x6) && (sub_805C510(&spr->s) == TRUE)) {
-                hit = TRUE;
+
+    if (gStageData.cheeseTask != NULL) {
+        CheeseFollower *cheese = TASK_PAYLOAD(gStageData.cheeseTask);
+        PlayerActor *p2 = cheese->player;
+        if (p2 != NULL && ((p2->identityBits.inputSource == 1) || (p2->identityBits.inputSource == 4))) {
+            if (requireLent) {
+                spr->s.x = (s16)(wx - gCameraState.x);
+                spr->s.y = (s16)(wy - gCameraState.y);
+                if (((cheese->moveState & 0x6) == 0x6) && (Badnik_IsHitByCheese(&spr->s) == TRUE)) {
+                    hit = TRUE;
+                }
+            } else if ((cheese->moveState & 0x2) != 0 && HITBOX_SLOT_IN_USE(spr->s.hitboxSlots[0]) && HITBOX_SLOT_IN_USE(cheese->s.hitboxSlots[1])) {
+                HitboxSlot hbCheese;
+                hbCheese.bounds.xMin = cheese->s.hitboxSlots[1].bounds.xMin;
+                hbCheese.bounds.yMin = (s16)(cheese->s.hitboxSlots[1].bounds.yMin - 4);
+                hbCheese.bounds.xMax = cheese->s.hitboxSlots[1].bounds.xMax;
+                hbCheese.bounds.yMax = (s16)(cheese->s.hitboxSlots[1].bounds.yMax + 4);
+                if (DBOX_OVERLAP(wx, wy, spr->s.hitboxSlots[0].bounds, I(cheese->qWorldX), I(cheese->qWorldY), hbCheese.bounds)) {
+                    hit = TRUE;
+                }
             }
         }
     }
@@ -1133,6 +1188,8 @@ static int ObjSprite_IndexL(lua_State *L)
         lua_pushinteger(L, spr->priority);
     } else if (strcmp(k, "order") == 0 || strcmp(k, "oam_order") == 0) {
         lua_pushinteger(L, spr->oamOrder);
+    } else if (strcmp(k, "pal_id") == 0) {
+        lua_pushinteger(L, spr->palId);
     } else if (strcmp(k, "colors") == 0) {
         PushObjSpriteColorList(L, spr->colors);
     } else if (strcmp(k, "look") == 0) {
@@ -1148,9 +1205,9 @@ static int ObjSprite_IndexL(lua_State *L)
     } else if (strcmp(k, "auto_update") == 0) {
         lua_pushboolean(L, spr->autoUpdate);
     } else if (strcmp(k, "anim_over") == 0) {
-        lua_pushboolean(L, (spr->s.frameFlags & SPRITE_FLAG_MASK_ANIM_OVER) != 0);
+        lua_pushboolean(L, (spr->s.frameFlags & FRAME_BIT_MASK_ANIM_OVER) != 0);
     } else if (strcmp(k, "frame") == 0) {
-        lua_pushinteger(L, (lua_Integer)spr->s.frameNum);
+        lua_pushinteger(L, (lua_Integer)spr->s.frameIdx);
     } else if (strcmp(k, "frame_flags") == 0) {
         lua_pushinteger(L, (lua_Integer)spr->s.frameFlags);
     } else {
@@ -1262,7 +1319,7 @@ static int Obj_AddSprite(lua_State *L)
     static const char *const kFields[] = {
         "x",         "y",       "offset_x",   "offset_y", "world_space", "variant",    "speed",       "flip_h",
         "flip_v",    "mosaic",  "rotation",   "rotation_q", "scale",     "scale_x",    "scale_y",     "priority",
-        "order",     "oam_order", "colors",   "look",     "underwater",  "visible",    "auto_update", "frame_flags",
+        "order",     "oam_order", "pal_id",   "colors",   "look",     "underwater",  "visible",    "auto_update", "frame_flags",
     };
     ModLua_DenyInAudioScope(L, "object:add_sprite");
     LuaObjectInst *inst = CheckInstFromSelf(L, 1, "object:add_sprite");
@@ -1324,15 +1381,15 @@ static int Obj_AddSprite(lua_State *L)
     spr->x = (f32)(objX + ox);
     spr->y = (f32)(objY + oy);
     spr->anim = (u16)animId;
-    spr->s.anim = (u16)animId;
+    spr->s.animId = (u16)animId;
     spr->s.variant = 0;
-    spr->s.prevAnim = 0xFFFF;
-    spr->s.prevVariant = 0xFF;
-    spr->s.animSpeed = SPRITE_ANIM_SPEED(1.0f);
-    spr->s.oamFlags = SPRITE_OAM_ORDER(spr->oamOrder);
-    spr->s.frameFlags = SPRITE_FLAG(PRIORITY, spr->priority);
+    spr->s.lastAnimId = 0xFFFF;
+    spr->s.lastVariantId = 0xFF;
+    spr->s.playbackRate = SPRITE_PLAYBACK_RATE(1.0f);
+    spr->s.oamOrderBits = SPRITE_OAM_ORDER_BITS(spr->oamOrder);
+    spr->s.frameFlags = FRAME_BIT_FIELD(PRIORITY, spr->priority);
     for (int h = 0; h < 16; h++) {
-        spr->s.hitboxes[h].index = HITBOX_STATE_INACTIVE;
+        spr->s.hitboxSlots[h].index = HITBOX_SLOT_EMPTY;
     }
 
     ((LuaObjSpriteSlot *)slotItem)->ptr = spr;
@@ -1420,7 +1477,19 @@ static int Obj_SyncSprites(lua_State *L)
     return 0;
 }
 
-/* self:set_map_entity_state(val_s8): writes raw MapEntity.x state (e.g. -3 = permanently collected). */
+/* self:get_map_entity_state(): returns raw s8 EntityPlacement.x state (or nil if not map-spawned). */
+static int Obj_GetMapEntityState(lua_State *L)
+{
+    LuaObjectInst *inst = CheckInstFromSelf(L, 1, "object:get_map_entity_state");
+    if (inst->meXSlot != NULL) {
+        lua_pushinteger(L, (lua_Integer)(s8)*inst->meXSlot);
+    } else {
+        lua_pushnil(L);
+    }
+    return 1;
+}
+
+/* self:set_map_entity_state(val_s8): writes raw EntityPlacement.x state (e.g. -3 = permanently collected). */
 static int Obj_SetMapEntityState(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "object:set_map_entity_state");
@@ -1451,7 +1520,7 @@ static int Obj_Despawn(lua_State *L)
     }
     inst->restoreMeOnDespawn = respawn ? TRUE : FALSE;
     if (inst->task != NULL) {
-        TaskDestroy(inst->task);
+        Tasks_Kill(inst->task);
     }
     return 0;
 }
@@ -1502,6 +1571,7 @@ static const luaL_Reg kObjMethods[] = {
     { "remove_sprite", Obj_RemoveSprite },
     { "sprites", Obj_Sprites },
     { "sync_sprites", Obj_SyncSprites },
+    { "get_map_entity_state", Obj_GetMapEntityState },
     { "set_map_entity_state", Obj_SetMapEntityState },
     { "despawn", Obj_Despawn },
     { "is_alive", Obj_IsAlive },
@@ -1510,25 +1580,50 @@ static const luaL_Reg kObjMethods[] = {
     { NULL, NULL },
 };
 
+static int ObjSelf_IndexL(lua_State *L)
+{
+    /* Upvalue 1: kObjMethods table */
+    lua_pushvalue(L, 2);
+    lua_rawget(L, lua_upvalueindex(1));
+    if (!lua_isnil(L, -1)) {
+        return 1;
+    }
+    lua_pop(L, 1);
+
+    /* Fall back to self.config[key] so custom methods/tunables on the object definition table are accessible on self */
+    if (lua_istable(L, 1)) {
+        lua_pushliteral(L, "config");
+        lua_rawget(L, 1);
+        if (lua_istable(L, -1)) {
+            lua_pushvalue(L, 2);
+            lua_rawget(L, -2);
+            return 1;
+        }
+        lua_pop(L, 1);
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
 /* ============================== Task_LuaObject Lifecycle ============================== */
 
 static bool32 IsOutOfCullRange(double x, double y, double margin)
 {
-    double minX = (double)gCamera.x - margin;
-    double maxX = (double)gCamera.x + (double)DISPLAY_WIDTH + margin;
-    double minY = (double)gCamera.y - margin;
-    double maxY = (double)gCamera.y + (double)DISPLAY_HEIGHT + margin;
+    double minX = (double)gCameraState.x - margin;
+    double maxX = (double)gCameraState.x + (double)DISPLAY_WIDTH + margin;
+    double minY = (double)gCameraState.y - margin;
+    double maxY = (double)gCameraState.y + (double)DISPLAY_HEIGHT + margin;
     return (x < minX || x > maxX || y < minY || y > maxY);
 }
 
 static void Task_LuaObjectLateMain(void)
 {
-    LuaObjectTaskData *td = (LuaObjectTaskData *)TASK_DATA(gCurTask);
+    LuaObjectTaskData *td = (LuaObjectTaskData *)TASK_PAYLOAD(gRunningTask);
     LuaObjectInst *inst = (LuaObjectInst *)GrowList_FromHandle(&sInstances, td->handle);
     lua_State *L = ModLua_State();
 
     if (inst == NULL || inst->destroyed || inst->despawning || L == NULL) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
     if (!OBJ_DEF_OK(inst->defIdx)) {
@@ -1544,9 +1639,9 @@ static void Task_LuaObjectLateMain(void)
     ModLua_PCall(inst->ownerMod, 1, 0, "object.on_late_update");
 }
 
-static void Task_LuaObjectLateDtor(struct Task *t)
+static void Task_LuaObjectLateDtor(struct TaskNode *t)
 {
-    LuaObjectTaskData *td = (LuaObjectTaskData *)TASK_DATA(t);
+    LuaObjectTaskData *td = (LuaObjectTaskData *)TASK_PAYLOAD(t);
     LuaObjectInst *inst = (LuaObjectInst *)GrowList_FromHandle(&sInstances, td->handle);
     if (inst != NULL && inst->lateTask == t) {
         inst->lateTask = NULL;
@@ -1555,17 +1650,17 @@ static void Task_LuaObjectLateDtor(struct Task *t)
 
 static void Task_LuaObjectMain(void)
 {
-    LuaObjectTaskData *td = (LuaObjectTaskData *)TASK_DATA(gCurTask);
+    LuaObjectTaskData *td = (LuaObjectTaskData *)TASK_PAYLOAD(gRunningTask);
     GrowHandle h = td->handle;
     LuaObjectInst *inst = (LuaObjectInst *)GrowList_FromHandle(&sInstances, h);
     lua_State *L = ModLua_State();
 
     if (inst == NULL || inst->destroyed || L == NULL) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
     if (!OBJ_DEF_OK(inst->defIdx)) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
 
@@ -1589,7 +1684,7 @@ static void Task_LuaObjectMain(void)
         return;
     }
 
-    /* Region / viewport culling (matches GBA UpdateSprite -> IsWorldPtActive / sub_802C140 order). */
+    /* Region / viewport culling (matches GBA UpdateSprite -> EntitiesManager_IsWorldPosInRange / EntitiesManager_IsWorldOrScreenPtActive order). */
     if (inst->selfRef != LUA_NOREF) {
         lua_rawgeti(L, LUA_REGISTRYINDEX, inst->selfRef);
         int selfIdx = lua_gettop(L);
@@ -1627,15 +1722,15 @@ static void Task_LuaObjectMain(void)
             if (outOfRange) {
                 lua_pop(L, 1); /* self */
                 inst->restoreMeOnDespawn = TRUE;
-                TaskDestroy(gCurTask);
+                Tasks_Kill(gRunningTask);
                 return;
             }
         }
         lua_pop(L, 1); /* self */
     }
 
-    /* Update and submit attached sprites to OAM INSIDE this object's Task during TasksExec()! */
-    if (!(gFlags & FLAGS_PAUSE_GAME)) {
+    /* Update and submit attached sprites to OAM INSIDE this object's Task during Tasks_RunAll()! */
+    if (!(gCoreFlags & SYS_FLAG_GAME_PAUSED)) {
         for (LuaObjSprite *spr = inst->spritesHead; spr != NULL; spr = spr->next) {
             if (!spr->alive || !spr->autoUpdate) {
                 continue;
@@ -1650,9 +1745,9 @@ static void Task_LuaObjectMain(void)
     }
 }
 
-static void Task_LuaObjectDtor(struct Task *t)
+static void Task_LuaObjectDtor(struct TaskNode *t)
 {
-    LuaObjectTaskData *td = (LuaObjectTaskData *)TASK_DATA(t);
+    LuaObjectTaskData *td = (LuaObjectTaskData *)TASK_PAYLOAD(t);
     LuaObjectInst *inst = (LuaObjectInst *)GrowList_FromHandle(&sInstances, td->handle);
     lua_State *L = ModLua_State();
     GrowHandle h = td->handle;
@@ -1666,9 +1761,9 @@ static void Task_LuaObjectDtor(struct Task *t)
 
     /* Destroy paired late-update task if still alive. */
     if (inst->lateTask != NULL) {
-        struct Task *lt = inst->lateTask;
+        struct TaskNode *lt = inst->lateTask;
         inst->lateTask = NULL;
-        TaskDestroy(lt);
+        Tasks_Kill(lt);
     }
 
     if (L != NULL) {
@@ -1693,10 +1788,10 @@ static void Task_LuaObjectDtor(struct Task *t)
         }
     }
 
-    /* Always destroy attached sprites and clear Player::sprColliding even if L == NULL. */
+    /* Always destroy attached sprites and clear PlayerActor::sprColliding even if L == NULL. */
     DestroyAttachedSprites(L, inst);
 
-    /* Restore MapEntity slot if culled or explicitly requested to respawn. */
+    /* Restore EntityPlacement slot if culled or explicitly requested to respawn. */
     if (inst->meXSlot != NULL && inst->restoreMeOnDespawn) {
         *inst->meXSlot = inst->meX;
     }
@@ -1730,7 +1825,7 @@ bool32 ModObjects_IsModOverridden(const char *id)
 }
 
 /* Internal spawn helper; optionally leaves `self` table on top of Lua stack if pushSelf == TRUE. */
-static struct Task *SpawnObjectInternal(const char *id, f32 worldX, f32 worldY, int propsRef, struct MapEntity *me, u8 *meXSlot,
+static struct TaskNode *SpawnObjectInternal(const char *id, f32 worldX, f32 worldY, int propsRef, struct EntityPlacement *me, u8 *meXSlot,
                                         u8 meY, u16 regionX, u16 regionY, u8 meX, bool32 pushSelf)
 {
     lua_State *L = ModLua_State();
@@ -1786,11 +1881,11 @@ static struct Task *SpawnObjectInternal(const char *id, f32 worldX, f32 worldY, 
     inst->destroyed = FALSE;
 
     if (inst->meXSlot != NULL) {
-        *inst->meXSlot = (u8)MAP_ENTITY_STATE_INITIALIZED;
+        *inst->meXSlot = (u8)PLACEMENT_MARK_SPAWNED;
     }
 
     /* Create Task_LuaObject */
-    struct Task *t = TaskCreate(Task_LuaObjectMain, sizeof(LuaObjectTaskData), def->priority, 0, Task_LuaObjectDtor);
+    struct TaskNode *t = Tasks_Spawn(Task_LuaObjectMain, sizeof(LuaObjectTaskData), def->priority, 0, Task_LuaObjectDtor);
     if (t == NULL) {
         if (inst->meXSlot != NULL) {
             *inst->meXSlot = meX;
@@ -1801,14 +1896,14 @@ static struct Task *SpawnObjectInternal(const char *id, f32 worldX, f32 worldY, 
         GrowList_ReleaseHandle(&sInstances, handle);
         return NULL;
     }
-    ((LuaObjectTaskData *)TASK_DATA(t))->handle = handle;
+    ((LuaObjectTaskData *)TASK_PAYLOAD(t))->handle = handle;
     inst->task = t;
 
     if (def->onLateUpdateRef != LUA_NOREF) {
         u16 latePrio = (u16)((u32)def->priority + LATE_UPDATE_PRIO_DELTA);
-        struct Task *lt = TaskCreate(Task_LuaObjectLateMain, sizeof(LuaObjectTaskData), latePrio, 0, Task_LuaObjectLateDtor);
+        struct TaskNode *lt = Tasks_Spawn(Task_LuaObjectLateMain, sizeof(LuaObjectTaskData), latePrio, 0, Task_LuaObjectLateDtor);
         if (lt != NULL) {
-            ((LuaObjectTaskData *)TASK_DATA(lt))->handle = handle;
+            ((LuaObjectTaskData *)TASK_PAYLOAD(lt))->handle = handle;
             inst->lateTask = lt;
         }
     }
@@ -1888,12 +1983,12 @@ static struct Task *SpawnObjectInternal(const char *id, f32 worldX, f32 worldY, 
     return t;
 }
 
-struct Task *ModObjects_Spawn(const char *id, f32 worldX, f32 worldY, int propsRef, struct MapEntity *me, u16 regionX, u16 regionY, u8 meX)
+struct TaskNode *ModObjects_Spawn(const char *id, f32 worldX, f32 worldY, int propsRef, struct EntityPlacement *me, u16 regionX, u16 regionY, u8 meX)
 {
     return SpawnObjectInternal(id, worldX, worldY, propsRef, me, me ? &me->x : NULL, me ? me->y : 0, regionX, regionY, meX, FALSE);
 }
 
-struct Task *ModObjects_SpawnFromMapEntityEx(const char *id, struct MapEntity *me, u16 regionX, u16 regionY, u8 meX, u8 entityId,
+struct TaskNode *ModObjects_SpawnFromMapEntityEx(const char *id, struct EntityPlacement *me, u16 regionX, u16 regionY, u8 meX, u8 entityId,
                                              const char *variantKey, const char *variantVal, bool32 isMp)
 {
     lua_State *L = ModLua_State();
@@ -1904,42 +1999,42 @@ struct Task *ModObjects_SpawnFromMapEntityEx(const char *id, struct MapEntity *m
         return NULL;
     }
 
-    worldX = (f32)TO_WORLD_POS(meX, regionX);
-    worldY = (f32)TO_WORLD_POS(me->y, regionY);
+    worldX = (f32)WORLD_FROM_REGION_TILE(meX, regionX);
+    worldY = (f32)WORLD_FROM_REGION_TILE(me->y, regionY);
 
     /* Build props table with sdata[1..5], udata[1..5], data0..4, s0..4, u0..4, uData0..4,
      * index, entity_id, region_x, region_y, me_x, from_map_entity, mp, and optional variant prop. */
     lua_newtable(L);
     lua_newtable(L);
-    for (int i = 0; i < ENTITY_DATA_SIZE; i++) {
-        lua_pushinteger(L, (lua_Integer)me->d.sData[i]);
+    for (int i = 0; i < PLACEMENT_PARAM_BYTES; i++) {
+        lua_pushinteger(L, (lua_Integer)me->params.signedParams[i]);
         lua_rawseti(L, -2, i + 1);
     }
     lua_setfield(L, -2, "sdata");
 
     lua_newtable(L);
-    for (int i = 0; i < ENTITY_DATA_SIZE; i++) {
-        lua_pushinteger(L, (lua_Integer)me->d.uData[i]);
+    for (int i = 0; i < PLACEMENT_PARAM_BYTES; i++) {
+        lua_pushinteger(L, (lua_Integer)me->params.rawParams[i]);
         lua_rawseti(L, -2, i + 1);
     }
     lua_setfield(L, -2, "udata");
 
-    for (int i = 0; i < ENTITY_DATA_SIZE; i++) {
+    for (int i = 0; i < PLACEMENT_PARAM_BYTES; i++) {
         char key[16];
         snprintf(key, sizeof(key), "data%d", i);
-        lua_pushinteger(L, (lua_Integer)me->d.sData[i]);
+        lua_pushinteger(L, (lua_Integer)me->params.signedParams[i]);
         lua_setfield(L, -2, key);
 
         snprintf(key, sizeof(key), "s%d", i);
-        lua_pushinteger(L, (lua_Integer)me->d.sData[i]);
+        lua_pushinteger(L, (lua_Integer)me->params.signedParams[i]);
         lua_setfield(L, -2, key);
 
         snprintf(key, sizeof(key), "u%d", i);
-        lua_pushinteger(L, (lua_Integer)me->d.uData[i]);
+        lua_pushinteger(L, (lua_Integer)me->params.rawParams[i]);
         lua_setfield(L, -2, key);
 
         snprintf(key, sizeof(key), "uData%d", i);
-        lua_pushinteger(L, (lua_Integer)me->d.uData[i]);
+        lua_pushinteger(L, (lua_Integer)me->params.rawParams[i]);
         lua_setfield(L, -2, key);
     }
 
@@ -1967,12 +2062,12 @@ struct Task *ModObjects_SpawnFromMapEntityEx(const char *id, struct MapEntity *m
     return SpawnObjectInternal(id, worldX, worldY, propsRef, me, &me->x, me->y, regionX, regionY, meX, FALSE);
 }
 
-struct Task *ModObjects_SpawnFromMapEntity(const char *id, struct MapEntity *me, u16 regionX, u16 regionY, u8 meX)
+struct TaskNode *ModObjects_SpawnFromMapEntity(const char *id, struct EntityPlacement *me, u16 regionX, u16 regionY, u8 meX)
 {
     return ModObjects_SpawnFromMapEntityEx(id, me, regionX, regionY, meX, 0, NULL, NULL, FALSE);
 }
 
-struct Task *ModObjects_SpawnFromItemBox(const char *id, struct MapEntity_Itembox *me, u16 regionX, u16 regionY, u8 meX, u8 entityId)
+struct TaskNode *ModObjects_SpawnFromItemBox(const char *id, struct EntityPlacementIndexed *me, u16 regionX, u16 regionY, u8 meX, u8 entityId)
 {
     lua_State *L = ModLua_State();
     int propsRef = LUA_NOREF;
@@ -1982,8 +2077,8 @@ struct Task *ModObjects_SpawnFromItemBox(const char *id, struct MapEntity_Itembo
         return NULL;
     }
 
-    worldX = (f32)TO_WORLD_POS(meX, regionX);
-    worldY = (f32)TO_WORLD_POS(me->y, regionY);
+    worldX = (f32)WORLD_FROM_REGION_TILE(meX, regionX);
+    worldY = (f32)WORLD_FROM_REGION_TILE(me->y, regionY);
 
     lua_newtable(L);
     lua_pushinteger(L, (lua_Integer)me->index);
@@ -2047,6 +2142,42 @@ void ModObjects_DrawAll(u16 *fb, int w, int h, bool *ioHas)
     }
 }
 
+void ModObjects_NotifyEnemyDefeated(int worldX, int worldY, struct PlayerActor *p)
+{
+    lua_State *L = ModLua_State();
+    u32 count;
+    if (!sObjReady || L == NULL || sInstances.count == 0) {
+        return;
+    }
+    count = sInstances.count;
+    for (u32 i = 0; i < count && i < sInstances.count; i++) {
+        if (!GrowList_IsLive(&sInstances, i)) {
+            continue;
+        }
+        LuaObjectInst *inst = GROW_LIST_AT(&sInstances, LuaObjectInst, i);
+        if (inst == NULL || inst->destroyed || inst->despawning || inst->selfRef == LUA_NOREF || !OBJ_DEF_OK(inst->defIdx)) {
+            continue;
+        }
+        LuaObjectDef *def = OBJ_DEF_AT(inst->defIdx);
+        if (def->disabled || def->onEnemyDefeatedRef == LUA_NOREF) {
+            continue;
+        }
+        GrowHandle h = inst->handle;
+        int ownerMod = inst->ownerMod;
+        lua_rawgeti(L, LUA_REGISTRYINDEX, def->onEnemyDefeatedRef);
+        lua_rawgeti(L, LUA_REGISTRYINDEX, inst->selfRef);
+        lua_pushinteger(L, (lua_Integer)worldX);
+        lua_pushinteger(L, (lua_Integer)worldY);
+        if (p != NULL) {
+            ModLuaApi_PushPlayer(L, p);
+        } else {
+            lua_pushnil(L);
+        }
+        (void)h;
+        ModLua_PCall(ownerMod, 4, 0, "object.on_enemy_defeated");
+    }
+}
+
 u32 ModObjects_Count(const char *id)
 {
     if (!sObjReady) {
@@ -2086,7 +2217,7 @@ void ModObjects_OnStageUnload(void)
         LuaObjectInst *inst = GROW_LIST_AT(&sInstances, LuaObjectInst, i);
         inst->restoreMeOnDespawn = FALSE;
         if (inst->task != NULL) {
-            TaskDestroy(inst->task);
+            Tasks_Kill(inst->task);
         } else if (!inst->destroyed) {
             DestroyAttachedSprites(L, inst);
             if (L != NULL && inst->selfRef != LUA_NOREF) {
@@ -2172,7 +2303,7 @@ static int Objects_SpawnL(lua_State *L)
         propsRef = luaL_ref(L, LUA_REGISTRYINDEX);
     }
 
-    struct Task *t = SpawnObjectInternal(id, x, y, propsRef, NULL, NULL, 0, 0, 0, 0, TRUE);
+    struct TaskNode *t = SpawnObjectInternal(id, x, y, propsRef, NULL, NULL, 0, 0, 0, 0, TRUE);
     if (t == NULL) {
         lua_pushnil(L);
         return 1;
@@ -2324,10 +2455,10 @@ static int Objects_AllL(lua_State *L)
 
 static int ActivePlayerCount(void)
 {
-    if (GAME_MODE_IS_MULTI_PLAYER(gStageData.gameMode)) {
-        return NUM_MULTI_PLAYER_CHARS;
+    if (PLAY_MODE_IS_LINKED(gStageData.playMode)) {
+        return MULTI_ROSTER_SIZE;
     }
-    return NUM_SINGLE_PLAYER_CHARS;
+    return SOLO_TEAM_SIZE;
 }
 
 /* sa3.collision.floor_dist(x, y [, layer [, max_dist]]) -> dist, angle */
@@ -2340,15 +2471,15 @@ static int Coll_FloorDist(lua_State *L)
     u8 angle = 0;
     s32 dist;
 
-    if (gRefCollision == NULL) {
+    if (gTerrainActiveCollision == NULL) {
         lua_pushinteger(L, maxDist);
         lua_pushinteger(L, 0);
         return 2;
     }
     if (maxDist > 16) {
-        dist = SA2_LABEL(sub_801E6D4)(y, x, layer, 8, &angle, SA2_LABEL(sub_801EE64));
+        dist = Terrain_ScanSurfaceDistanceFar(y, x, layer, 8, &angle, Terrain_ProbeTileAngleAlongY);
     } else {
-        dist = SA2_LABEL(sub_801E4E4)(y, x, layer, 8, &angle, SA2_LABEL(sub_801EE64));
+        dist = Terrain_ScanSurfaceDistance(y, x, layer, 8, &angle, Terrain_ProbeTileAngleAlongY);
     }
     lua_pushinteger(L, (lua_Integer)dist);
     lua_pushinteger(L, (lua_Integer)angle);
@@ -2365,15 +2496,15 @@ static int Coll_CeilDist(lua_State *L)
     u8 angle = 0;
     s32 dist;
 
-    if (gRefCollision == NULL) {
+    if (gTerrainActiveCollision == NULL) {
         lua_pushinteger(L, maxDist);
         lua_pushinteger(L, 0);
         return 2;
     }
     if (maxDist > 16) {
-        dist = SA2_LABEL(sub_801E6D4)(y, x, layer, -8, &angle, SA2_LABEL(sub_801EE64));
+        dist = Terrain_ScanSurfaceDistanceFar(y, x, layer, -8, &angle, Terrain_ProbeTileAngleAlongY);
     } else {
-        dist = SA2_LABEL(sub_801E4E4)(y, x, layer, -8, &angle, SA2_LABEL(sub_801EE64));
+        dist = Terrain_ScanSurfaceDistance(y, x, layer, -8, &angle, Terrain_ProbeTileAngleAlongY);
     }
     lua_pushinteger(L, (lua_Integer)dist);
     lua_pushinteger(L, (lua_Integer)angle);
@@ -2404,12 +2535,12 @@ static int Coll_WallDist(lua_State *L)
     u8 angle = 0;
     s32 dist;
 
-    if (gRefCollision == NULL) {
+    if (gTerrainActiveCollision == NULL) {
         lua_pushinteger(L, 32);
         lua_pushinteger(L, 0);
         return 2;
     }
-    dist = SA2_LABEL(sub_801E4E4)(x, y, layer, step, &angle, SA2_LABEL(sub_801ED24));
+    dist = Terrain_ScanSurfaceDistance(x, y, layer, step, &angle, Terrain_ProbeTileAngleAlongX);
     lua_pushinteger(L, (lua_Integer)dist);
     lua_pushinteger(L, (lua_Integer)angle);
     return 2;
@@ -2418,7 +2549,7 @@ static int Coll_WallDist(lua_State *L)
 static bool32 IsTerrainPointSolid(s32 ix, s32 iy, s32 layer, u8 *outAngle)
 {
     u8 angle = 0;
-    s32 d = SA2_LABEL(sub_801EE64)(iy, ix, layer, &angle);
+    s32 d = Terrain_ProbeTileAngleAlongY(iy, ix, layer, &angle);
     if (outAngle != NULL) {
         *outAngle = angle;
     }
@@ -2445,7 +2576,7 @@ static int Coll_Raycast(lua_State *L)
     double step = (double)luaL_optnumber(L, 6, 4.0);
     if (step < 1.0) step = 1.0;
 
-    if (gRefCollision == NULL) {
+    if (gTerrainActiveCollision == NULL) {
         lua_pushboolean(L, 0);
         return 1;
     }
@@ -2612,7 +2743,7 @@ static int Coll_PlayersInRect(lua_State *L)
     lua_Integer n = 0;
 
     for (int i = 0; i < count; i++) {
-        Player *p = &gPlayers[i];
+        PlayerActor *p = &gPlayers[i];
         double px = Q8_TO_F(p->qWorldX);
         double py = Q8_TO_F(p->qWorldY);
         double hw = (double)(p->spriteOffsetX > 0 ? p->spriteOffsetX : 8);
@@ -2703,7 +2834,7 @@ static bool32 ReadBoxTable(lua_State *L, int idx, double *left, double *top, dou
  */
 static int Coll_ResolveSolid(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     bool32 oneWay = FALSE;
     bool32 apply = TRUE;
     double carryX = 0.0;
@@ -2763,8 +2894,8 @@ static int Coll_ResolveSolid(lua_State *L)
                 p->qWorldX = F_TO_Q8(px + carryX);
                 p->qWorldY = F_TO_Q8(surfY - hh + carryY);
                 p->qSpeedAirY = 0;
-                p->moveState &= ~MOVESTATE_IN_AIR;
-                p->moveState |= MOVESTATE_COLLIDING_ENT;
+                p->moveState &= ~MOVE_FLAG_IN_AIR;
+                p->moveState |= MOVE_FLAG_ON_ENTITY;
             }
             lua_newtable(L);
             lua_pushstring(L, "top");
@@ -2834,8 +2965,8 @@ static int Coll_ResolveSolid(lua_State *L)
                 p->qWorldX = F_TO_Q8(px + carryX);
                 p->qWorldY = F_TO_Q8(bt - hh + carryY);
                 p->qSpeedAirY = 0;
-                p->moveState &= ~MOVESTATE_IN_AIR;
-                p->moveState |= MOVESTATE_COLLIDING_ENT;
+                p->moveState &= ~MOVE_FLAG_IN_AIR;
+                p->moveState |= MOVE_FLAG_ON_ENTITY;
             }
             lua_newtable(L);
             lua_pushstring(L, "top");
@@ -2871,8 +3002,8 @@ static int Coll_ResolveSolid(lua_State *L)
                 p->qWorldX = F_TO_Q8(px + carryX);
                 p->qWorldY = F_TO_Q8(bt - hh + carryY);
                 if (vy > 0.0) p->qSpeedAirY = 0;
-                p->moveState &= ~MOVESTATE_IN_AIR;
-                p->moveState |= MOVESTATE_COLLIDING_ENT;
+                p->moveState &= ~MOVE_FLAG_IN_AIR;
+                p->moveState |= MOVE_FLAG_ON_ENTITY;
             }
         } else {
             side = "bottom";
@@ -2925,7 +3056,7 @@ static int Coll_ResolveSolid(lua_State *L)
 
 static int Rng_Next(lua_State *L)
 {
-    u32 v = (u32)PseudoRandom32();
+    u32 v = (u32)LCG_NEXT_U32();
     lua_pushinteger(L, (lua_Integer)v);
     return 1;
 }
@@ -2942,28 +3073,28 @@ static int Rng_Range(lua_State *L)
         return 1;
     }
     u64 span = (u64)(hi - lo) + 1ULL;
-    u32 r = (u32)PseudoRandom32();
+    u32 r = (u32)LCG_NEXT_U32();
     lua_pushinteger(L, lo + (lua_Integer)((u64)r % span));
     return 1;
 }
 
 static int Rng_Float(lua_State *L)
 {
-    u32 r = (u32)PseudoRandom32();
+    u32 r = (u32)LCG_NEXT_U32();
     lua_pushnumber(L, (lua_Number)((double)r / 4294967296.0));
     return 1;
 }
 
 static int Rng_State(lua_State *L)
 {
-    lua_pushinteger(L, (lua_Integer)gPseudoRandom);
+    lua_pushinteger(L, (lua_Integer)gRngState);
     return 1;
 }
 
 static int Rng_Seed(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.rng.seed");
-    gPseudoRandom = (u32)luaL_checkinteger(L, 1);
+    gRngState = (u32)luaL_checkinteger(L, 1);
     return 0;
 }
 
@@ -2971,20 +3102,20 @@ static int Rng_Seed(lua_State *L)
 
 static int Mp_IsMultiplayer(lua_State *L)
 {
-    lua_pushboolean(L, GAME_MODE_IS_MULTI_PLAYER(gStageData.gameMode) ? 1 : 0);
+    lua_pushboolean(L, PLAY_MODE_IS_LINKED(gStageData.playMode) ? 1 : 0);
     return 1;
 }
 
 static int Mp_Mode(lua_State *L)
 {
-    switch (gStageData.gameMode) {
+    switch (gStageData.playMode) {
         case GAME_MODE_MP_STORY_COOP:
             lua_pushstring(L, "coop");
             break;
         case GAME_MODE_MP_MULTI_PACK:
             lua_pushstring(L, "vs");
             break;
-        case GAME_MODE_MP_SINGLE_PACK:
+        case PLAY_MODE_MP_ONE_CART:
             lua_pushstring(L, "single_pak");
             break;
         default:
@@ -3008,7 +3139,7 @@ static int Mp_LocalPlayerIndex(lua_State *L)
 
 static int Mp_IsHost(lua_State *L)
 {
-    if (!GAME_MODE_IS_MULTI_PLAYER(gStageData.gameMode)) {
+    if (!PLAY_MODE_IS_LINKED(gStageData.playMode)) {
         lua_pushboolean(L, 1);
         return 1;
     }
@@ -3053,12 +3184,12 @@ static int Players_Nearest(lua_State *L)
     double y = (double)luaL_checknumber(L, 2);
     bool32 includeDead = lua_toboolean(L, 3) ? TRUE : FALSE;
     int count = ActivePlayerCount();
-    Player *best = NULL;
+    PlayerActor *best = NULL;
     double bestDistSq = 0.0;
 
     for (int i = 0; i < count; i++) {
-        Player *p = &gPlayers[i];
-        if (!includeDead && (p->moveState & MOVESTATE_DEAD)) {
+        PlayerActor *p = &gPlayers[i];
+        if (!includeDead && (p->moveState & MOVE_FLAG_DEAD)) {
             continue;
         }
         double dx = Q8_TO_F(p->qWorldX) - x;
@@ -3083,14 +3214,14 @@ static int Players_Nearest(lua_State *L)
 static int Objects_CosL(lua_State *L)
 {
     s32 a = (s32)luaL_checkinteger(L, 1);
-    lua_pushinteger(L, (lua_Integer)COS_24_8(a));
+    lua_pushinteger(L, (lua_Integer)COS_AS_Q8(a));
     return 1;
 }
 
 static int Objects_SinL(lua_State *L)
 {
     s32 a = (s32)luaL_checkinteger(L, 1);
-    lua_pushinteger(L, (lua_Integer)SIN_24_8(a));
+    lua_pushinteger(L, (lua_Integer)SIN_AS_Q8(a));
     return 1;
 }
 
@@ -3100,7 +3231,7 @@ static int Objects_FirstSetBitL(lua_State *L)
     s32 maxBits = (s32)luaL_optinteger(L, 2, 8);
     if (maxBits < 0) maxBits = 0;
     if (maxBits > 32) maxBits = 32;
-    s32 i = GetFirstSetBitIndex(val, maxBits);
+    s32 i = FIRST_SET_BIT(val, maxBits);
     lua_pushinteger(L, (lua_Integer)i);
     return 1;
 }
@@ -3117,19 +3248,19 @@ static int ResolveSongArg(lua_State *L, int idx, const char *what)
 static int Objects_PlayerPlaySongL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.objects.player_play_song");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     int song = ResolveSongArg(L, 2, "sa3.objects.player_play_song");
-    lua_pushboolean(L, (song > 0 && Player_PlaySong(p, (u16)song)) ? 1 : 0);
+    lua_pushboolean(L, (song > 0 && PlayerSfx_Start(p, (u16)song)) ? 1 : 0);
     return 1;
 }
 
 static int Objects_PlayerStopSongL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.objects.player_stop_song");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     int song = ResolveSongArg(L, 2, "sa3.objects.player_stop_song");
     if (song > 0) {
-        Player_StopSong(p, (u16)song);
+        PlayerSfx_Stop(p, (u16)song);
     }
     return 0;
 }
@@ -3139,7 +3270,7 @@ static int Objects_PlaySeL(lua_State *L)
     ModLua_DenyInAudioScope(L, "sa3.objects.play_se");
     int song = ResolveSongArg(L, 1, "sa3.objects.play_se");
     if (song > 0) {
-        sub_8003DF0((u16)song);
+        StageAudio_PlaySong((u16)song);
     }
     return 0;
 }
@@ -3149,7 +3280,7 @@ static int Objects_StopSeL(lua_State *L)
     ModLua_DenyInAudioScope(L, "sa3.objects.stop_se");
     int song = ResolveSongArg(L, 1, "sa3.objects.stop_se");
     if (song > 0) {
-        sub_8003E28((u16)song);
+        StageAudio_StopSong((u16)song);
     }
     return 0;
 }
@@ -3159,7 +3290,7 @@ static int Objects_PlaySeLoopL(lua_State *L)
     ModLua_DenyInAudioScope(L, "sa3.objects.play_se_loop");
     int song = ResolveSongArg(L, 1, "sa3.objects.play_se_loop");
     if (song > 0) {
-        sub_8003E0C((u16)song);
+        StageAudio_PlaySongOrContinue((u16)song);
     }
     return 0;
 }
@@ -3167,15 +3298,419 @@ static int Objects_PlaySeLoopL(lua_State *L)
 static int Objects_StopAllSeL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.objects.stop_all_se");
-    sub_8003D2C();
+    m4aMPlayAllStop();
     return 0;
+}
+
+static int Objects_TeardownStageForWarpL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.teardown_stage_for_warp");
+    StageController_DestroyPlayersAndCamera();
+    TASKS_DESTROY_EVERY();
+    ModBosses_OnStageUnload();
+    ModStageFx_OnStageUnload();
+    BG_UPDATE_QUEUE_STALL();
+    gBgSpriteListCount = 0;
+    VRAM_COPY_QUEUE_STALL();
+    return 0;
+}
+
+static int Objects_ShowZoneNameL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.show_zone_name");
+    u16 zone = (u16)luaL_checkinteger(L, 1);
+    u16 act = (u16)luaL_checkinteger(L, 2);
+    u8 unk = (u8)luaL_optinteger(L, 3, 0);
+    if (lua_toboolean(L, 4)) {
+        gStageData.zone = (u8)zone;
+        gStageData.act = ACT_SLOT_HUB_AREA;
+        gStageData.mapId = LEVEL_ID_OF(zone, ACT_SLOT_HUB_AREA);
+    }
+    StageIntro_PresentZoneBanner(zone, act, unk);
+    return 0;
+}
+
+static int Objects_MpNotifyTask90L(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.mp_notify_task90");
+    if (gStageData.taskStageController != NULL) {
+        gStageData.taskStageController->entryFn = StageController_TaskVsResolveWinner;
+    }
+    return 0;
+}
+
+bool8 BossCommon_BeginCoopRegroup(void)
+{
+    if (ACTIVE_PLAY_MODE == GAME_MODE_MP_STORY_COOP) {
+        if (gStageData.coopRegroupState == 0) {
+            PlayerActor *p = &gPlayers[gStageData.playerIndex];
+            gStageData.coopSyncCounter = gStageData.coopRegroupState;
+            gStageData.coopRegroupState = 1;
+            MpSync_QueueRegroupEvent((u32)gCameraState.x, (u32)gCameraState.y);
+            if (p->moveState & MOVE_FLAG_TAG_ACTION_CHARGED) {
+                PlayerTag_AbortCharge(p);
+                ModPlayerState_Enter(p, "shared.ground");
+            }
+        }
+        gStageData.coopSyncCounter = 0;
+        return 1U;
+    }
+    return 0U;
+}
+
+bool8 BossCommon_PollCoopRegroup(void)
+{
+    u8 ready = 0;
+
+    if ((u8)(gStageData.stageState - 6) <= 2U) {
+        return 0U;
+    }
+    if (gStageData.playerIndex == 0) {
+        switch (gStageData.coopSyncCounter) {
+            case 0: {
+                MpSync_QueueCoopSyncEvent();
+                gStageData.coopSyncCounter = 2;
+            } break;
+
+            case 1: {
+                ready = 1;
+                gStageData.coopSyncCounter = gStageData.playerIndex;
+                gStageData.coopRegroupState = gStageData.playerIndex;
+            } break;
+
+            default: {
+                gStageData.coopSyncCounter = (u8)((gStageData.coopSyncCounter + 1) & 7);
+            } break;
+        }
+    } else if (gStageData.coopSyncCounter != 0) {
+        ready = 1;
+        gStageData.coopSyncCounter = 0;
+        gStageData.coopRegroupState = 0;
+        MpSync_QueueCoopSyncEvent();
+    }
+    return ready;
+}
+
+static int Objects_MpCoopGoalCheckL(lua_State *L)
+{
+    (void)L;
+    lua_pushboolean(L, BossCommon_BeginCoopRegroup() ? 1 : 0);
+    return 1;
+}
+
+static int Objects_MpCoopGoalReadyL(lua_State *L)
+{
+    (void)L;
+    lua_pushboolean(L, BossCommon_PollCoopRegroup() ? 1 : 0);
+    return 1;
+}
+
+static int Objects_MpNotifyStageWarpL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.mp_notify_stage_warp");
+    u32 level = (u32)luaL_checkinteger(L, 1);
+    u8 warpId = (u8)luaL_optinteger(L, 2, 0);
+    u8 arg2 = (u8)luaL_optinteger(L, 3, 0);
+    MpSync_QueueWarpRingEvent(level, warpId, arg2);
+    return 0;
+}
+
+static int Objects_MpCoopWarpPlayerL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.mp_coop_warp_player");
+    PlayerMp_RequestCharacterSelect();
+    return 0;
+}
+
+static int Objects_MpNotifyCheckpointL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.mp_notify_checkpoint");
+    u8 cpId = (u8)luaL_checkinteger(L, 1);
+    u16 x = (u16)luaL_checkinteger(L, 2);
+    s16 y = (s16)luaL_checkinteger(L, 3);
+    MpSync_QueueCheckpointEvent(cpId, x, y);
+    return 0;
+}
+
+static int Objects_MpNotifyItemboxBreakL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.mp_notify_itembox_break");
+    LuaObjectInst *inst = CheckInstFromSelf(L, 1, "sa3.objects.mp_notify_itembox_break");
+    if (inst->meXSlot != NULL) {
+        MpSync_QueueEntityRemovedEvent((s32)(intptr_t)inst->meXSlot);
+    }
+    return 0;
+}
+
+static int Objects_MpNotifyItemboxEffectL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.mp_notify_itembox_effect");
+    lua_Integer kind = luaL_checkinteger(L, 1);
+    u16 playerIdx = (u16)luaL_checkinteger(L, 2);
+    u16 flags = (u16)luaL_checkinteger(L, 3);
+    MpSync_QueueItemBoxEvent(flags, playerIdx);
+    if (kind == 2) {
+        VsMosaic_Start(flags);
+    }
+    return 0;
+}
+
+static int Objects_MpItemboxTypeNextL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.mp_itembox_type_next");
+    gMpLinkSyncSession.itemSetBit++;
+    lua_pushinteger(L, gMpLinkSyncSession.itemSetBit);
+    return 1;
+}
+
+static int Objects_MpNotifyChaoCollectL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.mp_notify_chao_collect");
+    u8 playerIdx = (u8)luaL_checkinteger(L, 1);
+    MpSync_QueueOpponentChoiceEvent(playerIdx);
+    return 0;
+}
+
+static int Objects_MpNotifyExtraLifeL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.mp_notify_extra_life");
+    MpSync_QueueLivesSyncEvent();
+    return 0;
+}
+
+static int Objects_SpawnMpChaoL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.spawn_mp_chao");
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    s16 wx = (s16)lround((double)luaL_checknumber(L, 2));
+    s16 wy = (s16)lround((double)luaL_checknumber(L, 3));
+    SinglePakChao_Spawn(p, wx, wy);
+    return 0;
+}
+
+static int Objects_PauseDrowningBgmL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.pause_drowning_bgm");
+    MusManager_StopAndSuspend();
+    return 0;
+}
+
+static int Objects_ResumeDrowningBgmL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.resume_drowning_bgm");
+    MusManager_ResumeWithSong(BGM_DROWNING);
+    return 0;
+}
+
+static int Objects_SaveIfDirtyL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.save_if_dirty");
+    lua_pushboolean(L, SaveGame_WriteIfChanged() ? 1 : 0);
+    return 1;
+}
+
+/* ---- NotifTextState userdata wrapper (Chao / Omochao localized sprite-font) ---- */
+
+#define MT_NOTIF_TEXT "sa3.NotificationText"
+
+typedef struct {
+    NotifTextState nt;
+    GrowHandle promptSprHandle;
+    bool8 valid;
+} LuaNotifText;
+
+static LuaNotifText *CheckNotifText(lua_State *L, int idx)
+{
+    LuaNotifText *u = (LuaNotifText *)luaL_checkudata(L, idx, MT_NOTIF_TEXT);
+    if (!u->valid) {
+        luaL_error(L, "NotificationText has been destroyed");
+    }
+    return u;
+}
+
+static int Objects_NotifNewL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.notif_new");
+    LuaObjSpriteUd *sprUd = (LuaObjSpriteUd *)luaL_testudata(L, 1, MT_OBJ_SPRITE);
+    LuaObjSprite *spr = (sprUd != NULL) ? ResolveObjSprite(sprUd->handle) : NULL;
+    u8 textId = (u8)luaL_checkinteger(L, 2);
+
+    LuaNotifText *u = (LuaNotifText *)lua_newuserdata(L, sizeof(LuaNotifText));
+    memset(u, 0, sizeof(*u));
+    u->promptSprHandle = (spr != NULL) ? spr->handle : GROW_HANDLE_NONE;
+    u->valid = TRUE;
+    NotificationText_Init(spr != NULL ? &spr->s : NULL, textId, &u->nt);
+    luaL_setmetatable(L, MT_NOTIF_TEXT);
+    return 1;
+}
+
+static int Notif_StepL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "notif:step");
+    LuaNotifText *u = CheckNotifText(L, 1);
+    LuaObjSprite *spr = (u->promptSprHandle != GROW_HANDLE_NONE) ? ResolveObjSprite(u->promptSprHandle) : NULL;
+    u->nt.s = (spr != NULL && spr->alive) ? &spr->s : NULL;
+    lua_pushboolean(L, NotificationText_Update(&u->nt) ? 1 : 0);
+    return 1;
+}
+
+static int Notif_DrawL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "notif:draw");
+    LuaNotifText *u = CheckNotifText(L, 1);
+    LuaObjSprite *spr = (u->promptSprHandle != GROW_HANDLE_NONE) ? ResolveObjSprite(u->promptSprHandle) : NULL;
+    int uiOffX = 0;
+    int uiOffY = 0;
+    u8 count;
+    u16 savedUnk12;
+    u16 savedUnk14;
+
+    u->nt.s = (spr != NULL && spr->alive) ? &spr->s : NULL;
+    VideoConfig_GetUiOverlayOffset(&uiOffX, &uiOffY);
+    if (gDisplayWidth < 240 && uiOffX < -36) {
+        uiOffX = -36;
+    }
+    if (gDisplayHeight < 96) {
+        uiOffY = (int)gDisplayHeight - 96;
+        if (uiOffY < -32) {
+            uiOffY = -32;
+        }
+    }
+    if (uiOffX == 0 && uiOffY == 0) {
+        NotificationText_Draw(&u->nt);
+        return 0;
+    }
+
+    count = u->nt.glyphCount;
+    if (count > (u8)ARRAY_COUNT(u->nt.glyphs)) {
+        count = (u8)ARRAY_COUNT(u->nt.glyphs);
+    }
+    for (u8 i = 0; i < count; i++) {
+        u->nt.glyphs[i].x += (s16)uiOffX;
+        u->nt.glyphs[i].y += (s16)uiOffY;
+    }
+    savedUnk12 = u->nt.cursorX;
+    savedUnk14 = u->nt.cursorY;
+    u->nt.cursorX = (u16)((s16)savedUnk12 + (s16)uiOffX);
+    u->nt.cursorY = (u16)((s16)savedUnk14 + (s16)uiOffY);
+
+    NotificationText_Draw(&u->nt);
+
+    u->nt.cursorX = savedUnk12;
+    u->nt.cursorY = savedUnk14;
+    for (u8 i = 0; i < count; i++) {
+        u->nt.glyphs[i].x -= (s16)uiOffX;
+        u->nt.glyphs[i].y -= (s16)uiOffY;
+    }
+    return 0;
+}
+
+static int Notif_IsWaitingL(lua_State *L)
+{
+    LuaNotifText *u = CheckNotifText(L, 1);
+    lua_pushboolean(L, (u->nt.waitingForInput != 0) ? 1 : 0);
+    return 1;
+}
+
+static int Notif_DestroyL(lua_State *L)
+{
+    LuaNotifText *u = (LuaNotifText *)luaL_checkudata(L, 1, MT_NOTIF_TEXT);
+    u->nt.s = NULL;
+    u->valid = FALSE;
+    return 0;
+}
+
+/* ---- BonusCapsule broken halves (SpriteRigNode) userdata wrapper ---- */
+
+#define MT_BONUS_HALVES "sa3.BonusCapsuleHalves"
+
+typedef struct {
+    SpriteRigNode *leftHalf;
+    SpriteRigNode *rightHalf;
+    bool8 hasLeft;
+    bool8 hasRight;
+} LuaBonusHalves;
+
+static int Objects_BonusHalvesNewL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "sa3.objects.bonus_capsule_halves_new");
+    const SpriteRigNodeDef *sp08 = (const SpriteRigNodeDef *)(const void *)kBonusCapsuleDebrisLeftNodes;
+    const SpriteRigNodeDef *sp0C = (const SpriteRigNodeDef *)(const void *)kBonusCapsuleDebrisLeftAnim;
+    const SpriteRigNodeDef *sp10 = (const SpriteRigNodeDef *)(const void *)kBonusCapsuleDebrisRightNodes;
+    const SpriteRigNodeDef *sp14 = (const SpriteRigNodeDef *)(const void *)kBonusCapsuleDebrisRightAnim;
+
+    LuaBonusHalves *u = (LuaBonusHalves *)lua_newuserdata(L, sizeof(LuaBonusHalves));
+    memset(u, 0, sizeof(*u));
+
+    u->leftHalf = (SpriteRigNode *)SpriteRig_CreateNode(&sp08, 1);
+    SpriteRig_BindAnimation(&u->leftHalf, 1, (s32 **)&sp0C);
+    SpriteRig_UpdateSprites(&u->leftHalf, 1);
+    u->hasLeft = (u->leftHalf != NULL);
+
+    u->rightHalf = (SpriteRigNode *)SpriteRig_CreateNode(&sp10, 1);
+    SpriteRig_BindAnimation(&u->rightHalf, 1, (s32 **)&sp14);
+    SpriteRig_UpdateSprites(&u->rightHalf, 1);
+    u->hasRight = (u->rightHalf != NULL);
+
+    luaL_setmetatable(L, MT_BONUS_HALVES);
+    return 1;
+}
+
+static int BonusHalves_StepAndDrawL(lua_State *L)
+{
+    ModLua_DenyInAudioScope(L, "bonus_halves:step_and_draw");
+    LuaBonusHalves *u = (LuaBonusHalves *)luaL_checkudata(L, 1, MT_BONUS_HALVES);
+    int halfIdx = (int)luaL_checkinteger(L, 2);
+    s32 sx = (s32)lround((double)luaL_checknumber(L, 3));
+    s32 sy = (s32)lround((double)luaL_checknumber(L, 4));
+    PointS32 screenPos;
+    s16 scale[2];
+
+    memcpy(scale, kBonusCapsuleDebrisTransform, sizeof(scale));
+    screenPos.x = Q(sx);
+    screenPos.y = Q(sy);
+
+    if (halfIdx == 0 && u->hasLeft && u->leftHalf != NULL) {
+        SpriteRig_AdvanceSmooth(&u->leftHalf, 1, 0);
+        SpriteRig_DrawTransformed(&u->leftHalf, 1, &screenPos, scale, 0);
+    } else if (halfIdx == 1 && u->hasRight && u->rightHalf != NULL) {
+        SpriteRig_AdvanceSmooth(&u->rightHalf, 1, 0);
+        SpriteRig_DrawTransformed(&u->rightHalf, 1, &screenPos, scale, 0);
+    }
+    return 0;
+}
+
+static int BonusHalves_DestroyL(lua_State *L)
+{
+    LuaBonusHalves *u = (LuaBonusHalves *)luaL_checkudata(L, 1, MT_BONUS_HALVES);
+    if (u->hasLeft && u->leftHalf != NULL) {
+        SpriteRig_FreeNodes(&u->leftHalf, 1);
+        u->leftHalf = NULL;
+    }
+    u->hasLeft = FALSE;
+    if (u->hasRight && u->rightHalf != NULL) {
+        SpriteRig_FreeNodes(&u->rightHalf, 1);
+        u->rightHalf = NULL;
+    }
+    u->hasRight = FALSE;
+    return 0;
+}
+
+static int Objects_UiOverlayOffsetL(lua_State *L)
+{
+    int ox = 0;
+    int oy = 0;
+    VideoConfig_GetUiOverlayOffset(&ox, &oy);
+    lua_pushinteger(L, ox);
+    lua_pushinteger(L, oy);
+    return 2;
 }
 
 static int Objects_PlayerResetMoveFxL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.objects.player_reset_move_fx");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    sub_8016F28(p);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerTag_AbortCharge(p);
     return 0;
 }
 
@@ -3183,35 +3718,35 @@ static int Objects_PlayerResetMoveFxL(lua_State *L)
 static int Objects_PlayerEnterActionL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.objects.player_enter_action");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *name = luaL_checkstring(L, 2);
 
     if (strcmp(name, "ramp_launch") == 0) {
         s16 a = (s16)luaL_optinteger(L, 3, 0);
         s16 b = (s16)luaL_optinteger(L, 4, 0);
-        Player_8009F7C(p, a, b);
+        PlayerGimmick_LaunchFromRamp(p, a, b);
     } else if (strcmp(name, "spring_box_launch") == 0) {
-        Player_8009E8C(p);
+        PlayerGimmick_StartSpringRise(p);
     } else if (strcmp(name, "curved_dip_enter") == 0) {
-        Player_800A218(p);
+        PlayerGimmick_EnterCorkscrew(p);
     } else if (strcmp(name, "barrel_spin_enter") == 0) {
-        Player_800A90C(p);
+        PlayerGimmick_StartBarSpin(p);
     } else if (strcmp(name, "ice_slide_exit") == 0) {
-        Player_8006824(p);
+        PlayerGimmick_LaunchFromIceSlide(p);
     } else if (strcmp(name, "waterfall_jump") == 0) {
-        Player_8006CF0(p);
+        PlayerGimmick_JumpInWaterfall(p);
     } else if (strcmp(name, "ferris_grab") == 0) {
-        Player_800BA78(p);
+        PlayerGimmick_HangFromFerrisWheel(p);
     } else if (strcmp(name, "breakable_wall_bounce") == 0) {
-        Player_800BB34(p);
+        PlayerGimmick_ReboundFromBreakableWall(p);
     } else if (strcmp(name, "rocket_grab") == 0) {
-        Player_800BE60(p);
+        PlayerGimmick_GrabRocketHandle(p);
     } else if (strcmp(name, "reset_anim_state") == 0) {
-        Player_800D880(p);
+        Player_ClearTransientState(p);
     } else if (strcmp(name, "grind_rail_launch") == 0) {
-        Player_800D9B4(p);
+        PlayerGimmick_LaunchOffGrindRailEnd(p);
     } else if (strcmp(name, "restore_air_bubble") == 0) {
-        sub_8016D04(p);
+        Player_InhaleAirBubble(p);
     } else {
         return luaL_error(L, "sa3.objects.player_enter_action: unknown action '%s'", name);
     }
@@ -3220,7 +3755,7 @@ static int Objects_PlayerEnterActionL(lua_State *L)
 
 static int Objects_PlayerIsStateL(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *name = luaL_checkstring(L, 2);
     lua_pushboolean(L, ModPlayerState_IsActive(p, name) ? 1 : 0);
     return 1;
@@ -3244,53 +3779,67 @@ static int Objects_GetStageFieldL(lua_State *L)
     lua_Integer idx = luaL_optinteger(L, 2, 0);
 
     if (strcmp(k, "unk4") == 0) {
-        lua_pushinteger(L, gStageData.unk4);
+        lua_pushinteger(L, gStageData.stageState);
     } else if (strcmp(k, "unk5") == 0) {
-        lua_pushinteger(L, gStageData.unk5);
+        lua_pushinteger(L, gStageData.vsOutcomes);
     } else if (strcmp(k, "unkc") == 0) {
-        lua_pushinteger(L, gStageData.unkC);
+        lua_pushinteger(L, gStageData.nextWarpId);
     } else if (strcmp(k, "unk21") == 0) {
-        lua_pushinteger(L, gStageData.unk21);
+        lua_pushinteger(L, gStageData.lastCheckpointId);
     } else if (strcmp(k, "unk85") == 0) {
-        lua_pushinteger(L, gStageData.unk85);
+        lua_pushinteger(L, gStageData.hudHidden);
+    } else if (strcmp(k, "unk86") == 0) {
+        lua_pushinteger(L, gStageData.specialKeyVariant);
     } else if (strcmp(k, "unk8c") == 0) {
-        lua_pushinteger(L, gStageData.unk8C);
+        lua_pushinteger(L, gStageData.bonusCapsuleScore);
+    } else if (strcmp(k, "unk8f") == 0) {
+        lua_pushinteger(L, gStageData.itemBoxClaimed);
+    } else if (strcmp(k, "bonus_enemies_defeated") == 0) {
+        lua_pushinteger(L, gBonusGameDefeatedCount);
+    } else if (strcmp(k, "mp_itembox_group") == 0) {
+        lua_pushinteger(L, gMpLinkSyncSession.stageChoice);
+    } else if (strcmp(k, "mp_itembox_timer") == 0) {
+        lua_pushinteger(L, gMpLinkSyncSession.idleTicks);
+    } else if (strcmp(k, "mp_itembox_kind") == 0) {
+        lua_pushinteger(L, gMpLinkSyncSession.itemSetBit);
+    } else if (strcmp(k, "mp_chao_group") == 0) {
+        lua_pushinteger(L, gMpLinkSyncSession.characterChoice);
     } else if (strcmp(k, "unkb9") == 0) {
-        lua_pushinteger(L, gStageData.unkB9);
+        lua_pushinteger(L, gStageData.pauseOwnerMask);
     } else if (strcmp(k, "unkbc") == 0) {
-        lua_pushinteger(L, gStageData.unkBC);
+        lua_pushinteger(L, gStageData.introObjFlags);
     } else if (strcmp(k, "unkbd") == 0) {
-        lua_pushinteger(L, gStageData.unkBD);
+        lua_pushinteger(L, gStageData.arenaRecheckPending);
     } else if (strcmp(k, "unkbe") == 0) {
-        if (idx < 0 || idx >= (lua_Integer)ARRAY_COUNT(gStageData.unkBE)) return luaL_argerror(L, 2, "index out of range 0..6");
-        lua_pushinteger(L, gStageData.unkBE[idx]);
+        if (idx < 0 || idx >= (lua_Integer)ARRAY_COUNT(gStageData.bonusGamesPlayed)) return luaL_argerror(L, 2, "index out of range 0..6");
+        lua_pushinteger(L, gStageData.bonusGamesPlayed[idx]);
     } else if (strcmp(k, "spring_timer_bits") == 0) {
-        lua_pushinteger(L, gStageData.springTimerEnableBits);
+        lua_pushinteger(L, gStageData.springSlotMask);
     } else if (strcmp(k, "platform_timer_bits") == 0) {
-        lua_pushinteger(L, gStageData.platformTimerEnableBits);
+        lua_pushinteger(L, gStageData.platformSlotMask);
     } else if (strcmp(k, "spring_timer") == 0) {
-        if (idx < 0 || idx >= TIMER_ID_COUNT) return luaL_argerror(L, 2, "timer index out of range 0..7");
-        lua_pushinteger(L, gStageData.springTimers[idx]);
+        if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 2, "timer index out of range 0..7");
+        lua_pushinteger(L, gStageData.springCountdowns[idx]);
     } else if (strcmp(k, "platform_timer") == 0) {
-        if (idx < 0 || idx >= TIMER_ID_COUNT) return luaL_argerror(L, 2, "timer index out of range 0..7");
-        lua_pushinteger(L, gStageData.platformTimers[idx]);
+        if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 2, "timer index out of range 0..7");
+        lua_pushinteger(L, gStageData.platformCountdowns[idx]);
     } else if (strcmp(k, "unk4e") == 0) {
-        if (idx < 0 || idx >= TIMER_ID_COUNT) return luaL_argerror(L, 2, "index out of range 0..7");
-        lua_pushinteger(L, gStageData.unk4E[idx]);
+        if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 2, "index out of range 0..7");
+        lua_pushinteger(L, gStageData.wheelRaiseLevels[idx]);
     } else if (strcmp(k, "unk5e") == 0) {
-        if (idx < 0 || idx >= TIMER_ID_COUNT) return luaL_argerror(L, 2, "index out of range 0..7");
-        lua_pushinteger(L, gStageData.unk5E[idx]);
+        if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 2, "index out of range 0..7");
+        lua_pushinteger(L, gStageData.wheelPlatformLevels[idx]);
     } else if (strcmp(k, "unk6e") == 0) {
-        if (idx < 0 || idx >= TIMER_ID_COUNT) return luaL_argerror(L, 2, "index out of range 0..7");
-        lua_pushinteger(L, gStageData.unk6E[idx]);
+        if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 2, "index out of range 0..7");
+        lua_pushinteger(L, gStageData.wheelDrainSpeeds[idx]);
     } else if (strcmp(k, "flag_sp_key") == 0) {
-        lua_pushinteger(L, gStageData.flagSpKey);
+        lua_pushinteger(L, gStageData.actSpKeyTaken);
     } else if (strcmp(k, "next_map_index") == 0) {
         lua_pushinteger(L, gStageData.nextMapIndex);
     } else if (strcmp(k, "warp_id") == 0) {
         lua_pushinteger(L, gStageData.warpId);
     } else if (strcmp(k, "mp_opponent_index") == 0) {
-        lua_pushinteger(L, gStageData.mpOpponentPlayerIndex);
+        lua_pushinteger(L, gStageData.vsRivalIndex);
     } else if (strcmp(k, "language") == 0) {
         lua_pushinteger(L, gStageData.language);
     } else if (strcmp(k, "timer") == 0) {
@@ -3310,47 +3859,51 @@ static int Objects_SetStageFieldL(lua_State *L)
     lua_Integer idx = luaL_optinteger(L, 3, 0);
 
     if (strcmp(k, "unk4") == 0) {
-        gStageData.unk4 = (u8)val;
+        gStageData.stageState = (u8)val;
     } else if (strcmp(k, "unk5") == 0) {
-        gStageData.unk5 = (u8)val;
+        gStageData.vsOutcomes = (u8)val;
     } else if (strcmp(k, "unkc") == 0) {
-        gStageData.unkC = (u8)val;
+        gStageData.nextWarpId = (u8)val;
     } else if (strcmp(k, "unk21") == 0) {
-        gStageData.unk21 = (u8)val;
+        gStageData.lastCheckpointId = (u8)val;
     } else if (strcmp(k, "unk85") == 0) {
-        gStageData.unk85 = (u8)val;
+        gStageData.hudHidden = (u8)val;
+    } else if (strcmp(k, "unk86") == 0) {
+        gStageData.specialKeyVariant = (u8)val;
     } else if (strcmp(k, "unk8c") == 0) {
-        gStageData.unk8C = (u16)val;
+        gStageData.bonusCapsuleScore = (u16)val;
+    } else if (strcmp(k, "bonus_enemies_defeated") == 0) {
+        gBonusGameDefeatedCount = (u8)val;
     } else if (strcmp(k, "unkb9") == 0) {
-        gStageData.unkB9 = (u8)val;
+        gStageData.pauseOwnerMask = (u8)val;
     } else if (strcmp(k, "unkbc") == 0) {
-        gStageData.unkBC = (u8)val;
+        gStageData.introObjFlags = (u8)val;
     } else if (strcmp(k, "unkbd") == 0) {
-        gStageData.unkBD = (u8)val;
+        gStageData.arenaRecheckPending = (u8)val;
     } else if (strcmp(k, "unkbe") == 0) {
-        if (idx < 0 || idx >= (lua_Integer)ARRAY_COUNT(gStageData.unkBE)) return luaL_argerror(L, 3, "index out of range 0..6");
-        gStageData.unkBE[idx] = (u8)val;
+        if (idx < 0 || idx >= (lua_Integer)ARRAY_COUNT(gStageData.bonusGamesPlayed)) return luaL_argerror(L, 3, "index out of range 0..6");
+        gStageData.bonusGamesPlayed[idx] = (u8)val;
     } else if (strcmp(k, "spring_timer_bits") == 0) {
-        gStageData.springTimerEnableBits = (u8)val;
+        gStageData.springSlotMask = (u8)val;
     } else if (strcmp(k, "platform_timer_bits") == 0) {
-        gStageData.platformTimerEnableBits = (u8)val;
+        gStageData.platformSlotMask = (u8)val;
     } else if (strcmp(k, "spring_timer") == 0) {
-        if (idx < 0 || idx >= TIMER_ID_COUNT) return luaL_argerror(L, 3, "timer index out of range 0..7");
-        gStageData.springTimers[idx] = (u16)val;
+        if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 3, "timer index out of range 0..7");
+        gStageData.springCountdowns[idx] = (u16)val;
     } else if (strcmp(k, "platform_timer") == 0) {
-        if (idx < 0 || idx >= TIMER_ID_COUNT) return luaL_argerror(L, 3, "timer index out of range 0..7");
-        gStageData.platformTimers[idx] = (u16)val;
+        if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 3, "timer index out of range 0..7");
+        gStageData.platformCountdowns[idx] = (u16)val;
     } else if (strcmp(k, "unk4e") == 0) {
-        if (idx < 0 || idx >= TIMER_ID_COUNT) return luaL_argerror(L, 3, "index out of range 0..7");
-        gStageData.unk4E[idx] = (s16)val;
+        if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 3, "index out of range 0..7");
+        gStageData.wheelRaiseLevels[idx] = (s16)val;
     } else if (strcmp(k, "unk5e") == 0) {
-        if (idx < 0 || idx >= TIMER_ID_COUNT) return luaL_argerror(L, 3, "index out of range 0..7");
-        gStageData.unk5E[idx] = (s16)val;
+        if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 3, "index out of range 0..7");
+        gStageData.wheelPlatformLevels[idx] = (s16)val;
     } else if (strcmp(k, "unk6e") == 0) {
-        if (idx < 0 || idx >= TIMER_ID_COUNT) return luaL_argerror(L, 3, "index out of range 0..7");
-        gStageData.unk6E[idx] = (s16)val;
+        if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 3, "index out of range 0..7");
+        gStageData.wheelDrainSpeeds[idx] = (s16)val;
     } else if (strcmp(k, "flag_sp_key") == 0) {
-        gStageData.flagSpKey = (u8)val;
+        gStageData.actSpKeyTaken = (u8)val;
     } else if (strcmp(k, "next_map_index") == 0) {
         gStageData.nextMapIndex = (u16)val;
     } else if (strcmp(k, "warp_id") == 0) {
@@ -3366,10 +3919,10 @@ static int Objects_CheeseRegisterTargetL(lua_State *L)
     ModLua_DenyInAudioScope(L, "sa3.objects.cheese_register_target");
     s32 wx = (s32)lround((double)luaL_checknumber(L, 1));
     s32 wy = (s32)lround((double)luaL_checknumber(L, 2));
-    if (gStageData.taskCheese != NULL) {
-        Cheese *cheese = TASK_DATA(gStageData.taskCheese);
+    if (gStageData.cheeseTask != NULL) {
+        CheeseFollower *cheese = TASK_PAYLOAD(gStageData.cheeseTask);
         if (cheese->moveState & 0x4) {
-            sub_8004DD8(Q(wx), Q(wy));
+            Player_OfferCheeseFetchTarget(Q(wx), Q(wy));
         }
     }
     return 0;
@@ -3380,14 +3933,14 @@ static int Objects_RegisterHomingTargetL(lua_State *L)
     ModLua_DenyInAudioScope(L, "sa3.objects.register_homing_target");
     s32 wx = (s32)lround((double)luaL_checknumber(L, 1));
     s32 wy = (s32)lround((double)luaL_checknumber(L, 2));
-    sub_8004428(Q(wx), Q(wy));
+    Player_OfferTarget(Q(wx), Q(wy));
     return 0;
 }
 
 static int Objects_FireItemBoxEventL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.objects.fire_item_box_event");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     int kind = (int)luaL_checkinteger(L, 2);
     lua_pushboolean(L, ModEvent_ItemBox(p, kind) ? 1 : 0);
     return 1;
@@ -3396,7 +3949,7 @@ static int Objects_FireItemBoxEventL(lua_State *L)
 static int Objects_FireCheckpointEventL(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.objects.fire_checkpoint_event");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     int wx = (int)lround((double)luaL_checknumber(L, 2));
     int wy = (int)lround((double)luaL_checknumber(L, 3));
     ModEvent_Checkpoint(p, wx, wy);
@@ -3409,7 +3962,7 @@ static int Coll_IsWorldPtActive(lua_State *L)
 {
     s32 x = (s32)lround((double)luaL_checknumber(L, 1));
     s32 y = (s32)lround((double)luaL_checknumber(L, 2));
-    lua_pushboolean(L, IsWorldPtActive(x, y) ? 1 : 0);
+    lua_pushboolean(L, EntitiesManager_IsWorldPosInRange(x, y) ? 1 : 0);
     return 1;
 }
 
@@ -3419,39 +3972,39 @@ static int Coll_IsPtOrScreenActive(lua_State *L)
     s32 wy = (s32)lround((double)luaL_checknumber(L, 2));
     s32 sx = (s32)lround((double)luaL_checknumber(L, 3));
     s32 sy = (s32)lround((double)luaL_checknumber(L, 4));
-    lua_pushboolean(L, sub_802C140(wx, wy, sx, sy) ? 1 : 0);
+    lua_pushboolean(L, EntitiesManager_IsWorldOrScreenPtActive(wx, wy, sx, sy) ? 1 : 0);
     return 1;
 }
 
 static int Coll_IsPlayerActive(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_pushboolean(L, !sub_802C0D4(p) ? 1 : 0);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    lua_pushboolean(L, !EntitiesManager_IsPlayerIntangible(p) ? 1 : 0);
     return 1;
 }
 
 static int Coll_IsPlayerInteractive(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_pushboolean(L, !sub_802C080(p) ? 1 : 0);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    lua_pushboolean(L, !EntitiesManager_IsPlayerOutOfLocalPlay(p) ? 1 : 0);
     return 1;
 }
 
 static int Coll_IsPlayerValidRole(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    u8 idx = p->charFlags.someIndex;
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    u8 idx = p->identityBits.inputSource;
     lua_pushboolean(L, (idx == 1 || idx == 2 || idx == 4) ? 1 : 0);
     return 1;
 }
 
 static int Coll_TerrainCol(lua_State *L)
 {
-    s32 y = (s32)luaL_checkinteger(L, 1);
-    s32 x = (s32)luaL_checkinteger(L, 2);
+    s32 y = (s32)floor((double)luaL_checknumber(L, 1));
+    s32 x = (s32)floor((double)luaL_checknumber(L, 2));
     s32 layer = (s32)luaL_optinteger(L, 3, 0) & 1;
     u8 angle = 0;
-    s32 d = (gRefCollision != NULL) ? SA2_LABEL(sub_801EE64)(y, x, layer, &angle) : 0;
+    s32 d = (gTerrainActiveCollision != NULL) ? Terrain_ProbeTileAngleAlongY(y, x, layer, &angle) : 0;
     lua_pushinteger(L, (lua_Integer)d);
     lua_pushinteger(L, (lua_Integer)angle);
     return 2;
@@ -3459,11 +4012,11 @@ static int Coll_TerrainCol(lua_State *L)
 
 static int Coll_TerrainRow(lua_State *L)
 {
-    s32 x = (s32)luaL_checkinteger(L, 1);
-    s32 y = (s32)luaL_checkinteger(L, 2);
+    s32 x = (s32)floor((double)luaL_checknumber(L, 1));
+    s32 y = (s32)floor((double)luaL_checknumber(L, 2));
     s32 layer = (s32)luaL_optinteger(L, 3, 0) & 1;
     u8 angle = 0;
-    s32 d = (gRefCollision != NULL) ? SA2_LABEL(sub_801ED24)(x, y, layer, &angle) : 0;
+    s32 d = (gTerrainActiveCollision != NULL) ? Terrain_ProbeTileAngleAlongX(x, y, layer, &angle) : 0;
     lua_pushinteger(L, (lua_Integer)d);
     lua_pushinteger(L, (lua_Integer)angle);
     return 2;
@@ -3471,12 +4024,12 @@ static int Coll_TerrainRow(lua_State *L)
 
 static int Coll_TerrainScanV(lua_State *L)
 {
-    s32 y = (s32)luaL_checkinteger(L, 1);
-    s32 x = (s32)luaL_checkinteger(L, 2);
+    s32 y = (s32)floor((double)luaL_checknumber(L, 1));
+    s32 x = (s32)floor((double)luaL_checknumber(L, 2));
     s32 layer = (s32)luaL_optinteger(L, 3, 0) & 1;
     s32 step = (s32)luaL_optinteger(L, 4, 8);
     u8 angle = 0;
-    s32 d = (gRefCollision != NULL) ? SA2_LABEL(sub_801E4E4)(y, x, layer, step, &angle, SA2_LABEL(sub_801EE64)) : 16;
+    s32 d = (gTerrainActiveCollision != NULL) ? Terrain_ScanSurfaceDistance(y, x, layer, step, &angle, Terrain_ProbeTileAngleAlongY) : 16;
     lua_pushinteger(L, (lua_Integer)d);
     lua_pushinteger(L, (lua_Integer)angle);
     return 2;
@@ -3484,12 +4037,12 @@ static int Coll_TerrainScanV(lua_State *L)
 
 static int Coll_TerrainScanH(lua_State *L)
 {
-    s32 x = (s32)luaL_checkinteger(L, 1);
-    s32 y = (s32)luaL_checkinteger(L, 2);
+    s32 x = (s32)floor((double)luaL_checknumber(L, 1));
+    s32 y = (s32)floor((double)luaL_checknumber(L, 2));
     s32 layer = (s32)luaL_optinteger(L, 3, 0) & 1;
     s32 step = (s32)luaL_optinteger(L, 4, 8);
     u8 angle = 0;
-    s32 d = (gRefCollision != NULL) ? SA2_LABEL(sub_801E4E4)(x, y, layer, step, &angle, SA2_LABEL(sub_801ED24)) : 16;
+    s32 d = (gTerrainActiveCollision != NULL) ? Terrain_ScanSurfaceDistance(x, y, layer, step, &angle, Terrain_ProbeTileAngleAlongX) : 16;
     lua_pushinteger(L, (lua_Integer)d);
     lua_pushinteger(L, (lua_Integer)angle);
     return 2;
@@ -3500,7 +4053,7 @@ static int Coll_IsInWater(lua_State *L)
     s32 x = (s32)lround((double)luaL_checknumber(L, 1));
     s32 y = (s32)lround((double)luaL_checknumber(L, 2));
     s16 surfaceY = 0;
-    bool16 inW = IsInWater((CamCoord)x, (CamCoord)y, &surfaceY);
+    bool16 inW = Water_ContainsPoint((CameraPosInt)x, (CameraPosInt)y, &surfaceY);
     lua_pushboolean(L, inW ? 1 : 0);
     lua_pushinteger(L, (lua_Integer)surfaceY);
     return 2;
@@ -3510,7 +4063,7 @@ static int Coll_IsScreenPtActive128(lua_State *L)
 {
     s32 sx = (s32)lround((double)luaL_checknumber(L, 1));
     s32 sy = (s32)lround((double)luaL_checknumber(L, 2));
-    lua_pushboolean(L, IsScreenPtActive128px(sx, sy) ? 1 : 0);
+    lua_pushboolean(L, EntitiesManager_IsScreenPosInWideMargin(sx, sy) ? 1 : 0);
     return 1;
 }
 
@@ -3518,53 +4071,53 @@ static int Coll_IsScreenPtActive32(lua_State *L)
 {
     s32 sx = (s32)lround((double)luaL_checknumber(L, 1));
     s32 sy = (s32)lround((double)luaL_checknumber(L, 2));
-    lua_pushboolean(L, IsScreenPtActive32px(sx, sy) ? 1 : 0);
+    lua_pushboolean(L, EntitiesManager_IsScreenPosInNarrowMargin(sx, sy) ? 1 : 0);
     return 1;
 }
 
 static int Coll_PlayerCrushUp(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_pushinteger(L, (lua_Integer)sub_801226C(p));
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    lua_pushinteger(L, (lua_Integer)Player_ProbeCrushCeiling(p));
     return 1;
 }
 
 static int Coll_PlayerCrushDown(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_pushinteger(L, (lua_Integer)sub_8012368(p));
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    lua_pushinteger(L, (lua_Integer)Player_ProbeCrushFloor(p));
     return 1;
 }
 
 static int Coll_PlayerCrushLeft(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_pushinteger(L, (lua_Integer)sub_801246C(p));
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    lua_pushinteger(L, (lua_Integer)Player_ProbeCrushLeftWall(p));
     return 1;
 }
 
 static int Coll_PlayerCrushRight(lua_State *L)
 {
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    lua_pushinteger(L, (lua_Integer)sub_8012550(p));
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    lua_pushinteger(L, (lua_Integer)Player_ProbeCrushRightWall(p));
     return 1;
 }
 
 static int Coll_PlayerTerrainSnap(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.collision.player_terrain_snap");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    Player_8012FE0(p);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    Player_SetStandingHitbox(p);
     return 0;
 }
 
 static int Coll_PlayerSensor(lua_State *L)
 {
     u16 dir = (u16)luaL_checkinteger(L, 1);
-    Player *p = ModLuaApi_CheckPlayer(L, 2);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 2);
     u8 angle = 0;
     u32 flags = 0;
-    s32 dist = sub_80110E8(dir, p, &angle, &flags);
+    s32 dist = Player_ProbeTerrainRaw(dir, p, &angle, &flags);
     lua_pushinteger(L, (lua_Integer)dist);
     lua_pushinteger(L, (lua_Integer)angle);
     lua_pushinteger(L, (lua_Integer)flags);
@@ -3573,77 +4126,77 @@ static int Coll_PlayerSensor(lua_State *L)
 
 /* ============================== Additional Player Fields ============================== */
 
-bool32 ModObjects_PlayerGet(lua_State *L, struct Player *p, const char *k)
+bool32 ModObjects_PlayerGet(lua_State *L, struct PlayerActor *p, const char *k)
 {
     if (strcmp(k, "visible") == 0) {
-        lua_pushboolean(L, (p->moveState & MOVESTATE_10000000) == 0);
+        lua_pushboolean(L, (p->moveState & MOVE_FLAG_OBJECT_CONTROLLED) == 0);
         return TRUE;
     }
     if (strcmp(k, "frame") == 0) {
-        lua_pushinteger(L, (p->spriteInfoBody != NULL) ? (lua_Integer)p->spriteInfoBody->s.frameNum : 0);
+        lua_pushinteger(L, (p->bodyDraw != NULL) ? (lua_Integer)p->bodyDraw->s.frameIdx : 0);
         return TRUE;
     }
     if (strcmp(k, "sprite_rotation") == 0) {
-        lua_pushinteger(L, (p->spriteInfoBody != NULL) ? (lua_Integer)p->spriteInfoBody->tf.rotation : 0);
+        lua_pushinteger(L, (p->bodyDraw != NULL) ? (lua_Integer)p->bodyDraw->tf.rotation : 0);
         return TRUE;
     }
     if (strcmp(k, "sprite_scale_x") == 0) {
-        lua_pushnumber(L, (p->spriteInfoBody != NULL) ? ((lua_Number)p->spriteInfoBody->tf.qScaleX / 256.0) : 1.0);
+        lua_pushnumber(L, (p->bodyDraw != NULL) ? ((lua_Number)p->bodyDraw->tf.qScaleX / 256.0) : 1.0);
         return TRUE;
     }
     if (strcmp(k, "sprite_scale_y") == 0) {
-        lua_pushnumber(L, (p->spriteInfoBody != NULL) ? ((lua_Number)p->spriteInfoBody->tf.qScaleY / 256.0) : 1.0);
+        lua_pushnumber(L, (p->bodyDraw != NULL) ? ((lua_Number)p->bodyDraw->tf.qScaleY / 256.0) : 1.0);
         return TRUE;
     }
     if (strcmp(k, "standing_on_object") == 0) {
-        lua_pushboolean(L, (p->moveState & MOVESTATE_COLLIDING_ENT) != 0);
+        lua_pushboolean(L, (p->moveState & MOVE_FLAG_ON_ENTITY) != 0);
         return TRUE;
     }
     if (strcmp(k, "has_colliding_ent") == 0) {
-        lua_pushboolean(L, ((p->moveState & MOVESTATE_COLLIDING_ENT) != 0 && p->sprColliding != NULL) ? 1 : 0);
+        lua_pushboolean(L, ((p->moveState & MOVE_FLAG_ON_ENTITY) != 0 && p->touchedSprite != NULL) ? 1 : 0);
         return TRUE;
     }
     if (strcmp(k, "rolling") == 0) {
-        lua_pushboolean(L, (p->moveState & MOVESTATE_2) != 0);
+        lua_pushboolean(L, (p->moveState & MOVE_FLAG_SPINNING) != 0);
         return TRUE;
     }
     if (strcmp(k, "attacking") == 0) {
-        bool32 atk = ((p->moveState & MOVESTATE_2) != 0) || p->charFlags.boostIsActive || (p->framesInvincible > 0)
-            || (p->spriteInfoBody != NULL && p->spriteInfoBody->s.hitboxes[1].index != HITBOX_STATE_INACTIVE);
+        bool32 atk = ((p->moveState & MOVE_FLAG_SPINNING) != 0) || p->identityBits.boostEngaged || (p->starPowerFrames > 0)
+            || (p->bodyDraw != NULL && p->bodyDraw->s.hitboxSlots[1].index != HITBOX_SLOT_EMPTY);
         lua_pushboolean(L, atk ? 1 : 0);
         return TRUE;
     }
     if (strcmp(k, "interactable_immune") == 0) {
-        lua_pushboolean(L, sub_802C0D4(p) ? 1 : 0);
+        lua_pushboolean(L, EntitiesManager_IsPlayerIntangible(p) ? 1 : 0);
         return TRUE;
     }
     if (strcmp(k, "interactive") == 0) {
-        lua_pushboolean(L, !sub_802C080(p) ? 1 : 0);
+        lua_pushboolean(L, !EntitiesManager_IsPlayerOutOfLocalPlay(p) ? 1 : 0);
         return TRUE;
     }
     if (strcmp(k, "unk2c_02") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.unk2C_02);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.slideZoneContact);
         return TRUE;
     }
     if (strcmp(k, "unk2c_40") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.unk2C_40);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.hideLimbsOnce);
         return TRUE;
     }
     if (strcmp(k, "anim2") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.anim2);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.animIndex);
         return TRUE;
     }
     if (strcmp(k, "state0_other") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.state0_other);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.stateMode);
         return TRUE;
     }
     if (strcmp(k, "sub_high_bit") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.state0_subHighBit);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.stateExtraBit);
         return TRUE;
     }
     if (strcmp(k, "partner_thrown") == 0) {
-        const Player *partner = &gPlayers[p->charFlags.partnerIndex];
-        lua_pushboolean(L, ModChar_IsSlotAnim(partner, MOD_SLOT_THROW, partner->charFlags.anim2) ? 1 : 0);
+        const PlayerActor *partner = &gPlayers[p->identityBits.partnerIndex];
+        lua_pushboolean(L, ModChar_IsSlotAnim(partner, MOD_SLOT_THROW, partner->identityBits.animIndex) ? 1 : 0);
         return TRUE;
     }
     if (strcmp(k, "no_itembox_bounce") == 0) {
@@ -3654,72 +4207,80 @@ bool32 ModObjects_PlayerGet(lua_State *L, struct Player *p, const char *k)
         lua_pushinteger(L, (lua_Integer)ModPlayerState_BreakTier(p));
         return TRUE;
     }
+    if (strcmp(k, "drown_timer") == 0) {
+        lua_pushinteger(L, (lua_Integer)p->airLeft);
+        return TRUE;
+    }
     return FALSE;
 }
 
-bool32 ModObjects_PlayerSet(lua_State *L, struct Player *p, const char *k)
+bool32 ModObjects_PlayerSet(lua_State *L, struct PlayerActor *p, const char *k)
 {
     if (strcmp(k, "visible") == 0) {
         if (lua_toboolean(L, 3)) {
-            p->moveState &= ~MOVESTATE_10000000;
+            p->moveState &= ~MOVE_FLAG_OBJECT_CONTROLLED;
         } else {
-            p->moveState |= MOVESTATE_10000000;
+            p->moveState |= MOVE_FLAG_OBJECT_CONTROLLED;
         }
         return TRUE;
     }
     if (strcmp(k, "frame") == 0) {
-        if (p->spriteInfoBody != NULL) {
+        if (p->bodyDraw != NULL) {
             lua_Integer f = luaL_checkinteger(L, 3);
             if (f < 0) f = 0;
-            p->spriteInfoBody->s.frameNum = (u32)f;
+            p->bodyDraw->s.frameIdx = (u32)f;
         }
         return TRUE;
     }
     if (strcmp(k, "sprite_rotation") == 0) {
-        if (p->spriteInfoBody != NULL) {
-            p->spriteInfoBody->tf.rotation = (u16)(luaL_checkinteger(L, 3) & 0x3FF);
+        if (p->bodyDraw != NULL) {
+            p->bodyDraw->tf.rotation = (u16)(luaL_checkinteger(L, 3) & 0x3FF);
         }
         return TRUE;
     }
     if (strcmp(k, "sprite_scale_x") == 0) {
-        if (p->spriteInfoBody != NULL) {
-            p->spriteInfoBody->tf.qScaleX = (s16)F_TO_Q8(luaL_checknumber(L, 3));
+        if (p->bodyDraw != NULL) {
+            p->bodyDraw->tf.qScaleX = (s16)F_TO_Q8(luaL_checknumber(L, 3));
         }
         return TRUE;
     }
     if (strcmp(k, "sprite_scale_y") == 0) {
-        if (p->spriteInfoBody != NULL) {
-            p->spriteInfoBody->tf.qScaleY = (s16)F_TO_Q8(luaL_checknumber(L, 3));
+        if (p->bodyDraw != NULL) {
+            p->bodyDraw->tf.qScaleY = (s16)F_TO_Q8(luaL_checknumber(L, 3));
         }
         return TRUE;
     }
     if (strcmp(k, "standing_on_object") == 0) {
         if (lua_toboolean(L, 3)) {
-            p->moveState |= MOVESTATE_COLLIDING_ENT;
+            p->moveState |= MOVE_FLAG_ON_ENTITY;
         } else {
-            p->moveState &= ~MOVESTATE_COLLIDING_ENT;
-            p->sprColliding = NULL;
+            p->moveState &= ~MOVE_FLAG_ON_ENTITY;
+            p->touchedSprite = NULL;
         }
         return TRUE;
     }
     if (strcmp(k, "unk2c_02") == 0) {
-        p->charFlags.unk2C_02 = (u8)(luaL_checkinteger(L, 3) & 1);
+        p->identityBits.slideZoneContact = (u8)(luaL_checkinteger(L, 3) & 1);
         return TRUE;
     }
     if (strcmp(k, "unk2c_40") == 0) {
-        p->charFlags.unk2C_40 = (u8)(luaL_checkinteger(L, 3) & 1);
+        p->identityBits.hideLimbsOnce = (u8)(luaL_checkinteger(L, 3) & 1);
         return TRUE;
     }
     if (strcmp(k, "anim2") == 0) {
-        p->charFlags.anim2 = (s16)luaL_checkinteger(L, 3);
+        p->identityBits.animIndex = (s16)luaL_checkinteger(L, 3);
         return TRUE;
     }
     if (strcmp(k, "state0_other") == 0) {
-        p->charFlags.state0_other = (u8)(luaL_checkinteger(L, 3) & 7);
+        p->identityBits.stateMode = (u8)(luaL_checkinteger(L, 3) & 7);
         return TRUE;
     }
     if (strcmp(k, "sub_high_bit") == 0) {
-        p->charFlags.state0_subHighBit = (u8)(luaL_checkinteger(L, 3) & 1);
+        p->identityBits.stateExtraBit = (u8)(luaL_checkinteger(L, 3) & 1);
+        return TRUE;
+    }
+    if (strcmp(k, "drown_timer") == 0) {
+        p->airLeft = (s8)luaL_checkinteger(L, 3);
         return TRUE;
     }
     return FALSE;
@@ -3766,10 +4327,42 @@ void ModObjects_Install(lua_State *L)
     }
     lua_pop(L, 1);
 
-    /* Metatable for Lua object `self` tables: __index -> kObjMethods */
+    /* Metatable for Lua object `self` tables: __index -> kObjMethods, then self.config */
     if (luaL_newmetatable(L, MT_LUA_OBJECT_SELF)) {
         luaL_newlib(L, kObjMethods);
+        lua_pushcclosure(L, ObjSelf_IndexL, 1);
         lua_setfield(L, -2, "__index");
+    }
+    lua_pop(L, 1);
+
+    if (luaL_newmetatable(L, MT_NOTIF_TEXT)) {
+        static const luaL_Reg kNotifMethods[] = {
+            { "step", Notif_StepL },
+            { "draw", Notif_DrawL },
+            { "is_waiting", Notif_IsWaitingL },
+            { "destroy", Notif_DestroyL },
+            { "__gc", Notif_DestroyL },
+            { NULL, NULL },
+        };
+        lua_newtable(L);
+        luaL_setfuncs(L, kNotifMethods, 0);
+        lua_setfield(L, -2, "__index");
+        lua_pushcfunction(L, Notif_DestroyL);
+        lua_setfield(L, -2, "__gc");
+    }
+    lua_pop(L, 1);
+
+    if (luaL_newmetatable(L, MT_BONUS_HALVES)) {
+        static const luaL_Reg kHalvesMethods[] = {
+            { "step_and_draw", BonusHalves_StepAndDrawL },
+            { "destroy", BonusHalves_DestroyL },
+            { NULL, NULL },
+        };
+        lua_newtable(L);
+        luaL_setfuncs(L, kHalvesMethods, 0);
+        lua_setfield(L, -2, "__index");
+        lua_pushcfunction(L, BonusHalves_DestroyL);
+        lua_setfield(L, -2, "__gc");
     }
     lua_pop(L, 1);
 
@@ -3789,6 +4382,26 @@ void ModObjects_Install(lua_State *L)
         { "stop_se", Objects_StopSeL },
         { "play_se_loop", Objects_PlaySeLoopL },
         { "stop_all_se", Objects_StopAllSeL },
+        { "teardown_stage_for_warp", Objects_TeardownStageForWarpL },
+        { "show_zone_name", Objects_ShowZoneNameL },
+        { "mp_notify_task90", Objects_MpNotifyTask90L },
+        { "mp_coop_goal_check", Objects_MpCoopGoalCheckL },
+        { "mp_coop_goal_ready", Objects_MpCoopGoalReadyL },
+        { "mp_notify_stage_warp", Objects_MpNotifyStageWarpL },
+        { "mp_coop_warp_player", Objects_MpCoopWarpPlayerL },
+        { "mp_notify_checkpoint", Objects_MpNotifyCheckpointL },
+        { "mp_notify_itembox_break", Objects_MpNotifyItemboxBreakL },
+        { "mp_notify_itembox_effect", Objects_MpNotifyItemboxEffectL },
+        { "mp_itembox_type_next", Objects_MpItemboxTypeNextL },
+        { "mp_notify_chao_collect", Objects_MpNotifyChaoCollectL },
+        { "mp_notify_extra_life", Objects_MpNotifyExtraLifeL },
+        { "spawn_mp_chao", Objects_SpawnMpChaoL },
+        { "pause_drowning_bgm", Objects_PauseDrowningBgmL },
+        { "resume_drowning_bgm", Objects_ResumeDrowningBgmL },
+        { "save_if_dirty", Objects_SaveIfDirtyL },
+        { "notif_new", Objects_NotifNewL },
+        { "bonus_capsule_halves_new", Objects_BonusHalvesNewL },
+        { "ui_overlay_offset", Objects_UiOverlayOffsetL },
         { "player_reset_move_fx", Objects_PlayerResetMoveFxL },
         { "player_enter_action", Objects_PlayerEnterActionL },
         { "player_is_state", Objects_PlayerIsStateL },

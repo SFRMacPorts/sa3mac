@@ -1,7 +1,7 @@
 -- Bungee Cord (Interactable 092, Sunset Hill).
 -- 1:1 port of src/game/sa3/interactables/bungee_cord.c.
 
-local NUM_CORD_SEGMENTS = 8
+local CORD_JOINT_COUNT = 8
 
 local function sp_players()
     local p0 = sa3.player()
@@ -61,13 +61,13 @@ return {
                     objs.player_reset_move_fx(p)
                     p:set_state("bungee_cord")
                     spr:attach_player(p)
-                    p.move_state = p.move_state | 0x4 -- MOVESTATE_IN_AIR
+                    p.move_state = p.move_state | 0x4 -- MOVE_FLAG_IN_AIR
                     self.tethered[i] = p
                 end
             end
         end
 
-        -- Build segment positions (sub_803FD5C)
+        -- Build segment positions (BungeeCord_BuildSegmentPositions)
         local unk4 = objs.get_stage_field("unk4")
         local is_coop = (sa3.mp and sa3.mp.mode() == "coop")
         local count = 0
@@ -88,7 +88,7 @@ return {
         local pos_x = {}
         local pos_y = {}
         if count == 0 then
-            for idx = 1, NUM_CORD_SEGMENTS do
+            for idx = 1, CORD_JOINT_COUNT do
                 pos_x[idx] = wx
                 pos_y[idx] = wy
             end
@@ -104,7 +104,7 @@ return {
                     local r4 = I.asr((px - wx) * 16, shift)
                     local r3 = I.asr((py - wy) * 16, shift)
                     for j = 0, segs - 1 do
-                        if out <= NUM_CORD_SEGMENTS then
+                        if out <= CORD_JOINT_COUNT then
                             pos_x[out] = wx + I.asr(r4 * j, 4)
                             pos_y[out] = wy + I.asr(r3 * j, 4)
                             out = out + 1
@@ -112,7 +112,7 @@ return {
                     end
                 end
             end
-            while out <= NUM_CORD_SEGMENTS do
+            while out <= CORD_JOINT_COUNT do
                 pos_x[out] = wx
                 pos_y[out] = wy
                 out = out + 1
@@ -120,16 +120,16 @@ return {
         end
 
         local cam = sa3.camera
-        local last_sx = pos_x[NUM_CORD_SEGMENTS] - cam.x
-        local last_sy = pos_y[NUM_CORD_SEGMENTS] - cam.y
+        local last_sx = pos_x[CORD_JOINT_COUNT] - cam.x
+        local last_sy = pos_y[CORD_JOINT_COUNT] - cam.y
         if count == 0 and not col.is_screen_pt_active_128(last_sx, last_sy) then
             self:despawn(true)
             return
         end
 
         spr:update()
-        spr:display(pos_x[NUM_CORD_SEGMENTS], pos_y[NUM_CORD_SEGMENTS])
-        for idx = 1, NUM_CORD_SEGMENTS - 1 do
+        spr:display(pos_x[CORD_JOINT_COUNT], pos_y[CORD_JOINT_COUNT])
+        for idx = 1, CORD_JOINT_COUNT - 1 do
             spr:display(pos_x[idx], pos_y[idx])
         end
     end,

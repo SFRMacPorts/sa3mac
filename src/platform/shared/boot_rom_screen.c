@@ -1,7 +1,7 @@
 /*
  * First-Run ROM Boot Screen (Phase 8B).
  *
- * Strictly OS-agnostic C99: verifies GBA header ("SONIC ADVANC" / "B3SP") and
+ * Strictly OS-agnostic C99: verifies GBA header ("CHARACTER_SONIC ADVANC" / "B3SP") and
  * SHA-1 (sa3.sha1 = 685af3a2dc0f1b3f8922e73ec42c1dc92e210e39), extracts vanilla
  * assets via CExtractor_EnsureVanilla, frees the ROM buffer via RomLoader_Shutdown,
  * and renders via UiDraw_* (built-in 1bpp font in sa3_ui_assets.h).

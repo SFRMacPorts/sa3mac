@@ -1,10 +1,10 @@
-#ifndef GUARD_SA3_GAME_CHAO_H
-#define GUARD_SA3_GAME_CHAO_H
+#ifndef INC_GAME_CHAO_H
+#define INC_GAME_CHAO_H
 
-#define NUM_CHAO_PER_ZONE 10
+#define ZONE_CHAO_SLOTS 10
 
-extern u16 GetChaoFlag(u16 zoneIndex, u16 chaoIndex);
-extern void SetChaoFlag(u16 chaoIndex);
-extern s16 GetChaoCount(u16 ZoneIndex);
+extern u16 SaveGame_IsChaoCollected(u16 zoneIndex, u16 chaoIndex);
+extern void SaveGame_MarkChaoCollected(u16 chaoIndex);
+extern s16 SaveGame_CountZoneChao(u16 ZoneIndex);
 
-#endif // GUARD_SA3_GAME_CHAO_H
+#endif // INC_GAME_CHAO_H

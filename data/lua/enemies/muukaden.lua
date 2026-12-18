@@ -47,6 +47,8 @@ local function update_dust(self)
         local upd = (idx == 1)
         local e1 = self:sub_draw(3, self.seg_qx[seg], self.seg_qy[seg], {
             update_anim = upd,
+            check_players = (seg <= (self.seg_count - 1)),
+            bounce_only = true,
         })
         local e2 = self:sub_draw(4, self.seg_qx[seg], self.seg_qy[seg], {
             flip_x = self.vertical,
@@ -54,6 +56,8 @@ local function update_dust(self)
             offset_x = self.vertical and 1 or 0,
             offset_y = (not self.vertical) and 1 or 0,
             update_anim = upd,
+            check_players = (seg <= (self.seg_count - 1)),
+            bounce_only = true,
         })
         if upd then
             ended1, ended2 = e1, e2
@@ -116,12 +120,15 @@ return {
         self.seg_qx = { self.qspawn_x, self.qspawn_x, self.qspawn_x, self.qspawn_x }
         self.seg_qy = { self.qspawn_y, self.qspawn_y, self.qspawn_y, self.qspawn_y }
 
+        self.rot_slot = (self.stage_timer & 7) + 10
         if self.vertical then
             self.flip_x = false
             self.rot_scale = true
             self.rot_scale_double = true
-            self.rot_scale_slot = 10
+            self.rot_scale_slot = self.rot_slot
             self.rotation = (self.move_dir < 0) and 0x300 or 0x100
+            self.despawn_offset_x = 10
+            self.despawn_offset_y = 30
         else
             self.flip_x = (self.move_dir < 0)
         end
@@ -149,9 +156,10 @@ return {
             self:sub_draw(slot, self.seg_qx[i], self.seg_qy[i], {
                 flip_x = (not self.vertical) and (self.move_dir < 0) or false,
                 rotation = rot_opt,
-                rot_slot = 10,
+                rot_slot = self.rot_slot,
                 update_anim = (i == 1 or i == 2),
                 check_players = check,
+                bounce_only = true,
             })
         end
 
@@ -169,7 +177,7 @@ return {
                 end
             end
 
-            if self.seg_count <= 5 then
+            if self.seg_count < 5 then
                 local thresh = (self.seg_count == 0) and 5 or 10
                 self.seg_timer = self.seg_timer + 1
                 if self.seg_timer > thresh then

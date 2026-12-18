@@ -5,17 +5,17 @@ local I = sa3.int
 local OBJ = sa3.objects
 local COL = sa3.collision
 
-local MOVESTATE_FACING_LEFT = 0x00000001
-local MOVESTATE_2 = 0x00000002
-local MOVESTATE_IN_AIR = 0x00000004
-local MOVESTATE_JUMPING = 0x00000006
-local MOVESTATE_40 = 0x00000040
-local MOVESTATE_GRAVITY_SWITCHED = 0x00010000
+local MOVE_FLAG_FACING_LEFT = 0x00000001
+local MOVE_FLAG_SPINNING = 0x00000002
+local MOVE_FLAG_IN_AIR = 0x00000004
+local MOVE_FLAGS_JUMPING = 0x00000006
+local MOVE_FLAG_PUSHING = 0x00000040
+local MOVE_FLAG_GRAVITY_FLIPPED = 0x00010000
 local DPAD_RIGHT = 0x10
 local DPAD_LEFT = 0x20
-local GAME_MODE_MP_SINGLE_PACK = 7
-local ACT_HUB = 2
-local ACT_BONUS_ENEMIES = 9
+local PLAY_MODE_MP_ONE_CART = 7
+local ACT_SLOT_HUB_AREA = 2
+local ACT_SLOT_BONUS_ENEMIES = 9
 
 local SOLID_ANIMS = {
     [0] = { "platform_1_1", 1 },
@@ -65,7 +65,7 @@ local function collide_air_apply(p)
     end
 end
 
--- Exact port of sa2__sub_801F100(y, x, layer, step, sa2__sub_801EC3C).
+-- Exact port of Terrain_MeasureTileDistance(y, x, layer, step, Terrain_ProbeTileAlongY).
 local function terrain_probe_simple_v(y, x, layer, step)
     local h = COL.terrain_col(y, x, layer)
     local mod8 = y % 8
@@ -80,7 +80,7 @@ local function terrain_probe_simple_v(y, x, layer, step)
     end
 end
 
--- Exact port of sub_804DC38 (platform_shared.c).
+-- Exact port of PlatformShared_ComputePhase (platform_shared.c).
 local function compute_initial_phase(kind, world_x, world_y, s0, s1, u2, u3)
     if u2 == 0 and u3 == 0 then
         return 0
@@ -133,7 +133,7 @@ local function compute_initial_phase(kind, world_x, world_y, s0, s1, u2, u3)
     return 0
 end
 
--- Exact port of sub_804DD68 (platform_shared.c).
+-- Exact port of PlatformShared_UpdatePosition (platform_shared.c).
 local function update_shared_pos(self)
     local timer = OBJ.get_stage_field("timer")
     local unk2a = self.unk2a
@@ -148,7 +148,7 @@ local function update_shared_pos(self)
     self.q_y = self.q_mid_y + I.asr(self.q_half_h * sv, 14)
 end
 
--- Exact port of sub_802F1B8 (platform.c): cull only when BOTH spawn and current positions are out of cam range.
+-- Exact port of MovingPlatform_DestroyIfOffscreen (platform.c): cull only when BOTH spawn and current positions are out of cam range.
 local function check_cull(self)
     local cam_x = sa3.camera.x
     local cam_y = sa3.camera.y
@@ -195,7 +195,7 @@ local function get_sp_players()
 end
 
 local function resolve_falling_player_collision(self, p, res)
-    local single_pak = (sa3.stage.game_mode == GAME_MODE_MP_SINGLE_PACK)
+    local single_pak = (sa3.stage.game_mode == PLAY_MODE_MP_ONE_CART)
     if (res & 0x10000) ~= 0 then
         p.y_q = p.y_q + I.s16(res << 8)
         p.angle = 0
@@ -203,7 +203,7 @@ local function resolve_falling_player_collision(self, p, res)
             p:kill()
         end
     elseif self.flags_3 and (res & 0x20000) ~= 0 then
-        if (p.move_state & MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+        if (p.move_state & MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
             p.y_q = p.y_q - 1024 + I.s16(res << 8)
         else
             p.y_q = p.y_q + 1024 + I.s16(res << 8)
@@ -228,7 +228,7 @@ local function resolve_falling_player_collision(self, p, res)
         p.x_q = p.x_q + dx_q
         p.speed_x_q = 0
 
-        local facing_left = (p.move_state & MOVESTATE_FACING_LEFT) ~= 0
+        local facing_left = (p.move_state & MOVE_FLAG_FACING_LEFT) ~= 0
         if ((res & 0x40000) ~= 0 and facing_left) or ((res & 0x80000) ~= 0 and not facing_left) then
             p.ground_speed_q = 0
         end
@@ -259,7 +259,7 @@ local function update_idle(self)
     local q_init_dy = q_dy
 
     local sp10 = 0
-    local single_pak = (sa3.stage.game_mode == GAME_MODE_MP_SINGLE_PACK)
+    local single_pak = (sa3.stage.game_mode == PLAY_MODE_MP_ONE_CART)
     local p0, p1 = get_sp_players()
 
     for i = 0, 1 do
@@ -268,7 +268,7 @@ local function update_idle(self)
             if p ~= nil and COL.is_player_active(p) then
                 if spr:is_player_standing(p) then
                     p.x_q = p.x_q - q_dx
-                    if (p.move_state & MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+                    if (p.move_state & MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
                         q_dy = q_dy + 1024
                     else
                         q_dy = q_dy - 1024
@@ -277,7 +277,7 @@ local function update_idle(self)
                     sp10 = 1
 
                     if self.flags_2 then
-                        -- sub_802F2C8
+                        -- MovingPlatform_BeginFall
                         self.kind_a = 0
                         if check_cull(self) then
                             return
@@ -305,7 +305,7 @@ local function update_idle(self)
                 elseif self.flags_3 then
                     if (res & 0x20000) ~= 0 then
                         local q_off_y = (res & 0xFF00) * 256
-                        if (p.move_state & MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+                        if (p.move_state & MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
                             local pad = (sp10 == 1) and 1536 or 1024
                             p.y_q = p.y_q - pad + q_off_y
                         else
@@ -325,7 +325,7 @@ local function update_idle(self)
                         if COL.is_player_interactive(p) and not single_pak then
                             if COL.player_crush_down(p) < 0 then
                                 p:kill()
-                            elseif (p.move_state & MOVESTATE_IN_AIR) == 0 then
+                            elseif (p.move_state & MOVE_FLAG_IN_AIR) == 0 then
                                 COL.player_terrain_snap(p)
                                 p:set_anim("fall")
                                 p:set_state("shared.airborne_keep_anim")
@@ -338,9 +338,9 @@ local function update_idle(self)
                         local dx_q = I.s16(res & 0xFF00)
                         p.x_q = p.x_q + dx_q
 
-                        local facing_left = (p.move_state & MOVESTATE_FACING_LEFT) ~= 0
+                        local facing_left = (p.move_state & MOVE_FLAG_FACING_LEFT) ~= 0
                         if ((res & 0x40000) ~= 0 and facing_left) or ((res & 0x80000) ~= 0 and not facing_left) then
-                            if (p.move_state & MOVESTATE_JUMPING) ~= 0 then
+                            if (p.move_state & MOVE_FLAGS_JUMPING) ~= 0 then
                                 p.speed_x_q = 0
                                 p.ground_speed_q = 0
                                 if COL.player_sensor(3, p) < 0 then
@@ -355,11 +355,11 @@ local function update_idle(self)
                                 if (res & 0x40000) ~= 0 and (p.keys & DPAD_LEFT) ~= 0 then
                                     p.x_q = p.x_q - ((q_dx ~= 0) and 512 or 256)
                                     p.ground_speed_q = -q_dx
-                                    p.move_state = p.move_state | MOVESTATE_40
+                                    p.move_state = p.move_state | MOVE_FLAG_PUSHING
                                 elseif (res & 0x80000) ~= 0 and (p.keys & DPAD_RIGHT) ~= 0 then
                                     p.x_q = p.x_q + ((q_dx ~= 0) and 512 or 256)
                                     p.ground_speed_q = -q_dx
-                                    p.move_state = p.move_state | MOVESTATE_40
+                                    p.move_state = p.move_state | MOVE_FLAG_PUSHING
                                 else
                                     p.ground_speed_q = 0
                                 end
@@ -555,9 +555,9 @@ return {
         local zone = sa3.stage.zone or 0
         local act = sa3.stage.act or 0
 
-        if game_mode ~= GAME_MODE_MP_SINGLE_PACK then
+        if game_mode ~= PLAY_MODE_MP_ONE_CART then
             if self.flags_lo == 2 then
-                if act == ACT_BONUS_ENEMIES then
+                if act == ACT_SLOT_BONUS_ENEMIES then
                     anim, variant = "platform_bonus", 0
                 elseif make_wood then
                     anim, variant = SOLID_ANIMS[7][1], SOLID_ANIMS[7][2]
@@ -566,9 +566,9 @@ return {
                     anim, variant = entry[1], entry[2]
                 end
             else
-                if act == ACT_BONUS_ENEMIES then
+                if act == ACT_SLOT_BONUS_ENEMIES then
                     anim, variant = "platform_bonus", 1
-                elseif act ~= ACT_HUB then
+                elseif act ~= ACT_SLOT_HUB_AREA then
                     local entry = NORMAL_ANIMS[zone] or NORMAL_ANIMS[0]
                     anim, variant = entry[1], entry[2]
                 else

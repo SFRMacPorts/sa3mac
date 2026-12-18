@@ -2,7 +2,7 @@
 #include "core.h"
 #include "platform/shared/mod_bosses.h"
 
-Task *CreateEggPinball(u8 *bossPhase, s32 worldX, s32 worldY)
+TaskNode *Boss6_Create(u8 *bossPhase, s32 worldX, s32 worldY)
 {
     if (ModBosses_Has("boss_6")) {
         return ModBosses_Spawn("boss_6", worldX + 4, worldY, bossPhase);

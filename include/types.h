@@ -1,5 +1,5 @@
-#ifndef GUARD_SA3_TYPES_H
-#define GUARD_SA3_TYPES_H
+#ifndef INC_TYPES_H
+#define INC_TYPES_H
 
 // NOTE: Once the codebase is portable,
 //       we should #include each platform's types.h here.
@@ -8,4 +8,4 @@
 
 #include "gba/types.h"
 
-#endif // GUARD_SA3_TYPES_H
+#endif // INC_TYPES_H

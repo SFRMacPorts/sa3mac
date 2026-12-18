@@ -1,86 +1,86 @@
-#ifndef GUARD_RECT_H
-#define GUARD_RECT_H
+#ifndef INC_RECT_H
+#define INC_RECT_H
 
-typedef struct Rect8 {
-    /* 0x00 */ s8 left;
-    /* 0x01 */ s8 top;
-    /* 0x02 */ s8 right;
-    /* 0x03 */ s8 bottom;
-} Rect8;
+typedef struct HitRect8 {
+    /* 0x00 */ s8 xMin;
+    /* 0x01 */ s8 yMin;
+    /* 0x02 */ s8 xMax;
+    /* 0x03 */ s8 yMax;
+} HitRect8;
 
-/* A sprite's box (Hitbox::b): edges in pixels around the sprite's position, -1024..1024 (Step 3C2:
+/* A sprite's box (HitboxSlot::b): edges in pixels around the sprite's position, -1024..1024 (Step 3C2:
  * no 8-bit limit). The macros below work on either type. */
 typedef struct Rect16 {
-    /* 0x00 */ s16 left;
-    /* 0x02 */ s16 top;
-    /* 0x04 */ s16 right;
-    /* 0x06 */ s16 bottom;
+    /* 0x00 */ s16 xMin;
+    /* 0x02 */ s16 yMin;
+    /* 0x04 */ s16 xMax;
+    /* 0x06 */ s16 yMax;
 } Rect16;
 #define RECT16_EDGE_MAX 1024
 
 // TODO: Maybe the integer- and FP-macros can be merged somehow?
 
 /* Rect collision checks using integer values */
-#define RECT_WIDTH(hb)     ((hb)->right - (hb)->left)
-#define RECT_HEIGHT(hb)    ((hb)->bottom - (hb)->top)
-#define RECT_LEFT(x, hb)   ((x) + (hb)->left)
-#define RECT_RIGHT(x, hb)  (RECT_LEFT(x, hb) + RECT_WIDTH(hb))
-#define RECT_TOP(y, hb)    ((y) + (hb)->top)
-#define RECT_BOTTOM(y, hb) (RECT_TOP(y, hb) + RECT_HEIGHT(hb))
+#define BOX_SPAN_X(hb)     ((hb)->xMax - (hb)->xMin)
+#define BOX_SPAN_Y(hb)    ((hb)->yMax - (hb)->yMin)
+#define BOX_EDGE_MIN_X(x, hb)   ((x) + (hb)->xMin)
+#define BOX_EDGE_MAX_X(x, hb)  (BOX_EDGE_MIN_X(x, hb) + BOX_SPAN_X(hb))
+#define BOX_EDGE_MIN_Y(y, hb)    ((y) + (hb)->yMin)
+#define BOX_EDGE_MAX_Y(y, hb) (BOX_EDGE_MIN_Y(y, hb) + BOX_SPAN_Y(hb))
 
-#define RECT_COLLISION_A_X(x0, hb0, x1, hb1) (RECT_LEFT(x0, hb0) <= RECT_LEFT(x1, hb1) && RECT_RIGHT(x0, hb0) >= RECT_LEFT(x1, hb1))
-#define RECT_COLLISION_B_X(x0, hb0, x1, hb1) (RECT_LEFT(x0, hb0) >= RECT_LEFT(x1, hb1) && RECT_RIGHT(x1, hb1) >= RECT_LEFT(x0, hb0))
-#define RECT_COLLISION_A_Y(y0, hb0, y1, hb1) (RECT_TOP((y0), hb0) <= RECT_TOP((y1), hb1) && RECT_BOTTOM((y0), hb0) >= RECT_TOP((y1), hb1))
-#define RECT_COLLISION_B_Y(y0, hb0, y1, hb1) (RECT_TOP((y0), hb0) >= RECT_TOP((y1), hb1) && RECT_BOTTOM((y1), hb1) >= RECT_TOP((y0), hb0))
+#define BOX_X_B_STARTS_IN_A(x0, hb0, x1, hb1) (BOX_EDGE_MIN_X(x0, hb0) <= BOX_EDGE_MIN_X(x1, hb1) && BOX_EDGE_MAX_X(x0, hb0) >= BOX_EDGE_MIN_X(x1, hb1))
+#define BOX_X_A_STARTS_IN_B(x0, hb0, x1, hb1) (BOX_EDGE_MIN_X(x0, hb0) >= BOX_EDGE_MIN_X(x1, hb1) && BOX_EDGE_MAX_X(x1, hb1) >= BOX_EDGE_MIN_X(x0, hb0))
+#define BOX_Y_B_STARTS_IN_A(y0, hb0, y1, hb1) (BOX_EDGE_MIN_Y((y0), hb0) <= BOX_EDGE_MIN_Y((y1), hb1) && BOX_EDGE_MAX_Y((y0), hb0) >= BOX_EDGE_MIN_Y((y1), hb1))
+#define BOX_Y_A_STARTS_IN_B(y0, hb0, y1, hb1) (BOX_EDGE_MIN_Y((y0), hb0) >= BOX_EDGE_MIN_Y((y1), hb1) && BOX_EDGE_MAX_Y((y1), hb1) >= BOX_EDGE_MIN_Y((y0), hb0))
 
-#define RECT_COLLISION_X(x0, hb0, x1, hb1) (RECT_COLLISION_A_X(x0, hb0, x1, hb1) || RECT_COLLISION_B_X(x0, hb0, x1, hb1))
-#define RECT_COLLISION_Y(y0, hb0, y1, hb1) (RECT_COLLISION_A_Y(y0, hb0, y1, hb1) || RECT_COLLISION_B_Y(y0, hb0, y1, hb1))
+#define BOX_OVERLAP_X(x0, hb0, x1, hb1) (BOX_X_B_STARTS_IN_A(x0, hb0, x1, hb1) || BOX_X_A_STARTS_IN_B(x0, hb0, x1, hb1))
+#define BOX_OVERLAP_Y(y0, hb0, y1, hb1) (BOX_Y_B_STARTS_IN_A(y0, hb0, y1, hb1) || BOX_Y_A_STARTS_IN_B(y0, hb0, y1, hb1))
 
-#define RECT_COLLISION(x0, y0, hb0, x1, y1, hb1) (RECT_COLLISION_X(x0, hb0, x1, hb1) && RECT_COLLISION_Y(y0, hb0, y1, hb1))
+#define BOX_OVERLAP(x0, y0, hb0, x1, y1, hb1) (BOX_OVERLAP_X(x0, hb0, x1, hb1) && BOX_OVERLAP_Y(y0, hb0, y1, hb1))
 
 /* Rect collision checks using Fixed-point values */
-#define Q_RECT_WIDTH(hb)      QS(RECT_WIDTH(hb))
-#define Q_RECT_HEIGHT(hb)     QS(RECT_HEIGHT(hb))
-#define Q_RECT_LEFT(x, hb)    ((x) + Q((hb)->left))
-#define Q_RECT_LEFT2(x, hb)   QS((hb)->left + (x))
-#define Q_RECT_RIGHT(x, hb)   (Q_RECT_LEFT(x, hb) + Q_RECT_WIDTH(hb))
-#define Q_RECT_RIGHT2(x, hb)  (Q_RECT_LEFT2(x, hb) + Q_RECT_WIDTH(hb))
-#define Q_RECT_TOP(y, hb)     (((y) + Q((hb)->top)))
-#define Q_RECT_TOP2(y, hb)    QS(((hb)->top) + (y))
-#define Q_RECT_BOTTOM(y, hb)  (Q_RECT_TOP(y, hb) + Q_RECT_HEIGHT(hb))
-#define Q_RECT_BOTTOM2(y, hb) (Q_RECT_TOP2(y, hb) + Q_RECT_HEIGHT(hb))
+#define QBOX_SPAN_X(hb)      FIXED_SHL_SHORT(BOX_SPAN_X(hb))
+#define QBOX_SPAN_Y(hb)     FIXED_SHL_SHORT(BOX_SPAN_Y(hb))
+#define QBOX_EDGE_MIN_X(x, hb)    ((x) + Q((hb)->left))
+#define QBOX_EDGE_MIN_X_FROM_INT(x, hb)   FIXED_SHL_SHORT((hb)->left + (x))
+#define QBOX_EDGE_MAX_X(x, hb)   (QBOX_EDGE_MIN_X(x, hb) + QBOX_SPAN_X(hb))
+#define QBOX_EDGE_MAX_X_FROM_INT(x, hb)  (QBOX_EDGE_MIN_X_FROM_INT(x, hb) + QBOX_SPAN_X(hb))
+#define QBOX_EDGE_MIN_Y(y, hb)     (((y) + Q((hb)->top)))
+#define QBOX_EDGE_MIN_Y_FROM_INT(y, hb)    FIXED_SHL_SHORT(((hb)->top) + (y))
+#define QBOX_EDGE_MAX_Y(y, hb)  (QBOX_EDGE_MIN_Y(y, hb) + QBOX_SPAN_Y(hb))
+#define QBOX_EDGE_MAX_Y_FROM_INT(y, hb) (QBOX_EDGE_MIN_Y_FROM_INT(y, hb) + QBOX_SPAN_Y(hb))
 
-#define Q_RECT_COLLISION_A_X(x0, hb0, x1, hb1)                                                                                             \
-    (Q_RECT_LEFT2(x0, hb0) <= Q_RECT_LEFT(x1, hb1) && Q_RECT_RIGHT2(x0, hb0) >= Q_RECT_LEFT(x1, hb1))
-#define Q_RECT_COLLISION_B_X(x0, hb0, x1, hb1)                                                                                             \
-    (Q_RECT_LEFT2(x0, hb0) >= Q_RECT_LEFT(x1, hb1) && Q_RECT_RIGHT(x1, hb1) >= Q_RECT_LEFT2(x0, hb0))
-#define Q_RECT_COLLISION_A_Y(y0, hb0, y1, hb1)                                                                                             \
-    (Q_RECT_TOP2((y0), hb0) <= Q_RECT_TOP((y1), hb1) && Q_RECT_BOTTOM2((y0), hb0) >= Q_RECT_TOP((y1), hb1))
-#define Q_RECT_COLLISION_B_Y(y0, hb0, y1, hb1)                                                                                             \
-    (Q_RECT_TOP2((y0), hb0) >= Q_RECT_TOP((y1), hb1) && Q_RECT_BOTTOM((y1), hb1) >= Q_RECT_TOP2((y0), hb0))
+#define QBOX_X_B_STARTS_IN_A(x0, hb0, x1, hb1)                                                                                             \
+    (QBOX_EDGE_MIN_X_FROM_INT(x0, hb0) <= QBOX_EDGE_MIN_X(x1, hb1) && QBOX_EDGE_MAX_X_FROM_INT(x0, hb0) >= QBOX_EDGE_MIN_X(x1, hb1))
+#define QBOX_X_A_STARTS_IN_B(x0, hb0, x1, hb1)                                                                                             \
+    (QBOX_EDGE_MIN_X_FROM_INT(x0, hb0) >= QBOX_EDGE_MIN_X(x1, hb1) && QBOX_EDGE_MAX_X(x1, hb1) >= QBOX_EDGE_MIN_X_FROM_INT(x0, hb0))
+#define QBOX_Y_B_STARTS_IN_A(y0, hb0, y1, hb1)                                                                                             \
+    (QBOX_EDGE_MIN_Y_FROM_INT((y0), hb0) <= QBOX_EDGE_MIN_Y((y1), hb1) && QBOX_EDGE_MAX_Y_FROM_INT((y0), hb0) >= QBOX_EDGE_MIN_Y((y1), hb1))
+#define QBOX_Y_A_STARTS_IN_B(y0, hb0, y1, hb1)                                                                                             \
+    (QBOX_EDGE_MIN_Y_FROM_INT((y0), hb0) >= QBOX_EDGE_MIN_Y((y1), hb1) && QBOX_EDGE_MAX_Y((y1), hb1) >= QBOX_EDGE_MIN_Y_FROM_INT((y0), hb0))
 
-#define Q_RECT_COLLISION_X(x0, hb0, x1, hb1) (Q_RECT_COLLISION_A_X(x0, hb0, x1, hb1) || Q_RECT_COLLISION_B_X(x0, hb0, x1, hb1))
-#define Q_RECT_COLLISION_Y(y0, hb0, y1, hb1) (Q_RECT_COLLISION_A_Y(y0, hb0, y1, hb1) || Q_RECT_COLLISION_B_Y(y0, hb0, y1, hb1))
+#define QBOX_OVERLAP_X(x0, hb0, x1, hb1) (QBOX_X_B_STARTS_IN_A(x0, hb0, x1, hb1) || QBOX_X_A_STARTS_IN_B(x0, hb0, x1, hb1))
+#define QBOX_OVERLAP_Y(y0, hb0, y1, hb1) (QBOX_Y_B_STARTS_IN_A(y0, hb0, y1, hb1) || QBOX_Y_A_STARTS_IN_B(y0, hb0, y1, hb1))
 
-#define RECT_COLLISION_2(x0, y0, hb0, x1, y1, hb1) (Q_RECT_COLLISION_X(x0, hb0, x1, hb1) && Q_RECT_COLLISION_Y(y0, hb0, y1, hb1))
+#define QBOX_OVERLAP(x0, y0, hb0, x1, y1, hb1) (QBOX_OVERLAP_X(x0, hb0, x1, hb1) && QBOX_OVERLAP_Y(y0, hb0, y1, hb1))
 
 /* Rect collision checks using integer values
    Clones of the RECT_ ,macros that access values directly */
-#define HB_WIDTH(hb)     ((hb).right - (hb).left)
-#define HB_HEIGHT(hb)    ((hb).bottom - (hb).top)
-#define HB_LEFT(x, hb)   ((x) + hb.left)
-#define HB_RIGHT(x, hb)  (HB_LEFT((x), (hb)) + HB_WIDTH(hb))
-#define HB_TOP(y, hb)    ((y) + hb.top)
-#define HB_BOTTOM(y, hb) (HB_TOP(y, hb) + HB_HEIGHT(hb))
+#define DBOX_SPAN_X(hb)     ((hb).xMax - (hb).xMin)
+#define DBOX_SPAN_Y(hb)    ((hb).yMax - (hb).yMin)
+#define DBOX_EDGE_MIN_X(x, hb)   ((x) + hb.xMin)
+#define DBOX_EDGE_MAX_X(x, hb)  (DBOX_EDGE_MIN_X((x), (hb)) + DBOX_SPAN_X(hb))
+#define DBOX_EDGE_MIN_Y(y, hb)    ((y) + hb.yMin)
+#define DBOX_EDGE_MAX_Y(y, hb) (DBOX_EDGE_MIN_Y(y, hb) + DBOX_SPAN_Y(hb))
 
-#define HB_COLLISION_A_X(x0, hb0, x1, hb1) (HB_LEFT(x0, hb0) <= HB_LEFT(x1, hb1) && HB_RIGHT(x0, hb0) >= HB_LEFT(x1, hb1))
-#define HB_COLLISION_B_X(x0, hb0, x1, hb1) (HB_LEFT(x0, hb0) >= HB_LEFT(x1, hb1) && HB_RIGHT(x1, hb1) >= HB_LEFT(x0, hb0))
-#define HB_COLLISION_A_Y(y0, hb0, y1, hb1) (HB_TOP((y0), hb0) <= HB_TOP((y1), hb1) && HB_BOTTOM((y0), hb0) >= HB_TOP((y1), hb1))
-#define HB_COLLISION_B_Y(y0, hb0, y1, hb1) (HB_TOP((y0), hb0) >= HB_TOP((y1), hb1) && HB_BOTTOM((y1), hb1) >= HB_TOP((y0), hb0))
+#define DBOX_X_B_STARTS_IN_A(x0, hb0, x1, hb1) (DBOX_EDGE_MIN_X(x0, hb0) <= DBOX_EDGE_MIN_X(x1, hb1) && DBOX_EDGE_MAX_X(x0, hb0) >= DBOX_EDGE_MIN_X(x1, hb1))
+#define DBOX_X_A_STARTS_IN_B(x0, hb0, x1, hb1) (DBOX_EDGE_MIN_X(x0, hb0) >= DBOX_EDGE_MIN_X(x1, hb1) && DBOX_EDGE_MAX_X(x1, hb1) >= DBOX_EDGE_MIN_X(x0, hb0))
+#define DBOX_Y_B_STARTS_IN_A(y0, hb0, y1, hb1) (DBOX_EDGE_MIN_Y((y0), hb0) <= DBOX_EDGE_MIN_Y((y1), hb1) && DBOX_EDGE_MAX_Y((y0), hb0) >= DBOX_EDGE_MIN_Y((y1), hb1))
+#define DBOX_Y_A_STARTS_IN_B(y0, hb0, y1, hb1) (DBOX_EDGE_MIN_Y((y0), hb0) >= DBOX_EDGE_MIN_Y((y1), hb1) && DBOX_EDGE_MAX_Y((y1), hb1) >= DBOX_EDGE_MIN_Y((y0), hb0))
 
-#define HB_COLLISION_X(x0, hb0, x1, hb1) (HB_COLLISION_A_X(x0, hb0, x1, hb1) || HB_COLLISION_B_X(x0, hb0, x1, hb1))
-#define HB_COLLISION_Y(y0, hb0, y1, hb1) (HB_COLLISION_A_Y(y0, hb0, y1, hb1) || HB_COLLISION_B_Y(y0, hb0, y1, hb1))
+#define DBOX_OVERLAP_X(x0, hb0, x1, hb1) (DBOX_X_B_STARTS_IN_A(x0, hb0, x1, hb1) || DBOX_X_A_STARTS_IN_B(x0, hb0, x1, hb1))
+#define DBOX_OVERLAP_Y(y0, hb0, y1, hb1) (DBOX_Y_B_STARTS_IN_A(y0, hb0, y1, hb1) || DBOX_Y_A_STARTS_IN_B(y0, hb0, y1, hb1))
 
-#define HB_COLLISION(x0, y0, hb0, x1, y1, hb1) (HB_COLLISION_X(x0, hb0, x1, hb1) && HB_COLLISION_Y(y0, hb0, y1, hb1))
+#define DBOX_OVERLAP(x0, y0, hb0, x1, y1, hb1) (DBOX_OVERLAP_X(x0, hb0, x1, hb1) && DBOX_OVERLAP_Y(y0, hb0, y1, hb1))
 
-#endif // GUARD_RECT_H
+#endif // INC_RECT_H

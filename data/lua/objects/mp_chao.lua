@@ -18,11 +18,14 @@ return {
         self.holder = nil
         self.pickup_cooldown = 0
 
-        -- GBA CreateEntity_MultiplayerChao: only spawns when gStageData.taskCheese == NULL.
+        -- GBA MpChao_Create: only spawns when gStageData.taskCheese == NULL and unk56 == uData.
         local comp = sa3.stage and sa3.stage.companion
-        if self.from_map_entity and comp and comp.valid then
-            self:despawn(false)
-            return
+        if self.from_map_entity then
+            local chao_group = sa3.objects.get_stage_field("mp_chao_group")
+            if (comp and comp.valid) or (chao_group ~= self.chao_slot) then
+                self:despawn(false)
+                return
+            end
         end
 
         self.spr = self:add_sprite({
@@ -70,13 +73,15 @@ return {
         if self.pickup_cooldown > 0 then
             self.pickup_cooldown = self.pickup_cooldown - 1
         else
-            local p = sa3.player()
+            local p = sa3.players.get(sa3.stage.player_index)
             if p and self.spr and self.spr:collide_player(p, 0, 0, wx, wy) then
-                sa3.objects.play_se(cfg.sound_pickup or "voice.vs.chao_collected")
                 if self.from_map_entity then
+                    sa3.objects.mp_notify_chao_collect(sa3.stage.player_index or 0)
+                    sa3.objects.spawn_mp_chao(p, wx, wy)
                     self:despawn(false)
                     return
                 else
+                    sa3.objects.play_se(cfg.sound_pickup or "voice.vs.chao_collected")
                     self.holder = p
                 end
             end

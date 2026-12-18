@@ -1,5 +1,5 @@
 -- Extra Boss: Ultimate Gemerl (Nonaggression) — 1:1 C-to-Lua port
--- Ported from 048cca61:src/game/sa3/bosses/boss_extra.c (Task_878_8081E74..sub_878_8087238).
+-- Ported from 048cca61:src/game/sa3/bosses/boss_extra.c (BossExtra_TaskWaitStart..sub_878_8087238).
 
 local I = sa3 and sa3.int
 
@@ -84,13 +84,13 @@ local DISPCNT_BG0_ON   = 0x0100
 local DISPCNT_WIN0_ON  = 0x2000
 local DISPCNT_WIN1_ON  = 0x4000
 
--- gUnknown_080D5D18[0..4]: attack sequence
+-- kBossExtraAttackPattern[0..4]: attack sequence
 local ATTACK_SEQ = { [0] = 1, 2, 1, 3, 4 }
 
--- gUnknown_080D5D20[0..3]: star spin angular speeds (Q8.8)
+-- kBossExtraSpinSteps[0..3]: star spin angular speeds (Q8.8)
 local SPIN_SPEEDS_Q = { [0] = 512, 768, 1024, 1280 }
 
--- gUnknown_080D5D30[0..31]: laser shape index by (unkCE >> 5)
+-- kBossExtraBeamAngles[0..31]: laser shape index by (unkCE >> 5)
 local LASER_SHAPES = {
     [0]  = 0,  [1]  = 1,  [2]  = 1,  [3]  = 2,  [4]  = 2,  [5]  = 3,  [6]  = 3,  [7]  = 4,
     [8]  = 4,  [9]  = 5,  [10] = 5,  [11] = 6,  [12] = 6,  [13] = 7,  [14] = 7,  [15] = 8,
@@ -98,10 +98,10 @@ local LASER_SHAPES = {
     [24] = 12, [25] = 13, [26] = 13, [27] = 14, [28] = 14, [29] = 15, [30] = 15, [31] = 0,
 }
 
--- gUnknown_080D5D50[0..9]: missile arm wiggle durations
+-- kBossExtraMissileDelays[0..9]: missile arm wiggle durations
 local MISSILE_WIGGLE_TICKS = { [0] = 30, 30, 60, 60, 60, 60, 120, 120, 120, 180 }
 
--- gUnknown_080D5E64[0..3]
+-- kBossExtraArmRestOffsets[0..3]
 local REST_CLAW_OFFSETS = {
     [0] = {  18,  19 },
     [1] = { -19,  19 },
@@ -109,7 +109,7 @@ local REST_CLAW_OFFSETS = {
     [3] = {  18, -20 },
 }
 
--- gUnknown_080D5E84[0..113] (0-indexed)
+-- kBossExtraBeamWindowRows[0..113] (0-indexed)
 local T5E84 = {
     [0] = 0, 0, -1, -1, -2, -2, -3, -3, -3, -4, -4, -5, -5, -6, 0, 2, 4, 7, 9, 11, 14, 16, 19, 21, 24, 26,
     28, 31, 33, 36, 38, 40, 43, 45, 48, 50, 53, 55, 57, 60, 62, 65, 67, 70, 72, 74, 77, 79, 82, 84, 87, 89,
@@ -118,7 +118,7 @@ local T5E84 = {
     196, 198, 200, 203, 205, 208, 210, 213, 215, 217, 220, 222, 225, 227, 230, 232, 234, 237, 239,
 }
 
--- gUnknown_080D5FC4[0..167] (0-indexed)
+-- kBossExtraBeamSlopes[0..167] (0-indexed)
 local T5FC4 = {
     [0] = 0, -2, -4, -6, -9, -11, -13, 0, 0, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 5, 5, 6, 6, 7, 7, 7, 8, 8, 9, 9,
     9, 10, 10, 11, 11, 12, 12, 12, 13, 13, 14, 14, 14, 15, 15, 16, 16, 17, 17, 17, 18, 18, 19, 19, 19, 20, 20,
@@ -201,9 +201,12 @@ local function clear_laser_fx()
     if fx.clear_win then fx.clear_win(DISPCNT_WIN0_ON + DISPCNT_WIN1_ON) end
     if fx.clear_blend then fx.clear_blend() end
     if fx.set_dispcnt_bits then fx.set_dispcnt_bits(nil, DISPCNT_WIN0_ON + DISPCNT_BG0_ON) end
+    if sa3.stage and sa3.stage.set_bg_layer_opts then
+        sa3.stage.set_bg_layer_opts(0, nil)
+    end
 end
 
--- Exact GBA sub_8085618 (Plasma Beam WIN0 window)
+-- Exact GBA BossExtra_FillBeamBand (Plasma Beam WIN0 window)
 local function apply_plasma_beam_win(right_x, center_y, half_h)
     local fx = sa3 and sa3.stage_fx
     if not (fx and fx.set_hblank) then return end
@@ -223,7 +226,7 @@ local function apply_plasma_beam_win(right_x, center_y, half_h)
     fx.set_hblank("win0_h", rows)
 end
 
--- Exact GBA sub_808587C (HBlank Laser polygon scanlines)
+-- Exact GBA BossExtra_DrawBeamWindow (HBlank Laser polygon scanlines)
 local function apply_laser_win(screen_x, screen_y, unkCE)
     local fx = sa3 and sa3.stage_fx
     if not (fx and fx.set_hblank) then return end
@@ -517,7 +520,7 @@ local function apply_laser_win(screen_x, screen_y, unkCE)
     fx.set_hblank("win0_h", rows)
 end
 
--- Palette flashes (sub_8078DB0: 120f hit flash / 540f electric flash)
+-- Palette flashes (BossPalAnim_Create: 120f hit flash / 540f electric flash)
 local function set_all_boss_colors(self, pal_name)
     local core = self:get_part("core")
     if core then core:set_colors(pal_name) end
@@ -578,20 +581,66 @@ end
 local function spawn_explosion(self, wx, wy, spd_q, ang, life)
     local vx_q = math.floor((cos_q14(ang) * spd_q) / 0x4000)
     local vy_q = math.floor((sin_q14(ang) * spd_q) / 0x4000)
-    self:spawn_projectile({
-        x = wx,
-        y = wy,
-        vx = q_to_f(vx_q),
-        vy = q_to_f(vy_q),
-        gravity = 0,
-        radius = 0,
+    local x_q = q_from_px(wx)
+    local y_q = q_from_px(wy)
+    local spr = nil
+    if sa3 and sa3.sprites and sa3.sprites.spawn then
+        spr = sa3.sprites.spawn({
+            anim = "explosion_1273",
+            variant = 0,
+            world_space = true,
+            x = q_to_f(x_q),
+            y = q_to_f(y_q),
+            priority = 1,
+            oam_order = 8,
+        })
+    end
+    self.explosions = self.explosions or {}
+    self.explosions[#self.explosions + 1] = {
+        spr = spr,
+        x_q = x_q,
+        y_q = y_q,
+        vx_q = vx_q,
+        vy_q = vy_q,
         life = life or 30,
-        damage = false,
-        anim = "explosion_1273",
-    })
+    }
 end
 
--- Exact GBA sub_878_8082E2C(boss, param1) tentacle + claw kinematics (0-indexed [0..3], [0..5])
+local function update_explosions(self)
+    local list = self.explosions
+    if not list or #list == 0 then return end
+    local _, _, wrap = get_camera_xy()
+    local wrap_q = q_from_px(wrap)
+    local i = 1
+    while i <= #list do
+        local e = list[i]
+        e.life = e.life - 1
+        if e.life <= 0 then
+            if e.spr and e.spr.destroy then e.spr:destroy() end
+            table.remove(list, i)
+        else
+            e.x_q = e.x_q + wrap_q + e.vx_q
+            e.y_q = e.y_q + e.vy_q
+            if e.spr then
+                e.spr.x = q_to_f(e.x_q)
+                e.spr.y = q_to_f(e.y_q)
+            end
+            i = i + 1
+        end
+    end
+end
+
+local function clear_explosions(self)
+    local list = self.explosions
+    if not list then return end
+    for i = 1, #list do
+        local e = list[i]
+        if e.spr and e.spr.destroy then e.spr:destroy() end
+    end
+    self.explosions = {}
+end
+
+-- Exact GBA BossExtra_LayoutArms(boss, param1) tentacle + claw kinematics (0-indexed [0..3], [0..5])
 local function pose_arms(self, mode)
     local bx, by = self.qUnk9C, self.qUnkA0
     if mode == 0 then
@@ -768,7 +817,7 @@ local function sync_visuals(self)
     local bsy = q_to_f(self.qUnkA0) - cam_y
     self:set_screen_pos(bsx, bsy)
 
-    -- Weakspot 32px in front of Gemerl center (sub_878_80867FC); placed as dynamic hurtbox on visible "core"
+    -- Weakspot 32px in front of Gemerl center (BossExtra_CheckWeakPointHit); placed as dynamic hurtbox on visible "core"
     local w_ang = band(self.rotation + 0x200, 0x3FF)
     local wx_off_q = math.floor(cos_q14(w_ang) / 2)
     local wy_off_q = math.floor(sin_q14(w_ang) / 2)
@@ -781,13 +830,7 @@ local function sync_visuals(self)
     if core then
         core:set_visible(self.unk108 ~= 0)
         core:set_rotation((self.rotation * 360.0) / 1024.0)
-        local vuln = (self.unk12 == 10 and (self.hp or 0) > 0)
-        core:set_box("hurtbox", vuln and {
-            x1 = wx_off_px - 8,
-            y1 = wy_off_px - 8,
-            x2 = wx_off_px + 8,
-            y2 = wy_off_px + 8,
-        } or nil)
+        core:set_box("hurtbox", nil)
     end
 
     for i = 0, 3 do
@@ -827,7 +870,7 @@ local function sync_visuals(self)
     end
 end
 
--- Exact GBA sub_878_808211C movement & anchor tracking
+-- Exact GBA BossExtra_UpdateBodyMotion movement & anchor tracking
 local function update_boss_movement(self, p1, p2)
     local vw = get_view_size()
     local cam_x, _, wrap = get_camera_xy()
@@ -843,16 +886,18 @@ local function update_boss_movement(self, p1, p2)
         if wrap ~= 0 then self.unk17 = 1 end
         var_r1 = self.unk18
     end
+    local rest_b0 = math.min(120, math.floor(vw / 2))
     self.unk18 = var_r1
-    self.qUnkF4 = q_from_px(cam_x + var_r1 + math.floor(vw / 2))
+    self.qUnkF4 = q_from_px(cam_x + var_r1 + (vw - rest_b0))
     self.unkEE = 0
 
     if self.unkED == 1 then
         self.qUnkB0 = self.qUnkB0 - q_from_px(2)
         if self.qUnkB0 <= 0 then self.qUnkB0 = 0; self.unkEE = 1 end
     elseif self.unkED == 2 then
+        local max_b0 = q_from_px(rest_b0)
         self.qUnkB0 = self.qUnkB0 + q_from_px(2)
-        if self.qUnkB0 >= q_from_px(120) then self.qUnkB0 = q_from_px(120); self.unkEE = 1 end
+        if self.qUnkB0 >= max_b0 then self.qUnkB0 = max_b0; self.unkEE = 1 end
     elseif self.unkED == 3 then
         self.qUnkB0 = math.floor((cos_q14(self.unkE0) * self.unkFC) / 0x40)
         self.qUnkB4 = math.floor((sin_q14(self.unkE0) * self.unkFC) / 0x40)
@@ -881,7 +926,7 @@ local function update_boss_movement(self, p1, p2)
     pose_arms(self, 0)
 end
 
--- Exact GBA sub_878_8082428 shell animation transitions
+-- Exact GBA BossExtra_UpdateBodyAnim shell animation transitions
 local function update_shell_anim(self)
     local core = self:get_part("core")
     if self.unkEF == 50 then
@@ -917,7 +962,7 @@ local function update_shell_anim(self)
     end
 end
 
--- ---- Missiles (ExtraBoss_CreateMissile / Task_Missile_8086B94) ----
+-- ---- Missiles (ExtraBoss_CreateMissile / BossExtraMissile_TaskFly) ----
 
 local function create_missile(self, claw_idx)
     if self.unk4 == 0 then return end
@@ -945,7 +990,7 @@ local function create_missile(self, claw_idx)
     end
 end
 
--- ---- Extra Boss Collision & Damage (sub_801038C, sub_878_80862D8..80867FC) ----
+-- ---- Extra Boss Collision & Damage (PlayerExtraBoss_TakeHit, BossExtra_CheckPlayerCollisions..80867FC) ----
 
 local function apply_extra_hurt(p, kind)
     if not p or (p.invulnerable_frames or 0) > 0 then return end
@@ -957,6 +1002,7 @@ local function apply_extra_hurt(p, kind)
             if is_sonic then p.unk148_a_unk8 = 0 else p.unk148_a_unk0 = 0 end
             return
         end
+        p.invulnerable_frames = INVULN_FRAMES
         p:set_state(is_sonic and "super_sonic_hurt" or "eggman_hurt")
     else
         p:set_state(is_sonic and "super_sonic_paralysed" or "eggman_paralysed")
@@ -1006,12 +1052,19 @@ local function update_missiles_and_hits(self, p1, p2)
                     end
                 end
             end
-            if p2 and not p2.dead and m.state == 0 and (p2.unk148_b_unk8 or 0) ~= 0 then
-                local ax1, ay1, ax2, ay2 = p2:box("attack")
-                if not ax1 then ax1, ay1, ax2, ay2 = p2:box("hurtbox") end
-                if ax1 and box_overlap(mx1, my1, mx2, my2, ax1 + wrap, ay1, ax2 + wrap, ay2) then
-                    m.state = 100
-                    p2:set_state("eggman_attack_rebound")
+            local game_mode = (sa3 and sa3.stage and sa3.stage.game_mode) or 0
+            if p2 and not p2.dead and m.state == 0 then
+                if (p2.unk148_b_unk8 or 0) ~= 0 then
+                    local ax1, ay1, ax2, ay2 = p2:box("attack")
+                    if ax1 and box_overlap(mx1, my1, mx2, my2, ax1 + wrap, ay1, ax2 + wrap, ay2) then
+                        m.state = 100
+                        p2:set_state("eggman_attack_rebound")
+                    end
+                elseif game_mode == 5 then
+                    local hx1, hy1, hx2, hy2 = p2:box("hurtbox")
+                    if hx1 and box_overlap(mx1, my1, mx2, my2, hx1 + wrap, hy1, hx2 + wrap, hy2) then
+                        apply_extra_hurt(p2, 1)
+                    end
                 end
             end
 
@@ -1027,32 +1080,34 @@ local function update_missiles_and_hits(self, p1, p2)
     end
 end
 
-local function player_hits_hazard(self, p, cam_x, cam_y, wrap)
+local function player_hits_hazard(self, p, cam_x, cam_y, wrap, include_laser)
     if not p or p.dead then return 0 end
     local hx1, hy1, hx2, hy2 = p:box("hurtbox")
     local ax1, ay1, ax2, ay2 = p:box("attack")
 
-    -- 1. Laser or Plasma Beam (sub_878_80863FC)
-    if band(self.unk34, 1) ~= 0 and hx1 then
-        local c = self.claws[self.unkE3]
-        local dx = (q_to_px(p.x_q) + wrap + 4) - q_to_px(c.x_q)
-        local dy = q_to_px(p.y_q) - q_to_px(c.y_q)
-        local ang = atan2_1024(dy, dx)
-        local target_ang = (LASER_SHAPES[math.floor(self.unkCE / 32) % 32] or 0) * 64
-        local tol = 32 - math.floor(isqrt_u64(dx * dx + dy * dy) / 12)
-        local diff = target_ang - ang
-        if (diff >= 0 and diff <= tol) or (diff < 0 and (ang - target_ang) <= tol) then
-            return 2
-        end
-    elseif band(self.unk34, 2) ~= 0 and hx1 then
-        local sx1, sy1, sx2, sy2 = hx1 + wrap - cam_x, hy1 - cam_y, hx2 + wrap - cam_x, hy2 - cam_y
-        local b = self.beam_box
-        if box_overlap(b.cx - b.hw, b.cy - b.hh, b.cx + b.hw, b.cy + b.hh, sx1, sy1, sx2, sy2) then
-            return 1
+    -- 1. Laser or Plasma Beam (BossExtra_CheckBeamHit)
+    if include_laser then
+        if band(self.unk34, 1) ~= 0 and hx1 then
+            local c = self.claws[self.unkE3]
+            local dx = (q_to_px(p.x_q) + wrap + 4) - q_to_px(c.x_q)
+            local dy = q_to_px(p.y_q) - q_to_px(c.y_q)
+            local ang = atan2_1024(dy, dx)
+            local target_ang = (LASER_SHAPES[math.floor(self.unkCE / 32) % 32] or 0) * 64
+            local tol = 32 - math.floor(isqrt_u64(dx * dx + dy * dy) / 12)
+            local diff = target_ang - ang
+            if (diff >= 0 and diff <= tol) or (diff < 0 and (ang - target_ang) <= tol) then
+                return 2
+            end
+        elseif band(self.unk34, 2) ~= 0 and hx1 then
+            local sx1, sy1, sx2, sy2 = hx1 + wrap - cam_x, hy1 - cam_y, hx2 + wrap - cam_x, hy2 - cam_y
+            local b = self.beam_box
+            if box_overlap(b.cx - b.hw, b.cy - b.hh, b.cx + b.hw, b.cy + b.hh, sx1, sy1, sx2, sy2) then
+                return 1
+            end
         end
     end
 
-    -- 2. Body core (sub_878_80865B0)
+    -- 2. Body core (BossExtra_CheckBodyHit)
     local bx, by = q_to_px(self.qUnk9C), q_to_px(self.qUnkA0)
     local cb = (self.unk12 == 10) and CORE_BOX_OPEN or CORE_BOX_CLOSED
     if hx1 and box_overlap(bx + cb[1], by + cb[2], bx + cb[3], by + cb[4], hx1 + wrap, hy1, hx2 + wrap, hy2) then
@@ -1061,7 +1116,7 @@ local function player_hits_hazard(self, p, cam_x, cam_y, wrap)
         return 1
     end
 
-    -- 3. 4 Claws (sub_80871CC)
+    -- 3. 4 Claws (BossExtra_CheckClawHit)
     if hx1 then
         for i = 0, 3 do
             local cx = q_to_px(self.claws[i].x_q)
@@ -1072,7 +1127,7 @@ local function player_hits_hazard(self, p, cam_x, cam_y, wrap)
         end
     end
 
-    -- 4. 24 Arm nodes (sub_878_8086774)
+    -- 4. 24 Arm nodes (BossExtra_CheckArmNodeHit)
     if hx1 then
         for i = 0, 3 do
             for j = 0, 5 do
@@ -1092,9 +1147,19 @@ local function check_eggman_weakspot(self, p2, wrap)
     if not p2 or p2.dead or (p2.unk148_b_unk8 or 0) == 0 then return false end
     local wx, wy = q_to_px(self.weak_x_q), q_to_px(self.weak_y_q)
     local ax1, ay1, ax2, ay2 = p2:box("attack")
-    if not ax1 then ax1, ay1, ax2, ay2 = p2:box("hurtbox") end
     if ax1 and box_overlap(wx - 8, wy - 8, wx + 8, wy + 8, ax1 + wrap, ay1, ax2 + wrap, ay2) then
         p2:set_state("eggman_attack_rebound")
+        return true
+    end
+    return false
+end
+
+local function check_sonic_weakspot(self, p1, wrap)
+    if not p1 or p1.dead then return false end
+    local wx, wy = q_to_px(self.weak_x_q), q_to_px(self.weak_y_q)
+    local ax1, ay1, ax2, ay2 = p1:box("attack")
+    if ax1 and box_overlap(wx - 8, wy - 8, wx + 8, wy + 8, ax1 + wrap, ay1, ax2 + wrap, ay2) then
+        p1:set_state("super_sonic_dash_rebound")
         return true
     end
     return false
@@ -1103,23 +1168,31 @@ end
 local function check_all_player_collisions(self, p1, p2)
     if (self.hp or 0) == 0 then return end
     local cam_x, cam_y, wrap = get_camera_xy()
+    local game_mode = (sa3 and sa3.stage and sa3.stage.game_mode) or 0
     if p1 and not p1.dead and not (p2 and p2.dead) then
         if band(p1.move2_u8_1 or 0, 2) == 0 then
-            local hit_type = player_hits_hazard(self, p1, cam_x, cam_y, wrap)
+            local hit_type = player_hits_hazard(self, p1, cam_x, cam_y, wrap, true)
             if hit_type ~= 0 then
                 apply_extra_hurt(p1, hit_type)
             end
         end
-        if p2 and (p2.unk148_b_unk8 or 0) ~= 0 then
-            local hit_type = player_hits_hazard(self, p2, cam_x, cam_y, wrap)
-            if hit_type ~= 0 then
-                p2:set_state("eggman_attack_rebound")
+        if p2 then
+            if (p2.unk148_b_unk8 or 0) ~= 0 then
+                local hit_type = player_hits_hazard(self, p2, cam_x, cam_y, wrap, false)
+                if hit_type ~= 0 then
+                    p2:set_state("eggman_attack_rebound")
+                end
+            elseif game_mode == 5 and band(p2.move2_u8_1 or 0, 2) == 0 then
+                local hit_type = player_hits_hazard(self, p2, cam_x, cam_y, wrap, true)
+                if hit_type ~= 0 then
+                    apply_extra_hurt(p2, hit_type)
+                end
             end
         end
     end
 end
 
--- ---- Attack State Machines (gUnknown_08E2ED50[0..7]) ----
+-- ---- Attack State Machines (kBossExtraActionHandlers[0..7]) ----
 
 local function trigger_boss_phase_hit(self, hit_type)
     if hit_type == 0 then
@@ -1140,7 +1213,7 @@ local function state_choose_attack(self)
     self.unk8 = 0
 end
 
--- State 1: sub_878_8083BE4 (Arm lunge + HBlank polygon laser)
+-- State 1: BossExtra_ActionArmBeam (Arm lunge + HBlank polygon laser)
 local function aim_laser_arm(self, p1, mode)
     if not p1 then return end
     local _, _, wrap = get_camera_xy()
@@ -1150,7 +1223,9 @@ local function aim_laser_arm(self, p1, mode)
         local arm_idx = (py_q <= self.qUnkA0) and 2 or 1
         local tx = q_to_px(px_q)
         local c_x = q_to_px(self.claws[arm_idx].x_q)
-        local min_x = q_to_px(self.qUnk9C) - 168
+        local vw = get_view_size()
+        local reach = math.max(168, vw - 72)
+        local min_x = q_to_px(self.qUnk9C) - reach
         if tx <= min_x then tx = min_x elseif tx >= c_x then tx = c_x end
         local by = q_to_px(self.qUnkA0)
         local ty = clamp(q_to_px(py_q), by - 32, by + 32)
@@ -1287,7 +1362,7 @@ local function state_laser_lunge(self, p1)
     end
 end
 
--- State 2: sub_878_8083F8C (Dual wavy tentacles + missiles)
+-- State 2: BossExtra_ActionMissiles (Dual wavy tentacles + missiles)
 local function state_missiles(self)
     if self.unk8 == 0 then
         self.unkBB = 0
@@ -1404,7 +1479,7 @@ local function state_missiles(self)
     end
 end
 
--- State 3: sub_878_808439C (Curved arms + BG0/WIN0 plasma beam sweep)
+-- State 3: BossExtra_ActionElectricArc (Curved arms + BG0/WIN0 plasma beam sweep)
 local function set_plasma_beam_fx(self, half_h)
     local cam_x, cam_y = get_camera_xy()
     local bx = q_to_px(self.qUnk9C) - cam_x
@@ -1416,6 +1491,14 @@ local function set_plasma_beam_fx(self, half_h)
     local fx = sa3 and sa3.stage_fx
     if fx and fx.set_bg_scroll then
         fx.set_bg_scroll(0, 344 - bx, 24 - by)
+    end
+    if sa3 and sa3.stage and sa3.stage.set_bg_layer_opts then
+        sa3.stage.set_bg_layer_opts(0, {
+            clamp_left_x = true,
+            wrap_y = false,
+            scroll_x = 344 - bx,
+            scroll_y = 24 - by,
+        })
     end
 end
 
@@ -1543,7 +1626,7 @@ local function state_plasma_beam(self)
     end
 end
 
--- State 4: sub_878_808491C (Center screen spin star)
+-- State 4: BossExtra_ActionSpin (Center screen spin star)
 local function state_center_spin(self)
     if self.unk8 == 0 then
         self.rotation = 0
@@ -1608,7 +1691,7 @@ local function state_center_spin(self)
     end
 end
 
--- State 5: sub_878_8084B2C (Defeat flicker & arc away)
+-- State 5: BossExtra_ActionDefeated (Defeat flicker & arc away)
 local function state_defeat_arc(self)
     if self.unk8 == 0 then
         self.unk4 = 240
@@ -1644,7 +1727,7 @@ local function state_defeat_arc(self)
     pose_arms(self, self.unkD)
 end
 
--- State 7: sub_878_8084BEC (Super Sonic 0-ring death cleanup)
+-- State 7: BossExtra_ActionIdleAfterPlayerDeath (Super Sonic 0-ring death cleanup)
 local function state_death_cleanup(self)
     if self.unk8 == 0 then
         self.unk4 = 1
@@ -1654,7 +1737,7 @@ local function state_death_cleanup(self)
     pose_arms(self, self.unkD)
 end
 
--- ---- Phase & Defeat Manager (sub_878_8084EB4 & sub_878_8081EFC) ----
+-- ---- Phase & Defeat Manager (BossExtra_UpdateHitState & BossExtra_UpdateRingDrain) ----
 
 local function update_phase_and_defeat(self, p1, p2)
     if self.unk12 == 0 then
@@ -1666,6 +1749,8 @@ local function update_phase_and_defeat(self, p1, p2)
         if self.unk10 <= 0 then
             self.unkEF = 100
             self.unk12 = 0
+        elseif (self.hp or 0) > 0 and check_sonic_weakspot(self, p1, select(3, get_camera_xy())) then
+            trigger_boss_phase_hit(self, 1)
         end
     elseif self.unk12 == 100 then
         self.unk14 = self.unk14 - 1
@@ -1872,17 +1957,17 @@ local def = {
             self:set_autorun({
                 scroll_speed = SCROLL_P1,
                 min_screen_x = 20,
-                max_screen_x = math.max(120, vw - 60),
                 fall_behind_x = -16,
                 fly = true,
             })
         end
 
-        self.qUnk9C = q_from_px(cam_x + vw - 40)
+        local rest_b0 = math.min(120, math.floor(vw / 2))
+        self.qUnk9C = q_from_px(cam_x + vw)
         self.qUnkA0 = q_from_px(120)
-        self.qUnkF4 = q_from_px(cam_x + math.floor(vw / 2))
+        self.qUnkF4 = q_from_px(cam_x + (vw - rest_b0))
         self.qUnkF8 = q_from_px(120)
-        self.qUnkB0 = q_from_px(120)
+        self.qUnkB0 = q_from_px(rest_b0)
         self.qUnkB4 = 0
         self.weak_x_q = self.qUnk9C - q_from_px(32)
         self.weak_y_q = self.qUnkA0
@@ -1891,7 +1976,7 @@ local def = {
         if fx and fx.set_bg_scroll then fx.set_bg_scroll(0, 104, 48) end
         clear_laser_fx()
 
-        self:set_screen_pos(vw - 40, 120)
+        self:set_screen_pos(vw, 120)
         self:set_music("mus.vs.ex_boss")
 
         self.claws = {}
@@ -2023,9 +2108,10 @@ local def = {
         end
 
         update_missiles_and_hits(self, p1, p2)
-        self:check_player_hits()
         check_all_player_collisions(self, p1, p2)
-        if update_phase_and_defeat(self, p1, p2) then
+        local ending = update_phase_and_defeat(self, p1, p2)
+        update_explosions(self)
+        if ending then
             return
         end
         update_shell_anim(self)
@@ -2043,7 +2129,7 @@ local def = {
         self.flash_phase = false
         update_palette_flashes(self, true)
         self.unk12 = 100
-        self:play_sound("se.boss_explosion") -- SE_235
+        self:play_sound("se.boss_explosion") -- SFX_BOSS_HIT
 
         if (self.hp or 0) == 0 then
             self.unkD = self.unkC
@@ -2092,6 +2178,7 @@ local def = {
         self.charge_flash_timer = 0
         update_palette_flashes(self, false)
         clear_laser_fx()
+        clear_explosions(self)
         if sa3 and sa3.bosses and sa3.bosses.clear_loop_region then
             sa3.bosses.clear_loop_region()
         end

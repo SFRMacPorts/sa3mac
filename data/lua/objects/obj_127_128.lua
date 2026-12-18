@@ -1,7 +1,7 @@
 -- Interactables 127 and 128 (Twinkle Snow ice-slide start/end trigger zones).
 -- 1:1 port of src/game/sa3/interactables/127_and_128.c.
 
-local SE_PANDA_CART = 0x257
+local SFX_PANDA_CART = 0x257
 
 local function sp_players()
     local p0 = sa3.player()
@@ -74,7 +74,7 @@ return {
                         local py = p.y_q
                         if px > q_left and px < q_right and py > q_top and py < q_bottom then
                             objs.player_reset_move_fx(p)
-                            objs.player_stop_song(p, SE_PANDA_CART)
+                            objs.player_stop_song(p, SFX_PANDA_CART)
                             objs.player_enter_action(p, "ice_slide_exit")
                         end
                     end

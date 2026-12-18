@@ -18,42 +18,42 @@
 #include "platform/shared/mod_lua_screens.h"
 #include "platform/shared/video_config.h"
 
-/* Retained for code_2.c and sio_debug_code_maybe.c until Steps 3F / 6B retire them. */
-const ECharacters gCharSelect_DisplayOrder[NUM_CHARACTERS] = {
-    (ECharacters)SONIC,
-    (ECharacters)TAILS,
-    (ECharacters)KNUCKLES,
-    (ECharacters)CREAM,
-    (ECharacters)AMY,
+/* Retained for code_2.c and multiplayer_link_lobby.c until Steps 3F / 6B retire them. */
+const PlayableId kCharSelectSlotCharacters[PLAYABLE_COUNT] = {
+    (PlayableId)CHARACTER_SONIC,
+    (PlayableId)CHARACTER_TAILS,
+    (PlayableId)CHARACTER_KNUCKLES,
+    (PlayableId)CHARACTER_CREAM,
+    (PlayableId)CHARACTER_AMY,
 };
 
-const u16 gCharacterSelectedVoices[NUM_CHARACTERS] = {
-    VOICE__SONIC__OKAY,
-    VOICE__TAILS__OKAY,
-    VOICE__KNUCKLES__LETS_GO,
-    VOICE__CREAM__HERE_WE_GO,
-    VOICE__AMY__WOOHOO,
+const u16 kCharSelectConfirmVoices[PLAYABLE_COUNT] = {
+    SFX_VOICE_SONIC_OKAY,
+    SFX_VOICE_TAILS_OKAY,
+    SFX_VOICE_KNUCKLES_LETS_GO,
+    SFX_VOICE_CREAM_HERE_WE_GO,
+    SFX_VOICE_AMY_WOOHOO,
 };
 
-static const char *CharSelect_ModeName(ECharSelectCreateIndex createIndex)
+static const char *CharSelect_ModeName(CharSelectEntryKind createIndex)
 {
     switch (createIndex) {
-        case CSCI_STORY_SINGLE:
+        case CHARSEL_ENTRY_STORY_SOLO:
             return "story";
-        case CSCI_STORY_COOP:
+        case CHARSEL_ENTRY_STORY_COOP:
             return "coop";
-        case CSCI_2:
+        case CHARSEL_ENTRY_VARIANT_2:
             return "mp_2";
-        case CSCI_TIME_ATTACK_RESULTS:
+        case CHARSEL_ENTRY_TA_RESULTS:
             return "time_attack";
-        case CSCI_SONIC_FACTORY:
+        case CHARSEL_ENTRY_FACTORY:
             return "factory";
         default:
             return "story";
     }
 }
 
-void CreateCharacterSelect(ECharSelectCreateIndex createIndex)
+void CharSelect_Create(CharSelectEntryKind createIndex)
 {
     int i;
 
@@ -66,61 +66,61 @@ void CreateCharacterSelect(ECharSelectCreateIndex createIndex)
         ModLuaScreens_SavePriorTeam(priorP1, priorP2);
     }
     ModChar_ClearPlayerChars();
-    if (createIndex == CSCI_STORY_COOP) {
+    if (createIndex == CHARSEL_ENTRY_STORY_COOP) {
         u8 playerIndex = gStageData.playerIndex;
-        gPlayers[PLAYER_1].charFlags.character = SONIC;
-        gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
-        gPlayers[PLAYER_2].charFlags.character = TAILS;
-        gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;
+        gPlayers[PLAYER_SLOT_A].identityBits.character = CHARACTER_SONIC;
+        gPlayers[PLAYER_SLOT_A].identityBits.partnerIndex = PLAYER_SLOT_B;
+        gPlayers[PLAYER_SLOT_B].identityBits.character = CHARACTER_TAILS;
+        gPlayers[PLAYER_SLOT_B].identityBits.partnerIndex = PLAYER_SLOT_A;
         for (i = 0; i < 2; i++) {
             if (playerIndex == i) {
-                gPlayers[i].charFlags.someIndex = 1;
+                gPlayers[i].identityBits.inputSource = 1;
             } else {
-                gPlayers[i].charFlags.someIndex = 3;
-                gPlayers[i].charFlags.playerIndex = (u8)i;
+                gPlayers[i].identityBits.inputSource = 3;
+                gPlayers[i].identityBits.playerIndex = (u8)i;
             }
         }
-    } else if (createIndex == CSCI_2) {
+    } else if (createIndex == CHARSEL_ENTRY_VARIANT_2) {
         u8 playerIndex = gStageData.playerIndex;
-        gPlayers[PLAYER_1].charFlags.character = SONIC;
-        gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_3;
-        gPlayers[PLAYER_2].charFlags.character = SONIC;
-        gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_4;
-        gPlayers[PLAYER_3].charFlags.character = TAILS;
-        gPlayers[PLAYER_3].charFlags.partnerIndex = PLAYER_1;
-        gPlayers[PLAYER_4].charFlags.character = TAILS;
-        gPlayers[PLAYER_4].charFlags.partnerIndex = PLAYER_2;
-        for (i = 0; i < NUM_MULTI_PLAYER_CHARS; i++) {
+        gPlayers[PLAYER_SLOT_A].identityBits.character = CHARACTER_SONIC;
+        gPlayers[PLAYER_SLOT_A].identityBits.partnerIndex = PLAYER_SLOT_C;
+        gPlayers[PLAYER_SLOT_B].identityBits.character = CHARACTER_SONIC;
+        gPlayers[PLAYER_SLOT_B].identityBits.partnerIndex = PLAYER_SLOT_D;
+        gPlayers[PLAYER_SLOT_C].identityBits.character = CHARACTER_TAILS;
+        gPlayers[PLAYER_SLOT_C].identityBits.partnerIndex = PLAYER_SLOT_A;
+        gPlayers[PLAYER_SLOT_D].identityBits.character = CHARACTER_TAILS;
+        gPlayers[PLAYER_SLOT_D].identityBits.partnerIndex = PLAYER_SLOT_B;
+        for (i = 0; i < MULTI_ROSTER_SIZE; i++) {
             if (playerIndex == i) {
-                gPlayers[i].charFlags.someIndex = 1;
+                gPlayers[i].identityBits.inputSource = 1;
             } else {
-                gPlayers[i].charFlags.someIndex = 3;
-                gPlayers[i].charFlags.playerIndex = (u8)i;
+                gPlayers[i].identityBits.inputSource = 3;
+                gPlayers[i].identityBits.playerIndex = (u8)i;
             }
         }
     }
     VideoConfig_SetInGameplayStage(FALSE);
 
-    gDispCnt = DISPCNT_OBJ_ON | DISPCNT_BG0_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_1;
+    gDisplayControl = DISPCNT_OBJ_ON | DISPCNT_BG0_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_1;
     DmaFill32(3, 0, BG_CHAR_ADDR_FROM_BGCNT(2), 0x40);
     for (i = 0; i < 3; i++) {
-        gBgSprites_Unknown1[i] = 0;
-        gBgSprites_Unknown2[i][0] = 0;
-        gBgSprites_Unknown2[i][1] = 0;
-        gBgSprites_Unknown2[i][2] = -1;
-        gBgSprites_Unknown2[i][3] = 0x40;
+        gBgFillTiles[i] = 0;
+        gBgFillRects[i][0] = 0;
+        gBgFillRects[i][1] = 0;
+        gBgFillRects[i][2] = -1;
+        gBgFillRects[i][3] = 0x40;
     }
 
     m4aMPlayAllStop();
-    m4aSongNumStart(MUS_CHARACTER_SELECT);
+    m4aSongNumStart(BGM_CHARACTER_SELECT);
 
-    gDispCnt |= DISPCNT_WIN0_ON;
-    gWinRegs[WINREG_WIN0H] = WIN_RANGE(0, DISPLAY_WIDTH);
-    gWinRegs[WINREG_WIN0V] = WIN_RANGE(0, DISPLAY_HEIGHT);
-    gWinRegs[WINREG_WININ] |= 0x3F;
-    gWinRegs[WINREG_WINOUT] |= 0x1F;
-    gBldRegs.bldCnt = 0x3FFF;
-    gBldRegs.bldY = 0x10;
+    gDisplayControl |= DISPCNT_WIN0_ON;
+    gWindowRegs[WINREG_WIN0H] = WIN_RANGE(0, DISPLAY_WIDTH);
+    gWindowRegs[WINREG_WIN0V] = WIN_RANGE(0, DISPLAY_HEIGHT);
+    gWindowRegs[WINREG_WININ] |= 0x3F;
+    gWindowRegs[WINREG_WINOUT] |= 0x1F;
+    gBlendRegs.ctrlBits = 0x3FFF;
+    gBlendRegs.fadeAmount = 0x10;
 
     ModLuaScreens_OpenSimple("character_select", CharSelect_ModeName(createIndex), (int)createIndex, 0x100U, NULL);
 }

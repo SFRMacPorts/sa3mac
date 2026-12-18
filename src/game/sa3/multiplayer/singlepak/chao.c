@@ -8,59 +8,59 @@
 #include "constants/move_states.h"
 #include "constants/songs.h"
 
-void Task_40_8029474();
-void sub_80295C0(Sprite *s);
-void sub_8029600();
+void SinglePakChao_TaskFollowPlayer();
+void SinglePakChao_InitSprite(SpriteInstance *s);
+void SinglePakChao_DrawSprite();
 
-static inline void CreateNewMPChao_inline(Player *p, s16 worldX, s16 worldY)
+static inline void SinglePakChao_SpawnInline(PlayerActor *p, s16 worldX, s16 worldY)
 {
-    MPChao *chao;
+    SinglePakChaoData *chao;
 
-    if (gStageData.taskCheese == NULL) {
-        m4aSongNumStart(VOICE__CHAO__COLLECTED);
-        gStageData.taskCheese = TaskCreate(Task_40_8029474, sizeof(MPChao), 0x3010U, 0U, NULL);
-        chao = TASK_DATA(gStageData.taskCheese);
+    if (gStageData.cheeseTask == NULL) {
+        m4aSongNumStart(SFX_VOICE_CHAO_COLLECTED);
+        gStageData.cheeseTask = Tasks_Spawn(SinglePakChao_TaskFollowPlayer, sizeof(SinglePakChaoData), 0x3010U, 0U, NULL);
+        chao = TASK_PAYLOAD(gStageData.cheeseTask);
         chao->qWorldX = Q(worldX);
         chao->qWorldY = Q(worldY);
         chao->player = p;
-        sub_80295C0(&chao->s);
+        SinglePakChao_InitSprite(&chao->s);
     }
 }
 
-void sub_80293E8(Player *p)
+void SinglePakChao_AttachToPlayer(PlayerActor *p)
 {
-    MPChao *chao;
+    SinglePakChaoData *chao;
     s32 worldX;
     s32 worldY;
 
-    if (gStageData.levelTimer != 0) {
-        if (gStageData.taskCheese == NULL) {
-            CreateNewMPChao_inline(p, I(p->qWorldX), I(p->qWorldY));
+    if (gStageData.stageClock != 0) {
+        if (gStageData.cheeseTask == NULL) {
+            SinglePakChao_SpawnInline(p, I(p->qWorldX), I(p->qWorldY));
         } else {
-            MPChao *chao = TASK_DATA(gStageData.taskCheese);
+            SinglePakChaoData *chao = TASK_PAYLOAD(gStageData.cheeseTask);
             chao->player = p;
         }
     }
 }
 
-void Task_40_8029474(void)
+void SinglePakChao_TaskFollowPlayer(void)
 {
-    Player *p;
+    PlayerActor *p;
     s32 qTargetX;
-    u32 var_r0;
-    MPChao *chao = TASK_DATA(gCurTask);
+    u32 unusedValue;
+    SinglePakChaoData *chao = TASK_PAYLOAD(gRunningTask);
 
     p = chao->player;
     qTargetX = p->qWorldX & 0xFFFFFF00;
-    chao->qUnk8 = qTargetX;
-    if (p->moveState & MOVESTATE_FACING_LEFT) {
+    chao->qTargetX = qTargetX;
+    if (p->moveState & MOVE_FLAG_FACING_LEFT) {
         qTargetX = qTargetX + Q(24);
     } else {
         qTargetX = qTargetX - Q(24);
     }
-    chao->qUnk8 = qTargetX;
+    chao->qTargetX = qTargetX;
 
-    chao->qUnkC = (s32)((p->qWorldY & 0xFFFFFF00) - Q(24));
+    chao->qTargetY = (s32)((p->qWorldY & 0xFFFFFF00) - Q(24));
     if (chao->qWorldX > qTargetX) {
         chao->qWorldX -= Q(8);
         if (chao->qWorldX < qTargetX) {
@@ -68,7 +68,7 @@ void Task_40_8029474(void)
         }
         chao->s.frameFlags &= ~0x400;
     } else if (chao->qWorldX >= qTargetX) {
-        if (p->moveState & 1) {
+        if (p->moveState & MOVE_FLAG_FACING_LEFT) {
             chao->s.frameFlags &= ~0x400;
         } else {
             chao->s.frameFlags |= 0x400;
@@ -80,55 +80,55 @@ void Task_40_8029474(void)
         }
         chao->s.frameFlags |= 0x400;
     }
-    if (chao->qWorldY > chao->qUnkC) {
+    if (chao->qWorldY > chao->qTargetY) {
         chao->qWorldY -= Q(8);
-        if (chao->qWorldY < chao->qUnkC) {
-            chao->qWorldY = chao->qUnkC;
+        if (chao->qWorldY < chao->qTargetY) {
+            chao->qWorldY = chao->qTargetY;
         }
-    } else if (chao->qWorldY < chao->qUnkC) {
+    } else if (chao->qWorldY < chao->qTargetY) {
         chao->qWorldY += Q(8);
-        if (chao->qWorldY > chao->qUnkC) {
-            chao->qWorldY = chao->qUnkC;
+        if (chao->qWorldY > chao->qTargetY) {
+            chao->qWorldY = chao->qTargetY;
         }
     }
-    sub_8029600();
+    SinglePakChao_DrawSprite();
 }
 
-void CreateNewMPChao(Player *p, s16 worldX, s16 worldY)
+void SinglePakChao_Spawn(PlayerActor *p, s16 worldX, s16 worldY)
 {
-    MPChao *chao;
+    SinglePakChaoData *chao;
 
-    if (gStageData.taskCheese == NULL) {
-        m4aSongNumStart(VOICE__CHAO__COLLECTED);
-        gStageData.taskCheese = TaskCreate(Task_40_8029474, sizeof(MPChao), 0x3010U, 0U, NULL);
-        chao = TASK_DATA(gStageData.taskCheese);
+    if (gStageData.cheeseTask == NULL) {
+        m4aSongNumStart(SFX_VOICE_CHAO_COLLECTED);
+        gStageData.cheeseTask = Tasks_Spawn(SinglePakChao_TaskFollowPlayer, sizeof(SinglePakChaoData), 0x3010U, 0U, NULL);
+        chao = TASK_PAYLOAD(gStageData.cheeseTask);
         chao->qWorldX = Q(worldX);
         chao->qWorldY = Q(worldY);
         chao->player = p;
-        sub_80295C0(&chao->s);
+        SinglePakChao_InitSprite(&chao->s);
     }
 }
 
-void sub_80295C0(Sprite *s)
+void SinglePakChao_InitSprite(SpriteInstance *s)
 {
-    s->anim = ANIM_CHEESE_IDLE;
+    s->animId = ANIMATION_CHEESE_IDLE;
     s->variant = 0;
-    s->oamFlags = 0x280;
-    s->animCursor = 0;
-    s->qAnimDelay = 0;
-    s->prevVariant = -1;
-    s->animSpeed = 0x10;
+    s->oamOrderBits = 0x280;
+    s->scriptPos = 0;
+    s->qFrameTimer = 0;
+    s->lastVariantId = -1;
+    s->playbackRate = 0x10;
     s->frameFlags = 0x1000;
-    s->hitboxes[0].index = -1;
-    UpdateSpriteAnimation(s);
+    s->hitboxSlots[0].index = -1;
+    SpriteAnim_Step(s);
 }
 
-void sub_8029600(void)
+void SinglePakChao_DrawSprite(void)
 {
-    MPChao *chao = TASK_DATA(gCurTask);
-    Sprite *s = &chao->s;
-    s->x = I(chao->qWorldX) - gCamera.x;
-    s->y = I(chao->qWorldY) - gCamera.y;
-    UpdateSpriteAnimation(s);
-    DisplaySprite(s);
+    SinglePakChaoData *chao = TASK_PAYLOAD(gRunningTask);
+    SpriteInstance *s = &chao->s;
+    s->x = I(chao->qWorldX) - gCameraState.x;
+    s->y = I(chao->qWorldY) - gCameraState.y;
+    SpriteAnim_Step(s);
+    SpriteDraw_Emit(s);
 }

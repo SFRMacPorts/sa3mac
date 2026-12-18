@@ -1,5 +1,5 @@
-#ifndef GUARD_MULTI_SIO_H
-#define GUARD_MULTI_SIO_H
+#ifndef INC_MULTI_SIO_H
+#define INC_MULTI_SIO_H
 
 #include "global.h"
 
@@ -122,19 +122,18 @@ struct MultiSioArea {
     // Receive Buffer (Triple Buffer)
 };
 
-extern u32 gMultiSioRecvFuncBuf[0x40 / 4]; // Receive Data/Check Buffer Change Routine
+extern u32 gLinkSioSwapRamCopy[0x40 / 4]; // Receive Data/Check Buffer Change Routine
                                            // RAM Execution Buffer
-extern u8 gUnknown_03002BE0[0x10]; // unused?
-extern u8 *gUnknown_03002BF0;
-extern u32 gMultiSioIntrFuncBuf[0x120 / 4]; // Interrupt Routine RAM Execution Buffer
+extern u8 *gGbPlayerRumbleScript;
+extern u32 gLinkSioIrqRamCopy[0x120 / 4]; // Interrupt Routine RAM Execution Buffer
 
-extern struct MultiSioArea gMultiSioArea; // Multi-play Communication Work Area
+extern struct MultiSioArea gLinkSioState; // Multi-play Communication Work Area
 
 /*------------------------------------------------------------------*/
 /*                      Multi-play Communication Initialization     */
 /*------------------------------------------------------------------*/
 
-extern void MultiSioInit(u32 connectedFlags);
+extern void LinkSio_Setup(u32 connectedFlags);
 
 //* Set serial communication mode to multi-play mode.
 //* Initialize register and buffer.
@@ -146,7 +145,7 @@ extern void MultiSioInit(u32 connectedFlags);
 /*                      Start Multi-play Communication              */
 /*------------------------------------------------------------------*/
 
-void MultiSioStart(void);
+void LinkSio_ArmParentSend(void);
 
 //* If following master recognition set flag to start send.
 //* If slave or prior to master recognition do nothing.
@@ -155,7 +154,7 @@ void MultiSioStart(void);
 /*                      Stop Multi-play Communication               */
 /*------------------------------------------------------------------*/
 
-void MultiSioStop(void);
+void LinkSio_Shutdown(void);
 
 //* Stop Communication
 
@@ -163,13 +162,13 @@ void MultiSioStop(void);
 /*                      Multi-play Communication Main               */
 /*------------------------------------------------------------------*/
 
-extern u32 MultiSioMain(void *sendp, void *recvp, u32 loadRequest);
+extern u32 LinkSio_Poll(void *sendp, void *recvp, u32 loadRequest);
 
 //* First determine if master or slave. If master recognized,
 // initialize
 //  timer.
-//* Call MultiSioSendDataSet() and set send data.
-//* Call MultiSioRecvDataCheck() and check if normal receive done,
+//* Call LinkSio_QueueOutgoing() and set send data.
+//* Call LinkSio_ValidateReceived() and check if normal receive done,
 //  and copy receive data to Recvp.
 //
 //* Set so called with as close a timing as possible within 1 frame.
@@ -248,11 +247,11 @@ extern void MultiSioIntr(void);
 /*                      Set Send Data                               */
 /*------------------------------------------------------------------*/
 
-extern void MultiSioSendDataSet(void *sendp, u32 loadReq);
+extern void LinkSio_QueueOutgoing(void *sendp, u32 loadReq);
 
 //* Set the user send buffer data to send buffer.
 //
-//* Called from MultiSioMain().
+//* Called from LinkSio_Poll().
 //* Not necessary to call directly.
 //
 //* Arguments:
@@ -263,15 +262,15 @@ extern void MultiSioSendDataSet(void *sendp, u32 loadReq);
 /*                      Check Receive Data                          */
 /*------------------------------------------------------------------*/
 
-extern u32 MultiSioRecvDataCheck(void *recvp);
+extern u32 LinkSio_ValidateReceived(void *recvp);
 
 //* Check if receive done normally. If normal, copy the receive data
 //  to the user receive buffer.
 //
-//* Called from MultiSioMain().
+//* Called from LinkSio_Poll().
 //* Do not need to call directly.
 //
 //* Arguments:
 //    void *recvp  User Receive Buffer Pointer
 
-#endif // GUARD_MULTI_SIO_H
+#endif // INC_MULTI_SIO_H

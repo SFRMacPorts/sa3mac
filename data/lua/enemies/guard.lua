@@ -38,6 +38,10 @@ local function spawn_guard_bomb(self)
                 end
                 return
             end
+            if proj:check_cam_range() or proj.y > (sa3.camera.max_y + 128) then
+                proj:destroy()
+                return
+            end
             local res = proj:probe_floor(0, 0, 1)
             if res < 0 then
                 proj:set_anim("condor_proj_explosion", 0, false)
@@ -67,32 +71,36 @@ return {
         local flags = (data and data.flags) or 0
         self.auto_despawn = false
 
-        if not (data and data.is_sub) then
-            local active = {}
-            for idx = 0, 2 do
-                if (flags & (1 << idx)) == 0 then
-                    active[#active + 1] = idx
-                end
-            end
-            if #active == 0 then
+        if not (data and data.is_member) then
+            self.is_coord = true
+            self.visible = false
+            self.auto_draw = false
+            self.auto_collide = false
+            self:clear_hitbox(0)
+            self:clear_hitbox(1)
+
+            if (flags & 7) == 7 then
                 self:destroy(false)
                 return
             end
-            local base_qx = self.qx
-            local base_y = self.y
-            self.qx = base_qx + active[1] * 16 * 256
-            for i = 2, #active do
-                sa3.enemies.spawn("guard", (base_qx / 256.0) + active[i] * 16, base_y, {
-                    is_sub = true,
-                    offset_x = ox,
-                    width = w,
-                    flags = flags,
-                })
-            end
-        else
-            self.flip_x = (flags & 0x8) ~= 0
+
+            self.ox = ox
+            self.w = w
+            self.base_qx = self.qx
+            self.base_qy = self.qy
+            self.defeated_mask = flags
+            self.active_mask = 0
+            self.spawn_idx = 0
+            self.members = {}
+            return
         end
 
+        self.is_member = true
+        self.member_idx = data.member_idx
+        self.coord = data.coord
+        self.base_x = data.base_x
+        self.flip_x = (flags & 0x8) ~= 0
+        self.direction = self.flip_x and -1 or 1
         self.q_left = self.qx + ox * 256
         self.q_right = self.q_left + w * 256
         self.step_timer = 0
@@ -100,9 +108,73 @@ return {
         self.state = "walk"
     end,
 
+    on_defeat = function(self, attacker)
+        if self.is_member and self.coord and self.coord.alive then
+            local bit = 1 << self.member_idx
+            self.coord.defeated_mask = self.coord.defeated_mask | bit
+            self.coord.active_mask = self.coord.active_mask & ~bit
+        end
+        return true
+    end,
+
+    on_despawn = function(self)
+        if self.is_member and self.coord and self.coord.alive then
+            local bit = 1 << self.member_idx
+            self.coord.active_mask = self.coord.active_mask & ~bit
+        end
+    end,
+
     on_update = function(self)
-        self:snap_to_floor()
+        if self.is_coord then
+            if self.spawn_idx < 3 then
+                local idx = self.spawn_idx
+                if (self.defeated_mask & (1 << idx)) == 0 then
+                    local m = sa3.enemies.spawn("guard", (self.base_qx / 256.0) + idx * 16, self.base_qy / 256.0, {
+                        is_member = true,
+                        member_idx = idx,
+                        coord = self,
+                        offset_x = self.ox,
+                        width = self.w,
+                        flags = self.defeated_mask,
+                        base_x = self.base_qx / 256.0,
+                    })
+                    if m and m.alive then
+                        self.active_mask = self.active_mask | (1 << idx)
+                        self.members[idx] = m
+                    end
+                end
+                self.spawn_idx = idx + 1
+                return
+            end
+
+            for idx = 0, 2 do
+                local bit = 1 << idx
+                if (self.active_mask & bit) ~= 0 then
+                    local m = self.members[idx]
+                    if not m or not m.alive then
+                        self.active_mask = self.active_mask & ~bit
+                    end
+                end
+            end
+
+            if self.active_mask == 0 then
+                self:set_map_flags(self.defeated_mask)
+                self:destroy((self.defeated_mask & 7) < 7)
+            end
+            return
+        end
+
+        self:snap_to_floor(true)
         local ended = self:update_sprite()
+
+        if self:check_cam_range(self.base_x, self.spawn_y) then
+            if self.coord and self.coord.alive then
+                local bit = 1 << self.member_idx
+                self.coord.active_mask = self.coord.active_mask & ~bit
+            end
+            self:destroy(false)
+            return
+        end
 
         self.step_timer = self.step_timer + 1
         if ended or self.step_timer > 29 then

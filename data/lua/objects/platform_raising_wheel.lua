@@ -5,7 +5,7 @@ local I = sa3.int
 local OBJ = sa3.objects
 local COL = sa3.collision
 
-local MOVESTATE_40 = 0x40
+local MOVE_FLAG_PUSHING = 0x40
 local DPAD_RIGHT = 0x10
 local DPAD_LEFT = 0x20
 
@@ -45,10 +45,10 @@ local function update_wheel(self)
 
                 if (mask & 0x40000) ~= 0 and (p.keys & DPAD_LEFT) ~= 0 then
                     p.x_q = p.x_q - 256
-                    p.move_state = p.move_state | MOVESTATE_40
+                    p.move_state = p.move_state | MOVE_FLAG_PUSHING
                 elseif (mask & 0x80000) ~= 0 and (p.keys & DPAD_RIGHT) ~= 0 then
                     p.x_q = p.x_q + 256
-                    p.move_state = p.move_state | MOVESTATE_40
+                    p.move_state = p.move_state | MOVE_FLAG_PUSHING
                 end
             else
                 p.y_q = p.y_q + I.s16((mask & 0xFF) << 8)
@@ -76,7 +76,7 @@ local function update_wheel(self)
 
     if self.unk42 ~= 0 then
         self.unk42 = self.unk42 - 2
-        OBJ.play_se_loop("se.crumble") -- SE_588
+        OBJ.play_se_loop("se.crumble") -- SFX_UNUSED_588
     end
     if self.unk42 < 0 then
         self.unk42 = 0

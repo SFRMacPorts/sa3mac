@@ -21,20 +21,20 @@ local TM_TR_BG0 = 353
 local TM_TR_BG1 = 354
 local TM_TR_BG2 = 355
 
-local GAME_MODE_TIME_ATTACK      = 3
-local GAME_MODE_BOSS_TIME_ATTACK = 4
-local CSCI_STORY_SINGLE          = 0
-local CSCI_TIME_ATTACK_RESULTS   = 3
+local PLAY_MODE_TIME_TRIAL      = 3
+local PLAY_MODE_BOSS_TIME_TRIAL = 4
+local CHARSEL_ENTRY_STORY_SOLO  = 0
+local CHARSEL_ENTRY_TA_RESULTS  = 3
 
--- Authentic GBA sprite tables (time_record_screen.c: gUnknown_080D8AAC..080D8B44)
-local ANIM_TA_UI       = 1036
-local ANIM_TA_UI_EN    = 1105
-local RANK_Y_POS       = { 16, 40, 64, 88, 112 }
-local SLIDE_THRESHOLDS = { 150, 105, 75, 54, 39, 20, 10, 0, -10, 0 }
-local SLIDE_SPEEDS     = { 22, 21, 20, 19, 18, 17, 14, 11, 10, -3 }
-local DEFAULT_DIGITS   = { 9, 5, 9, 9, 9 }
+-- Authentic GBA sprite tables (time_record_screen.c: kVsCourseSelectLabelAnims..080D8B44)
+local ANIMATION_TA_UI    = 1036
+local ANIMATION_TA_UI_EN = 1105
+local RANK_Y_POS         = { 16, 40, 64, 88, 112 }
+local SLIDE_THRESHOLDS   = { 150, 105, 75, 54, 39, 20, 10, 0, -10, 0 }
+local SLIDE_SPEEDS       = { 22, 21, 20, 19, 18, 17, 14, 11, 10, -3 }
+local DEFAULT_DIGITS     = { 9, 5, 9, 9, 9 }
 
--- Exact GBA frame-to-centisecond conversion table (src/game/timer_digits.c: gUnknown_080CE4B2)
+-- Exact GBA frame-to-centisecond conversion table (src/game/timer_digits.c: kTimerDigitsCentiseconds)
 local FRAME_TO_CS = {
     [0]={0,0},  [1]={0,2},  [2]={0,3},  [3]={0,5},  [4]={0,7},  [5]={0,8},
     [6]={1,0},  [7]={1,2},  [8]={1,3},  [9]={1,5},  [10]={1,7}, [11]={1,8},
@@ -182,34 +182,34 @@ local function step_zone_bg1_fade(ctx, st)
 end
 
 local function draw_label_stage(ctx, st)
-    local anim = (st.lang ~= 0) and ANIM_TA_UI_EN or ANIM_TA_UI
+    local anim = (st.lang ~= 0) and ANIMATION_TA_UI_EN or ANIMATION_TA_UI
     ctx:draw_gba_sprite(anim, 0, qi(st.lbl0_x), qi(st.lbl0_y), { oam_flags = 0xC0, key = "tr_lbl0" })
 end
 
 local function draw_label_boss(ctx, st)
-    local anim = (st.lang ~= 0) and ANIM_TA_UI_EN or ANIM_TA_UI
+    local anim = (st.lang ~= 0) and ANIMATION_TA_UI_EN or ANIMATION_TA_UI
     ctx:draw_gba_sprite(anim, 1, qi(st.lbl1_x), qi(st.lbl1_y), { oam_flags = 0xC0, key = "tr_lbl1" })
 end
 
 local function draw_label_act(ctx, st)
-    local anim = (st.lang ~= 0) and ANIM_TA_UI_EN or ANIM_TA_UI
+    local anim = (st.lang ~= 0) and ANIMATION_TA_UI_EN or ANIMATION_TA_UI
     ctx:draw_gba_sprite(anim, 2, qi(st.act_lbl_x), qi(st.act_lbl_y), { oam_flags = 0xC0, key = "tr_lbl2" })
 end
 
 local function draw_zone_digit(ctx, st)
-    ctx:draw_gba_sprite(ANIM_TA_UI, 3 + st.zone, qi(st.lbl0_x) + 25, qi(st.lbl0_y), {
+    ctx:draw_gba_sprite(ANIMATION_TA_UI, 3 + st.zone, qi(st.lbl0_x) + 25, qi(st.lbl0_y), {
         oam_flags = 0xC0, key = "tr_zone_num",
     })
 end
 
 local function draw_act_digit(ctx, st)
-    ctx:draw_gba_sprite(ANIM_TA_UI, 3 + st.act, qi(st.act_lbl_x) + 45, qi(st.act_lbl_y), {
+    ctx:draw_gba_sprite(ANIMATION_TA_UI, 3 + st.act, qi(st.act_lbl_x) + 45, qi(st.act_lbl_y), {
         oam_flags = 0xC0, key = "tr_act_num",
     })
 end
 
 local function draw_choice_arrow(ctx, st)
-    ctx:draw_gba_sprite(ANIM_TA_UI, 29, qi(st.ch_arr_x), qi(st.ch_arr_y) + qi(st.win_y), {
+    ctx:draw_gba_sprite(ANIMATION_TA_UI, 29, qi(st.ch_arr_x), qi(st.ch_arr_y) + qi(st.win_y), {
         oam_flags = 0x80,
         frame_flags = 0x80,
         flip_v = (st.is_boss == 0),
@@ -228,10 +228,10 @@ local function draw_side_arrows(ctx, st)
         st.side_arr_spr:set_frame_flags(0x400)
         st.side_arr_spr:draw(qi(st.arr_r_x) + 105, qi(st.arr_r_y), { update = false })
     else
-        ctx:draw_gba_sprite(ANIM_TA_UI, 28, qi(st.arr_l_x) - 32, qi(st.arr_l_y), {
+        ctx:draw_gba_sprite(ANIMATION_TA_UI, 28, qi(st.arr_l_x) - 32, qi(st.arr_l_y), {
             oam_flags = 0xC0, flip_h = false, key = "tr_arr_l",
         })
-        ctx:draw_gba_sprite(ANIM_TA_UI, 28, qi(st.arr_r_x) + 105, qi(st.arr_r_y), {
+        ctx:draw_gba_sprite(ANIMATION_TA_UI, 28, qi(st.arr_r_x) + 105, qi(st.arr_r_y), {
             oam_flags = 0xC0, flip_h = true, key = "tr_arr_r",
         })
     end
@@ -245,14 +245,14 @@ local function draw_rank_times_and_chars(ctx, st)
         local rx, ry = qi(rp.x), qi(rp.y)
         local rec = list[r]
 
-        -- Character pair icons (sub_80960B8)
+        -- Character pair icons (TimeRecord_RenderRankCharacters)
         if not hit_empty and rec.c0 ~= 0xFFFF and sa3.ui and sa3.ui.time_record_icon then
             local a0, v0, w0 = sa3.ui.time_record_icon(rec.c0, st.lang)
             if a0 ~= nil then
                 local cx = rx + 32
                 ctx:draw_gba_sprite(a0, v0, cx, ry, { oam_flags = 0xC0, static_frame = true, key = "tr_c0_" .. r })
                 cx = cx + w0
-                ctx:draw_gba_sprite(ANIM_TA_UI, 15, cx, ry, { oam_flags = 0xC0, static_frame = true, key = "tr_amp_" .. r })
+                ctx:draw_gba_sprite(ANIMATION_TA_UI, 15, cx, ry, { oam_flags = 0xC0, static_frame = true, key = "tr_amp_" .. r })
                 if rec.c1 ~= 0xFFFF then
                     local a1, v1 = sa3.ui.time_record_icon(rec.c1, st.lang)
                     if a1 ~= nil then
@@ -266,18 +266,18 @@ local function draw_rank_times_and_chars(ctx, st)
             hit_empty = true
         end
 
-        -- 5 time digits + 2 separators (sub_8095EF4)
+        -- 5 time digits + 2 separators (TimeRecord_RenderRankTimes)
         local digs = hit_empty and DEFAULT_DIGITS or rec.digits
         local sep = 0
         for d = 1, 5 do
             if d == 2 or d == 4 then sep = sep + 1 end
             local dx = rx + 170 + (d - 1) * 9 + sep * 8
-            ctx:draw_gba_sprite(ANIM_TA_UI, 16 + digs[d], dx, ry, {
+            ctx:draw_gba_sprite(ANIMATION_TA_UI, 16 + digs[d], dx, ry, {
                 oam_flags = 0xC0, static_frame = true, key = "tr_dig_" .. r .. "_" .. d,
             })
         end
-        ctx:draw_gba_sprite(ANIM_TA_UI, 26, rx + 0xB3, ry, { oam_flags = 0xC0, static_frame = true, key = "tr_col0_" .. r })
-        ctx:draw_gba_sprite(ANIM_TA_UI, 27, rx + 0xCE, ry, { oam_flags = 0xC0, static_frame = true, key = "tr_col1_" .. r })
+        ctx:draw_gba_sprite(ANIMATION_TA_UI, 26, rx + 0xB3, ry, { oam_flags = 0xC0, static_frame = true, key = "tr_col0_" .. r })
+        ctx:draw_gba_sprite(ANIMATION_TA_UI, 27, rx + 0xCE, ry, { oam_flags = 0xC0, static_frame = true, key = "tr_col1_" .. r })
     end
 end
 
@@ -322,7 +322,7 @@ return {
 
         local side_arr_spr = nil
         if sa3.ui and sa3.ui.hud_sprite then
-            side_arr_spr = sa3.ui.hud_sprite(ANIM_TA_UI, 28, { oam_flags = 0xC0 })
+            side_arr_spr = sa3.ui.hud_sprite(ANIMATION_TA_UI, 28, { oam_flags = 0xC0 })
             side_arr_spr:update()
         end
 
@@ -367,7 +367,7 @@ return {
         ctx:set_dispcnt(DISPCNT_TR_BASE)
         if mode_id ~= 0 then
             ctx:stop_all_audio()
-            play_sfx(71) -- MUS_TIME_ATTACK_1
+            play_sfx(71) -- BGM_TIME_ATTACK_1
         end
     end,
 
@@ -425,7 +425,7 @@ return {
             return
         end
 
-        -- Mode 0: Choice screen fade-in (sub_809508C)
+        -- Mode 0: Choice screen fade-in (TimeRecord_TaskFadeInTitle)
         if st.phase == "choice_fade_in" then
             if not st.fade_inited then
                 ctx:set_blend(0x3FFF, 0, 16)
@@ -449,7 +449,7 @@ return {
             return
         end
 
-        -- Mode 0: Choice strip narrows + label slides in (sub_8095674)
+        -- Mode 0: Choice strip narrows + label slides in (TimeRecord_TaskSlideTitleIn)
         if st.phase == "choice_enter" then
             if st.is_boss == 0 then draw_label_stage(ctx, st) else draw_label_boss(ctx, st) end
             local d1 = false
@@ -472,7 +472,7 @@ return {
             return
         end
 
-        -- Mode 0: Stage / Boss choice idle (Task_8095764)
+        -- Mode 0: Stage / Boss choice idle (TimeRecord_TaskModeSelect)
         if st.phase == "choice_idle" then
             if st.lbl0_x == q(120) then
                 if st.is_boss ~= 0 then
@@ -524,7 +524,7 @@ return {
             return
         end
 
-        -- Mode 0: Choice exit (Task_80956E4)
+        -- Mode 0: Choice exit (TimeRecord_TaskCollapseTitle)
         if st.phase == "choice_exit" then
             if st.is_boss == 0 then draw_label_stage(ctx, st) else draw_label_boss(ctx, st) end
             if st.lbl0_x > -q(50) then
@@ -547,7 +547,7 @@ return {
             return
         end
 
-        -- Mode 0: Choice confirm slide right (Task_809624C)
+        -- Mode 0: Choice confirm slide right (TimeRecord_TaskMoveTitle)
         if st.phase == "choice_confirm" then
             if st.is_boss == 0 then draw_label_stage(ctx, st) else draw_label_boss(ctx, st) end
             local target_y = q(0x8C - st.boss_y_off)
@@ -575,7 +575,7 @@ return {
             return
         end
 
-        -- Records table fade-in (Task_8095210)
+        -- Records table fade-in (TimeRecord_TaskFadeInList)
         if st.phase == "table_fade_in" then
             if not st.fade_inited then
                 ctx:set_blend(0x3FFF, 0, 16)
@@ -616,7 +616,7 @@ return {
             return
         end
 
-        -- Records table slide-in (Task_8095840)
+        -- Records table slide-in (TimeRecord_TaskSlideInRows)
         if st.phase == "table_slide" then
             update_bg0_scroll(ctx, st)
             update_hblank_bg2(ctx, st)
@@ -663,13 +663,13 @@ return {
             return
         end
 
-        -- Records table interactive browse (Task_809630C)
+        -- Records table interactive browse (TimeRecord_TaskBrowse)
         if st.phase == "table_idle" then
             if st.lbl0_x > 0x7BFF and st.zone_fade_state ~= 0 then
                 step_zone_bg1_fade(ctx, st)
             end
 
-            -- Pulse side arrows twice per frame matching Task_809630C
+            -- Pulse side arrows twice per frame matching TimeRecord_TaskBrowse
             for _ = 1, 2 do
                 st.arr_l_x = st.arr_l_x - 0x20
                 if st.arr_l_x <= 0x7FFF then st.arr_l_x = 0x8400 end
@@ -690,7 +690,7 @@ return {
             draw_zone_digit(ctx, st)
             draw_rank_times_and_chars(ctx, st)
 
-            -- Input handling (sub_8095980)
+            -- Input handling (TimeRecord_HandleBrowseInput)
             if sa3.input and sa3.input.pressed("b") then
                 play_sfx(0x6B)
                 st.fade_inited = false
@@ -775,7 +775,7 @@ return {
             return
         end
 
-        -- Mode 0: Fade back to Stage/Boss choice (Task_8095370)
+        -- Mode 0: Fade back to Stage/Boss choice (TimeRecord_TaskFadeOutList)
         if st.phase == "table_back_fade" then
             if not st.fade_inited then
                 ctx:set_blend(0x3FFF, 0, 0)
@@ -814,7 +814,7 @@ return {
             return
         end
 
-        -- Mode 0: Finish returning label to choice idle (sub_80962B4)
+        -- Mode 0: Finish returning label to choice idle (TimeRecord_TaskRestoreTitle)
         if st.phase == "table_back_slide" then
             if st.is_boss == 0 then draw_label_stage(ctx, st) else draw_label_boss(ctx, st) end
             local done = false
@@ -840,7 +840,7 @@ return {
             return
         end
 
-        -- Final fade-out & transition (Task_80954A8)
+        -- Final fade-out & transition (TimeRecord_TaskExit)
         if st.phase == "final_fade_out" then
             if not st.fade_inited then
                 ctx:set_blend(0x3FFF, 0, 0)
@@ -887,11 +887,11 @@ return {
             elseif m == 2 or m == 4 then
                 ctx:close("time_attack_stage", st.zone, 3, true)
             elseif m == 5 then
-                ctx:close("character_select", CSCI_STORY_SINGLE, GAME_MODE_TIME_ATTACK)
+                ctx:close("character_select", CHARSEL_ENTRY_STORY_SOLO, PLAY_MODE_TIME_TRIAL)
             elseif m == 6 then
-                ctx:close("character_select", CSCI_STORY_SINGLE, GAME_MODE_BOSS_TIME_ATTACK)
+                ctx:close("character_select", CHARSEL_ENTRY_STORY_SOLO, PLAY_MODE_BOSS_TIME_TRIAL)
             elseif m == 7 or m == 8 then
-                ctx:close("character_select", CSCI_TIME_ATTACK_RESULTS)
+                ctx:close("character_select", CHARSEL_ENTRY_TA_RESULTS)
             else
                 ctx:close("options", 9)
             end

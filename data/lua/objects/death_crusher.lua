@@ -1,8 +1,8 @@
 -- Death Crusher (Interactable 100, Ocean Base / Cyber Track / Chaos Angel).
 -- 1:1 port of src/game/sa3/interactables/death_crusher.c.
 
-local SE_DEATH_CRUSHER = 0x254
-local SE_SPIKES = 0x9A
+local SFX_DEATH_CRUSHER = 0x254
+local SFX_SPIKES = 0x9A
 local DPAD_RIGHT = 0x0010
 local DPAD_LEFT = 0x0020
 
@@ -86,7 +86,20 @@ return {
             self.qy = q_path_top + I.asr((r4 - 96) * q_path_h, 3)
         elseif r4 < 120 then
             if r4 == 104 then
-                objs.play_se(SE_DEATH_CRUSHER)
+                local cam = sa3.camera
+                local vw = (cam and cam.view_width) or 240
+                local vh = (cam and cam.view_height) or 160
+                if vw == 240 and vh == 160 then
+                    objs.play_se(SFX_DEATH_CRUSHER)
+                else
+                    local wx = I.i(self.qx)
+                    local wy = I.i(q_path_top + q_path_h)
+                    local cx = (cam and cam.x or 0) + (vw // 2)
+                    local cy = (cam and cam.y or 0) + (vh // 2)
+                    if math.abs(wx - cx) <= 248 and math.abs(wy - cy) <= 208 then
+                        objs.play_se(SFX_DEATH_CRUSHER)
+                    end
+                end
             end
             self.qy = q_path_top + q_path_h + ((r4 & 3) * 256)
         else
@@ -107,7 +120,7 @@ return {
                 if col.is_player_interactive(p) and self.has_led
                     and p.invulnerable_frames == 0 and p.invincible_frames == 0
                     and spr:collide_hurt(p, 1, cur_ix, cur_iy) then
-                    objs.player_play_song(p, SE_SPIKES)
+                    objs.player_play_song(p, SFX_SPIKES)
                     hit_spikes = true
                 end
 

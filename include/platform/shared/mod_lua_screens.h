@@ -37,21 +37,21 @@ bool32 ModLuaScreens_IsModOverridden(const char *id);
 /* Opens screen `id` on a new GBA Task with `priority` (0 -> 0x1000 default).
  * `paramsRef` is a Lua registry ref to a params table (or LUA_NOREF; consumed by this call).
  * `hostData` is an optional opaque pointer for C host bridges (retrievable via ModLuaScreens_GetHostData).
- * Returns the created Task *, or NULL if the screen does not exist / is disabled. */
-struct Task *ModLuaScreens_Open(const char *id, int paramsRef, u16 priority, void *hostData);
+ * Returns the created TaskNode *, or NULL if the screen does not exist / is disabled. */
+struct TaskNode *ModLuaScreens_Open(const char *id, int paramsRef, u16 priority, void *hostData);
 
 /* Convenience C entry point: opens screen `id` with params = { mode = modeName, mode_id = modeInt }. */
-struct Task *ModLuaScreens_OpenSimple(const char *id, const char *modeName, int modeInt, u16 priority, void *hostData);
+struct TaskNode *ModLuaScreens_OpenSimple(const char *id, const char *modeName, int modeInt, u16 priority, void *hostData);
 
 /* Closes a specific screen host task or all active instances of screen `id`. */
-void ModLuaScreens_CloseTask(struct Task *t);
+void ModLuaScreens_CloseTask(struct TaskNode *t);
 void ModLuaScreens_Close(const char *id);
 
 /* TRUE if at least one instance of screen `id` is currently active. */
 bool32 ModLuaScreens_IsOpen(const char *id);
 
 /* Retrieves the opaque hostData pointer passed to ModLuaScreens_Open for task `t`. */
-void *ModLuaScreens_GetHostData(struct Task *t);
+void *ModLuaScreens_GetHostData(struct TaskNode *t);
 
 /* Saves the active player/partner team before Character Select clears it, for cancel restore. */
 void ModLuaScreens_SavePriorTeam(int leaderChar, int partnerChar);

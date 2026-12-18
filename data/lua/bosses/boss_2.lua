@@ -50,7 +50,7 @@ local function get_players_list()
 end
 
 -- Build 256-entry palette lists for the 8-bit unnamed.1212 wheel (row 4 = indices 64..79)
--- matching sub_8078DB0(ANIM_PALETTE_BOSS_2_A, 0, 0x7A, 1).
+-- matching BossPalAnim_Create(ANIMATION_PALETTE_BOSS_2_A, 0, 0x7A, 1).
 local function ensure_boss2_flash_palettes()
     if not (sa3 and sa3.colors and sa3.colors.get and sa3.colors.set) then
         return false
@@ -136,7 +136,7 @@ local function play_wheel_sound(self)
     self:play_sound("se.boss_2.attack")
 end
 
--- Exact GBA TransformSprite(sprEggman, tf) world anchor + sub_806B6C8 (+0x11, +0x29) shift
+-- Exact GBA TransformSprite(sprEggman, tf) world anchor + Boss2_CheckPlayerAttack (+0x11, +0x29) shift
 local function get_eggman_hit_origin(self)
     local rot = band(asr(self.unk2C, 4), 0x3FF)
     local q_dir_x = gcos24_8(rot)
@@ -202,19 +202,24 @@ local function tick_walls(self)
         if self.wall_ext_oy <= -70 then
             self.wall_ext_oy = -70
             self.wall_state = 4
+            local ext = self:get_part("exit_wall")
+            if ext then
+                ext:set_box("solid", nil)
+            end
         end
     end
     update_walls(self)
+    self:check_player_hits()
 end
 
--- Port of sub_806D01C
+-- Port of Boss2_PickRandomDirection
 local function pick_roll_dir(self)
     local r = band(asr(rand32(), 8), 1)
     self.roll_dir = (r == 1) and 1 or -1
     self.unk40 = (self.hp == 1) and -0x700 or -0x100
 end
 
--- Port of sub_806B484 / sub_806B5A8 / sub_806CEE8 (wheel spin integration)
+-- Port of Boss2_SpinBackward / Boss2_SpinForward / Boss2_UpdateSpin (wheel spin integration)
 local function step_wheel_spin(self, sign)
     local shift = 5
     local boost = 0
@@ -235,7 +240,7 @@ local function step_wheel_spin(self, sign)
     local mult
     local s = self.surface
     if sign < 0 then
-        -- sub_806B484
+        -- Boss2_SpinBackward
         if s == 0 then
             if self.unk38 > -0x80 then mult = boost + 1
             elseif self.unk38 >= -0xFF then mult = boost + 2
@@ -259,7 +264,7 @@ local function step_wheel_spin(self, sign)
         end
         self.unk2C = next_c
     else
-        -- sub_806B5A8
+        -- Boss2_SpinForward
         if s == 0 then
             if self.unk38 < 0x80 then mult = boost + 1
             elseif self.unk38 < 0x100 then mult = boost + 2
@@ -298,9 +303,9 @@ local function update_wheel_spin(self)
     end
 end
 
--- Exact sub_801F07C single-tile probe emulation using sa3.terrain.probe (sub_801E4E4).
--- sub_801E4E4 steps into tile 1 when tile 0 is empty and returns 7 - m (down/right) or m (up/left)
--- when tile 1 is full-solid, whereas single-tile sub_801F07C returns 8 - m / m + 1 and keeps cur_angle.
+-- Exact Terrain_MeasureTileDistanceAngle single-tile probe emulation using sa3.terrain.probe (Terrain_ScanSurfaceDistance).
+-- Terrain_ScanSurfaceDistance steps into tile 1 when tile 0 is empty and returns 7 - m (down/right) or m (up/left)
+-- when tile 1 is full-solid, whereas single-tile Terrain_MeasureTileDistanceAngle returns 8 - m / m + 1 and keeps cur_angle.
 local function probe_wall(a, b, dir_str, cur_angle)
     if not (sa3 and sa3.terrain and sa3.terrain.probe) then
         return 8, cur_angle
@@ -312,7 +317,7 @@ local function probe_wall(a, b, dir_str, cur_angle)
         local full_d = -(m + 1)
         if dist >= empty_d then
             return empty_d, cur_angle
-        elseif dist == empty_d - 1 and sa3.terrain.probe(a - m, b, 0, dir_str) >= 7 then
+        elseif dist == empty_d - 1 and (m == 0 or sa3.terrain.probe(a - m, b, 0, dir_str) >= 7) then
             return empty_d, cur_angle
         elseif dist <= full_d then
             return full_d, band(ang, 0xFF)
@@ -324,7 +329,7 @@ local function probe_wall(a, b, dir_str, cur_angle)
         local full_d = -(8 - m)
         if dist >= empty_d then
             return empty_d, cur_angle
-        elseif dist == empty_d - 1 and sa3.terrain.probe(a - m + 7, b, 0, dir_str) >= 7 then
+        elseif dist == empty_d - 1 and (m == 7 or sa3.terrain.probe(a - m + 7, b, 0, dir_str) >= 7) then
             return empty_d, cur_angle
         elseif dist <= full_d then
             return full_d, band(ang, 0xFF)
@@ -334,7 +339,7 @@ local function probe_wall(a, b, dir_str, cur_angle)
     end
 end
 
--- Port of sub_806B094 and sub_806B144..sub_806B3A4 (terrain-probed perimeter roll)
+-- Port of Boss2_ProbeSurface and Boss2_ResolveRightWallContact..Boss2_ResolveFloorContact (terrain-probed perimeter roll)
 local function probe_perimeter_surface(self)
     local result = 0
     local idx = band(self.unk1F * 4, 0x3FF)
@@ -346,7 +351,7 @@ local function probe_perimeter_surface(self)
     local py = to_i(qwy)
 
     if band(self.unk1E + 0x60, 0xFF) <= 0x3F then
-        -- sub_806B144: right wall
+        -- Boss2_ResolveRightWallContact: right wall
         local d1, a1 = probe_wall(px, py, "right", self.unk1E)
         local d0, a0 = probe_wall(px - 8, py, "right", a1)
         self.unk1E = a0
@@ -371,7 +376,7 @@ local function probe_perimeter_surface(self)
         self.surface = 3
         self.q_x = self.q_x + shl(d, 8)
     elseif band(self.unk1E - 0x60, 0xFF) <= 0x3F then
-        -- sub_806B23C: ceiling
+        -- Boss2_ResolveCeilingContact: ceiling
         local d, a = probe_wall(py, px, "up", self.unk1E)
         self.unk1E = a
         if self.unk1E == 0 then self.unk1E = 160 end
@@ -398,7 +403,7 @@ local function probe_perimeter_surface(self)
     else
         local t = band(self.unk1E - 32, 0xFF)
         if t < 64 then
-            -- sub_806B2F4: left wall
+            -- Boss2_ResolveLeftWallContact: left wall
             local d, a = probe_wall(px, py, "left", self.unk1E)
             self.unk1E = a
             if self.unk1E == 0 then self.unk1E = 0x40 end
@@ -420,7 +425,7 @@ local function probe_perimeter_surface(self)
             self.surface = 2
             self.q_x = self.q_x - shl(d, 8)
         elseif t >= 192 then
-            -- sub_806B3A4: floor
+            -- Boss2_ResolveFloorContact: floor
             local d, a = probe_wall(py, px, "down", self.unk1E)
             self.unk1E = a
             if self.unk1E == 0x80 then self.unk1E = 0 end
@@ -459,7 +464,7 @@ local function probe_perimeter_surface(self)
     return result
 end
 
--- Exact sub_806CCB0(Player *p) radial bounce (boss_2.c:1145-1190)
+-- Exact Boss2_BouncePlayerOff(Player *p) radial bounce (boss_2.c:1145-1190)
 local function bounce_boss2_gba(self, p)
     if not p or not p.in_air then
         return
@@ -492,7 +497,7 @@ local function bounce_boss2_gba(self, p)
     p:set_state("shared.airborne_update")
 end
 
--- Exact sub_806B844 + sub_806B6C8 + sub_806CAA4 (boss_2.c:892-1143)
+-- Exact Boss2_HandleDamage + Boss2_CheckPlayerAttack + Boss2_ResolvePlayerContacts (boss_2.c:892-1143)
 local function check_combat_collision(self, players)
     local ex, ey = get_eggman_hit_origin(self)
     local eggman = self:get_part("eggman")
@@ -504,30 +509,43 @@ local function check_combat_collision(self, players)
     local hx2 = ex + hb[3]
     local hy2 = ey + hb[4]
 
-    if sa3.objects and sa3.objects.cheese_register_target then
-        sa3.objects.cheese_register_target(ex, ey)
-    end
+    self:register_homing_target(ex, ey)
 
     local cam_x = (sa3.camera and sa3.camera.x) or self.arena_min_x
     local cam_y = (sa3.camera and sa3.camera.y) or self.arena_ceil_y
     local vw = (sa3.camera and sa3.camera.view_width) or 240
     local vh = (sa3.camera and sa3.camera.view_height) or 160
-    local on_screen = (ex - EGGMAN_ORIGIN_X >= cam_x - 32) and (ex - EGGMAN_ORIGIN_X <= cam_x + vw)
-        and (ey - EGGMAN_ORIGIN_Y >= cam_y) and (ey - EGGMAN_ORIGIN_Y <= cam_y + vh)
+    local left_x = cam_x - 32
+    local right_x = cam_x + vw
+    local top_y = cam_y
+    local bot_y = cam_y + vh
+    if vw < 240 then
+        left_x = math.min(left_x, self.arena_min_x - 32)
+        right_x = math.max(right_x, self.arena_max_x)
+    end
+    if vh < 160 then
+        top_y = math.min(top_y, self.arena_ceil_y)
+        bot_y = math.max(bot_y, self.arena_floor_y)
+    end
+    local on_screen = (ex >= left_x) and (ex <= right_x)
+        and (ey >= top_y) and (ey <= bot_y)
+    if not on_screen then
+        return false
+    end
 
     local boss_hit = false
     local hit_player = nil
     local unk26 = 1
     local unk27 = 1
 
-    if on_screen and (self.hurt_timer or 0) == 0 and (self.hp or 0) > 0 then
-        -- Cheese collision (sub_805C510 / IsCollidingWithCheese)
+    if (self.hurt_timer or 0) == 0 and (self.hp or 0) > 0 then
+        -- Cheese collision (Badnik_IsHitByCheese / IsCollidingWithCheese)
         local _, via_cheese = self:check_attack_overlap(hx1, hy1, hx2, hy2)
         if via_cheese then
             boss_hit = true
         end
 
-        -- Player collision vs Eggman (sub_806CAA4)
+        -- Player collision vs Eggman (Boss2_ResolvePlayerContacts)
         for pi = 1, #players do
             local p = players[pi]
             if p and p.interactive and not p.dead then
@@ -654,7 +672,7 @@ local function destroy_blue_button(self)
     self.blue_button = nil
 end
 
--- Port of sub_806C9C4 + sub_80781C0 (flying debris rods + burst explosions during defeat bounce)
+-- Port of Boss2_StepExplosionSequence + Boss7Wreck_Create (flying debris rods + burst explosions during defeat bounce)
 local function spawn_debris_burst(self)
     self:play_sound("se.boss_explosion")
     local bx = to_i(self.q_x)
@@ -699,14 +717,17 @@ local function tick_defeat(self)
     local eggman = self:get_part("eggman")
 
     if self.defeat_stage == "rise" then
-        -- sub_806C1C8 / sub_806CFD4: rise at -4px/f to cam_y - 120, then snap X to cam center
+        -- Boss2_TaskDefeatedRiseUp / Boss2_StepRiseOffscreen: rise at -4px/f to cam_y - 120, then snap X to cam center
         local cam_y = (sa3.camera and sa3.camera.y) or self.arena_ceil_y
         local cam_x = (sa3.camera and sa3.camera.x) or self.arena_min_x
         local vw = (sa3.camera and sa3.camera.view_width) or 240
-        local rel_y = to_i(self.q_y) - cam_y
-        if rel_y <= -120 then
-            self.q_y = q(cam_y - 120)
-            self.q_x = q(cam_x + math.floor(vw / 2))
+        local vh = (sa3.camera and sa3.camera.view_height) or 160
+        local target_y = (vh == 160) and (cam_y - 120) or math.min(self.arena_ceil_y - 8, cam_y - math.min(120, math.max(40, vh - 40)))
+        local snap_cx = (vw == 240) and (cam_x + 120) or math.floor((self.arena_min_x + self.arena_max_x) / 2)
+        local cur_y = to_i(self.q_y)
+        if cur_y <= target_y then
+            self.q_y = q(target_y)
+            self.q_x = q(snap_cx)
             self.unk44 = 0
             self.unk40 = 0
             self.unk38 = 0x200
@@ -721,10 +742,10 @@ local function tick_defeat(self)
                 eggman:set_anim("boss_2_eggman", 3)
             end
         else
-            local next_y = rel_y - 4
-            if next_y < -120 then
-                self.q_y = q(cam_y - 120)
-                self.q_x = q(cam_x + math.floor(vw / 2))
+            local next_y = cur_y - 4
+            if next_y < target_y then
+                self.q_y = q(target_y)
+                self.q_x = q(snap_cx)
                 self.unk44 = 0
                 self.unk40 = 0
                 self.unk38 = 0x200
@@ -739,11 +760,11 @@ local function tick_defeat(self)
                     eggman:set_anim("boss_2_eggman", 3)
                 end
             else
-                self.q_y = q(cam_y + next_y)
+                self.q_y = q(next_y)
             end
         end
     elseif self.defeat_stage == "explode_burst" then
-        -- sub_806C2F8: 6 bursts every 6f
+        -- Boss2_TaskDefeatedExplode: 6 bursts every 6f
         self.defeat_sub = self.defeat_sub + 1
         if self.defeat_sub > 5 then
             self.defeat_sub = 0
@@ -752,14 +773,14 @@ local function tick_defeat(self)
             local oy = (rand32() % 48) - 24
             spawn_explosion(self, to_i(self.q_x) + ox, to_i(self.q_y) + oy, 30)
             self:play_sound("se.boss_explosion")
-            self:screen_shake(0x600, 0x18, 0x10)
+            self:screen_shake(0x600, 0x18, 0, -1, 0x91)
         end
         if self.defeat_bursts > 5 then
             self.defeat_sub = 0
             self.defeat_stage = "fall_bounce"
         end
     elseif self.defeat_stage == "fall_bounce" then
-        -- sub_806C370: spin wheel (u16 wrap + clamp 0x3FF0), bounce off walls, spawn flying rods, bounce on floor
+        -- Boss2_TaskDefeatedBounce: spin wheel (u16 wrap + clamp 0x3FF0), bounce off walls, spawn flying rods, bounce on floor
         local next_c = u16(self.unk2C - 0xE0)
         if next_c > 0x3FF0 then
             next_c = 0x3FF0
@@ -780,22 +801,22 @@ local function tick_defeat(self)
 
         local wx = to_i(self.q_x)
         local wy = to_i(self.q_y)
-        -- sub_806C5D4: GBA bounced off gCamera.x..gCamera.x+240 (which equaled the 400px arena walls);
+        -- Boss2_BounceOffScreenEdges: GBA bounced off gCamera.x..gCamera.x+240 (which equaled the 400px arena walls);
         -- clamp to arena_min_x..arena_max_x so widescreen/zoomed cameras cannot let him clip past the exit wall.
-        if (wy - self.arena_ceil_y) > 10 then
+        if wy > 10 then
             if (wx - 30) < self.arena_min_x then
                 self.unk38 = math.abs(self.unk38)
-                self:screen_shake(0x800, 0x20, 0x10)
+                self:screen_shake(0x800, 0x20, 0, -1, 0x51)
             elseif (wx + 30) > self.arena_max_x then
                 self.unk38 = -math.abs(self.unk38)
-                self:screen_shake(0x800, 0x20, 0x10)
+                self:screen_shake(0x800, 0x20, 0, -1, 0x51)
             end
             self.unk38 = self.unk38 + self.unk40
             self.q_x = self.q_x + self.unk38
         end
 
         if self.sub_bounce_up then
-            -- sub_806C4F8 / sub_806CF70
+            -- Boss2_TaskDefeatedFall / Boss2_StepFall
             if self.unk3C >= 0 then
                 self.sub_bounce_up = false
             else
@@ -807,7 +828,7 @@ local function tick_defeat(self)
                 end
             end
         else
-            -- sub_806C6FC
+            -- Boss2_StepBounceFall
             local cur_y = to_i(self.q_y)
             if (cur_y - self.arena_ceil_y) > 20 and (self.arena_floor_y - (cur_y + 48)) < -1 then
                 local temp_r0 = self.arena_floor_y - (cur_y + 48)
@@ -819,10 +840,18 @@ local function tick_defeat(self)
                 if self.unk2A < 4 then
                     self.unk2A = self.unk2A + 1
                 end
-                self:screen_shake(0x800, 0x20, 0x18)
+                self:screen_shake(0x800, 0x20, 0, -1, 0x91)
                 if self.unk3C ~= 0 then
                     self.sub_bounce_up = true
                 else
+                    local idx = band(self.unk1F * 4, 0x3FF)
+                    local sinVal = -gsin24_8(idx)
+                    local cosVal = gcos24_8(idx)
+                    local spx = to_i(self.q_x + sinVal * 38)
+                    local spy = to_i(self.q_y + cosVal * 38)
+                    local snap_d = probe_wall(spy, spx, "down", self.unk1E)
+                    self.q_y = self.q_y + q(snap_d)
+
                     self.defeat_stage = "final_expl"
                     self.defeat_sub = 0
                     self.defeat_bursts = 0
@@ -831,7 +860,7 @@ local function tick_defeat(self)
                     if eggman then eggman:set_visible(false) end
                     spawn_explosion(self, to_i(self.q_x), to_i(self.q_y), 30)
                     self:play_sound("se.boss_explosion")
-                    self:screen_shake(0x800, 0x20, 0x10)
+                    self:screen_shake(0x800, 0x20, 0, -1, 0x51)
                 end
             else
                 self.unk44 = self.unk44 + self.roll_dir * 4
@@ -857,7 +886,7 @@ local function tick_defeat(self)
         end
     elseif self.defeat_stage == "open_exit" then
         if self.wall_state == 4 then
-            -- sub_806B788: restore player layers to 1 (PLAYER_LAYER__BACK) when exit wall opens
+            -- Boss2_TaskReleasePlayers: restore player layers to 1 (PLAYER_LAYER__BACK) when exit wall opens
             for i = 1, #players do
                 if players[i] and players[i].layer ~= nil then
                     players[i].layer = 1
@@ -868,17 +897,29 @@ local function tick_defeat(self)
             local by = self.arena_floor_y - 50
             self.x = bx
             self.y = by
-            escape.start_escape(self, {
-                zone = 2,
-                exact_c = true,
-                use_world_exit = true,
-                gemerl_ox = 0,
-                gemerl_oy = 23, -- floor - 27 vs floor - 50
-                unlock_add_x = 480,
-            })
-            return
+                    escape.start_escape(self, {
+                        zone = 2,
+                        exact_c = true,
+                        use_world_exit = true,
+                        gemerl_ox = 0,
+                        gemerl_oy = 23, -- floor - 27 vs floor - 50
+                        unlock_add_x = 480,
+                    })
+                    -- Boss2Entrance_TaskFollowCamera: entrance block stays sealed on the left after exit wall opens & destroys
+                    local ent = self:get_part("entrance_wall")
+                    if ent then
+                        ent:set_visible(true)
+                        ent:set_box("solid", { x1 = -25, y1 = 0, x2 = 1, y2 = 48 })
+                    end
+                    local ext = self:get_part("exit_wall")
+                    if ext then
+                        ext:set_visible(false)
+                        ext:set_box("solid", nil)
+                    end
+                    return
         end
     elseif self.defeat_stage == "escape" then
+        self:check_player_hits()
         if escape.tick_escape(self) then
             self:destroy()
         end
@@ -1030,6 +1071,7 @@ local def = {
                         x = self.arena_min_x + 7,
                         y = base_y + self.wall_ent_oy,
                         flip_h = true,
+                        solid = { x1 = -25, y1 = 0, x2 = 1, y2 = 48 },
                         oam_order = 22,
                         priority = 1,
                     })
@@ -1038,6 +1080,7 @@ local def = {
                         variant = 3,
                         x = self.arena_max_x - 8,
                         y = base_y + self.wall_ext_oy,
+                        solid = { x1 = -1, y1 = 0, x2 = 25, y2 = 48 },
                         oam_order = 22,
                         priority = 1,
                     })
@@ -1050,7 +1093,7 @@ local def = {
             return
 
         elseif self.state == "intro_layer_swap" then
-            -- Task_806AC7C: flip player layers and hand off to Task_806AD04 on next frame
+            -- Boss2_TaskSealArena: flip player layers and hand off to Boss2_TaskRollIntoPlace on next frame
             for i = 1, #plist do
                 if plist[i].layer ~= nil then
                     plist[i].layer = (plist[i].layer == 0) and 1 or 0
@@ -1060,7 +1103,7 @@ local def = {
             self.timer = 0
 
         elseif self.state == "intro_roll" then
-            -- Task_806AD04: terrain-probed entry along ceiling/right-wall to center floor
+            -- Boss2_TaskRollIntoPlace: terrain-probed entry along ceiling/right-wall to center floor
             self.q_x = self.q_x + self.unk38
             self.q_y = self.q_y + self.unk3C
             probe_perimeter_surface(self)
@@ -1088,7 +1131,7 @@ local def = {
             end
 
         elseif self.state == "intro_taunt" then
-            -- Task_806ADDC: 61 frames (if ++unk2E > 0x3C)
+            -- Boss2_TaskIntroPause: 61 frames (if ++unk2E > 0x3C)
             if self.timer > 60 then
                 local eggman = self:get_part("eggman")
                 if eggman then
@@ -1103,7 +1146,7 @@ local def = {
             end
 
         elseif self.state == "roll" then
-            -- Task_806AEDC: full GBA perimeter physics
+            -- Boss2_TaskFight: full GBA perimeter physics
             local trigger_zero = false
             if self.boost_timer == 0 then
                 trigger_zero = true
@@ -1188,6 +1231,9 @@ local def = {
         update_wheel_visuals(self)
         if self.state == "roll" then
             check_combat_collision(self, plist)
+        elseif self.state == "intro_roll" or self.state == "intro_taunt" then
+            local ex, ey = get_eggman_hit_origin(self)
+            self:register_homing_target(ex, ey)
         end
     end,
 

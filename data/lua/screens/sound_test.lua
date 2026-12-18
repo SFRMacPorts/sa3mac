@@ -13,14 +13,14 @@ local TM_OPT_BG0 = 349
 local TM_ST_BG1  = 357
 local TM_OPT_BG2 = 358
 
--- Authentic GBA Sound Test sprites (sound_test.c: gUnknown_080D7628..080D7740)
+-- Authentic GBA Sound Test sprites (sound_test.c: kSoundTestControlsHintTiles..080D7740)
 local ST_CTRL_BY_LANG   = { [0] = 1034, [1] = 1051, [2] = 1053, [3] = 1052, [4] = 1055, [5] = 1054 }
 local ST_PROMPT_BY_LANG = { [0] = 1033, [1] = 1046, [2] = 1048, [3] = 1047, [4] = 1050, [5] = 1049 }
 local ST_HEADER_BY_LANG = { [0] = 1035, [1] = 1056, [2] = 1056, [3] = 1057, [4] = 1059, [5] = 1058 }
 
-local ANIM_ST_DIGITS = 1043 -- gUnknown_080D76F0 (variants 0..9)
-local ANIM_ST_ARROWS = 1045 -- gUnknown_080D7740 (variant 0)
-local ANIM_ASCII     = 1122 -- gUnknown_080D8A84 (ASCII - 0x20)
+local ANIMATION_ST_DIGITS = 1043 -- kSoundTestDigitTiles (variants 0..9)
+local ANIMATION_ST_ARROWS = 1045 -- kSoundTestSpeakerTile (variant 0)
+local ANIMATION_ASCII     = 1122 -- kSoundTestSongNameCharTile (ASCII - 0x20)
 
 local NAME_SPRITE_SLOTS = 24
 
@@ -50,7 +50,7 @@ local function draw_song_name(ctx, st, bg1x)
         for i = 1, len do
             local b = name:byte(i)
             if b ~= 0x30 and b > 0x20 then
-                ctx:draw_gba_sprite(ANIM_ASCII, b - 0x20, base_x + (i - 1) * 8, base_y, {
+                ctx:draw_gba_sprite(ANIMATION_ASCII, b - 0x20, base_x + (i - 1) * 8, base_y, {
                     oam_flags = 0,
                     frame_flags = 0x40000,
                     colors = "options.row9",
@@ -92,7 +92,7 @@ local function draw_song_name(ctx, st, bg1x)
             c = 45 -- '-'
         end
         if c > 32 then
-            ctx:draw_gba_sprite(ANIM_ASCII, c - 32, base_x + i * 8, base_y, {
+            ctx:draw_gba_sprite(ANIMATION_ASCII, c - 32, base_x + i * 8, base_y, {
                 oam_flags = 0,
                 frame_flags = 0x40000,
                 colors = "options.row9",
@@ -202,7 +202,7 @@ return {
             end
         end
 
-        -- Audio meter pulse on BG2 disc (sub_8093DF4 / sub_8094664)
+        -- Audio meter pulse on BG2 disc (SoundTest_UpdateAudioLevels / SoundTest_UpdateBgZoom)
         if st.playing then
             local meter = sa3.ui.sound_test("meter") or 0
             st.disc_scale = 0x100 + meter
@@ -211,7 +211,7 @@ return {
         end
         ctx:bg_set_affine_gba(2, 0, st.disc_scale, st.disc_scale, 0x40, 0x40, 80 - bg1x, 92 - bg1y)
 
-        -- Arrow oscillation (sub_8094604)
+        -- Arrow oscillation (SoundTest_UpdateSpeakerBounce)
         if st.arrow_off_q <= 0x9FF then
             st.arrow_off_q = st.arrow_off_q + 0x60
             if st.arrow_off_q > 0x9FF then
@@ -219,7 +219,7 @@ return {
             end
         end
 
-        -- Draw all authentic GBA Sound Test sprites (sub_8093F64..sub_8094630)
+        -- Draw all authentic GBA Sound Test sprites (SoundTest_RenderPlayControls..SoundTest_RenderHeadline)
         local lang = st.lang
         local ctrl_x, ctrl_y = 24 - bg1x, 135 - bg1y
         local hdr_x, hdr_y = 25 - bg1x, 25 - bg1y
@@ -238,7 +238,7 @@ return {
             oam_flags = 0, key = "st_hdr",
         })
 
-        -- 3-digit centered counter (1..999, sub_8093FDC)
+        -- 3-digit centered counter (1..999, SoundTest_RenderSongNumber)
         local n = st.track_idx + 1
         local d2 = (n // 100) % 10
         local d1 = (n // 10) % 10
@@ -250,21 +250,21 @@ return {
             if d1 ~= 0 then x0 = x0 - 6 end
             x0 = x0 + 12
         end
-        ctx:draw_gba_sprite(ANIM_ST_DIGITS, d0, x0, num_y, { oam_flags = 0, key = "st_d0" })
+        ctx:draw_gba_sprite(ANIMATION_ST_DIGITS, d0, x0, num_y, { oam_flags = 0, key = "st_d0" })
         if d1 ~= 0 or d2 ~= 0 then
             local x1 = num_x - 6 + ((d2 ~= 0) and 6 or 0)
-            ctx:draw_gba_sprite(ANIM_ST_DIGITS, d1, x1, num_y, { oam_flags = 0, key = "st_d1" })
+            ctx:draw_gba_sprite(ANIMATION_ST_DIGITS, d1, x1, num_y, { oam_flags = 0, key = "st_d1" })
         end
         if d2 ~= 0 then
-            ctx:draw_gba_sprite(ANIM_ST_DIGITS, d2, num_x - 12, num_y, { oam_flags = 0, key = "st_d2" })
+            ctx:draw_gba_sprite(ANIMATION_ST_DIGITS, d2, num_x - 12, num_y, { oam_flags = 0, key = "st_d2" })
         end
 
-        -- Selector arrows (sub_80940B4)
+        -- Selector arrows (SoundTest_RenderSpeakers)
         local aoff = st.arrow_off_q >> 8
-        ctx:draw_gba_sprite(ANIM_ST_ARROWS, 0, 56 - bg1x - aoff, 90 - bg1y, {
+        ctx:draw_gba_sprite(ANIMATION_ST_ARROWS, 0, 56 - bg1x - aoff, 90 - bg1y, {
             oam_flags = 0, flip_h = true, key = "st_arrow_l",
         })
-        ctx:draw_gba_sprite(ANIM_ST_ARROWS, 0, 56 - bg1x + 48 + aoff, 90 - bg1y, {
+        ctx:draw_gba_sprite(ANIMATION_ST_ARROWS, 0, 56 - bg1x + 48 + aoff, 90 - bg1y, {
             oam_flags = 0, flip_h = false, key = "st_arrow_r",
         })
 
@@ -301,8 +301,8 @@ return {
                 sa3.ui.sound_test("stop", st.playing_idx)
             else
                 sa3.ui.sound_test("stop", st.playing_idx)
-                play_sfx(0x6B) -- SE_ABORT
-                play_sfx(0x6)  -- MUS_OPTIONS_COPY
+                play_sfx(0x6B) -- SFX_ABORT
+                play_sfx(0x6)  -- BGM_OPTIONS_COPY
                 st.exiting = true
                 if st.is_slide then
                     ctx:close("none")

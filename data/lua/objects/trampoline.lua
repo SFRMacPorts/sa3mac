@@ -2,10 +2,10 @@
 -- 1:1 GBA parity port of src/game/sa3/interactables/trampoline.c.
 
 local TILE_WIDTH = 8
-local MIN_BOUNCE_SPEED = 3 * 256
-local MAX_BOUNCE_SPEED = 8 * 256
+local TRAMPOLINE_REBOUND_MIN = 3 * 256
+local TRAMPOLINE_REBOUND_MAX = 8 * 256
 
--- Exact port of platform_shared.c:sub_804DC38
+-- Exact port of platform_shared.c:PlatformShared_ComputePhase
 local function compute_initial_phase(kind, wx, wy, s0, s1, u2, u3)
     if u2 == 0 and u3 == 0 then
         return 0
@@ -49,7 +49,7 @@ local function compute_initial_phase(kind, wx, wy, s0, s1, u2, u3)
     return 0
 end
 
--- Exact port of platform_shared.c:sub_804DD68
+-- Exact port of platform_shared.c:PlatformShared_UpdatePosition
 local function update_platform_pos(self)
     local theta
     if self.speed_mul ~= 0 then
@@ -132,7 +132,7 @@ return {
                     local spd_y = p.speed_y_q
                     local mask = spr:collide_solid(p, 0, wx, wy)
                     if (mask & 0x10000) ~= 0 then
-                        if spd_y > MIN_BOUNCE_SPEED then
+                        if spd_y > TRAMPOLINE_REBOUND_MIN then
                             result = result | 0x80
                         end
                         p.y_q = p.y_q + sa3.int.s8(mask & 0xFF) * 256
@@ -152,10 +152,10 @@ return {
                     p:set_state("trampoline_bounce")
 
                     local bounce = spd + sa3.int.asr(spd, 3)
-                    if bounce < MIN_BOUNCE_SPEED then
-                        bounce = MIN_BOUNCE_SPEED
-                    elseif bounce > MAX_BOUNCE_SPEED then
-                        bounce = MAX_BOUNCE_SPEED
+                    if bounce < TRAMPOLINE_REBOUND_MIN then
+                        bounce = TRAMPOLINE_REBOUND_MIN
+                    elseif bounce > TRAMPOLINE_REBOUND_MAX then
+                        bounce = TRAMPOLINE_REBOUND_MAX
                     end
                     p.speed_y_q = -bounce
                     sa3.objects.player_play_song(p, cfg.sound or "se.trampoline")
@@ -167,7 +167,7 @@ return {
 
         local sx = wx - sa3.camera.x
         local sy = wy - sa3.camera.y
-        if not sa3.collision.is_pt_or_screen_active(self.q_mid_x, self.q_mid_y, sx, sy) then
+        if not sa3.collision.is_pt_or_screen_active(sa3.int.s16(sa3.int.i(self.q_mid_x)), sa3.int.s16(sa3.int.i(self.q_mid_y)), sx, sy) then
             self:despawn(true)
             return
         end

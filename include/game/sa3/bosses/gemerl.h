@@ -1,142 +1,142 @@
-#ifndef GUARD_SA3_GEMERL_STATES_H
-#define GUARD_SA3_GEMERL_STATES_H
+#ifndef INC_GAME_SA3_BOSSES_GEMERL_H
+#define INC_GAME_SA3_BOSSES_GEMERL_H
 
-#include "game/shared/stage/player.h" // Player
+#include "game/shared/stage/player.h" // PlayerActor
 
-struct Gemerl;
-struct GemerlAttacks;
+struct GemerlActor;
+struct GemerlAttackUnit;
 
-typedef bool32 (*GemerlCallback)(struct Gemerl *);
-typedef bool32 (*GemerlAttacksCallback)(struct GemerlAttacks *);
+typedef bool32 (*GemerlStepFn)(struct GemerlActor *);
+typedef bool32 (*GemerlAttackStepFn)(struct GemerlAttackUnit *);
 
-typedef struct Gemerl {
-    /* 0x00 */ GemerlCallback callback;
-    /* 0x04 */ u8 *vram4; /* unused: was sprite video memory */
-    /* 0x08 */ s32 qSomeX;
-    /* 0x0C */ s32 qSomeY;
-    /* 0x14 */ s32 unk10;
-    /* 0x14 */ s16 unk14;
-    /* 0x16 */ s16 unk16;
-    /* 0x18 */ s16 unk18;
-    /* 0x1A */ u16 unk1A;
-    /* 0x1C */ u8 *inputArg0;
-    /* 0x20 */ s8 unk20;
-    /* 0x21 */ s8 unk21;
-    /* 0x22 */ s8 unk22;
+typedef struct GemerlActor {
+    /* 0x00 */ GemerlStepFn stepFn;
+    /* 0x04 */ u8 *tilePool; /* unused: was sprite video memory */
+    /* 0x08 */ s32 qPosX;
+    /* 0x0C */ s32 qPosY;
+    /* 0x14 */ s32 qRestY;
+    /* 0x14 */ s16 qVelX;
+    /* 0x16 */ s16 qVelY;
+    /* 0x18 */ s16 stateTimer;
+    /* 0x1A */ u16 wavePhase;
+    /* 0x1C */ u8 *controlFlagPtr;
+    /* 0x20 */ s8 hitPoints;
+    /* 0x21 */ s8 invincibilityTimer;
+    /* 0x22 */ s8 hitStunFrames;
     /* 0x23 */ u8 zone;
-    /* 0x24 */ u8 unk24[10];
-    /* 0x2E */ u8 unk2E;
-    /* 0x2F */ u8 unk2F;
-    /* 0x30 */ u8 unk30;
-    /* 0x31 */ u8 unk31;
-    /* 0x32 */ u8 unk32;
-    /* 0x33 */ u8 unk33;
-    /* 0x34 */ u8 filler34[0x6];
-    /* 0x33 */ s16 unk3A;
-    /* 0x3C */ Sprite2 spr3C;
-    /* 0x6C */ SpriteTransform tf6C;
-    /* 0x78 */ Sprite spr78;
-    /* 0xA0 */ Sprite sprA0;
-    /* 0xA0 */ Sprite sprC8;
-} Gemerl; /* 0xF0 */
+    /* 0x24 */ u8 missileActive[10];
+    /* 0x2E */ u8 attackIndex;
+    /* 0x2F */ u8 missilesFired;
+    /* 0x30 */ u8 missileSerial;
+    /* 0x31 */ u8 releaseMissiles;
+    /* 0x32 */ u8 effectTimer;
+    /* 0x33 */ u8 spritesLoaded;
+    /* 0x34 */ u8 pad34[0x6];
+    /* 0x33 */ s16 baseY;
+    /* 0x3C */ SpriteInstanceHb2 sprBody;
+    /* 0x6C */ SpriteAffineParams tfBody;
+    /* 0x78 */ SpriteInstance sprDashDust;
+    /* 0xA0 */ SpriteInstance sprImpactFx;
+    /* 0xA0 */ SpriteInstance sprExplosion;
+} GemerlActor; /* 0xF0 */
 
 typedef struct {
-    /* 0x00 */ GemerlCallback callback;
-    /* 0x04 */ s16 unk4[4];
-    /* 0x0C */ u8 unkC;
-    /* 0x0D */ s8 unkD;
-    /* 0x0E */ AnimId anim;
-    /* 0x10 */ u8 pattern;
-} GemerlState;
+    /* 0x00 */ GemerlStepFn stepFn;
+    /* 0x04 */ s16 timerByHp[4];
+    /* 0x0C */ u8 refaceOnEnter;
+    /* 0x0D */ s8 pad0D;
+    /* 0x0E */ AnimIndex animId;
+    /* 0x10 */ u8 animVariant;
+} GemerlStateDef;
 
-typedef struct GemerlAttacks {
-    /* 0x00 */ GemerlAttacksCallback callback;
-    /* 0x04 */ s32 unk4; // x
-    /* 0x08 */ s32 unk8; // y
-    /* 0x04 */ s32 unkC; // x
-    /* 0x08 */ s32 unk10; // y
-    /* 0x14 */ s16 unk14;
-    /* 0x16 */ s16 unk16;
-    /* 0x18 */ s16 unk18;
-    /* 0x1A */ s16 unk1A;
-    /* 0x1C */ u8 *unk1C;
-    /* 0x20 */ u8 *unk20;
-    /* 0x24 */ u8 stateIndex;
-    /* 0x25 */ u8 unk25;
-    /* 0x26 */ u8 unk26;
-    /* 0x27 */ u8 unk27;
-    /* 0x27 */ u8 unk28;
-    /* 0x2C */ Player *players[2];
-    /* 0x34 */ Gemerl *gemerl;
-    /* 0x38 */ Sprite spr38;
-    /* 0x60 */ SpriteTransform tf60;
-    /* 0x6C */ Sprite sprites6C[4];
-} GemerlAttacks; /* 0x10C */
+typedef struct GemerlAttackUnit {
+    /* 0x00 */ GemerlAttackStepFn stepFn;
+    /* 0x04 */ s32 qX; // x
+    /* 0x08 */ s32 qY; // y
+    /* 0x04 */ s32 qPrevX; // x
+    /* 0x08 */ s32 qPrevY; // y
+    /* 0x14 */ s16 accel;
+    /* 0x16 */ s16 qVelX;
+    /* 0x18 */ s16 qVelY;
+    /* 0x1A */ s16 timer;
+    /* 0x1C */ u8 *activeFlag;
+    /* 0x20 */ u8 *releaseFlag;
+    /* 0x24 */ u8 behaviorIndex;
+    /* 0x25 */ u8 serialIndex;
+    /* 0x26 */ u8 slotIndex;
+    /* 0x27 */ u8 facingRight;
+    /* 0x27 */ u8 launcherHitPoints;
+    /* 0x2C */ PlayerActor *playerPair[2];
+    /* 0x34 */ GemerlActor *gemerl;
+    /* 0x38 */ SpriteInstance sprBody;
+    /* 0x60 */ SpriteAffineParams tfBody;
+    /* 0x6C */ SpriteInstance sprTrail[4];
+} GemerlAttackUnit; /* 0x10C */
 
 typedef struct {
-    /* 0x00 */ GemerlAttacksCallback callbackA;
-    /* 0x04 */ GemerlAttacksCallback callbackB;
-    /* 0x08 */ u8 unk8;
-} GemerlFuncs;
+    /* 0x00 */ GemerlAttackStepFn primaryStepFn;
+    /* 0x04 */ GemerlAttackStepFn secondaryStepFn;
+    /* 0x08 */ u8 missileCount;
+} GemerlAttackSpec;
 
-extern bool32 Gemerl_State_0(Gemerl *gemerl);
-extern bool32 Gemerl_State_1(Gemerl *gemerl);
-extern bool32 Gemerl_State_2(Gemerl *gemerl);
-extern bool32 Gemerl_State_3(Gemerl *gemerl);
-extern bool32 Gemerl_State_4(Gemerl *gemerl);
-extern bool32 Gemerl_State_5(Gemerl *gemerl);
-extern bool32 Gemerl_State_6(Gemerl *gemerl);
-extern bool32 Gemerl_State_7(Gemerl *gemerl);
-extern bool32 Gemerl_State_8(Gemerl *gemerl);
-extern bool32 Gemerl_State_9(Gemerl *gemerl);
-extern bool32 Gemerl_State_10_12_14(Gemerl *gemerl);
-extern bool32 Gemerl_State_11_13_15(Gemerl *gemerl);
-extern bool32 Gemerl_State_16(Gemerl *gemerl);
-extern bool32 Gemerl_State_17(Gemerl *gemerl);
-extern bool32 Gemerl_State_18(Gemerl *gemerl);
-extern bool32 Gemerl_State_19(Gemerl *gemerl);
-extern bool32 Gemerl_State_20(Gemerl *gemerl);
-extern bool32 Gemerl_State_21(Gemerl *gemerl);
-extern bool32 Gemerl_State_22(Gemerl *gemerl);
-extern bool32 Gemerl_State_23(Gemerl *gemerl);
-extern bool32 Gemerl_State_24(Gemerl *gemerl);
-extern bool32 Gemerl_State_25(Gemerl *gemerl);
-extern bool32 Gemerl_State_26(Gemerl *gemerl);
-extern bool32 Gemerl_State_27(Gemerl *gemerl);
-extern bool32 Gemerl_State_28(Gemerl *gemerl);
-extern bool32 Gemerl_State_29(Gemerl *gemerl);
-extern bool32 Gemerl_State_30(Gemerl *gemerl);
-extern bool32 Gemerl_State_31(Gemerl *gemerl);
-extern bool32 Gemerl_State_32(Gemerl *gemerl);
-extern bool32 Gemerl_State_33(Gemerl *gemerl);
-extern bool32 Gemerl_State_34(Gemerl *gemerl);
-extern bool32 Gemerl_State_35(Gemerl *gemerl);
-extern bool32 Gemerl_State_36(Gemerl *gemerl);
-extern bool32 Gemerl_State_37(Gemerl *gemerl);
-extern bool32 Gemerl_State_38(Gemerl *gemerl);
-extern bool32 Gemerl_State_39(Gemerl *gemerl);
-extern bool32 Gemerl_State_40(Gemerl *gemerl);
-extern bool32 Gemerl_State_41(Gemerl *gemerl);
-extern bool32 Gemerl_State_42(Gemerl *gemerl);
-extern bool32 Gemerl_State_43(Gemerl *gemerl);
-extern bool32 Gemerl_State_44(Gemerl *gemerl);
-extern bool32 Gemerl_State_45(Gemerl *gemerl);
-extern bool32 Gemerl_State_46(Gemerl *gemerl);
-extern bool32 Gemerl_State_47(Gemerl *gemerl);
-extern bool32 Gemerl_State_48(Gemerl *gemerl);
-extern bool32 Gemerl_State_49(Gemerl *gemerl);
-extern bool32 Gemerl_State_50(Gemerl *gemerl);
-extern bool32 Gemerl_State_51(Gemerl *gemerl);
-extern bool32 Gemerl_State_52(Gemerl *gemerl);
-extern bool32 Gemerl_State_53(Gemerl *gemerl);
-extern bool32 Gemerl_State_54(Gemerl *gemerl);
+extern bool32 Gemerl_StateIdleStart(GemerlActor *gemerl);
+extern bool32 Gemerl_StateIdleHoverA(GemerlActor *gemerl);
+extern bool32 Gemerl_StateIdleHoverB(GemerlActor *gemerl);
+extern bool32 Gemerl_StateDashWindup(GemerlActor *gemerl);
+extern bool32 Gemerl_StateHitPause(GemerlActor *gemerl);
+extern bool32 Gemerl_StateDash(GemerlActor *gemerl);
+extern bool32 Gemerl_StateDashBrake(GemerlActor *gemerl);
+extern bool32 Gemerl_StateTurnAround(GemerlActor *gemerl);
+extern bool32 Gemerl_StateFlyOffDefeated(GemerlActor *gemerl);
+extern bool32 Gemerl_StateHitRecover(GemerlActor *gemerl);
+extern bool32 Gemerl_StateIntroFall(GemerlActor *gemerl);
+extern bool32 Gemerl_StateIntroLanded(GemerlActor *gemerl);
+extern bool32 Gemerl_StateIntroPose(GemerlActor *gemerl);
+extern bool32 Gemerl_StateIntroStartDash(GemerlActor *gemerl);
+extern bool32 Gemerl_StateJumpCrouch(GemerlActor *gemerl);
+extern bool32 Gemerl_StateJumpRise(GemerlActor *gemerl);
+extern bool32 Gemerl_StateJumpAimAtPlayer(GemerlActor *gemerl);
+extern bool32 Gemerl_StateJumpSpinFall(GemerlActor *gemerl);
+extern bool32 Gemerl_StateJumpLand(GemerlActor *gemerl);
+extern bool32 Gemerl_StateJumpSlide(GemerlActor *gemerl);
+extern bool32 Gemerl_StateVolleyStart(GemerlActor *gemerl);
+extern bool32 Gemerl_StateVolleyFire(GemerlActor *gemerl);
+extern bool32 Gemerl_StateVolleyAwaitMissiles(GemerlActor *gemerl);
+extern bool32 Gemerl_StateGrabApproach(GemerlActor *gemerl);
+extern bool32 Gemerl_StateGrabLunge(GemerlActor *gemerl);
+extern bool32 Gemerl_StateGrabCarry(GemerlActor *gemerl);
+extern bool32 Gemerl_StateGrabRelease(GemerlActor *gemerl);
+extern bool32 Gemerl_StatePickAttackAfterVolley(GemerlActor *gemerl);
+extern bool32 Gemerl_StateSweepCrouch(GemerlActor *gemerl);
+extern bool32 Gemerl_StateSweepRise(GemerlActor *gemerl);
+extern bool32 Gemerl_StateSweepAim(GemerlActor *gemerl);
+extern bool32 Gemerl_StateSweepFire(GemerlActor *gemerl);
+extern bool32 Gemerl_StateSweepAwaitMissiles(GemerlActor *gemerl);
+extern bool32 Gemerl_StateSweepDescend(GemerlActor *gemerl);
+extern bool32 Gemerl_StateSweepRecover(GemerlActor *gemerl);
+extern bool32 Gemerl_StateBarrageCrouch(GemerlActor *gemerl);
+extern bool32 Gemerl_StateBarrageRise(GemerlActor *gemerl);
+extern bool32 Gemerl_StateBarrageBrake(GemerlActor *gemerl);
+extern bool32 Gemerl_StateBarrageHoldHigh(GemerlActor *gemerl);
+extern bool32 Gemerl_StateBarrageSettleCenter(GemerlActor *gemerl);
+extern bool32 Gemerl_StateBarrageSpinFire(GemerlActor *gemerl);
+extern bool32 Gemerl_StateBarrageSnapToEdge(GemerlActor *gemerl);
+extern bool32 Gemerl_StateBarrageDropIn(GemerlActor *gemerl);
+extern bool32 Gemerl_StateBarrageDescend(GemerlActor *gemerl);
+extern bool32 Gemerl_StateBarrageRecover(GemerlActor *gemerl);
+extern bool32 Gemerl_StateIdleHoverC(GemerlActor *gemerl);
+extern bool32 Gemerl_StatePickAttack(GemerlActor *gemerl);
+extern bool32 Gemerl_StateDefeatedHover(GemerlActor *gemerl);
+extern bool32 Gemerl_StateDefeatedStagger(GemerlActor *gemerl);
+extern bool32 Gemerl_StateCoopDefeatedFall(GemerlActor *gemerl);
+extern bool32 Gemerl_StateCoopIdle(GemerlActor *gemerl);
 
-extern void sub_8068AD8(Gemerl *gemerl);
+extern void Gemerl_SetDustDash(GemerlActor *gemerl);
 
-extern void sub_807A574(Gemerl *gemerl, u8 param1, u8 param2, u8 param3);
+extern void GemerlAttack_Create(GemerlActor *gemerl, u8 behaviorIndex, u8 slotIndex, u8 serialIndex);
 
-extern const GemerlState gGemerlStates[];
+extern const GemerlStateDef kGemerlStateTable[];
 
-extern const GemerlFuncs gUnknown_080D5B00[10];
+extern const GemerlAttackSpec kGemerlAttackBehaviors[10];
 
-#endif // GUARD_SA3_GEMERL_STATES_H
+#endif // INC_GAME_SA3_BOSSES_GEMERL_H

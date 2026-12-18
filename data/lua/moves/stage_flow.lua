@@ -6,13 +6,19 @@
 local I = sa3.int
 
 local MS_IGNORE_INPUT = 0x08000000
+local MS_4000000      = 0x04000000
+local MS_TAG_CHARGED  = 0x00800000
+local MS_TAG_CHARGING = 0x00400000
+local MS_1000         = 0x00001000
+local MS_200          = 0x00000200
 local MS_IN_AIR       = 0x00000004
 local MS_2            = 0x00000002
+local MS_TRANSIENT_CLEAR = 0x23AEF45E
 
 -- Per-player frame timer (Player userdata has no flow_timer field).
 local flow_timers = {}
 
--- GBA sub_80144B4 + sub_8014230 + sub_801320C(case 8/250): speed-scaled run variant & animSpeed.
+-- GBA PlayerAnim_UpdateRunSpeedTier + PlayerAnim_ScaleRunAnimSpeed + PlayerAnim_UpdateBodyAnim(case 8/250): speed-scaled run variant & animSpeed.
 local function play_speed_scaled_run(p, gs_q)
     local abs_gs = gs_q < 0 and -gs_q or gs_q
     local variant = 5
@@ -27,9 +33,15 @@ local function play_speed_scaled_run(p, gs_q)
     elseif abs_gs <= 0x900 then
         variant = 4
     end
-    -- Amy partnered with Sonic runs with amy.run_2 (5 variants 0..4, capped at 4 in sub_801320C).
-    if variant > 4 and p.character == "amy" and p.role ~= 1 and p.partner and p.partner.character == "sonic" then
+    -- Amy partnered with Sonic runs with amy.run_2 (5 variants 0..4, capped at 4 in PlayerAnim_UpdateBodyAnim).
+    if variant > 4 and p.char_id == "amy" and p.role ~= 1 and p.partner and p.partner.char_id == "sonic" then
         variant = 4
+    end
+    if p.slot_variants then
+        local max_v = p:slot_variants("run") - 1
+        if max_v >= 0 and variant > max_v then
+            variant = max_v
+        end
     end
     local anim_spd = I.asr(gs_q, 5) + I.asr(gs_q, 6)
     if anim_spd < 0 then
@@ -43,29 +55,72 @@ local function play_speed_scaled_run(p, gs_q)
     p:play("run", { variant = variant, speed = anim_spd / 16.0 })
 end
 
--- Helper: GBA warp-ring sparkle burst motion (spiral rise + spin + fade out).
-local function make_warp_ring_state(slot_name, rise_q, duration)
+-- Helper: GBA PlayerGimmick_EnterWarpRing warp-ring entry (hide immediately, lock camera, 12-sparkle burst, wait).
+local function make_warp_ring_state(slot_name, duration)
     return {
         on_enter = function(p)
-            p.move_state = I.bor(p.move_state, MS_IGNORE_INPUT)
+            if sa3.stage.mode ~= "mp_single_pack" and I.band(p.move_state, MS_1000) ~= 0 then
+                p:stop_sound("water_run", "se.water_run")
+            end
+            p.move_state = I.bor(
+                I.band(p.move_state, I.bnot(MS_TRANSIENT_CLEAR)),
+                I.bor(MS_IGNORE_INPUT, I.bor(MS_4000000, I.bor(MS_200, MS_IN_AIR)))
+            )
+            p.flag0 = false
+            p.flags_61 = 0
+            p.b99 = 0
+            p.b9a = 0
+            p.cam_offset_y_q = 0
+            p:tag_effect_advance()
+            p:stop_sound("tag_charging")
+            if I.band(p.move_state, MS_TAG_CHARGING) ~= 0 then
+                p.tag_charge = 0
+                p.move_state = I.band(p.move_state, I.bnot(MS_TAG_CHARGING))
+            end
+            if I.band(p.move_state, MS_TAG_CHARGED) ~= 0 then
+                p.move_state = I.band(p.move_state, I.bnot(MS_TAG_CHARGED))
+                local partner = p.partner
+                if partner then
+                    partner.x_q = p.x_q
+                    partner.y_q = p.y_q
+                    partner.move_state = I.band(partner.move_state, 0xFEFFFFFF)
+                end
+            end
+            p:set_boost(false)
+            if p.set_anim then
+                p:set_anim(slot_name or "spin_dash")
+            elseif p.play then
+                p:play(slot_name or "spin_dash")
+            end
+            p.flags_2d = 0
+            p.flag_2c04 = false
             p.ground_speed_q = 0
             p.speed_x_q = 0
-            p.speed_y_q = rise_q
-            flow_timers[p.index] = 0
-            if p.play then
-                p:play(slot_name or "spin_neutral")
+            p.speed_y_q = 0
+            local wait_frames = (duration or 64) + ((p.index ~= 0) and 30 or 0)
+            p.idle_frames = wait_frames
+            flow_timers[p.index] = wait_frames
+            p:effect("warp_sparkle")
+            local cam = sa3.camera
+            local vw = (cam and cam.view_width) or 240
+            local vh = (cam and cam.view_height) or 160
+            local base_x = (cam.x or 0) - (cam.shake_x or 0) - (cam.shake2_x or 0)
+            local base_y = (cam.y or 0) - (cam.shake_y or 0) - (cam.shake2_y or 0)
+            if base_x < 0 or base_y < 0 then
+                cam.lock_flags = I.bor(cam.lock_flags or 0, 3)
             end
+            local clamp_x = math.max(0, base_x)
+            local clamp_y = math.max(0, base_y)
+            cam.min_x = clamp_x
+            cam.max_x = clamp_x + vw
+            cam.min_y = clamp_y
+            cam.max_y = clamp_y + vh
+            p:stop_sound("fly")
         end,
         on_update = function(p)
-            local t = (flow_timers[p.index] or 0) + 1
-            flow_timers[p.index] = t
-            -- Preserve GBA upward drift and sparkle-burst deceleration.
-            p.y_q = p.y_q + p.speed_y_q
-            if t < 12 then
-                p.speed_y_q = p.speed_y_q - 0x10
-            end
-            if t >= (duration or 40) then
-                p.visible = false
+            local t = flow_timers[p.index] or 0
+            if t > 0 then
+                flow_timers[p.index] = t - 1
             end
         end,
     }
@@ -117,17 +172,17 @@ return {
     -- 4. Hub spawn launch out of ring
     ["stage_flow.hub_ring_exit"] = make_locked_state("spin_neutral", nil, -0x100, 0x38),
 
-    -- 5. Act ring warp-ring sparkle burst (GBA Player_800AD24)
-    ["stage_flow.act_ring_warp"] = make_warp_ring_state("spin_neutral", -0x180, 40),
+    -- 5. Act ring warp-ring sparkle burst (GBA PlayerGimmick_EnterWarpRing)
+    ["stage_flow.act_ring_warp"] = make_warp_ring_state("spin_dash", 64),
 
-    -- 6. Factory ring warp-ring sparkle burst (GBA Player_800AE14)
-    ["stage_flow.factory_ring_warp"] = make_warp_ring_state("spin_neutral", -0x180, 40),
+    -- 6. Factory ring warp-ring sparkle burst (GBA PlayerGimmick_EnterFactoryRingWarp)
+    ["stage_flow.factory_ring_warp"] = make_warp_ring_state("spin_dash", 64),
 
     -- 7. Final zone ring warp-ring sparkle burst
-    ["stage_flow.final_ring_warp"] = make_warp_ring_state("spin_neutral", -0x1C0, 44),
+    ["stage_flow.final_ring_warp"] = make_warp_ring_state("spin_dash", 64),
 
     -- 8. Generic warp-ring sparkle burst (used by zone_warp & custom portals)
-    ["stage_flow.warp_ring_sparkle"] = make_warp_ring_state("spin_neutral", -0x180, 40),
+    ["stage_flow.warp_ring_sparkle"] = make_warp_ring_state("spin_dash", 64),
 
     -- 9. Special spring upward launch with sparkle burst (GBA Player_UseSpecialSpringWithKey)
     ["stage_flow.special_spring_launch"] = {
@@ -146,7 +201,7 @@ return {
             flow_timers[p.index] = t
             p.y_q = p.y_q + p.speed_y_q
             if t >= 48 then
-                p.visible = false
+                p:set_flag(MS_4000000, true)
             end
         end,
     },
@@ -199,7 +254,24 @@ return {
     ["stage_flow.cutscene_lock"] = make_locked_state("idle", 0, 0, nil),
 
     -- 18. Drowning / time-over / fall-out death sequence
-    ["stage_flow.death_fall"] = make_locked_state("died", 0, -0x500, 0x38),
+    ["stage_flow.death_fall"] = {
+        on_enter = function(p)
+            p.move_state = I.bor(p.move_state, MS_IGNORE_INPUT)
+            p.ground_speed_q = 0
+            p.speed_x_q = 0
+            p.speed_y_q = -0x500
+            if p.play then
+                p:play("died")
+            end
+        end,
+        on_update = function(p)
+            local vh = (sa3.camera and sa3.camera.view_height) or 160
+            if (p.screen_y or 0) <= vh + 48 then
+                p.speed_y_q = p.speed_y_q + 0x38
+                p.y_q = p.y_q + p.speed_y_q
+            end
+        end,
+    },
 
     -- 19. Respawn drop-in at checkpoint / start
     ["stage_flow.respawn_drop"] = {

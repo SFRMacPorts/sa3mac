@@ -5,7 +5,7 @@ local I = sa3.int
 local OBJ = sa3.objects
 local COL = sa3.collision
 
-local MOVESTATE_IN_AIR = 0x00000004
+local MOVE_FLAG_IN_AIR = 0x00000004
 
 local function is_attack_trigger_anim(p)
     local a = p.anim_state
@@ -48,7 +48,7 @@ return {
         local prev_x = self.q_x
         local prev_y = self.q_y
 
-        -- sub_8042930: vertical propeller physics
+        -- PlatformPropelled_UpdateHeight: vertical propeller physics
         local q_origin_y = self.spawn_iy * 256
         local q_highest_y = q_origin_y - 192 * 256
 
@@ -100,7 +100,7 @@ return {
                 end
 
                 if self.cooldown == 0 then
-                    if (p.move_state & MOVESTATE_IN_AIR) ~= 0 and p.speed_y_q > 0 then
+                    if (p.move_state & MOVE_FLAG_IN_AIR) ~= 0 and p.speed_y_q > 0 then
                         local bres = spr:collide_rect(p, 1, 0, 1, wx, wy)
                         if (bres & 0x10000) ~= 0 then
                             OBJ.play_se("se.propeller_button")

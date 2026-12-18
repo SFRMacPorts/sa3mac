@@ -42,8 +42,8 @@ typedef struct {
     u16 anim;
     u8 variant;
     u16 colors, look, underwaterColors, underwaterLook;
-    Sprite s;
-    Hitbox extraHitboxes[15];
+    SpriteInstance s;
+    HitboxSlot extraHitboxes[15];
 } ModSpriteInstance;
 
 /* The sprites Lua has spawned and not destroyed (LIMITS_PLAN.md Kind C): a list that grows during
@@ -110,7 +110,7 @@ static bool32 ModPath(const char *root, const char *rel, char *out, size_t outSi
     return TRUE;
 }
 
-const SpriteTables *ModSprite_GetTables(void) { return SpriteStore_Tables(); }
+const SpriteAssetSet *ModSprite_GetTables(void) { return SpriteStore_Tables(); }
 
 int ModSprite_VariantCount(int animId)
 {
@@ -1106,14 +1106,14 @@ int ModSprite_SpawnInstance(int animId, int ownerMod, u32 *outGen, char *err, si
     inst->scaleX = 1.0f;
     inst->scaleY = 1.0f;
     inst->anim = (u16)animId;
-    inst->s.anim = (u16)animId;
-    inst->s.prevAnim = 0xFFFF;
-    inst->s.prevVariant = 0xFF;
-    inst->s.animSpeed = SPRITE_ANIM_SPEED(1.0f);
-    inst->s.oamFlags = SPRITE_OAM_ORDER(inst->oamOrder);
-    inst->s.frameFlags = SPRITE_FLAG(PRIORITY, inst->priority);
+    inst->s.animId = (u16)animId;
+    inst->s.lastAnimId = 0xFFFF;
+    inst->s.lastVariantId = 0xFF;
+    inst->s.playbackRate = SPRITE_PLAYBACK_RATE(1.0f);
+    inst->s.oamOrderBits = SPRITE_OAM_ORDER_BITS(inst->oamOrder);
+    inst->s.frameFlags = FRAME_BIT_FIELD(PRIORITY, inst->priority);
     for (int h = 0; h < 16; h++) {
-        inst->s.hitboxes[h].index = -1;
+        inst->s.hitboxSlots[h].index = -1;
     }
     if (outGen != NULL) {
         *outGen = h >> 16;
@@ -1170,11 +1170,11 @@ bool32 ModSprite_SetInstanceState(int idx, u32 gen, const ModSpriteInstanceState
             return Fail(err, errSize, "unknown animation%s%s", NULL, NULL);
         }
         inst->anim = in->anim;
-        inst->s.anim = in->anim;
-        inst->s.prevAnim = 0xFFFF;
-        inst->s.prevVariant = 0xFF;
-        inst->s.animCursor = 0;
-        inst->s.qAnimDelay = 0;
+        inst->s.animId = in->anim;
+        inst->s.lastAnimId = 0xFFFF;
+        inst->s.lastVariantId = 0xFF;
+        inst->s.scriptPos = 0;
+        inst->s.qFrameTimer = 0;
     }
     if (in->variant != inst->variant) {
         if (in->variant >= ModSprite_VariantCount(inst->anim)) {
@@ -1182,9 +1182,9 @@ bool32 ModSprite_SetInstanceState(int idx, u32 gen, const ModSpriteInstanceState
         }
         inst->variant = in->variant;
         inst->s.variant = in->variant;
-        inst->s.prevVariant = 0xFF;
-        inst->s.animCursor = 0;
-        inst->s.qAnimDelay = 0;
+        inst->s.lastVariantId = 0xFF;
+        inst->s.scriptPos = 0;
+        inst->s.qFrameTimer = 0;
     }
     if (in->colors != COLORS_NONE && in->colors != inst->colors && HasFullColor(inst->anim)) {
         return Fail(err, errSize, "the sprite's animation has full-colour pictures, which cannot be drawn with a colour list; give it a "
@@ -1216,11 +1216,11 @@ bool32 ModSprite_ResetInstanceAnim(int idx, u32 gen)
     if (inst == NULL) {
         return FALSE;
     }
-    inst->s.prevAnim = 0xFFFF;
-    inst->s.prevVariant = 0xFF;
-    inst->s.animCursor = 0;
-    inst->s.qAnimDelay = 0;
-    SPRITE_FLAG_CLEAR(&inst->s, ANIM_OVER);
+    inst->s.lastAnimId = 0xFFFF;
+    inst->s.lastVariantId = 0xFF;
+    inst->s.scriptPos = 0;
+    inst->s.qFrameTimer = 0;
+    FRAME_BIT_LOWER(&inst->s, ANIM_OVER);
     return TRUE;
 }
 
@@ -1235,19 +1235,19 @@ bool32 ModSprite_DestroyInstance(int idx, u32 gen)
     return TRUE;
 }
 
-bool32 ModSprite_GetInstanceHitbox(int idx, u32 gen, int slot, Hitbox *out)
+bool32 ModSprite_GetInstanceHitbox(int idx, u32 gen, int slot, HitboxSlot *out)
 {
     const ModSpriteInstance *inst = ResolveInstance(idx, gen);
     if (inst == NULL || out == NULL || slot < 0 || slot >= 16) {
         return FALSE;
     }
-    *out = inst->s.hitboxes[slot];
-    return HITBOX_IS_ACTIVE(*out);
+    *out = inst->s.hitboxSlots[slot];
+    return HITBOX_SLOT_IN_USE(*out);
 }
 
 void ModSprite_UpdateInstances(void)
 {
-    if (gFlags & FLAGS_PAUSE_GAME) {
+    if (gCoreFlags & SYS_FLAG_GAME_PAUSED) {
         return;
     }
     for (u32 i = 0; i < sInstances.count; i++) {
@@ -1257,82 +1257,82 @@ void ModSprite_UpdateInstances(void)
         if (!GrowList_IsLive(&sInstances, i) || ModSprite_VariantCount(inst->anim) <= 0) {
             continue;
         }
-        inst->s.oamFlags = SPRITE_OAM_ORDER(inst->oamOrder);
-        SPRITE_FLAG_CLEAR(&inst->s, PRIORITY);
-        SPRITE_FLAG_SET_VALUE(&inst->s, PRIORITY, inst->priority);
-        inst->s.animSpeed = (u8)SPRITE_ANIM_SPEED(inst->speed);
+        inst->s.oamOrderBits = SPRITE_OAM_ORDER_BITS(inst->oamOrder);
+        FRAME_BIT_LOWER(&inst->s, PRIORITY);
+        FRAME_BIT_ASSIGN(&inst->s, PRIORITY, inst->priority);
+        inst->s.playbackRate = (u8)SPRITE_PLAYBACK_RATE(inst->speed);
 
-        if (inst->speed > 0.0f || inst->s.prevVariant == 0xFF || inst->s.prevAnim != inst->s.anim) {
+        if (inst->speed > 0.0f || inst->s.lastVariantId == 0xFF || inst->s.lastAnimId != inst->s.animId) {
             s16 preX = inst->s.x;
             s16 preY = inst->s.y;
-            u32 prePrio = SPRITE_FLAG_GET(&inst->s, PRIORITY);
-            u16 preOamOrder = GET_SPRITE_OAM_ORDER(&inst->s);
-            UpdateSpriteAnimation(&inst->s);
+            u32 prePrio = FRAME_BIT_GET(&inst->s, PRIORITY);
+            u16 preOamOrder = SPRITE_READ_OAM_ORDER(&inst->s);
+            SpriteAnim_Step(&inst->s);
             inst = GROW_LIST_AT(&sInstances, ModSpriteInstance, i);
             if (inst->s.x != preX || inst->s.y != preY) {
                 inst->x += (f32)(inst->s.x - preX);
                 inst->y += (f32)(inst->s.y - preY);
             }
-            if (SPRITE_FLAG_GET(&inst->s, PRIORITY) != prePrio) {
-                inst->priority = (u8)SPRITE_FLAG_GET(&inst->s, PRIORITY);
+            if (FRAME_BIT_GET(&inst->s, PRIORITY) != prePrio) {
+                inst->priority = (u8)FRAME_BIT_GET(&inst->s, PRIORITY);
             }
-            if (GET_SPRITE_OAM_ORDER(&inst->s) != preOamOrder) {
-                inst->oamOrder = (u8)GET_SPRITE_OAM_ORDER(&inst->s);
+            if (SPRITE_READ_OAM_ORDER(&inst->s) != preOamOrder) {
+                inst->oamOrder = (u8)SPRITE_READ_OAM_ORDER(&inst->s);
             }
         }
-        inst->anim = inst->s.anim;
+        inst->anim = inst->s.animId;
         inst->variant = inst->s.variant;
         inst->s.colors = inst->colors;
         inst->s.look = inst->look;
         inst->s.underwaterColors = inst->underwaterColors;
         inst->s.underwaterLook = inst->underwaterLook;
 
-        if (!inst->visible || inst->s.frameNum == (u32)-1) {
+        if (!inst->visible || inst->s.frameIdx == (u32)-1) {
             continue;
         }
         sx = (s32)lroundf(inst->x);
         sy = (s32)lroundf(inst->y);
         if (inst->worldSpace) {
-            sx -= gCamera.x;
-            sy -= gCamera.y;
+            sx -= gCameraState.x;
+            sy -= gCameraState.y;
         }
         if (inst->rotation != 0.0f || inst->scaleX != 1.0f || inst->scaleY != 1.0f) {
-            SpriteTransform tf;
+            SpriteAffineParams tf;
             u16 affIdx;
-            if (fabsf(inst->scaleX) < 0.05f || fabsf(inst->scaleY) < 0.05f || gNextFreeAffineIndex >= 32) {
+            if (fabsf(inst->scaleX) < 0.05f || fabsf(inst->scaleY) < 0.05f || gAffineSlotNext >= 32) {
                 continue;
             }
-            affIdx = gNextFreeAffineIndex++;
-            SPRITE_FLAG_CLEAR(&inst->s, X_FLIP);
-            SPRITE_FLAG_CLEAR(&inst->s, Y_FLIP);
-            SPRITE_FLAG_CLEAR(&inst->s, ROT_SCALE);
-            SPRITE_FLAG_SET_VALUE(&inst->s, ROT_SCALE, affIdx);
-            SPRITE_FLAG_SET(&inst->s, ROT_SCALE_ENABLE);
-            SPRITE_FLAG_SET(&inst->s, ROT_SCALE_DOUBLE_SIZE);
+            affIdx = gAffineSlotNext++;
+            FRAME_BIT_LOWER(&inst->s, X_FLIP);
+            FRAME_BIT_LOWER(&inst->s, Y_FLIP);
+            FRAME_BIT_LOWER(&inst->s, ROT_SCALE);
+            FRAME_BIT_ASSIGN(&inst->s, ROT_SCALE, affIdx);
+            FRAME_BIT_RAISE(&inst->s, ROT_SCALE_ENABLE);
+            FRAME_BIT_RAISE(&inst->s, ROT_SCALE_DOUBLE_SIZE);
             tf.rotation = (u16)(((int)lroundf(inst->rotation * 1024.0f / 360.0f)) & 1023);
             tf.qScaleX = (s16)lroundf((inst->flipH ? -inst->scaleX : inst->scaleX) * 256.0f);
             tf.qScaleY = (s16)lroundf((inst->flipV ? -inst->scaleY : inst->scaleY) * 256.0f);
             tf.x = (s16)sx;
             tf.y = (s16)sy;
-            TransformSprite(&inst->s, &tf);
-            DisplaySprite(&inst->s);
+            SpriteXform_Apply(&inst->s, &tf);
+            SpriteDraw_Emit(&inst->s);
         } else {
-            SPRITE_FLAG_CLEAR(&inst->s, ROT_SCALE_ENABLE);
-            SPRITE_FLAG_CLEAR(&inst->s, ROT_SCALE_DOUBLE_SIZE);
-            SPRITE_FLAG_CLEAR(&inst->s, ROT_SCALE);
+            FRAME_BIT_LOWER(&inst->s, ROT_SCALE_ENABLE);
+            FRAME_BIT_LOWER(&inst->s, ROT_SCALE_DOUBLE_SIZE);
+            FRAME_BIT_LOWER(&inst->s, ROT_SCALE);
             if (inst->flipH) {
-                SPRITE_FLAG_SET(&inst->s, X_FLIP);
+                FRAME_BIT_RAISE(&inst->s, X_FLIP);
             } else {
-                SPRITE_FLAG_CLEAR(&inst->s, X_FLIP);
+                FRAME_BIT_LOWER(&inst->s, X_FLIP);
             }
             if (inst->flipV) {
-                SPRITE_FLAG_SET(&inst->s, Y_FLIP);
+                FRAME_BIT_RAISE(&inst->s, Y_FLIP);
             } else {
-                SPRITE_FLAG_CLEAR(&inst->s, Y_FLIP);
+                FRAME_BIT_LOWER(&inst->s, Y_FLIP);
             }
             inst->s.x = (s16)sx;
             inst->s.y = (s16)sy;
-            DisplaySprite(&inst->s);
+            SpriteDraw_Emit(&inst->s);
         }
     }
 }

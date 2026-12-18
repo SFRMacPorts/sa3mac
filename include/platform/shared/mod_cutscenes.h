@@ -11,8 +11,8 @@
  *
  * Runtime entry points:
  *   - sa3.cutscenes.play_fullscreen(id [, opts])
- *       Performs the full SA3 teardown (sub_8003D2C, TasksDestroyAll, PAUSE_BACKGROUNDS_QUEUE,
- *       gBgSpritesCount = 0, PAUSE_GRAPHICS_QUEUE, reset gDispCnt/gBldRegs/gWinRegs,
+ *       Performs the full SA3 teardown (StageController_DestroyPlayersAndCamera, TASKS_DESTROY_EVERY, BG_UPDATE_QUEUE_STALL,
+ *       gBgSpriteListCount = 0, VRAM_COPY_QUEUE_STALL, reset gDisplayControl/gBlendRegs/gWindowRegs,
  *       VideoConfig_SetInGameplayStage(FALSE)), runs the cutscene coroutine, tears down all
  *       cutscene actors/tasks on finish or START skip, invokes on_skip / on_complete, and
  *       optionally transitions to opts.next_level.

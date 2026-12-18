@@ -1,6 +1,6 @@
 #include "global.h"
 #include "core.h"
-#include "code_0_1.h"
+#include "stage_entry.h"
 #include "game/save.h"
 #include "game/special_stage.h"
 #include "game/sa3/stage/stage.h"
@@ -15,40 +15,40 @@
  * New Game Opening, Save-Reset Notice, and Character Rescue C Shim.
  *
  * All cutscene logic lives in Lua:
- *   - `data/lua/cutscenes/new_game_opening.lua` (CreateNewGamesaveOpening, sub_80AD9E4)
- *   - `data/lua/cutscenes/unlock_knuckles.lua`  (sub_80AE770)
- *   - `data/lua/cutscenes/unlock_cream.lua`     (CreateUnkTask9C)
- *   - `data/lua/cutscenes/unlock_amy.lua`       (sub_80AE174)
+ *   - `data/lua/cutscenes/new_game_opening.lua` (NewGameOpening_Create, NewGameOpeningEnding_Create)
+ *   - `data/lua/cutscenes/unlock_knuckles.lua`  (NewGameOpeningArrivalA_Create)
+ *   - `data/lua/cutscenes/unlock_cream.lua`     (NewGameOpeningArrivalB_Create)
+ *   - `data/lua/cutscenes/unlock_amy.lua`       (NewGameOpeningArrivalC_Create)
  */
 
-extern void sub_8000804(void);
-extern void sub_80C621C(void);
+extern void Game_RecordVsResult(void);
+extern void LinkInit_DisableMultiSio(void);
 
 static int NewGameOpening_OnCompleteL(lua_State *L)
 {
     (void)L;
-    gLoadedSaveGame.unk34 |= 1;
-    sub_8001E58();
-    WarpToMap(2, 0);
+    gLoadedSaveGame.progressFlags |= 1;
+    SaveGame_WriteIfChanged();
+    StageEntry_WarpToLevel(2, 0);
     return 0;
 }
 
 static int SaveReset_OnCompleteL(lua_State *L)
 {
     (void)L;
-    sub_80C621C();
-    sub_808ADF0(1U);
+    LinkInit_DisableMultiSio();
+    TitleScreen_Relaunch(1U);
     return 0;
 }
 
 static int UnlockRescue_OnCompleteL(lua_State *L)
 {
     (void)L;
-    TasksDestroyAll();
-    PAUSE_BACKGROUNDS_QUEUE();
-    gBgSpritesCount = 0;
-    PAUSE_GRAPHICS_QUEUE();
-    WarpToMap(LEVEL_INDEX(gStageData.zone, ACT_HUB), gStageData.act - 2);
+    TASKS_DESTROY_EVERY();
+    BG_UPDATE_QUEUE_STALL();
+    gBgSpriteListCount = 0;
+    VRAM_COPY_QUEUE_STALL();
+    StageEntry_WarpToLevel(LEVEL_ID_OF(gStageData.zone, ACT_SLOT_HUB_AREA), gStageData.act - 2);
     return 0;
 }
 
@@ -71,15 +71,15 @@ static void LaunchInStageRescue(const char *cutsceneId)
     }
 
     if (!ModCutscenes_PlayInStage(cutsceneId, optsRef)) {
-        TasksDestroyAll();
-        PAUSE_BACKGROUNDS_QUEUE();
-        gBgSpritesCount = 0;
-        PAUSE_GRAPHICS_QUEUE();
-        WarpToMap(LEVEL_INDEX(gStageData.zone, ACT_HUB), gStageData.act - 2);
+        TASKS_DESTROY_EVERY();
+        BG_UPDATE_QUEUE_STALL();
+        gBgSpriteListCount = 0;
+        VRAM_COPY_QUEUE_STALL();
+        StageEntry_WarpToLevel(LEVEL_ID_OF(gStageData.zone, ACT_SLOT_HUB_AREA), gStageData.act - 2);
     }
 }
 
-void CreateNewGamesaveOpening(void)
+void NewGameOpening_Create(void)
 {
     lua_State *L = ModLua_State();
     int optsRef = LUA_NOREF;
@@ -95,13 +95,13 @@ void CreateNewGamesaveOpening(void)
     }
 
     if (!ModCutscenes_PlayFullscreen("new_game_opening", optsRef)) {
-        gLoadedSaveGame.unk34 |= 1;
-        sub_8001E58();
-        WarpToMap(2, 0);
+        gLoadedSaveGame.progressFlags |= 1;
+        SaveGame_WriteIfChanged();
+        StageEntry_WarpToLevel(2, 0);
     }
 }
 
-void sub_80AD9E4(void)
+void NewGameOpeningEnding_Create(void)
 {
     lua_State *L = ModLua_State();
     int optsRef = LUA_NOREF;
@@ -118,15 +118,15 @@ void sub_80AD9E4(void)
     }
 
     if (!ModCutscenes_PlayFullscreen("new_game_opening", optsRef)) {
-        sub_8000804();
-        sub_8001E58();
-        sub_80C621C();
-        sub_808ADF0(1U);
+        Game_RecordVsResult();
+        SaveGame_WriteIfChanged();
+        LinkInit_DisableMultiSio();
+        TitleScreen_Relaunch(1U);
     }
 }
 
-void sub_80AE770(void) { LaunchInStageRescue("unlock_knuckles"); }
+void NewGameOpeningArrivalA_Create(void) { LaunchInStageRescue("unlock_knuckles"); }
 
-void CreateUnkTask9C(void) { LaunchInStageRescue("unlock_cream"); }
+void NewGameOpeningArrivalB_Create(void) { LaunchInStageRescue("unlock_cream"); }
 
-void sub_80AE174(void) { LaunchInStageRescue("unlock_amy"); }
+void NewGameOpeningArrivalC_Create(void) { LaunchInStageRescue("unlock_amy"); }

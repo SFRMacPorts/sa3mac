@@ -28,6 +28,7 @@ return {
     require_ground = false,
     auto_cull = true,
     cull_margin = 128,
+    priority = 0x2000,
 
     on_spawn = function(self, props)
         local cfg = self.config or {}

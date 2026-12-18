@@ -33,7 +33,7 @@ local ENTRY_MODS        = 9
 
 local VISIBLE_SLOTS = 8
 
--- Authentic GBA animation tables (gUnknown_080D6960..080D722C, 0-based lang 0..5).
+-- Authentic GBA animation tables (kOptionsMenuItemAnims..080D722C, 0-based lang 0..5).
 local OPT_ROW_ANIM_BY_LANG   = { [0] = 1030, [1] = 1085, [2] = 1086, [3] = 1087, [4] = 1089, [5] = 1088 }
 local OPT_ROW_VARIANT        = { [0] = 0, [1] = 1, [2] = 2, [3] = 3, [4] = 4, [5] = 6, [6] = 5, [7] = 7 }
 local OPT_DIFF_ANIM_BY_LANG  = { [0] = 1025, [1] = 1070, [2] = 1071, [3] = 1072, [4] = 1074, [5] = 1073 }
@@ -50,12 +50,12 @@ local OPT_LANG_HDR_BY_LANG   = {
     [5] = { 1078, 0 },
 }
 
-local ANIM_NAME_BADGE     = 1027 -- gUnknown_080D6AE0 (var 0)
-local ANIM_NAME_GLYPH_LO  = 1028 -- gUnknown_080D7458
-local ANIM_NAME_GLYPH_HI  = 1029 -- gUnknown_080D7460
-local ANIM_LANG_LABELS    = 1026 -- gUnknown_080D70CC (vars 0..5), badge gUnknown_080D6BA8 (vars 7..12)
-local ANIM_PD_OUTLINE     = 1031 -- gUnknown_080D701C (var 5)
-local ANIM_CHOICE_OUTLINE = 1025 -- gUnknown_080D70B4 / 080D71F4 / 080D722C (var 3)
+local ANIMATION_NAME_BADGE     = 1027 -- kOptionsMenuPlayerDataIconAnim (var 0)
+local ANIMATION_NAME_GLYPH_LO  = 1028 -- kNameEntryCharTile
+local ANIMATION_NAME_GLYPH_HI  = 1029 -- kNameEntryAltCharTile
+local ANIMATION_LANG_LABELS    = 1026 -- kLanguageSelectButtonAnims (vars 0..5), badge kOptionsMenuLanguageValueAnims (vars 7..12)
+local ANIMATION_PD_OUTLINE     = 1031 -- kOptionsMenuCursorAnim (var 5)
+local ANIMATION_CHOICE_OUTLINE = 1025 -- kDifficultySelectOutlineTiles / 080D71F4 / 080D722C (var 3)
 
 local ROW_ALPHA_BY_DIST = { 0x000F, 0x020C, 0x040A, 0x0608, 0x0806, 0x0A04, 0x0C02 }
 local HEADER_SPRING_VEL = { [0] = 0x0C00, [1] = -0x0400, [2] = 0x0400 }
@@ -419,7 +419,7 @@ local function draw_main_sprites(ctx, st, show_badges, show_name_chars, exiting_
         local x, y = qi(r.x + 0x6B00), qi(r.y)
         if is_row_visible(y) then
             local sel = (st.selected == ENTRY_PLAYER_DATA)
-            ctx:draw_gba_sprite(ANIM_NAME_BADGE, 0, x, y, {
+            ctx:draw_gba_sprite(ANIMATION_NAME_BADGE, 0, x, y, {
                 oam_flags = 0xC0,
                 frame_flags = sel and 0x43000 or 0x43080,
                 colors = sel and "options.row0" or "options.row4",
@@ -428,7 +428,7 @@ local function draw_main_sprites(ctx, st, show_badges, show_name_chars, exiting_
             if show_name_chars then
                 for i = 1, #st.player_name do
                     local code = st.player_name[i]
-                    local anim = (code > 0xFF) and ANIM_NAME_GLYPH_HI or ANIM_NAME_GLYPH_LO
+                    local anim = (code > 0xFF) and ANIMATION_NAME_GLYPH_HI or ANIMATION_NAME_GLYPH_LO
                     local var = code & 0xFF
                     ctx:draw_gba_sprite(anim, var, x + (i - 1) * 10 + 10, y + 8, {
                         oam_flags = 0x80,
@@ -478,7 +478,7 @@ local function draw_main_sprites(ctx, st, show_badges, show_name_chars, exiting_
         local x, y = qi(r.x + q(115)), qi(r.y)
         if is_row_visible(y) then
             local sel = (st.selected == ENTRY_LANGUAGE)
-            ctx:draw_gba_sprite(ANIM_LANG_LABELS, 7 + lang, x, y, {
+            ctx:draw_gba_sprite(ANIMATION_LANG_LABELS, 7 + lang, x, y, {
                 oam_flags = 0x140,
                 frame_flags = sel and 0x43000 or 0x43080,
                 colors = sel and "options.row0" or "options.row4",
@@ -515,7 +515,7 @@ local function draw_sub_panel(ctx, st)
             })
         end
         ctx:draw_gba_sprite(ctrl_anim, 0, 120 - sx, 135 - sy, { oam_flags = 0, key = "sub_ctrl" })
-        ctx:draw_gba_sprite(ANIM_PD_OUTLINE, 5, bx - 1, by + sel * 16 + 1, { oam_flags = 0, key = "sub_outline" })
+        ctx:draw_gba_sprite(ANIMATION_PD_OUTLINE, 5, bx - 1, by + sel * 16 + 1, { oam_flags = 0, key = "sub_outline" })
         ctx:draw_gba_sprite(pd_anim, 4, 120 - sx, 30 - sy, { oam_flags = 0, key = "sub_hdr" })
 
     elseif kind == "difficulty" then
@@ -531,7 +531,7 @@ local function draw_sub_panel(ctx, st)
         end
         ctx:draw_gba_sprite(anim, 2, 120 - sx, 30 - sy, { oam_flags = 0, key = "sub_hdr" })
         ctx:draw_gba_sprite(ctrl_anim, 0, 120 - sx, 135 - sy, { oam_flags = 0, key = "sub_ctrl" })
-        ctx:draw_gba_sprite(ANIM_CHOICE_OUTLINE, 3, bx + val * 64 - 3, by, { oam_flags = 0, key = "sub_outline" })
+        ctx:draw_gba_sprite(ANIMATION_CHOICE_OUTLINE, 3, bx + val * 64 - 3, by, { oam_flags = 0, key = "sub_outline" })
 
     elseif kind == "time_limit" then
         local anim = OPT_TIME_ANIM_BY_LANG[lang] or 1106
@@ -546,13 +546,13 @@ local function draw_sub_panel(ctx, st)
         end
         ctx:draw_gba_sprite(anim, 2, 120 - sx, 30 - sy, { oam_flags = 0, key = "sub_hdr" })
         ctx:draw_gba_sprite(ctrl_anim, 0, 120 - sx, 135 - sy, { oam_flags = 0, key = "sub_ctrl" })
-        ctx:draw_gba_sprite(ANIM_CHOICE_OUTLINE, 3, bx + val * 64 - 3, by, { oam_flags = 0, key = "sub_outline" })
+        ctx:draw_gba_sprite(ANIMATION_CHOICE_OUTLINE, 3, bx + val * 64 - 3, by, { oam_flags = 0, key = "sub_outline" })
 
     elseif kind == "language" then
         local bx, by = 40 - sx, 38 - sy
         local sel = st.vals[ENTRY_LANGUAGE]
         for i = 0, 5 do
-            ctx:draw_gba_sprite(ANIM_LANG_LABELS, i, bx, by + i * 16, {
+            ctx:draw_gba_sprite(ANIMATION_LANG_LABELS, i, bx, by + i * 16, {
                 oam_flags = 0x40,
                 colors = (i == sel) and "options.row0" or "options.row1",
                 key = "sub_lang_btn_" .. i,
@@ -561,7 +561,7 @@ local function draw_sub_panel(ctx, st)
         local hdr = OPT_LANG_HDR_BY_LANG[sel] or OPT_LANG_HDR_BY_LANG[1]
         ctx:draw_gba_sprite(hdr[1], hdr[2], 120 - sx, 26 - sy, { oam_flags = 0, key = "sub_hdr" })
         ctx:draw_gba_sprite(OPT_CTRL_ANIM_BY_LANG[sel] or 1095, 0, 120 - sx, 140 - sy, { oam_flags = 0, key = "sub_ctrl" })
-        ctx:draw_gba_sprite(ANIM_PD_OUTLINE, 5, bx - 1, by + sel * 16 + 1, { oam_flags = 0, key = "sub_outline" })
+        ctx:draw_gba_sprite(ANIMATION_PD_OUTLINE, 5, bx - 1, by + sel * 16 + 1, { oam_flags = 0, key = "sub_outline" })
 
     elseif kind == "delete_save" then
         local anim = OPT_DEL_ANIM_BY_LANG[lang] or 1065
@@ -575,7 +575,7 @@ local function draw_sub_panel(ctx, st)
             })
         end
         ctx:draw_gba_sprite(ctrl_anim, 0, 120 - sx, 135 - sy, { oam_flags = 0, key = "sub_ctrl" })
-        ctx:draw_gba_sprite(ANIM_CHOICE_OUTLINE, 3, bx + val * 64 - 3, by, { oam_flags = 0, key = "sub_outline" })
+        ctx:draw_gba_sprite(ANIMATION_CHOICE_OUTLINE, 3, bx + val * 64 - 3, by, { oam_flags = 0, key = "sub_outline" })
         local hdr_var = (st.del_confirm_step ~= 0) and 3 or 2
         ctx:draw_gba_sprite(anim, hdr_var, 120 - sx, 30 - sy, { oam_flags = 0, key = "sub_hdr" })
     end
@@ -921,7 +921,7 @@ return {
         ctx:bg_scroll(1, st.bg1_scroll_x, -qi(st.bg1_pos_y))
         ctx:bg_load_tilemap(1, TM_OPT_BG1, 0x4000, 0xF000, 1, 30, 20)
 
-        play_sfx(0x6) -- MUS_OPTIONS_COPY
+        play_sfx(0x6) -- BGM_OPTIONS_COPY
     end,
 
     update = function(ctx)
@@ -946,7 +946,7 @@ return {
             return
         end
 
-        -- Fade in (Task_808B294)
+        -- Fade in (OptionsMenu_TaskFadeIn)
         if st.phase == "fade_in" then
             if not st.fade_inited then
                 ctx:set_dispcnt(ctx:get_dispcnt() | DISPCNT_WIN0_ON)
@@ -981,7 +981,7 @@ return {
             return
         end
 
-        -- Entry slide-in of rows (Task_808BAA8)
+        -- Entry slide-in of rows (OptionsMenu_TaskSlideInItems)
         if st.phase == "entry_slide" then
             update_hblank_alpha(ctx, st)
             update_bg0_scroll(ctx, st)
@@ -1000,7 +1000,7 @@ return {
             return
         end
 
-        -- Main Options list (Task_808BD90)
+        -- Main Options list (OptionsMenu_TaskSelectItem)
         if st.phase == "main" then
             update_hblank_alpha(ctx, st)
             step_rows_main_idle(st)
@@ -1040,7 +1040,7 @@ return {
             return
         end
 
-        -- Sub-panel slide-in & active interaction (Task_808BCD8)
+        -- Sub-panel slide-in & active interaction (OptionsMenu_TaskOpenItem)
         if st.phase == "sub_slide" then
             update_hblank_alpha(ctx, st)
             update_bg0_scroll(ctx, st)
@@ -1065,7 +1065,7 @@ return {
             return
         end
 
-        -- Sub-panel slide-out back to main list (Task_808BBBC)
+        -- Sub-panel slide-out back to main list (OptionsMenu_TaskReturnToList)
         if st.phase == "sub_return" then
             update_hblank_alpha(ctx, st)
             update_bg0_scroll(ctx, st)
@@ -1119,7 +1119,7 @@ return {
             return
         end
 
-        -- Delete Save fade-out & wipe (sub_808C9B0)
+        -- Delete Save fade-out & wipe (OptionsMenu_TaskEraseSaveData)
         if st.phase == "delete_fade_out" then
             if not st.fade_inited then
                 ctx:set_dispcnt(ctx:get_dispcnt() | DISPCNT_WIN0_ON)
@@ -1151,7 +1151,7 @@ return {
             return
         end
 
-        -- Exit collapse animation (Task_808BB34)
+        -- Exit collapse animation (OptionsMenu_TaskCloseOptions)
         if st.phase == "exit_collapse" then
             ctx:set_blend(0x3F40, 0x000F, 0)
             update_bg0_scroll(ctx, st)
@@ -1172,7 +1172,7 @@ return {
             return
         end
 
-        -- Fade out to Main Menu or Player Data target (Task_808B398)
+        -- Fade out to Main Menu or Player Data target (OptionsMenu_TaskFadeOut)
         if st.phase == "fade_out" then
             if not st.fade_inited then
                 ctx:set_dispcnt(ctx:get_dispcnt() | DISPCNT_WIN0_ON)

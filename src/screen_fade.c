@@ -2,62 +2,62 @@
 #include "core.h"
 #include "game/screen_fade.h"
 
-static inline void ScreenFadeUpdateValues_inline(ScreenFade *fade)
+static inline void ScreenFade_LoadBlendRegs(ScreenFadeState *fade)
 {
-    if (fade->window != SCREEN_FADE_USE_WINDOW_0) {
-        gDispCnt |= DISPCNT_WIN1_ON;
-        gWinRegs[WINREG_WIN1H] = WIN_RANGE(0, DISPLAY_WIDTH);
-        gWinRegs[WINREG_WIN1V] = WIN_RANGE(0, DISPLAY_HEIGHT);
-        gWinRegs[WINREG_WININ] |= BLDCNT_TGT2_ALL;
-        gWinRegs[WINREG_WINOUT] |= (WINOUT_WIN01_OBJ | WINOUT_WIN01_BG_ALL);
+    if (fade->windowId != FADE_WINDOW_SLOT_0) {
+        gDisplayControl |= DISPCNT_WIN1_ON;
+        gWindowRegs[WINREG_WIN1H] = WIN_RANGE(0, DISPLAY_WIDTH);
+        gWindowRegs[WINREG_WIN1V] = WIN_RANGE(0, DISPLAY_HEIGHT);
+        gWindowRegs[WINREG_WININ] |= BLDCNT_TGT2_ALL;
+        gWindowRegs[WINREG_WINOUT] |= (WINOUT_WIN01_OBJ | WINOUT_WIN01_BG_ALL);
     } else {
-        gDispCnt |= DISPCNT_WIN0_ON;
-        gWinRegs[WINREG_WIN0H] = WIN_RANGE(0, DISPLAY_WIDTH);
-        gWinRegs[WINREG_WIN0V] = WIN_RANGE(0, DISPLAY_HEIGHT);
-        gWinRegs[WINREG_WININ] |= BLDCNT_TGT1_ALL;
-        gWinRegs[WINREG_WINOUT] |= (WINOUT_WIN01_OBJ | WINOUT_WIN01_BG_ALL);
+        gDisplayControl |= DISPCNT_WIN0_ON;
+        gWindowRegs[WINREG_WIN0H] = WIN_RANGE(0, DISPLAY_WIDTH);
+        gWindowRegs[WINREG_WIN0V] = WIN_RANGE(0, DISPLAY_HEIGHT);
+        gWindowRegs[WINREG_WININ] |= BLDCNT_TGT1_ALL;
+        gWindowRegs[WINREG_WINOUT] |= (WINOUT_WIN01_OBJ | WINOUT_WIN01_BG_ALL);
     }
 
-    gBldRegs.bldCnt = fade->bldCnt;
-    gBldRegs.bldAlpha = fade->bldAlpha;
+    gBlendRegs.ctrlBits = fade->blendCtrlValue;
+    gBlendRegs.alphaWeights = fade->blendAlphaValue;
 
-    if (fade->flags & SCREEN_FADE_FLAG_LIGHTEN) {
-        gBldRegs.bldY = Q_8_8_TO_INT(fade->brightness);
+    if (fade->flags & FADE_OPT_LIGHTEN) {
+        gBlendRegs.fadeAmount = FIXED_8_8_TRUNC(fade->level);
     } else {
-        gBldRegs.bldY = SCREEN_FADE_BLEND_MAX - Q_8_8_TO_INT(fade->brightness);
+        gBlendRegs.fadeAmount = FADE_BRIGHTNESS_LIMIT - FIXED_8_8_TRUNC(fade->level);
     }
 
-    if (gBldRegs.bldY >= SCREEN_FADE_BLEND_MAX) {
-        gBldRegs.bldY = SCREEN_FADE_BLEND_MAX;
+    if (gBlendRegs.fadeAmount >= FADE_BRIGHTNESS_LIMIT) {
+        gBlendRegs.fadeAmount = FADE_BRIGHTNESS_LIMIT;
     }
 
-    gBldRegs.bldY /= 2;
+    gBlendRegs.fadeAmount /= 2;
 }
 
-u8 UpdateScreenFade(ScreenFade *fade)
+u8 ScreenFade_Advance(ScreenFadeState *fade)
 {
-    ScreenFadeUpdateValues_inline(fade);
+    ScreenFade_LoadBlendRegs(fade);
 
-    if (fade->brightness >= Q(32)) {
-        fade->brightness = Q(32);
+    if (fade->level >= Q(32)) {
+        fade->level = Q(32);
 
-        if (fade->flags & SCREEN_FADE_FLAG_LIGHTEN) {
-            gBldRegs.bldY = 0x10;
+        if (fade->flags & FADE_OPT_LIGHTEN) {
+            gBlendRegs.fadeAmount = 0x10;
         } else {
-            gBldRegs.bldY = 0;
+            gBlendRegs.fadeAmount = 0;
         }
 
-        return SCREEN_FADE_COMPLETE;
+        return FADE_STATE_DONE;
     } else {
-        fade->brightness += fade->speed;
+        fade->level += fade->speed;
 
-        if (fade->brightness >= Q_8_8(SCREEN_FADE_BLEND_MAX)) {
-            fade->brightness = Q_8_8(SCREEN_FADE_BLEND_MAX);
+        if (fade->level >= Q_8_8(FADE_BRIGHTNESS_LIMIT)) {
+            fade->level = Q_8_8(FADE_BRIGHTNESS_LIMIT);
         }
 
-        return SCREEN_FADE_RUNNING;
+        return FADE_STATE_ACTIVE;
     }
 }
 
 // static
-void ScreenFadeUpdateValues(ScreenFade *fade) { ScreenFadeUpdateValues_inline(fade); }
+void ScreenFade_ApplyRegisters(ScreenFadeState *fade) { ScreenFade_LoadBlendRegs(fade); }

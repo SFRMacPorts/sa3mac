@@ -1,8 +1,8 @@
 -- Vanilla New Game Opening cutscene (cutscenes/new_game_opening.lua, id "new_game_opening").
--- 1:1 Lua port of src/game/sa3/cutscenes/new_game_opening.c (CreateNewGamesaveOpening, sub_80AD9E4)
+-- 1:1 Lua port of src/game/sa3/cutscenes/new_game_opening.c (CreateNewGamesaveOpening, NewGameOpeningEnding_Create)
 -- and the new-game visual sequence in opening.c (states 0, 4, 5).
 
-local MUS_NEWGAME_INTRO = 8
+local BGM_NEWGAME_INTRO = 8
 
 local TM_EGGMAN_FRAME  = 299
 local TM_EGGMAN_BG     = 300
@@ -16,7 +16,7 @@ local TM_ROAD_AFFINE   = 424
 local BG_FLAG_AFFINE = 4
 local BG_FLAG_NO_PAL = 0x10
 
--- gUnknown_080DBCF4: opening story text IDs; gUnknown_080DBCF9: save-reset text ID
+-- kNewGameOpeningIntroTextIds: opening story text IDs; kNewGameOpeningEndingTextIds: save-reset text ID
 local OPENING_TEXT_IDS   = { 39, 40, 41, 63 }
 local SAVE_RESET_TEXT_ID = 61
 
@@ -133,7 +133,7 @@ local function run_road_scene(cs, state, roster)
     cs:wait(1)
 
     if state == 5 then
-        -- Task_170_80A2700
+        -- OpeningRun_TaskWaitStart
         while true do
             cs:set_dispcnt(0x1641)
             update_horizon_runners(unk13E)
@@ -150,7 +150,7 @@ local function run_road_scene(cs, state, roster)
             end
         end
 
-        -- Task_170_80A2774
+        -- OpeningRun_TaskPaletteRamp
         while true do
             update_horizon_runners(unk13E // 2)
             cs:apply_road_palette(unk13C // 8)
@@ -170,7 +170,7 @@ local function run_road_scene(cs, state, roster)
             end
         end
 
-        -- Task_170_80A27EC
+        -- OpeningRun_TaskRunAndFadeOut
         while true do
             unk14C = (unk14C + 1) & 0xFF
             update_horizon_runners(unk13E // 2)
@@ -197,14 +197,14 @@ local function run_road_scene(cs, state, roster)
             if unk14C > 0x9F then
                 cs:set_blend(0xBF, 0, 0x10)
                 cs:clear_hblank()
-                cs:wait(1) -- Task_170_80A2D34
+                cs:wait(1) -- OpeningRun_TaskExit
                 cs:set_native_viewport(false)
                 return
             end
             cs:wait(1)
         end
     else
-        -- Task_170_80A2A9C
+        -- OpeningRun_TaskWaitBeforeBlend
         while true do
             cs:set_dispcnt(0x1441)
             cs:set_blend(0, 0, 0)
@@ -220,7 +220,7 @@ local function run_road_scene(cs, state, roster)
             cs:wait(1)
         end
 
-        -- Task_170_80A2B54
+        -- OpeningRun_TaskCrossfade
         while true do
             unk13C = unk13C - 1
             if unk13C > 0x8D then
@@ -245,7 +245,7 @@ local function run_road_scene(cs, state, roster)
             cs:wait(1)
         end
 
-        -- Task_170_80A2C60
+        -- OpeningRun_TaskSpawnNextScene
         while true do
             unk13C = unk13C - 1
             if unk13C > 0 then
@@ -354,7 +354,7 @@ local function run_eggman_scene(cs)
     local bld_y = 0x10
     local started = false
 
-    -- Task_OpEggman_80A3444
+    -- OpeningEggman_TaskOpenWindow
     while true do
         local reached = 0
         if not started then
@@ -422,7 +422,7 @@ local function run_eggman_scene(cs)
         cs:wait(1)
     end
 
-    -- Task_OpEggman_80A3564
+    -- OpeningEggman_TaskScrollBackdrop
     while true do
         if bg2_sy < 0 then
             bg2_sy = bg2_sy + (unk1 << 8)
@@ -451,7 +451,7 @@ local function run_eggman_scene(cs)
         cs:wait(1)
     end
 
-    -- Task_OpEggman_80A3664
+    -- OpeningEggman_TaskShowNameTag
     while true do
         if bld_y == 0 then
             unk2 = unk2 + 1
@@ -471,7 +471,7 @@ local function run_eggman_scene(cs)
         cs:wait(1)
     end
 
-    -- Task_OpEggman_80A3710
+    -- OpeningEggman_TaskFadeOut
     while true do
         if bld_y >= 0x10 then
             bld_y = 0x10
@@ -489,7 +489,7 @@ local function run_eggman_scene(cs)
         cs:wait(1)
     end
 
-    -- Task_OpEggman_80A37B8
+    -- OpeningEggman_TaskRaiseHand
     while true do
         local hx, hy = unk1C // 256, unk20 // 256
         hand_up[1]:set_pos(hx, hy); hand_up[1]:display()
@@ -516,7 +516,7 @@ local function run_eggman_scene(cs)
         cs:wait(1)
     end
 
-    -- Task_OpEggman_80A3844
+    -- OpeningEggman_TaskPressButton
     while true do
         local hx, hy = unk1C // 256, unk20 // 256
         hand_dn[1]:set_pos(hx, hy); hand_dn[1]:display()
@@ -658,11 +658,11 @@ local function setup_text_screen(cs, clear_bld_y, play_music)
     cs:set_bg_color(0, 0)
     cs:stop_all_audio()
     if play_music then
-        cs:play_m4a(MUS_NEWGAME_INTRO)
+        cs:play_m4a(BGM_NEWGAME_INTRO)
     end
 end
 
--- sub_80AD9E4: Save reset notice -> 60f hold -> reset save -> title
+-- NewGameOpeningEnding_Create: Save reset notice -> 60f hold -> reset save -> title
 local function run_save_reset_notice(cs)
     setup_text_screen(cs, false, false)
     cs:wait(1)
@@ -679,7 +679,7 @@ local function run_save_reset_notice(cs)
         end
     end
 
-    -- Task_14_B_80AE720: 60 frames holding notification text
+    -- NewGameOpeningEnding_TaskWaitAndSave: 60 frames holding notification text
     for i = 1, 60 do
         cs:notif_draw(0)
         if i == 60 then
@@ -687,7 +687,7 @@ local function run_save_reset_notice(cs)
         end
         cs:wait(1)
     end
-    -- Task_14_B_80AE760 runs via opts.on_complete -> cs:finish_save_reset_to_title
+    -- NewGameOpeningEnding_TaskReturnToTitle runs via opts.on_complete -> cs:finish_save_reset_to_title
 end
 
 return {
@@ -701,7 +701,7 @@ return {
             return
         end
 
-        -- 1. Four story narration cards (CreateNewGamesaveOpening / Task_14_A_80AD968)
+        -- 1. Four story narration cards (CreateNewGamesaveOpening / NewGameOpening_TaskShowLine)
         setup_text_screen(cs, true, true)
         cs:wait(1)
 
@@ -715,11 +715,11 @@ return {
                     break
                 end
             end
-            -- Task_80AE69C: 1 blank transition frame between cards (and before Task_80AE6D8)
+            -- NewGameOpening_TaskNextLine: 1 blank transition frame between cards (and before NewGameOpening_TaskStartIntro)
             cs:wait(1)
         end
 
-        -- 2. Opening visual sequence (Task_80AE6D8 -> CreateGameIntroState(0) -> ... -> state 5)
+        -- 2. Opening visual sequence (NewGameOpening_TaskStartIntro -> CreateGameIntroState(0) -> ... -> state 5)
         local roster = cs:opening_roster()
         run_road_scene(cs, 0, roster)
         run_emerald_scroll(cs)

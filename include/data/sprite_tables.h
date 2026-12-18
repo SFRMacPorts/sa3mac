@@ -1,8 +1,8 @@
-#ifndef GUARD_SPRITE_TABLES_H
-#define GUARD_SPRITE_TABLES_H
+#ifndef INC_DATA_SPRITE_TABLES_H
+#define INC_DATA_SPRITE_TABLES_H
 
 #include "core.h"
 
-extern const SpriteTables gSpriteTables;
+extern const SpriteAssetSet kSpriteTableBundle;
 
 #endif

@@ -54,13 +54,13 @@ u16 ModLuaMovesInt_ButtonMaskForName(lua_State *L, int idx)
 {
     const char *name = luaL_checkstring(L, idx);
     if (strcmp(name, "jump") == 0) {
-        return gStageData.buttonConfig.jump;
+        return gStageData.padLayout.keyJump;
     }
     if (strcmp(name, "attack") == 0) {
-        return gStageData.buttonConfig.attack;
+        return gStageData.padLayout.attack;
     }
     if (strcmp(name, "trick") == 0) {
-        return gStageData.buttonConfig.trick;
+        return gStageData.padLayout.keyTrick;
     }
     luaL_argerror(L, idx, "button must be \"jump\", \"attack\", or \"trick\"");
     return 0;
@@ -87,10 +87,18 @@ int ModLuaMovesInt_RefOptionalField(lua_State *L, int tblIdx, const char *field,
 
 static lua_Integer CheckExactInt(lua_State *L, int idx)
 {
-    if (!lua_isinteger(L, idx)) {
-        luaL_argerror(L, idx, "expected integer (floats are not allowed in sa3.int)");
+    if (lua_isinteger(L, idx)) {
+        return lua_tointeger(L, idx);
     }
-    return lua_tointeger(L, idx);
+    if (lua_type(L, idx) == LUA_TNUMBER) {
+        lua_Number n = lua_tonumber(L, idx);
+        lua_Integer i = 0;
+        if (lua_numbertointeger(n, &i) && (lua_Number)i == n) {
+            return i;
+        }
+    }
+    luaL_argerror(L, idx, "expected integer (floats are not allowed in sa3.int)");
+    return 0;
 }
 
 static s32 Asr32(s32 x, unsigned n)
@@ -282,25 +290,25 @@ static int CheckTrigIdx(lua_State *L)
 
 static int Int_Sin(lua_State *L)
 {
-    lua_pushinteger(L, (lua_Integer)gSineTable[CheckTrigIdx(L)]);
+    lua_pushinteger(L, (lua_Integer)kTrigSineSamples[CheckTrigIdx(L)]);
     return 1;
 }
 
 static int Int_Cos(lua_State *L)
 {
-    lua_pushinteger(L, (lua_Integer)gSineTable[CheckTrigIdx(L) + 256]);
+    lua_pushinteger(L, (lua_Integer)kTrigSineSamples[CheckTrigIdx(L) + 256]);
     return 1;
 }
 
 static int Int_Sin24_8(lua_State *L)
 {
-    lua_pushinteger(L, (lua_Integer)Asr32((s32)gSineTable[CheckTrigIdx(L)], 6));
+    lua_pushinteger(L, (lua_Integer)Asr32((s32)kTrigSineSamples[CheckTrigIdx(L)], 6));
     return 1;
 }
 
 static int Int_Cos24_8(lua_State *L)
 {
-    lua_pushinteger(L, (lua_Integer)Asr32((s32)gSineTable[CheckTrigIdx(L) + 256], 6));
+    lua_pushinteger(L, (lua_Integer)Asr32((s32)kTrigSineSamples[CheckTrigIdx(L) + 256], 6));
     return 1;
 }
 
@@ -316,13 +324,13 @@ static int Int_Atan2_1024(lua_State *L)
 {
     s16 y = (s16)(u32)CheckExactInt(L, 1);
     s16 x = (s16)(u32)CheckExactInt(L, 2);
-    lua_pushinteger(L, (lua_Integer)SA2_LABEL(sub_8004418)(y, x));
+    lua_pushinteger(L, (lua_Integer)Sprite_CalcVectorAngle(y, x));
     return 1;
 }
 
 static int Int_Rand32(lua_State *L)
 {
-    lua_pushinteger(L, (lua_Integer)(u32)PseudoRandom32());
+    lua_pushinteger(L, (lua_Integer)(u32)LCG_NEXT_U32());
     return 1;
 }
 
@@ -338,12 +346,12 @@ static const luaL_Reg kIntFuncs[] = {
 
 /* ============================== sa3.terrain ============================== */
 
-static void ParseTerrainProbeArgs(lua_State *L, s32 *a, s32 *b, s32 *layer, s32 *dir, Func801F07C *fn)
+static void ParseTerrainProbeArgs(lua_State *L, s32 *a, s32 *b, s32 *layer, s32 *dir, TerrainTileAngleProbeFn *fn)
 {
     *a = (s32)luaL_checkinteger(L, 1);
     *b = (s32)luaL_checkinteger(L, 2);
     *layer = (s32)luaL_checkinteger(L, 3);
-    *fn = SA2_LABEL(sub_801EE64);
+    *fn = Terrain_ProbeTileAngleAlongY;
 
     if (lua_type(L, 4) == LUA_TSTRING) {
         const char *d = lua_tostring(L, 4);
@@ -353,10 +361,10 @@ static void ParseTerrainProbeArgs(lua_State *L, s32 *a, s32 *b, s32 *layer, s32 
             *dir = -8;
         } else if (strcmp(d, "right") == 0) {
             *dir = 8;
-            *fn = SA2_LABEL(sub_801ED24);
+            *fn = Terrain_ProbeTileAngleAlongX;
         } else if (strcmp(d, "left") == 0) {
             *dir = -8;
-            *fn = SA2_LABEL(sub_801ED24);
+            *fn = Terrain_ProbeTileAngleAlongX;
         } else {
             luaL_argerror(L, 4, "dir must be an integer (+/-8) or \"down\"/\"up\"/\"right\"/\"left\"");
         }
@@ -364,17 +372,17 @@ static void ParseTerrainProbeArgs(lua_State *L, s32 *a, s32 *b, s32 *layer, s32 
         *dir = (s32)luaL_checkinteger(L, 4);
     }
     if (!lua_isnoneornil(L, 5) && lua_toboolean(L, 5)) {
-        *fn = SA2_LABEL(sub_801ED24);
+        *fn = Terrain_ProbeTileAngleAlongX;
     }
 }
 
 static int Terrain_Probe(lua_State *L)
 {
     s32 a, b, layer, dir;
-    Func801F07C fn;
+    TerrainTileAngleProbeFn fn;
     u8 angle = 0;
     ParseTerrainProbeArgs(L, &a, &b, &layer, &dir, &fn);
-    s32 dist = SA2_LABEL(sub_801E4E4)(a, b, layer, dir, &angle, fn);
+    s32 dist = Terrain_ScanSurfaceDistance(a, b, layer, dir, &angle, fn);
     lua_pushinteger(L, (lua_Integer)dist);
     lua_pushinteger(L, (lua_Integer)angle);
     return 2;
@@ -383,10 +391,10 @@ static int Terrain_Probe(lua_State *L)
 static int Terrain_ProbeFar(lua_State *L)
 {
     s32 a, b, layer, dir;
-    Func801F07C fn;
+    TerrainTileAngleProbeFn fn;
     u8 angle = 0;
     ParseTerrainProbeArgs(L, &a, &b, &layer, &dir, &fn);
-    s32 dist = SA2_LABEL(sub_801E6D4)(a, b, layer, dir, &angle, fn);
+    s32 dist = Terrain_ScanSurfaceDistanceFar(a, b, layer, dir, &angle, fn);
     lua_pushinteger(L, (lua_Integer)dist);
     lua_pushinteger(L, (lua_Integer)angle);
     return 2;
@@ -405,7 +413,7 @@ static int Stage_WaterAt(lua_State *L)
     s32 x = (s32)luaL_checkinteger(L, 1);
     s32 y = (s32)luaL_checkinteger(L, 2);
     s16 surfaceY = 0;
-    bool32 inWater = gInGameplayStage && IsInWater(x, y, &surfaceY);
+    bool32 inWater = gInGameplayStage && Water_ContainsPoint(x, y, &surfaceY);
     lua_pushboolean(L, inWater != 0);
     lua_pushinteger(L, (lua_Integer)surfaceY);
     return 2;
@@ -414,7 +422,7 @@ static int Stage_WaterAt(lua_State *L)
 static int Stage_PlayerDeathDone(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage.player_death_done");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     PlayerPhys_PlayerDeathDone(p);
     return 0;
 }
@@ -422,7 +430,7 @@ static int Stage_PlayerDeathDone(lua_State *L)
 static int Stage_PartnerDeathDone(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage.partner_death_done");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     PlayerPhys_PartnerDeathDone(p);
     return 0;
 }
@@ -438,21 +446,21 @@ static int Stage_MpDeathSync(lua_State *L)
 static const char *GameModeName(u8 mode)
 {
     switch (mode) {
-        case GAME_MODE_SINGLE_PLAYER:
+        case PLAY_MODE_SOLO:
             return "single_player";
-        case GAME_MODE_DEMO:
+        case PLAY_MODE_ATTRACT_DEMO:
             return "demo";
         case GAME_MODE_CREDITS_DEMO:
             return "credits_demo";
-        case GAME_MODE_TIME_ATTACK:
+        case PLAY_MODE_TIME_TRIAL:
             return "time_attack";
-        case GAME_MODE_BOSS_TIME_ATTACK:
+        case PLAY_MODE_BOSS_TIME_TRIAL:
             return "boss_time_attack";
         case GAME_MODE_MP_STORY_COOP:
             return "mp_story_coop";
         case GAME_MODE_MP_MULTI_PACK:
             return "mp_multi_pack";
-        case GAME_MODE_MP_SINGLE_PACK:
+        case PLAY_MODE_MP_ONE_CART:
             return "mp_single_pack";
         default:
             return "unknown";
@@ -468,15 +476,15 @@ static int Stage_ButtonMask(lua_State *L)
 bool32 ModLuaMoves_StageGet(lua_State *L, const char *k)
 {
     if (strcmp(k, "mode") == 0) {
-        lua_pushstring(L, GameModeName(CURRENT_GAME_MODE));
+        lua_pushstring(L, GameModeName(ACTIVE_PLAY_MODE));
     } else if (strcmp(k, "unk2") == 0) {
-        lua_pushinteger(L, (lua_Integer)gStageData.unk2);
+        lua_pushinteger(L, (lua_Integer)gStageData.disableTimeLimit);
     } else if (strcmp(k, "unk4") == 0) {
-        lua_pushinteger(L, (lua_Integer)gStageData.unk4);
+        lua_pushinteger(L, (lua_Integer)gStageData.stageState);
     } else if (strcmp(k, "unk85") == 0) {
-        lua_pushinteger(L, (lua_Integer)gStageData.unk85);
+        lua_pushinteger(L, (lua_Integer)gStageData.hudHidden);
     } else if (strcmp(k, "companion") == 0) {
-        if (gStageData.taskCheese != NULL) {
+        if (gStageData.cheeseTask != NULL) {
             ModLuaMovesInt_PushCompanion(L);
         } else {
             lua_pushnil(L);
@@ -508,10 +516,10 @@ bool32 ModLuaMoves_StageSet(lua_State *L, const char *k)
 
 static int Camera_Bounds(lua_State *L)
 {
-    lua_pushinteger(L, (lua_Integer)gCamera.minX);
-    lua_pushinteger(L, (lua_Integer)gCamera.minY);
-    lua_pushinteger(L, (lua_Integer)gCamera.maxX);
-    lua_pushinteger(L, (lua_Integer)gCamera.maxY);
+    lua_pushinteger(L, (lua_Integer)gCameraState.limitLeft);
+    lua_pushinteger(L, (lua_Integer)gCameraState.limitTop);
+    lua_pushinteger(L, (lua_Integer)gCameraState.maxX);
+    lua_pushinteger(L, (lua_Integer)gCameraState.limitBottom);
     return 4;
 }
 
@@ -520,7 +528,7 @@ bool32 ModLuaMoves_CameraGet(lua_State *L, const char *k)
     if (strcmp(k, "bounds") == 0) {
         lua_pushcfunction(L, Camera_Bounds);
     } else if (strcmp(k, "look_x_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)gCamera.unk40);
+        lua_pushinteger(L, (lua_Integer)gCameraState.targetBiasY);
     } else {
         return FALSE;
     }
@@ -530,7 +538,7 @@ bool32 ModLuaMoves_CameraGet(lua_State *L, const char *k)
 bool32 ModLuaMoves_CameraSet(lua_State *L, const char *k)
 {
     if (strcmp(k, "look_x_q") == 0) {
-        gCamera.unk40 = (s32)(u32)luaL_checkinteger(L, 3);
+        gCameraState.targetBiasY = (s32)(u32)luaL_checkinteger(L, 3);
         return TRUE;
     }
     return FALSE;

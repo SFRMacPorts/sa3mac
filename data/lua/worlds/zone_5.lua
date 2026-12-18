@@ -6,10 +6,10 @@ return {
     order = 5,
     team_size = 2,
     is_hub = false,
-    hub_stage = "zone_5_act_hub",
+    hub_stage = "zone_5_hub",
     hub_level_id = 42,
     hub_music = "mus.overworld.twinkle_snow",
-    special_stage = "zone_5_special",
+    special_stage = "vanilla_special",
     special_stage_music = "mus.special_stage",
     unlock_sound = "mus.stage_clear",
     portal_sound = "se.big_warp_ring",
@@ -18,7 +18,7 @@ return {
 
     acts = {
         {
-            stage_id = "zone_5_act_1",
+            stage_id = "twinkle_snow.act_1",
             level_id = 43,
             name = "ACT 1",
             music = "mus.twinkle_snow.act_1",
@@ -27,7 +27,7 @@ return {
             seamless_next = false,
         },
         {
-            stage_id = "zone_5_act_2",
+            stage_id = "twinkle_snow.act_2",
             level_id = 44,
             name = "ACT 2",
             music = "mus.twinkle_snow.act_2",
@@ -36,7 +36,7 @@ return {
             seamless_next = false,
         },
         {
-            stage_id = "zone_5_act_3",
+            stage_id = "twinkle_snow.act_3",
             level_id = 45,
             name = "ACT 3",
             music = "mus.twinkle_snow.act_3",
@@ -48,7 +48,7 @@ return {
 
     boss_stages = {
         {
-            stage_id = "zone_5_act_boss",
+            stage_id = "twinkle_snow.boss",
             level_id = 47,
             name = "BOSS",
             music = "mus.vs.boss",
@@ -59,8 +59,8 @@ return {
     },
 
     bonus_stages = {
-        { stage_id = "zone_5_act_bonus_capsule", level_id = 48, name = "BONUS CAPSULE", music = "mus.minigame" },
-        { stage_id = "zone_5_act_bonus_enemy",   level_id = 49, name = "BONUS ENEMIES", music = "mus.minigame" },
+        { stage_id = "twinkle_snow.bonus_capsule", level_id = 48, name = "BONUS CAPSULE", music = "mus.minigame" },
+        { stage_id = "twinkle_snow.bonus_enemies", level_id = 49, name = "BONUS ENEMIES", music = "mus.minigame" },
     },
 
     boss_unlock = function(world, save)

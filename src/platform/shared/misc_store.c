@@ -25,7 +25,7 @@ typedef struct {
     u8 pad;
     u16 numTiles;
     u16 unk6;
-} MiscTileInfo3; /* matches TileInfo3 (8 bytes) */
+} MiscTileInfo3; /* matches TileLoadEntryAnimFirst16 (8 bytes) */
 
 typedef struct {
     s16 unk0;
@@ -36,29 +36,29 @@ typedef struct {
     s16 unkA;
     s8 unkC;
     u8 unkD[3];
-} MiscSpStageObj; /* matches Strc_8E2EF8C (16 bytes) */
+} MiscSpStageObj; /* matches SpecialStageObjectEntry (16 bytes) */
 
-u8 Tileset_DebugAscii[0x200] __attribute__((aligned(4)));
+u8 kLinkDebugAsciiGlyphs[0x200] __attribute__((aligned(4)));
 
-const void *gDemoRecordings[MISC_STORE_DEMO_COUNT] __attribute__((aligned(4)));
+const void *kDemoPlayRecordings[MISC_STORE_DEMO_COUNT] __attribute__((aligned(4)));
 
-u16 gUnknown_08E2EAD0[6][3] __attribute__((aligned(4)));
-u16 sTileInfoShields[4][2] __attribute__((aligned(2)));
-u16 gCheeseTileInfo[33][2] __attribute__((aligned(4)));
+u16 kPlayerFxDrownCountdownSprites[6][3] __attribute__((aligned(4)));
+u16 kPlayerShieldTileLoads[4][2] __attribute__((aligned(2)));
+u16 kCheeseSpriteAnimPairs[33][2] __attribute__((aligned(4)));
 
-u16 gUnknown_08E2EE50[10][16] __attribute__((aligned(4)));
-u16 gUnknown_08E2EEF0[16] __attribute__((aligned(4)));
+u16 kCharSelectCharacterPalettes[10][16] __attribute__((aligned(4)));
+u16 kCharSelectLockedPalette[16] __attribute__((aligned(4)));
 
-u8 gUnknown_08E2DEF4[0x240] __attribute__((aligned(4)));
-u8 gUnknown_08E2E134[0x14C] __attribute__((aligned(4)));
-u8 gUnknown_08E2E280[0x2D0] __attribute__((aligned(4)));
-u8 gUnknown_08E2E550[0x14C] __attribute__((aligned(4)));
+u8 kBonusCapsuleDebrisLeftAnim[0x240] __attribute__((aligned(4)));
+u8 kBonusCapsuleDebrisLeftNodes[0x14C] __attribute__((aligned(4)));
+u8 kBonusCapsuleDebrisRightAnim[0x2D0] __attribute__((aligned(4)));
+u8 kBonusCapsuleDebrisRightNodes[0x14C] __attribute__((aligned(4)));
 
-const void *gUnknown_08E2EF8C[MISC_STORE_SPECIAL_STAGE_COUNT] __attribute__((aligned(4)));
-MiscTileInfo3 gUnknown_080E3074[5] __attribute__((aligned(4)));
-MiscTileInfo3 gUnknown_080E309C[8] __attribute__((aligned(4)));
-s16 gUnknown_080E30DC[12] __attribute__((aligned(2)));
-s16 gUnknown_080E30F4[12] __attribute__((aligned(2)));
+const void *kSpecialStageObjectTables[MISC_STORE_SPECIAL_STAGE_COUNT] __attribute__((aligned(4)));
+MiscTileInfo3 kSpecialStageResultEmeraldTiles[5] __attribute__((aligned(4)));
+MiscTileInfo3 kSpecialStageResultEmeraldSprites[8] __attribute__((aligned(4)));
+s16 kSpecialStageResultOrbitXInit[12] __attribute__((aligned(2)));
+s16 kSpecialStageResultOrbitYInit[12] __attribute__((aligned(2)));
 
 /* ======================== Vanilla & Mod State ======================== */
 
@@ -470,35 +470,35 @@ void MiscStore_Reset(void)
         free(sModDemos[i].frames);
         sModDemos[i].frames = NULL;
         sModDemos[i].frameCount = 0;
-        gDemoRecordings[i] = sVanillaDemos[i].frames;
+        kDemoPlayRecordings[i] = sVanillaDemos[i].frames;
     }
     for (int i = 0; i < MISC_STORE_SPECIAL_STAGE_COUNT; i++) {
         free(sModCourses[i].objects);
         sModCourses[i].objects = NULL;
         sModCourses[i].objectCount = 0;
-        gUnknown_08E2EF8C[i] = sVanillaCourses[i].objects;
+        kSpecialStageObjectTables[i] = sVanillaCourses[i].objects;
     }
 
-    memcpy(Tileset_DebugAscii, sVanillaDebugAscii, sizeof(Tileset_DebugAscii));
-    memcpy(gUnknown_080E3074, sVanillaHud.icons, sizeof(gUnknown_080E3074));
-    memcpy(gUnknown_080E309C, sVanillaHud.items, sizeof(gUnknown_080E309C));
-    memcpy(gUnknown_080E30DC, sVanillaHud.offsetsX, sizeof(gUnknown_080E30DC));
-    memcpy(gUnknown_080E30F4, sVanillaHud.offsetsY, sizeof(gUnknown_080E30F4));
+    memcpy(kLinkDebugAsciiGlyphs, sVanillaDebugAscii, sizeof(kLinkDebugAsciiGlyphs));
+    memcpy(kSpecialStageResultEmeraldTiles, sVanillaHud.icons, sizeof(kSpecialStageResultEmeraldTiles));
+    memcpy(kSpecialStageResultEmeraldSprites, sVanillaHud.items, sizeof(kSpecialStageResultEmeraldSprites));
+    memcpy(kSpecialStageResultOrbitXInit, sVanillaHud.offsetsX, sizeof(kSpecialStageResultOrbitXInit));
+    memcpy(kSpecialStageResultOrbitYInit, sVanillaHud.offsetsY, sizeof(kSpecialStageResultOrbitYInit));
 
-    memcpy(gUnknown_08E2DEF4, sVanillaBonus.set0, sizeof(gUnknown_08E2DEF4));
-    memcpy(gUnknown_08E2E134, sVanillaBonus.set1, sizeof(gUnknown_08E2E134));
-    memcpy(gUnknown_08E2E280, sVanillaBonus.set2, sizeof(gUnknown_08E2E280));
-    memcpy(gUnknown_08E2E550, sVanillaBonus.set3, sizeof(gUnknown_08E2E550));
+    memcpy(kBonusCapsuleDebrisLeftAnim, sVanillaBonus.set0, sizeof(kBonusCapsuleDebrisLeftAnim));
+    memcpy(kBonusCapsuleDebrisLeftNodes, sVanillaBonus.set1, sizeof(kBonusCapsuleDebrisLeftNodes));
+    memcpy(kBonusCapsuleDebrisRightAnim, sVanillaBonus.set2, sizeof(kBonusCapsuleDebrisRightAnim));
+    memcpy(kBonusCapsuleDebrisRightNodes, sVanillaBonus.set3, sizeof(kBonusCapsuleDebrisRightNodes));
 
-    memcpy(gUnknown_08E2EAD0, sVanillaPlayerTiles.extra, sizeof(gUnknown_08E2EAD0));
-    memcpy(sTileInfoShields, sVanillaPlayerTiles.shields, sizeof(sTileInfoShields));
-    memcpy(gCheeseTileInfo, sVanillaPlayerTiles.cheese, sizeof(gCheeseTileInfo));
+    memcpy(kPlayerFxDrownCountdownSprites, sVanillaPlayerTiles.extra, sizeof(kPlayerFxDrownCountdownSprites));
+    memcpy(kPlayerShieldTileLoads, sVanillaPlayerTiles.shields, sizeof(kPlayerShieldTileLoads));
+    memcpy(kCheeseSpriteAnimPairs, sVanillaPlayerTiles.cheese, sizeof(kCheeseSpriteAnimPairs));
 
-    memset(gUnknown_08E2EE50, 0, sizeof(gUnknown_08E2EE50));
+    memset(kCharSelectCharacterPalettes, 0, sizeof(kCharSelectCharacterPalettes));
     for (int i = 0; i < 5; i++) {
-        memcpy(gUnknown_08E2EE50[i], sVanillaCharPals[i], sizeof(sVanillaCharPals[i]));
+        memcpy(kCharSelectCharacterPalettes[i], sVanillaCharPals[i], sizeof(sVanillaCharPals[i]));
     }
-    memcpy(gUnknown_08E2EEF0, sVanillaLockedPal, sizeof(gUnknown_08E2EEF0));
+    memcpy(kCharSelectLockedPalette, sVanillaLockedPal, sizeof(kCharSelectLockedPalette));
 
     for (int i = 0; i < sFileCount; i++) {
         sFiles[i].modId[0] = '\0';
@@ -530,7 +530,7 @@ void MiscStore_ApplyMods(void)
     if (path != NULL) {
         u8 tmp[0x200];
         if (ParseDebugAsciiFile(path, tmp, err, sizeof(err))) {
-            memcpy(Tileset_DebugAscii, tmp, sizeof(Tileset_DebugAscii));
+            memcpy(kLinkDebugAsciiGlyphs, tmp, sizeof(kLinkDebugAsciiGlyphs));
             SetFileModId("misc/debug_ascii", modId);
         } else {
             LogModMiscError(modId, "misc/debug_ascii.lua", path, err);
@@ -543,7 +543,7 @@ void MiscStore_ApplyMods(void)
         path = ModAsset_FilePath(key, &modId);
         if (path != NULL) {
             if (ParseDemoFile(path, &sModDemos[i], err, sizeof(err))) {
-                gDemoRecordings[i] = sModDemos[i].frames;
+                kDemoPlayRecordings[i] = sModDemos[i].frames;
                 SetFileModId(key, modId);
             } else {
                 LogModMiscError(modId, key, path, err);
@@ -557,7 +557,7 @@ void MiscStore_ApplyMods(void)
         path = ModAsset_FilePath(key, &modId);
         if (path != NULL) {
             if (ParseSpCourseFile(path, &sModCourses[i], err, sizeof(err))) {
-                gUnknown_08E2EF8C[i] = sModCourses[i].objects;
+                kSpecialStageObjectTables[i] = sModCourses[i].objects;
                 SetFileModId(key, modId);
             } else {
                 LogModMiscError(modId, key, path, err);
@@ -570,10 +570,10 @@ void MiscStore_ApplyMods(void)
     if (path != NULL) {
         SpHudBuf tmp;
         if (ParseSpHudFile(path, &tmp, err, sizeof(err))) {
-            memcpy(gUnknown_080E3074, tmp.icons, sizeof(gUnknown_080E3074));
-            memcpy(gUnknown_080E309C, tmp.items, sizeof(gUnknown_080E309C));
-            memcpy(gUnknown_080E30DC, tmp.offsetsX, sizeof(gUnknown_080E30DC));
-            memcpy(gUnknown_080E30F4, tmp.offsetsY, sizeof(gUnknown_080E30F4));
+            memcpy(kSpecialStageResultEmeraldTiles, tmp.icons, sizeof(kSpecialStageResultEmeraldTiles));
+            memcpy(kSpecialStageResultEmeraldSprites, tmp.items, sizeof(kSpecialStageResultEmeraldSprites));
+            memcpy(kSpecialStageResultOrbitXInit, tmp.offsetsX, sizeof(kSpecialStageResultOrbitXInit));
+            memcpy(kSpecialStageResultOrbitYInit, tmp.offsetsY, sizeof(kSpecialStageResultOrbitYInit));
             SetFileModId("special_stage/hud", modId);
         } else {
             LogModMiscError(modId, "special_stage/hud.lua", path, err);
@@ -585,10 +585,10 @@ void MiscStore_ApplyMods(void)
     if (path != NULL) {
         BonusCapsuleBuf tmp;
         if (ParseBonusCapsuleFile(path, &tmp, err, sizeof(err))) {
-            memcpy(gUnknown_08E2DEF4, tmp.set0, sizeof(gUnknown_08E2DEF4));
-            memcpy(gUnknown_08E2E134, tmp.set1, sizeof(gUnknown_08E2E134));
-            memcpy(gUnknown_08E2E280, tmp.set2, sizeof(gUnknown_08E2E280));
-            memcpy(gUnknown_08E2E550, tmp.set3, sizeof(gUnknown_08E2E550));
+            memcpy(kBonusCapsuleDebrisLeftAnim, tmp.set0, sizeof(kBonusCapsuleDebrisLeftAnim));
+            memcpy(kBonusCapsuleDebrisLeftNodes, tmp.set1, sizeof(kBonusCapsuleDebrisLeftNodes));
+            memcpy(kBonusCapsuleDebrisRightAnim, tmp.set2, sizeof(kBonusCapsuleDebrisRightAnim));
+            memcpy(kBonusCapsuleDebrisRightNodes, tmp.set3, sizeof(kBonusCapsuleDebrisRightNodes));
             SetFileModId("misc/bonus_capsule", modId);
         } else {
             LogModMiscError(modId, "misc/bonus_capsule.lua", path, err);
@@ -600,9 +600,9 @@ void MiscStore_ApplyMods(void)
     if (path != NULL) {
         PlayerTileInfoBuf tmp;
         if (ParsePlayerTileInfoFile(path, &tmp, err, sizeof(err))) {
-            memcpy(gUnknown_08E2EAD0, tmp.extra, sizeof(gUnknown_08E2EAD0));
-            memcpy(sTileInfoShields, tmp.shields, sizeof(sTileInfoShields));
-            memcpy(gCheeseTileInfo, tmp.cheese, sizeof(gCheeseTileInfo));
+            memcpy(kPlayerFxDrownCountdownSprites, tmp.extra, sizeof(kPlayerFxDrownCountdownSprites));
+            memcpy(kPlayerShieldTileLoads, tmp.shields, sizeof(kPlayerShieldTileLoads));
+            memcpy(kCheeseSpriteAnimPairs, tmp.cheese, sizeof(kCheeseSpriteAnimPairs));
             SetFileModId("misc/player_tile_info", modId);
         } else {
             LogModMiscError(modId, "misc/player_tile_info.lua", path, err);
@@ -626,9 +626,9 @@ void MiscStore_ApplyMods(void)
             free(data);
             if (got == 16) {
                 if (i < 5) {
-                    memcpy(gUnknown_08E2EE50[i], cols, sizeof(cols));
+                    memcpy(kCharSelectCharacterPalettes[i], cols, sizeof(cols));
                 } else {
-                    memcpy(gUnknown_08E2EEF0, cols, sizeof(cols));
+                    memcpy(kCharSelectLockedPalette, cols, sizeof(cols));
                 }
                 SetFileModId(key, modId);
             } else {
@@ -646,13 +646,13 @@ void MiscStore_Shutdown(void)
         free(sVanillaDemos[i].frames);
         sVanillaDemos[i].frames = NULL;
         sVanillaDemos[i].frameCount = 0;
-        gDemoRecordings[i] = NULL;
+        kDemoPlayRecordings[i] = NULL;
     }
     for (int i = 0; i < MISC_STORE_SPECIAL_STAGE_COUNT; i++) {
         free(sVanillaCourses[i].objects);
         sVanillaCourses[i].objects = NULL;
         sVanillaCourses[i].objectCount = 0;
-        gUnknown_08E2EF8C[i] = NULL;
+        kSpecialStageObjectTables[i] = NULL;
     }
     if (sFileIndexReady) {
         NameIndex_Free(&sFileIndex);
@@ -706,7 +706,7 @@ bool32 MiscStore_Get(int index, MiscFileInfo *out)
 
     switch (f->kind) {
         case MISC_FILE_DEBUG_ASCII:
-            out->byteSize = sizeof(Tileset_DebugAscii);
+            out->byteSize = sizeof(kLinkDebugAsciiGlyphs);
             return TRUE;
         case MISC_FILE_DEMO: {
             const DemoBuf *b = (sModDemos[f->subIdx].frames != NULL) ? &sModDemos[f->subIdx] : &sVanillaDemos[f->subIdx];
@@ -730,7 +730,7 @@ bool32 MiscStore_Get(int index, MiscFileInfo *out)
             out->byteSize = sizeof(PlayerTileInfoBuf);
             return TRUE;
         case MISC_FILE_CHAR_SELECT_PAL:
-            out->colors = (f->subIdx < 5) ? gUnknown_08E2EE50[f->subIdx] : gUnknown_08E2EEF0;
+            out->colors = (f->subIdx < 5) ? kCharSelectCharacterPalettes[f->subIdx] : kCharSelectLockedPalette;
             out->colorCount = 16;
             out->byteSize = 16 * sizeof(u16);
             return TRUE;

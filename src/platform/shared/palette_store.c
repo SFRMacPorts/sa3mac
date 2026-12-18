@@ -9,14 +9,14 @@
 #include "platform/shared/mod_loader.h"
 #include "platform/shared/palette_store.h"
 
-u16 sCharacterPalettes[4][16] __attribute__((aligned(4)));
-u16 gOptionsBgPalette[256] __attribute__((aligned(4)));
-u16 gPalette_080D206C[16] __attribute__((aligned(4)));
-u16 gPalette_080D208C[16] __attribute__((aligned(4)));
-u16 gPalette_080DBD90[32] __attribute__((aligned(4)));
-u16 gPalette_080DBDD0[32] __attribute__((aligned(4)));
-u16 gPalette_080DBE10[32] __attribute__((aligned(4)));
-u16 sPalette_082B5344[256] __attribute__((aligned(4)));
+u16 kStageUiSinglePakRivalPalettes[4][16] __attribute__((aligned(4)));
+u16 kOptionsMenuBackdropPalette[256] __attribute__((aligned(4)));
+u16 kHariisenPalette[16] __attribute__((aligned(4)));
+u16 kHariisenFlashPalette[16] __attribute__((aligned(4)));
+u16 kNewGameOpeningResultPaletteSlot0[32] __attribute__((aligned(4)));
+u16 kNewGameOpeningResultPaletteSlot1[32] __attribute__((aligned(4)));
+u16 kNewGameOpeningResultPaletteSlot2[32] __attribute__((aligned(4)));
+u16 kGbPlayerLogoPalette[256] __attribute__((aligned(4)));
 
 /* A table and the files it is made of: one file, or `files` numbered ones (`path` then holds %d). */
 typedef struct {
@@ -27,14 +27,14 @@ typedef struct {
 } PaletteSet;
 
 static const PaletteSet kSets[] = {
-    { "stage_ui_singlepak_palettes/char_%d.pal", 4, 16, &sCharacterPalettes[0][0] },
-    { "data_1_3/gOptionsBgPalette.pal", 1, 256, gOptionsBgPalette },
-    { "data_1_2_2/gPalette_080D206C.pal", 1, 16, gPalette_080D206C },
-    { "data_1_2_2/gPalette_080D208C.pal", 1, 16, gPalette_080D208C },
-    { "data_1_4/gPalette_080DBD90.pal", 1, 32, gPalette_080DBD90 },
-    { "data_1_4/gPalette_080DBDD0.pal", 1, 32, gPalette_080DBDD0 },
-    { "data_1_4/gPalette_080DBE10.pal", 1, 32, gPalette_080DBE10 },
-    { "gb_player_gfx/sPalette_082B5344.pal", 1, 256, sPalette_082B5344 },
+    { "stage_ui_singlepak_palettes/char_%d.pal", 4, 16, &kStageUiSinglePakRivalPalettes[0][0] },
+    { "data_1_3/gOptionsBgPalette.pal", 1, 256, kOptionsMenuBackdropPalette },
+    { "data_1_2_2/gPalette_080D206C.pal", 1, 16, kHariisenPalette },
+    { "data_1_2_2/gPalette_080D208C.pal", 1, 16, kHariisenFlashPalette },
+    { "data_1_4/gPalette_080DBD90.pal", 1, 32, kNewGameOpeningResultPaletteSlot0 },
+    { "data_1_4/gPalette_080DBDD0.pal", 1, 32, kNewGameOpeningResultPaletteSlot1 },
+    { "data_1_4/gPalette_080DBE10.pal", 1, 32, kNewGameOpeningResultPaletteSlot2 },
+    { "gb_player_gfx/sPalette_082B5344.pal", 1, 256, kGbPlayerLogoPalette },
 };
 
 #define FILE_COUNT   (4 + 7)

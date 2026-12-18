@@ -116,7 +116,7 @@ static PairHooks *PairHooksFor(int interactionIdx)
     return PAIR_HOOKS(interactionIdx);
 }
 
-static bool32 DispatchPairHook(int interactionIdx, int role, int hookKind, Player *self, Player *other)
+static bool32 DispatchPairHook(int interactionIdx, int role, int hookKind, PlayerActor *self, PlayerActor *other)
 {
     lua_State *L = ModLua_State();
     if (L == NULL || !sPairHooksInit || interactionIdx < 0 || interactionIdx >= (int)sPairHooks.count || role < 0 || role >= 3
@@ -147,7 +147,7 @@ static bool32 DispatchPairHook(int interactionIdx, int role, int hookKind, Playe
     return handled;
 }
 
-static bool32 DispatchCharHook(int rosterId, int hook, Player *p, Player *partner)
+static bool32 DispatchCharHook(int rosterId, int hook, PlayerActor *p, PlayerActor *partner)
 {
     lua_State *L = ModLua_State();
     if (L == NULL || !sCharHooksInit || rosterId < 0 || rosterId >= (int)sCharHooks.count || hook < 0 || hook >= MOD_CHAR_HOOK_COUNT) {
@@ -176,7 +176,7 @@ static bool32 DispatchCharHook(int rosterId, int hook, Player *p, Player *partne
     return handled;
 }
 
-static void DispatchCharIntHook(int rosterId, int hook, Player *p, int argc, int a0, int a1, int a2)
+static void DispatchCharIntHook(int rosterId, int hook, PlayerActor *p, int argc, int a0, int a1, int a2)
 {
     lua_State *L = ModLua_State();
     if (L == NULL || !sCharHooksInit || rosterId < 0 || rosterId >= (int)sCharHooks.count || hook < 0 || hook >= MOD_CHAR_HOOK_COUNT) {

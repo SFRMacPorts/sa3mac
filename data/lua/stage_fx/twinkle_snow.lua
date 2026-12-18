@@ -1,5 +1,5 @@
 -- Zone 5: Twinkle Snow, Hub & Boss background scroll + HBlank aurora shimmer
--- (`camera.c` sub_8050B14 / sub_8050B84 / sub_8050C08 / sub_8050CA4 / sub_80513EC / sub_8051534).
+-- (`camera.c` StageBg_InitZone5 / StageBg_TaskZone5Parallax / StageBg_BuildZone5WaveLines / StageBg_InitZone5Boss / StageBg_TaskZone5HubStatic / StageBg_TaskZone5BossFollow).
 
 local fx = sa3.stage_fx
 
@@ -18,7 +18,7 @@ local act_def = {
         fx.set_bg_scroll(0, 8, sy)
         fx.set_bg_scroll(3, 8, sy)
 
-        -- HBlank wave on upper sky region (`sub_8050B84` -> `sub_8050C08`, SP/TA only)
+        -- HBlank wave on upper sky region (`StageBg_TaskZone5Parallax` -> `StageBg_BuildZone5WaveLines`, SP/TA only)
         if (sa3.stage.game_mode or 0) <= 4 then
             local timer = ((sa3.stage.timer or 0) & 0x1FF) >> 1
             local lines = fx.get_hblank_lines(0)
@@ -58,6 +58,18 @@ local boss_def = {
     on_bg_scroll = function(cam_x, cam_y)
         local bx = (cam_x - 1152) & 0x1FF -- Q(4.5) = 1152
         fx.set_bg_scroll(3, bx, cam_y & 0xFF)
+        local vw = (sa3.camera and sa3.camera.view_width) or 240
+        if sa3.stage and sa3.stage.set_bg_layer_opts then
+            if vw > 240 then
+                sa3.stage.set_bg_layer_opts(3, {
+                    wrap_x = false,
+                    wrap_y = true,
+                    scroll_x = cam_x - 1152,
+                })
+            else
+                sa3.stage.set_bg_layer_opts(3, nil)
+            end
+        end
     end,
 }
 

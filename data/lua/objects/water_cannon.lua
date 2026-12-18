@@ -1,7 +1,7 @@
 -- Water Cannon (Interactable 089, Ocean Base).
 -- 1:1 port of src/game/sa3/interactables/water_cannon.c.
 
-local SE_WATER_CANNON = 0x255
+local SFX_WATER_CANNON = 0x255
 local CANNON_HEIGHT = 48
 
 local function sp_players()
@@ -107,7 +107,7 @@ return {
         if self.timer1 > 0 then
             self.timer1 = self.timer1 - 1
             if self.timer1 == 0 then
-                objs.play_se(SE_WATER_CANNON)
+                objs.play_se(SFX_WATER_CANNON)
                 self.spr_splash:reset()
             end
         end

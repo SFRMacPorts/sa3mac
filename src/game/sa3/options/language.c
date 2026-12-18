@@ -11,15 +11,15 @@
 #include "platform/shared/mod_lua_screens.h"
 #include "platform/shared/video_config.h"
 
-void Options_Language(s16 highlitButton, s16 *arg2, u8 *arg3)
+void LanguageSelect_Open(s16 highlitButton, s16 *valuePtr, u8 *activeFlagPtr)
 {
     (void)highlitButton;
-    (void)arg3;
-    if (arg2 == NULL) {
+    (void)activeFlagPtr;
+    if (valuePtr == NULL) {
         VideoConfig_SetInGameplayStage(FALSE);
-        SetDefaultDisplaySettings();
+        Game_ResetDisplayState();
         ModLuaScreens_OpenSimple("language_select", "boot", 0, 0x100U, NULL);
     } else {
-        ModLuaScreens_OpenSimple("language_select", "options_sub", (int)(*arg2), 0x100U, NULL);
+        ModLuaScreens_OpenSimple("language_select", "options_sub", (int)(*valuePtr), 0x100U, NULL);
     }
 }

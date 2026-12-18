@@ -768,7 +768,7 @@ bool32 ModAudio_SelfTest(void)
 
     ModAudioInt_EnsureReady();
     EXPECT(gModAudioRomNameCount >= 300, "only %d ROM names in table", gModAudioRomNameCount);
-    EXPECT(ModAudio_RomIndexCueName(SE_RING_OLD) != NULL && strcmp(ModAudio_RomIndexCueName(SE_RING_OLD), "se.ring_old") == 0,
+    EXPECT(ModAudio_RomIndexCueName(SFX_RING_OLD) != NULL && strcmp(ModAudio_RomIndexCueName(SFX_RING_OLD), "se.ring_old") == 0,
            "se.ring_old ROM index mismatch");
     EXPECT(ModAudio_RomIndexCueName(612) != NULL && strcmp(ModAudio_RomIndexCueName(612), "unnamed.cue_612") == 0,
            "song 612 ROM index mismatch");
@@ -797,7 +797,7 @@ bool32 ModAudio_SelfTest(void)
         EXPECT(ring >= MOD_AUDIO_CUE_BASE && jump >= MOD_AUDIO_CUE_BASE && sel >= MOD_AUDIO_CUE_BASE && spring >= MOD_AUDIO_CUE_BASE,
                "vanilla SFX cues missing (%d,%d,%d,%d)", ring, jump, sel, spring);
         EXPECT(extralife == oneUp && oneUp >= MOD_AUDIO_CUE_BASE, "alias mus.extralife (%d) != mus.1_up (%d)", extralife, oneUp);
-        EXPECT(ModAudio_FindCueByRomIndex(SE_RING_OLD) == ring, "FindCueByRomIndex(SE_RING_OLD) mismatch");
+        EXPECT(ModAudio_FindCueByRomIndex(SFX_RING_OLD) == ring, "FindCueByRomIndex(SE_RING_OLD) mismatch");
         EXPECT(ModAudio_GetCueInfo(ring, &info) && info.bus == MOD_AUDIO_BUS_SFX && info.player != 0, "se.ring_old: bus %d player %d",
                (int)info.bus, info.player);
         EXPECT(ModAudio_GetCueInfo(r99, &info) && info.bus == MOD_AUDIO_BUS_MUSIC && info.player == 0,

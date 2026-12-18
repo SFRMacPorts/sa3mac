@@ -6,7 +6,7 @@
 #include "global.h"
 #include "core.h"
 #include "sprite.h"
-#include "code_0_1.h"
+#include "stage_entry.h"
 #include "constants/move_states.h"
 #include "game/game_over.h"
 #include "game/sa3/stage/stage.h"
@@ -121,7 +121,7 @@ typedef struct {
     u32 runId;
     int ownerMod;
     CutsceneMode mode;
-    struct Task *task;
+    struct TaskNode *task;
 
     /* Coroutine & Lua refs */
     int coRef;
@@ -143,7 +143,7 @@ typedef struct {
     /* In-stage restoration state */
     bool8 inputLocked;
     bool8 stagePaused;
-    bool8 prevPlayerIgnored[NUM_MULTI_PLAYER_CHARS];
+    bool8 prevPlayerIgnored[MULTI_ROSTER_SIZE];
     u16 prevStageFlags;
     s16 prevShakeX;
     s16 prevShakeY;
@@ -674,15 +674,15 @@ static void ApplyInStageInputLock(LuaCutsceneState *cs, bool32 lock)
         return;
     }
     if (lock && !cs->inputLocked) {
-        for (int i = 0; i < NUM_MULTI_PLAYER_CHARS; i++) {
-            cs->prevPlayerIgnored[i] = (gPlayers[i].moveState & MOVESTATE_IGNORE_INPUT) ? TRUE : FALSE;
-            gPlayers[i].moveState |= MOVESTATE_IGNORE_INPUT;
+        for (int i = 0; i < MULTI_ROSTER_SIZE; i++) {
+            cs->prevPlayerIgnored[i] = (gPlayers[i].moveState & MOVE_FLAG_IGNORE_INPUT) ? TRUE : FALSE;
+            gPlayers[i].moveState |= MOVE_FLAG_IGNORE_INPUT;
         }
         cs->inputLocked = TRUE;
     } else if (!lock && cs->inputLocked) {
-        for (int i = 0; i < NUM_MULTI_PLAYER_CHARS; i++) {
+        for (int i = 0; i < MULTI_ROSTER_SIZE; i++) {
             if (!cs->prevPlayerIgnored[i]) {
-                gPlayers[i].moveState &= ~MOVESTATE_IGNORE_INPUT;
+                gPlayers[i].moveState &= ~MOVE_FLAG_IGNORE_INPUT;
             }
         }
         cs->inputLocked = FALSE;
@@ -695,12 +695,12 @@ static void ApplyInStagePause(LuaCutsceneState *cs, bool32 pause)
         return;
     }
     if (pause && !cs->stagePaused) {
-        cs->prevStageFlags = gStageData.stageFlags;
-        gStageData.stageFlags |= 0x1u;
+        cs->prevStageFlags = gStageData.stageStatusBits;
+        gStageData.stageStatusBits |= 0x1u;
         cs->stagePaused = TRUE;
     } else if (!pause && cs->stagePaused) {
         if (!(cs->prevStageFlags & 0x1u)) {
-            gStageData.stageFlags &= (u16)(~0x1u);
+            gStageData.stageStatusBits &= (u16)(~0x1u);
         }
         cs->stagePaused = FALSE;
     }
@@ -744,11 +744,11 @@ static void CleanupCutsceneResources(LuaCutsceneState *cs)
     if (cs->mode == CS_MODE_IN_STAGE) {
         ApplyInStageInputLock(cs, FALSE);
         ApplyInStagePause(cs, FALSE);
-        gCamera.shakeOffsetX = cs->prevShakeX;
-        gCamera.shakeOffsetY = cs->prevShakeY;
+        gCameraState.rumbleOffsetX = cs->prevShakeX;
+        gCameraState.shakeOffsetY = cs->prevShakeY;
     } else {
-        gBldRegs.bldCnt = 0;
-        gBldRegs.bldY = 0;
+        gBlendRegs.ctrlBits = 0;
+        gBlendRegs.fadeAmount = 0;
     }
 
     sCutsceneZoomScale = 1.0f;
@@ -1064,14 +1064,14 @@ static int Cs_CameraMove(lua_State *L)
     bool32 wait = lua_isnoneornil(L, 5) ? TRUE : (lua_toboolean(L, 5) ? TRUE : FALSE);
 
     if (frames <= 0) {
-        gCamera.x = (s32)tx;
-        gCamera.y = (s32)ty;
+        gCameraState.x = (s32)tx;
+        gCameraState.y = (s32)ty;
         cs->camMoving = FALSE;
         return 0;
     }
     cs->camMoving = TRUE;
-    cs->camStartX = (f32)gCamera.x;
-    cs->camStartY = (f32)gCamera.y;
+    cs->camStartX = (f32)gCameraState.x;
+    cs->camStartY = (f32)gCameraState.y;
     cs->camTargetX = tx;
     cs->camTargetY = ty;
     cs->camMoveFrame = 0;
@@ -1125,8 +1125,8 @@ static int Cs_CameraShake(lua_State *L)
     if (frames <= 0 || intensity == 0) {
         cs->shakeIntensity = 0;
         cs->shakeFramesLeft = 0;
-        gCamera.shakeOffsetX = 0;
-        gCamera.shakeOffsetY = 0;
+        gCameraState.rumbleOffsetX = 0;
+        gCameraState.shakeOffsetY = 0;
         return 0;
     }
     cs->shakeIntensity = intensity;
@@ -1249,42 +1249,42 @@ static int Cs_SetBg(lua_State *L)
         bl->isPicture = FALSE;
         bl->picId = PICTURE_NONE;
         if (cs->mode == CS_MODE_FULLSCREEN) {
-            gDispCnt &= (u16)(~(DISPCNT_BG0_ON << layer));
+            gDisplayControl &= (u16)(~(DISPCNT_BG0_ON << layer));
         }
         return 0;
     }
 
     if (lua_isinteger(L, 2)) {
         lua_Integer rawId = lua_tointeger(L, 2);
-        if (rawId < 0 || rawId >= TILEMAP_STORE_COUNT || gTilemapsRef == NULL || gTilemapsRef[rawId] == NULL) {
+        if (rawId < 0 || rawId >= TILEMAP_STORE_COUNT || gTilemapTable == NULL || gTilemapTable[rawId] == NULL) {
             return luaL_error(L, "cs:set_bg: invalid tilemap id %lld", (long long)rawId);
         }
         u16 tilemapId = (u16)rawId;
-        const struct MapHeader *mh = (const struct MapHeader *)gTilemapsRef[tilemapId];
-        const Tilemap *tm = &mh->tileset;
+        const struct StageMapHeader *mh = (const struct StageMapHeader *)gTilemapTable[tilemapId];
+        const TilemapAsset *tm = &mh->baseTilemap;
 
         bool32 is256Color = FALSE;
-        if (TilemapStore_GetPicture(tilemapId) == NULL && tm->map != NULL) {
-            u32 nEntries = (u32)tm->xTiles * (u32)tm->yTiles;
+        if (TilemapStore_GetPicture(tilemapId) == NULL && tm->mapEntries != NULL) {
+            u32 nEntries = (u32)tm->widthTiles * (u32)tm->heightTiles;
             bool32 hasPalBits = FALSE;
             u16 maxTile = 0;
             for (u32 i = 0; i < nEntries; i++) {
-                u16 entry = tm->map[i];
-                if (entry & TILE_MASK_PALETTE) {
+                u16 entry = tm->mapEntries[i];
+                if (entry & TILEENTRY_PALBANK_MASK) {
                     hasPalBits = TRUE;
                 }
-                u16 tid = entry & TILE_MASK_INDEX;
+                u16 tid = entry & TILEENTRY_INDEX_MASK;
                 if (tid > maxTile) {
                     maxTile = tid;
                 }
             }
-            if (!hasPalBits && tm->palLength > 16 && (u32)(maxTile + 1u) * 64u <= tm->tilesSize) {
+            if (!hasPalBits && tm->paletteCount > 16 && (u32)(maxTile + 1u) * 64u <= tm->tileBytes) {
                 is256Color = TRUE;
             }
         }
 
         int charBase = layer;
-        if (charBase == 3 && tm->tilesSize > 0x2000u) {
+        if (charBase == 3 && tm->tileBytes > 0x2000u) {
             /* Charbase 3 (0xC000) only has 8 KB before screenblock 28 (0xE000). */
             for (int cb = 0; cb < 3; cb++) {
                 if (!cs->bgLayers[cb].active || cs->bgLayers[cb].isPicture) {
@@ -1297,28 +1297,28 @@ static int Cs_SetBg(lua_State *L)
             }
         }
 
-        u16 targetX = (tm->xTiles > 0 && tm->xTiles < 0x20u) ? tm->xTiles : 0x20u;
-        u16 targetY = (tm->yTiles > 0 && tm->yTiles < 0x20u) ? tm->yTiles : 0x20u;
+        u16 targetX = (tm->widthTiles > 0 && tm->widthTiles < 0x20u) ? tm->widthTiles : 0x20u;
+        u16 targetY = (tm->heightTiles > 0 && tm->heightTiles < 0x20u) ? tm->heightTiles : 0x20u;
 
-        static Background sCutsceneBgPool[16];
+        static BgLayerState sCutsceneBgPool[16];
         static u32 sCutsceneBgCursor = 0;
-        Background *b = &sCutsceneBgPool[sCutsceneBgCursor++ & 15u];
+        BgLayerState *b = &sCutsceneBgPool[sCutsceneBgCursor++ & 15u];
         memset(b, 0, sizeof(*b));
-        b->graphics.dest = (void *)(BG_VRAM + (u32)charBase * 0x4000u);
-        b->layoutVram = (u16 *)(BG_VRAM + 0xE000u + (u32)layer * 0x800u);
-        memset(b->layoutVram, 0, 0x800u);
-        b->tilemapId = tilemapId;
+        b->tileGfx.dstAddr = (void *)(BG_VRAM + (u32)charBase * 0x4000u);
+        b->vramMap = (u16 *)(BG_VRAM + 0xE000u + (u32)layer * 0x800u);
+        memset(b->vramMap, 0, 0x800u);
+        b->mapAssetId = tilemapId;
         b->flags = (u16)layer;
-        b->targetTilesX = targetX;
-        b->targetTilesY = targetY;
+        b->viewTilesX = targetX;
+        b->viewTilesY = targetY;
 
-        gBgCntRegs[layer] = (u16)(BGCNT_PRIORITY(layer) | BGCNT_CHARBASE(charBase) | BGCNT_SCREENBASE(28 + layer)
+        gBgControlRegs[layer] = (u16)(BGCNT_PRIORITY(layer) | BGCNT_CHARBASE(charBase) | BGCNT_SCREENBASE(28 + layer)
                                   | BGCNT_TXT256x256 | (is256Color ? BGCNT_256COLOR : BGCNT_16COLOR));
-        DrawBackground(b);
-        gBgScrollRegs[layer][0] = sx;
-        gBgScrollRegs[layer][1] = sy;
+        BgLayer_RenderTilemap(b);
+        gBgScrollShadow[layer][0] = sx;
+        gBgScrollShadow[layer][1] = sy;
         if (cs->mode == CS_MODE_FULLSCREEN) {
-            gDispCnt |= (u16)(DISPCNT_BG0_ON << layer);
+            gDisplayControl |= (u16)(DISPCNT_BG0_ON << layer);
         }
         bl->active = TRUE;
         bl->isPicture = FALSE;
@@ -1359,8 +1359,8 @@ static int Cs_ScrollBg(lua_State *L)
     cs->bgLayers[layer].sx = sx;
     cs->bgLayers[layer].sy = sy;
     if (!cs->bgLayers[layer].isPicture) {
-        gBgScrollRegs[layer][0] = sx;
-        gBgScrollRegs[layer][1] = sy;
+        gBgScrollShadow[layer][0] = sx;
+        gBgScrollShadow[layer][1] = sy;
     }
     return 0;
 }
@@ -1771,8 +1771,8 @@ static void TickBackgroundTweens(LuaCutsceneState *cs)
             t = 1.0f;
             cs->camMoving = FALSE;
         }
-        gCamera.x = (s32)(cs->camStartX + (cs->camTargetX - cs->camStartX) * t);
-        gCamera.y = (s32)(cs->camStartY + (cs->camTargetY - cs->camStartY) * t);
+        gCameraState.x = (s32)(cs->camStartX + (cs->camTargetX - cs->camStartX) * t);
+        gCameraState.y = (s32)(cs->camStartY + (cs->camTargetY - cs->camStartY) * t);
     }
 
     /* Tick cutscene zoom overlay */
@@ -1791,8 +1791,8 @@ static void TickBackgroundTweens(LuaCutsceneState *cs)
         cs->shakeFramesLeft--;
         if (cs->shakeFramesLeft <= 0) {
             cs->shakeIntensity = 0;
-            gCamera.shakeOffsetX = 0;
-            gCamera.shakeOffsetY = 0;
+            gCameraState.rumbleOffsetX = 0;
+            gCameraState.shakeOffsetY = 0;
         } else {
             u32 r = cs->shakeRng;
             r ^= r << 13;
@@ -1800,8 +1800,8 @@ static void TickBackgroundTweens(LuaCutsceneState *cs)
             r ^= r << 5;
             cs->shakeRng = r;
             int span = cs->shakeIntensity * 2 + 1;
-            gCamera.shakeOffsetX = (s16)((int)(r % (u32)span) - cs->shakeIntensity);
-            gCamera.shakeOffsetY = (s16)((int)((r >> 16) % (u32)span) - cs->shakeIntensity);
+            gCameraState.rumbleOffsetX = (s16)((int)(r % (u32)span) - cs->shakeIntensity);
+            gCameraState.shakeOffsetY = (s16)((int)((r >> 16) % (u32)span) - cs->shakeIntensity);
         }
     }
 }
@@ -1849,7 +1849,7 @@ static void FinishCutscene(LuaCutsceneState *cs, bool32 skipped)
     int ownerMod = cs->ownerMod;
     int optsRef = cs->optsRef;
     CutsceneMode mode = cs->mode;
-    struct Task *task = cs->task;
+    struct TaskNode *task = cs->task;
 
     /* 1. Run on_skip cleanup callbacks while cs context is still alive if skipped */
     if (skipped && L != NULL) {
@@ -1915,7 +1915,7 @@ static void FinishCutscene(LuaCutsceneState *cs, bool32 skipped)
     /* 2. Destroy cutscene actors, buffers, zoom, input/stage locks, and task cleanly */
     CleanupCutsceneResources(cs);
     if (task != NULL) {
-        TaskDestroy(task);
+        Tasks_Kill(task);
     }
 
     /* 3. Invoke on_complete callbacks AFTER clean teardown so they may start a new stage/screen/cutscene */
@@ -1939,13 +1939,13 @@ static void FinishCutscene(LuaCutsceneState *cs, bool32 skipped)
     /* 4. Optional next_level transition for fullscreen cutscenes */
     if (mode == CS_MODE_FULLSCREEN) {
         if (hasNextLevelInt) {
-            WarpToMap(nextLevelInt, nextWarpId);
+            StageEntry_WarpToLevel(nextLevelInt, nextWarpId);
         } else if (nextLevelStr[0] != '\0') {
             if (!ModLevels_WarpById(nextLevelStr, nextWarpId)) {
                 char *endp = NULL;
                 long parsed = strtol(nextLevelStr, &endp, 10);
                 if (endp != nextLevelStr && *endp == '\0' && parsed >= 0 && parsed <= 0x7FFF) {
-                    WarpToMap((s16)parsed, nextWarpId);
+                    StageEntry_WarpToLevel((s16)parsed, nextWarpId);
                 } else {
                     fprintf(stderr, "[sa3-cutscene] unknown or disabled next_level '%s'\n", nextLevelStr);
                 }
@@ -1956,13 +1956,13 @@ static void FinishCutscene(LuaCutsceneState *cs, bool32 skipped)
 
 static void Task_LuaCutscene(void)
 {
-    LuaCutsceneState *cs = TASK_DATA(gCurTask);
+    LuaCutsceneState *cs = TASK_PAYLOAD(gRunningTask);
     if (cs == NULL || cs->destroyed || cs->finishing) {
         return;
     }
 
     /* Check START skip (skip on frame > 0 so a START press that triggered the scene does not instant-skip) */
-    if (cs->skipAllowed && cs->frame > 0 && (gPressedKeys & START_BUTTON)) {
+    if (cs->skipAllowed && cs->frame > 0 && (gKeysDown & START_BUTTON)) {
         FinishCutscene(cs, TRUE);
         return;
     }
@@ -2055,7 +2055,7 @@ static void Task_LuaCutscene(void)
 
         case CS_WAIT_SAY: {
             if (cs->sayVisibleChars < cs->sayTextLen) {
-                if (gPressedKeys & A_BUTTON) {
+                if (gKeysDown & A_BUTTON) {
                     cs->sayVisibleChars = cs->sayTextLen;
                 } else {
                     cs->saySpeedAcc += (cs->saySpeedNum > 0) ? cs->saySpeedNum : 1;
@@ -2069,7 +2069,7 @@ static void Task_LuaCutscene(void)
                     }
                 }
             } else {
-                bool32 advance = (gPressedKeys & A_BUTTON) ? TRUE : FALSE;
+                bool32 advance = (gKeysDown & A_BUTTON) ? TRUE : FALSE;
                 if (!advance && cs->sayAutoAdvance > 0) {
                     cs->sayAutoAdvance--;
                     if (cs->sayAutoAdvance <= 0) {
@@ -2086,11 +2086,11 @@ static void Task_LuaCutscene(void)
 
         case CS_WAIT_CHOICE: {
             if (cs->choiceCount > 0) {
-                if (gPressedKeys & DPAD_UP) {
+                if (gKeysDown & DPAD_UP) {
                     cs->choiceSelected = (cs->choiceSelected + cs->choiceCount - 1) % cs->choiceCount;
-                } else if (gPressedKeys & DPAD_DOWN) {
+                } else if (gKeysDown & DPAD_DOWN) {
                     cs->choiceSelected = (cs->choiceSelected + 1) % cs->choiceCount;
-                } else if (gPressedKeys & A_BUTTON) {
+                } else if (gKeysDown & A_BUTTON) {
                     int idx1 = cs->choiceSelected + 1;
                     char labelCopy[256];
                     snprintf(labelCopy, sizeof(labelCopy), "%s",
@@ -2108,7 +2108,7 @@ static void Task_LuaCutscene(void)
                             ResumeCutsceneCoroutine(cs, 2);
                         }
                     }
-                } else if (cs->choiceCancelIdx > 0 && (gPressedKeys & B_BUTTON)) {
+                } else if (cs->choiceCancelIdx > 0 && (gKeysDown & B_BUTTON)) {
                     int idx1 = cs->choiceCancelIdx;
                     char labelCopy[256];
                     snprintf(labelCopy, sizeof(labelCopy), "%s",
@@ -2133,9 +2133,9 @@ static void Task_LuaCutscene(void)
     }
 }
 
-static void TaskDestructor_LuaCutscene(struct Task *t)
+static void TaskDestructor_LuaCutscene(struct TaskNode *t)
 {
-    LuaCutsceneState *cs = TASK_DATA(t);
+    LuaCutsceneState *cs = TASK_PAYLOAD(t);
     CleanupCutsceneResources(cs);
 }
 
@@ -2242,8 +2242,8 @@ void ModCutscenes_DrawOverlay(u16 *fb, int w, int h)
         if (bl->active && bl->isPicture && bl->picId != PICTURE_NONE) {
             const Picture *p = Picture_Get(bl->picId);
             if (p != NULL) {
-                BlitPictureToFb(fb, w, h, p, -(int)bl->sx + (int)gCamera.shakeOffsetX,
-                                -(int)bl->sy + (int)gCamera.shakeOffsetY);
+                BlitPictureToFb(fb, w, h, p, -(int)bl->sx + (int)gCameraState.rumbleOffsetX,
+                                -(int)bl->sy + (int)gCameraState.shakeOffsetY);
             }
         }
     }
@@ -2332,42 +2332,42 @@ void ModCutscenes_DrawOverlay(u16 *fb, int w, int h)
 
 /* ============================== Public C API ============================== */
 
-extern void sub_8051140(void);
+extern void Camera_DestroyScrollTasks(void);
 
 static void SafeDestroyPlayerTasks(s16 playerId)
 {
-    if (playerId < 0 || playerId >= NUM_MULTI_PLAYER_CHARS) {
+    if (playerId < 0 || playerId >= MULTI_ROSTER_SIZE) {
         return;
     }
-    Player *p = &gPlayers[playerId];
-    if (p->unkC4[0] != NULL && p->unkC4[1] != NULL && p->unkC4[2] != NULL) {
-        sub_8004CC8(playerId);
+    PlayerActor *p = &gPlayers[playerId];
+    if (p->coreTasks[0] != NULL && p->coreTasks[1] != NULL && p->coreTasks[2] != NULL) {
+        Player_DestroyTasks(playerId);
         return;
     }
     for (int k = 0; k < 3; k++) {
-        if (p->unkC4[k] != NULL) {
-            TaskDestroy(p->unkC4[k]);
-            p->unkC4[k] = NULL;
+        if (p->coreTasks[k] != NULL) {
+            Tasks_Kill(p->coreTasks[k]);
+            p->coreTasks[k] = NULL;
         }
     }
-    p->taskTagAction = NULL;
-    p->unkD4 = 0;
-    p->unkD8 = 0;
-    p->unkDC = 0;
+    p->tagChargeTask = NULL;
+    p->taskTagGatheredFx = 0;
+    p->taskWaterRunFx = 0;
+    p->taskItemStatusFx = 0;
 }
 
 static void SafeStageTeardown(void)
 {
     u8 leaderIdx = gStageData.playerIndex;
-    if (leaderIdx < NUM_MULTI_PLAYER_CHARS) {
-        u8 partnerIdx = gPlayers[leaderIdx].charFlags.partnerIndex;
-        bool32 leaderFull = (gPlayers[leaderIdx].unkC4[0] != NULL && gPlayers[leaderIdx].unkC4[1] != NULL
-                             && gPlayers[leaderIdx].unkC4[2] != NULL);
-        bool32 partnerFull = (partnerIdx != leaderIdx && partnerIdx < NUM_MULTI_PLAYER_CHARS
-                              && gPlayers[partnerIdx].unkC4[0] != NULL && gPlayers[partnerIdx].unkC4[1] != NULL
-                              && gPlayers[partnerIdx].unkC4[2] != NULL);
+    if (leaderIdx < MULTI_ROSTER_SIZE) {
+        u8 partnerIdx = gPlayers[leaderIdx].identityBits.partnerIndex;
+        bool32 leaderFull = (gPlayers[leaderIdx].coreTasks[0] != NULL && gPlayers[leaderIdx].coreTasks[1] != NULL
+                             && gPlayers[leaderIdx].coreTasks[2] != NULL);
+        bool32 partnerFull = (partnerIdx != leaderIdx && partnerIdx < MULTI_ROSTER_SIZE
+                              && gPlayers[partnerIdx].coreTasks[0] != NULL && gPlayers[partnerIdx].coreTasks[1] != NULL
+                              && gPlayers[partnerIdx].coreTasks[2] != NULL);
         if (leaderFull && partnerFull) {
-            sub_8003D2C();
+            StageController_DestroyPlayersAndCamera();
             return;
         }
         SafeDestroyPlayerTasks((s16)leaderIdx);
@@ -2375,8 +2375,8 @@ static void SafeStageTeardown(void)
             SafeDestroyPlayerTasks((s16)partnerIdx);
         }
     }
-    DestroyStageEntitiesManager();
-    sub_8051140();
+    EntitiesManager_Teardown();
+    Camera_DestroyScrollTasks();
 }
 
 static bool32 StartCutscene(const char *id, int optsRef, CutsceneMode mode)
@@ -2395,30 +2395,30 @@ static bool32 StartCutscene(const char *id, int optsRef, CutsceneMode mode)
         ModCutscenes_Stop(FALSE);
     }
 
-    struct Task *prevCur = gCurTask;
+    struct TaskNode *prevCur = gRunningTask;
 
     /* Full-screen mode performs the required SA3 task/VRAM/display teardown (plan/spec/game.md),
      * guarding against NULL player/stage tasks when started from boot/menus (no active stage). */
     if (mode == CS_MODE_FULLSCREEN) {
         SafeStageTeardown();
-        TasksDestroyAll();
-        PAUSE_BACKGROUNDS_QUEUE();
-        gBgSpritesCount = 0;
-        PAUSE_GRAPHICS_QUEUE();
-        gDispCnt = DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP;
-        memset(&gBldRegs, 0, sizeof(gBldRegs));
-        memset(gWinRegs, 0, sizeof(gWinRegs));
-        memset(gBgScrollRegs, 0, sizeof(gBgScrollRegs));
+        TASKS_DESTROY_EVERY();
+        BG_UPDATE_QUEUE_STALL();
+        gBgSpriteListCount = 0;
+        VRAM_COPY_QUEUE_STALL();
+        gDisplayControl = DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP;
+        memset(&gBlendRegs, 0, sizeof(gBlendRegs));
+        memset(gWindowRegs, 0, sizeof(gWindowRegs));
+        memset(gBgScrollShadow, 0, sizeof(gBgScrollShadow));
         memset(gBgPictureLayers, 0, sizeof(gBgPictureLayers));
         VideoConfig_SetInGameplayStage(FALSE);
     }
 
-    struct Task *t = TaskCreate(Task_LuaCutscene, sizeof(LuaCutsceneState), 0x1000u, 0u, TaskDestructor_LuaCutscene);
+    struct TaskNode *t = Tasks_Spawn(Task_LuaCutscene, sizeof(LuaCutsceneState), 0x1000u, 0u, TaskDestructor_LuaCutscene);
     if (mode == CS_MODE_FULLSCREEN && prevCur != NULL && t == prevCur) {
-        /* If the caller (e.g. game.c Task_8000284) calls TaskDestroy(gCurTask) right after we return,
-         * ensure our cutscene task uses a distinct Task slot so gCurTask remains an unlinked dead slot. */
-        struct Task *t2 = TaskCreate(Task_LuaCutscene, sizeof(LuaCutsceneState), 0x1000u, 0u, TaskDestructor_LuaCutscene);
-        TaskDestroy(t);
+        /* If the caller (e.g. game.c Game_TaskLaunchIntro) calls Tasks_Kill(gRunningTask) right after we return,
+         * ensure our cutscene task uses a distinct Task slot so gRunningTask remains an unlinked dead slot. */
+        struct TaskNode *t2 = Tasks_Spawn(Task_LuaCutscene, sizeof(LuaCutsceneState), 0x1000u, 0u, TaskDestructor_LuaCutscene);
+        Tasks_Kill(t);
         t = t2;
     }
     if (t == NULL) {
@@ -2429,7 +2429,7 @@ static bool32 StartCutscene(const char *id, int optsRef, CutsceneMode mode)
     }
 
     CutsceneDef *def = CS_AT(idx);
-    LuaCutsceneState *cs = TASK_DATA(t);
+    LuaCutsceneState *cs = TASK_PAYLOAD(t);
     memset(cs, 0, sizeof(*cs));
     cs->cutsceneIdx = idx;
     cs->cutsceneGen = def->gen;
@@ -2442,8 +2442,8 @@ static bool32 StartCutscene(const char *id, int optsRef, CutsceneMode mode)
     cs->overlayFnRef = LUA_NOREF;
     cs->waitPredRef = LUA_NOREF;
     cs->skipAllowed = def->defaultSkippable;
-    cs->prevShakeX = gCamera.shakeOffsetX;
-    cs->prevShakeY = gCamera.shakeOffsetY;
+    cs->prevShakeX = gCameraState.rumbleOffsetX;
+    cs->prevShakeY = gCameraState.shakeOffsetY;
     sCutsceneZoomScale = 1.0f;
     sActiveCutscene = cs;
 
@@ -2539,10 +2539,10 @@ void ModCutscenes_Reset(void)
 {
     if (sActiveCutscene != NULL) {
         LuaCutsceneState *cs = sActiveCutscene;
-        struct Task *task = cs->task;
+        struct TaskNode *task = cs->task;
         CleanupCutsceneResources(cs);
         if (task != NULL) {
-            TaskDestroy(task);
+            Tasks_Kill(task);
         }
     }
     ModCutscenesGba_Cleanup();

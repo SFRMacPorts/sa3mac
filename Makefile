@@ -211,7 +211,8 @@ clean-tools:
 	@$(foreach tooldir,$(TOOLDIRS),$(MAKE) clean -C $(tooldir);)
 
 tidy:
-	$(RM) -r build/* extracted vanilla
+	@find build -mindepth 1 -maxdepth 1 ! -name 'audio_audit*' -exec $(RM) -r {} + 2>/dev/null || true
+	$(RM) -r extracted vanilla
 	$(RM) $(BUILD_NAME)*.elf $(BUILD_NAME)*.map $(BUILD_NAME)*.sdl
 
 #### RECIPES ####

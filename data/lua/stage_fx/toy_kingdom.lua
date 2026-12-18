@@ -1,9 +1,9 @@
 -- Zone 4: Toy Kingdom, Hub & Boss background scroll + HBlank band sway
--- (`camera.c` sub_80509B4 / sub_8050A0C / sub_8050A78 / sub_80511E4 / sub_80513B4 / sub_8051514).
+-- (`camera.c` StageBg_InitZone4 / StageBg_TaskZone4Sway / StageBg_BuildZone4SwayLines / StageBg_InitZone4Boss / StageBg_TaskZone4HubParallax / StageBg_TaskZone4BossParallax).
 
 local fx = sa3.stage_fx
 
--- Per-8px-band sway multipliers (`gUnknown_080D094C` in camera.c)
+-- Per-8px-band sway multipliers (`kStageBgZone4BandSway` in camera.c)
 local TOY_KINGDOM_SWAY = {
      2,  2,  2,  2,  2, -2, -2, -2, -2, -2,  1,  1,  1,  1,  1, -1,
     -1, -1, -1, -1, -1,  3,  3,  3,  3,  3,  3, -2, -2, -2, -2, -2,
@@ -21,7 +21,7 @@ local act_def = {
         state.scroll_y = sy
         fx.set_bg_scroll(0, 0, sy)
 
-        -- HBlank horizontal sway on BG0 (`sub_8050A78`)
+        -- HBlank horizontal sway on BG0 (`StageBg_BuildZone4SwayLines`)
         local timer = (sa3.stage.timer or 0) & 0x3FC
         local sin_t = fx.sin(timer)
         local lines = fx.get_hblank_lines(0)
@@ -49,10 +49,10 @@ local hub_def = {
 
 local boss_def = {
     on_load = function()
-        fx.set_bg_regs(1, { charbase = 3, screenbase = 29, bgcnt = 0x1D0E })
+        fx.set_bg_scroll(0, 0, 0)
     end,
-    on_bg_scroll = function(cam_x, cam_y)
-        fx.set_bg_scroll(1, (cam_x >> 6) & 0xFF, cam_y // 512)
+    on_bg_scroll = function(_cam_x, _cam_y)
+        fx.set_bg_scroll(0, 0, 0)
     end,
 }
 

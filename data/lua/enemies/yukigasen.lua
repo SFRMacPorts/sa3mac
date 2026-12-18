@@ -4,8 +4,9 @@
 
 local function spawn_snowball(self)
     local dir = self.flip_x and 1 or -1
+    local proj_anim = self.def.projectile_anim or "snowman_proj"
     local sb = sa3.projectiles.spawn({
-        anim = self.def.projectile_anim or "snowman_proj",
+        anim = proj_anim,
         qx = self.qx,
         qy = self.qy - 24 * 256,
         qvx = 0,
@@ -42,7 +43,7 @@ local function spawn_snowball(self)
             proj.qy = proj.qy + proj.sb_grav
             local res = proj:probe_floor(0, 0, 1)
             if proj.hit_player or res < 0 then
-                proj:set_anim(self.def.projectile_anim or "snowman_proj", 1, false)
+                proj:set_anim(proj_anim, 1, false)
                 proj.priority = 0
                 proj.qvx = 0
                 proj.qvy = 0

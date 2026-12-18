@@ -9,7 +9,7 @@ local function q8_high(res)
     return sa3.int.s16(res & 0xFF00)
 end
 
--- Exact port of sub_803F938
+-- Exact port of AccordionSpring_CollidePlayer
 local function collide_accordion(spr, wx, wy, p)
     local res = spr:collide_solid(p, 0, wx, wy)
     if (res & 0x10000) ~= 0 then
@@ -45,7 +45,7 @@ return {
         local anim_name = (zone == 5 and act ~= 9) and (cfg.anim_zone6 or "accordion_spring_6")
             or (cfg.anim or "accordion_spring_2")
 
-        self.phase = 0 -- 0=idle, 1=compressing (Task_803F6D8), 2=rebounding (Task_803F8A0)
+        self.phase = 0 -- 0=idle, 1=compressing (AccordionSpring_TaskCompress), 2=rebounding (AccordionSpring_TaskRelease)
         self.timer = 0
         self.rider_bits = 0
 
@@ -137,7 +137,7 @@ return {
                 self.phase = 2
             end
         else
-            -- Task_803F8A0
+            -- AccordionSpring_TaskRelease
             for i = 0, 1 do
                 local p = (i == 0) and p0 or p1
                 if p and sa3.collision.is_player_valid_role(p)
@@ -157,7 +157,7 @@ return {
             end
         end
 
-        -- sub_803FA5C
+        -- AccordionSpring_UpdateSprite
         if not sa3.collision.is_world_pt_active(wx, wy) then
             self:despawn(true)
             return

@@ -1,47 +1,48 @@
-#ifndef GUARD_SA3_NOTIFICATION_TEXT_H
-#define GUARD_SA3_NOTIFICATION_TEXT_H
+#ifndef INC_GAME_NOTIFICATION_TEXT_H
+#define INC_GAME_NOTIFICATION_TEXT_H
 
 typedef struct {
-    /* 0x00 */ Sprite *s;
-    /* 0x04 */ u8 unk4;
-    /* 0x05 */ u8 unk5;
-    /* 0x06 */ u8 unk6;
-    /* 0x07 */ u8 unk7;
-    /* 0x08 */ u16 unk8;
-    /* 0x0A */ u16 unkA;
-    /* 0x0C */ u8 unkC;
-    /* 0x0D */ s8 unkD;
-    /* 0x0E */ s8 unkE;
-    /* 0x0F */ u8 unkF;
-    /* 0x10 */ u8 unk10;
-    /* 0x11 */ u8 unk11;
-    /* 0x12 */ u16 unk12;
-    /* 0x14 */ u16 unk14;
-    /* 0x14 */ u16 unk16;
-    /* 0x14 */ u16 unk18;
-    /* 0x1A */ u16 unk1A;
-    /* 0x1C */ u8 unk1C;
-    /* 0x1D */ u8 unk1D;
-    /* 0x1E */ u8 unk1E;
-    /* 0x1F */ u8 unk1F;
-    /* 0x24 */ u16 *text;
-    /* 0x24 */ void *vram24; /* unused: was sprite video memory */
-    /* 0x28 */ void *vram28; /* unused: was sprite video memory */
-    /* 0x2C */ Sprite sprites2C[80];
-} NotificationText; /* 0xCAC */
+    /* 0x00 */ SpriteInstance *s;
+    /* 0x04 */ u8 pad04;
+    /* 0x05 */ u8 textPos;
+    /* 0x06 */ u8 glyphCount;
+    /* 0x07 */ u8 pad07;
+    /* 0x08 */ u16 charTimer;
+    /* 0x0A */ u16 charDelay;
+    /* 0x0C */ u8 glyphOffsetY;
+    /* 0x0D */ s8 scrollSpeedX;
+    /* 0x0E */ s8 scrollSpeedY;
+    /* 0x0F */ u8 lineStartX;
+    /* 0x10 */ u8 reserved10;
+    /* 0x11 */ u8 pad11;
+    /* 0x12 */ u16 cursorX;
+    /* 0x14 */ u16 cursorY;
+    /* 0x14 */ u16 lastGlyphX;
+    /* 0x14 */ u16 lastGlyphY;
+    /* 0x1A */ u16 reserved1A;
+    /* 0x1C */ u8 waitingForInput;
+    /* 0x1D */ u8 slideDirection;
+    /* 0x1E */ u8 slideFramesLeft;
+    /* 0x1F */ u8 ignoreInput;
+    /* 0x20 */ u16 homeX;
+    /* 0x24 */ u16 *messageChars;
+    /* 0x24 */ void *nextGlyphTiles; /* unused: was sprite video memory */
+    /* 0x28 */ void *glyphTilesBase; /* unused: was sprite video memory */
+    /* 0x2C */ SpriteInstance glyphs[80];
+} NotifTextState; /* 0xCAC */
 
-void sub_80236C8(Sprite *s, u8 textId, NotificationText *notifText);
-bool32 sub_8023734(NotificationText *chaoEwramData);
-void sub_80239A8(NotificationText *chaoEwramData);
+void NotificationText_Init(SpriteInstance *s, u8 textId, NotifTextState *notifText);
+bool32 NotificationText_Update(NotifTextState *notifText);
+void NotificationText_Draw(NotifTextState *notifText);
 
 typedef struct {
-    /* 0x00 */ AnimId anim;
-    /* 0x02 */ u8 pattern;
-    /* 0x03 */ u8 unk3;
-    /* 0x04 */ u8 unk4;
-} StageNotifChar;
+    /* 0x00 */ AnimIndex glyphAnimId;
+    /* 0x02 */ u8 glyphVariant;
+    /* 0x03 */ u8 advanceBefore;
+    /* 0x04 */ u8 advanceAfter;
+} NotifGlyphInfo;
 
 // TODO: Replace array indices with #defined names
-extern const StageNotifChar gNotificationTextFont[];
+extern const NotifGlyphInfo kNotifGlyphMetrics[];
 
-#endif // GUARD_SA3_NOTIFICATION_TEXT_H
+#endif // INC_GAME_NOTIFICATION_TEXT_H

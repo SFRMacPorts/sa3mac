@@ -1,19 +1,19 @@
 -- Act-Clear, Boss-Clear Banner, Time Attack, and MP Results screen in Lua.
 -- Replaces the C drawing & state machines in src/game/code_1_3.c
--- (sub_8053284, sub_80545E0, sub_8056090) and reads each character's
+-- (StageResults_Create, BossClearTally_Create, VsOutcomeText_Create) and reads each character's
 -- ui.results_name via sa3.stage.results_state().
 
-local ANIM_GOAL_RING = 948
-local ANIM_MP_TXT_CHARS_AND_ACTS = 1430
-local ANIM_TIME_RECORD_RANKS = 1431
+local ANIMATION_GOAL_RING = 948
+local ANIMATION_MP_TXT_CHARS_AND_ACTS = 1430
+local ANIMATION_TIME_RECORD_RANKS = 1431
 
-local SE_GOAL_RING_RESULT = 0x208
+local SFX_GOAL_RING_RESULT = 0x208
 
 local DISPCNT_WIN0_ON = 0x2000
 local DISPCNT_WIN1_ON = 0x4000
 
-local GAME_MODE_TIME_ATTACK = 3
-local GAME_MODE_BOSS_TIME_ATTACK = 4
+local PLAY_MODE_TIME_TRIAL = 3
+local PLAY_MODE_BOSS_TIME_TRIAL = 4
 
 local TIME_OFFSETS = { 84, 68, 58, 42, 26, 16, 0 }
 
@@ -48,13 +48,18 @@ local function resolve_team_size(params, rs)
                     if type(list) ~= "table" then return nil end
                     for j = 1, #list do
                         local a = list[j]
-                        if (stage_id and a.stage_id == stage_id) or (level and a.level == level) then
+                        if (stage_id and a.stage_id == stage_id)
+                            or (level and (a.level_id == level or a.level == level)) then
                             return a.team_size or w.team_size
                         end
                     end
                     return nil
                 end
                 local ts = check_list(w.acts) or check_list(w.boss_stages) or check_list(w.bonus_stages)
+                if not ts and ((stage_id and w.hub_stage == stage_id)
+                    or (level and (w.hub_level_id == level or w.hub_level == level))) then
+                    ts = w.team_size
+                end
                 if ts == 1 or ts == 2 then
                     return ts
                 end
@@ -86,17 +91,21 @@ local function draw_names(s)
 end
 
 local function draw_act(s)
-    s.spr_act0:draw(s.act_x, 28)
-    s.spr_act1:draw(s.act_x + s.act_w, 28)
+    local oy = s.oy or 0
+    s.spr_act0:draw(s.act_x, 28 + oy)
+    s.spr_act1:draw(s.act_x + s.act_w, 28 + oy)
 end
 
 local function draw_time_label(s)
-    s.spr_time_label:draw(52, 52)
+    local ox = s.ox or 0
+    local oy = s.oy or 0
+    s.spr_time_label:draw(52 + ox, 52 + oy)
 end
 
 local function draw_time_digits(s)
+    local oy = s.oy or 0
     for i = 1, 7 do
-        s.spr_time[i]:draw(s.time_x + TIME_OFFSETS[i], 52)
+        s.spr_time[i]:draw(s.time_x + TIME_OFFSETS[i], 52 + oy)
     end
 end
 
@@ -107,11 +116,13 @@ end
 
 local function draw_ta_rank(s)
     if s.spr_ta_rank then
-        s.spr_ta_rank:draw(104, 90)
+        s.spr_ta_rank:draw(104 + (s.ox or 0), 90 + (s.oy or 0))
     end
 end
 
 local function init_common_sprites(s, rs, is_boss_banner)
+    local ox = s.ox or 0
+    local oy = s.oy or 0
     local w1 = rs.p1_name_width
     local solo = (s.team_size == 1)
     if solo then
@@ -123,7 +134,7 @@ local function init_common_sprites(s, rs, is_boss_banner)
         s.off_amp = -8
         s.off2 = 8
     end
-    s.time_x = 0xE6
+    s.time_x = math.max(0xE6 + ox, s.dw + 16)
 
     s.spr_name1 = sa3.ui.hud_sprite(rs.p1_name_anim, rs.p1_name_variant, {
         oam_flags = 0x80, x = s.names_x + s.off1, y = s.names_y - 8,
@@ -133,10 +144,10 @@ local function init_common_sprites(s, rs, is_boss_banner)
         local p2Anim = rs.p2_name_anim
         local p2Var = rs.p2_name_variant
         if (not is_boss_banner) and (rs.zone == 8) then
-            p2Anim = ANIM_MP_TXT_CHARS_AND_ACTS
+            p2Anim = ANIMATION_MP_TXT_CHARS_AND_ACTS
             p2Var = 0x1A
         end
-        s.spr_amp = sa3.ui.hud_sprite(ANIM_MP_TXT_CHARS_AND_ACTS, 5, {
+        s.spr_amp = sa3.ui.hud_sprite(ANIMATION_MP_TXT_CHARS_AND_ACTS, 5, {
             oam_flags = 0x80, x = s.names_x + s.off_amp, y = s.names_y - 8,
         })
         s.spr_name2 = sa3.ui.hud_sprite(p2Anim, p2Var, {
@@ -163,44 +174,48 @@ local function init_common_sprites(s, rs, is_boss_banner)
     end
     s.act_w = actW
 
-    s.spr_act0 = sa3.ui.hud_sprite(ANIM_MP_TXT_CHARS_AND_ACTS, actVar, {
-        oam_flags = 0x80, x = s.act_x, y = 28,
+    s.spr_act0 = sa3.ui.hud_sprite(ANIMATION_MP_TXT_CHARS_AND_ACTS, actVar, {
+        oam_flags = 0x80, x = s.act_x, y = 28 + oy,
     })
-    s.spr_act1 = sa3.ui.hud_sprite(ANIM_MP_TXT_CHARS_AND_ACTS, 0x17, {
-        oam_flags = 0x80, x = s.act_x + actW, y = 28,
+    s.spr_act1 = sa3.ui.hud_sprite(ANIMATION_MP_TXT_CHARS_AND_ACTS, 0x17, {
+        oam_flags = 0x80, x = s.act_x + actW, y = 28 + oy,
     })
-    s.spr_time_label = sa3.ui.hud_sprite(ANIM_MP_TXT_CHARS_AND_ACTS, 0xB, {
-        oam_flags = 0x80, x = 52, y = 52,
+    s.spr_time_label = sa3.ui.hud_sprite(ANIMATION_MP_TXT_CHARS_AND_ACTS, 0xB, {
+        oam_flags = 0x80, x = 52 + ox, y = 52 + oy,
     })
 
     s.spr_time = {}
     for i = 1, 7 do
-        s.spr_time[i] = sa3.ui.hud_sprite(ANIM_MP_TXT_CHARS_AND_ACTS, rs.time_variants[i], {
-            oam_flags = 0x80, x = s.time_x + TIME_OFFSETS[i], y = 52,
+        s.spr_time[i] = sa3.ui.hud_sprite(ANIMATION_MP_TXT_CHARS_AND_ACTS, rs.time_variants[i], {
+            oam_flags = 0x80, x = s.time_x + TIME_OFFSETS[i], y = 52 + oy,
         })
     end
 
     local medal = is_boss_banner and rs.medal_no_unk20 or rs.medal
-    s.medal_x = rs.display_width // 2
+    s.medal_x = s.dw // 2
     s.medal_y = -16
-    s.spr_medal = sa3.ui.hud_sprite(ANIM_GOAL_RING, 5 + medal, {
+    s.spr_medal = sa3.ui.hud_sprite(ANIMATION_GOAL_RING, 5 + medal, {
         oam_flags = 0x80, x = s.medal_x, y = -16, speed = 0x40,
     })
-    s.spr_sparkle = sa3.ui.hud_sprite(ANIM_GOAL_RING, 8, {
+    s.spr_sparkle = sa3.ui.hud_sprite(ANIMATION_GOAL_RING, 8, {
         oam_flags = 0x80, frame_flags = 0x40000, x = s.medal_x, y = -16,
     })
 
     if (not is_boss_banner)
-        and (rs.game_mode == GAME_MODE_TIME_ATTACK or rs.game_mode == GAME_MODE_BOSS_TIME_ATTACK)
+        and (rs.game_mode == PLAY_MODE_TIME_TRIAL or rs.game_mode == PLAY_MODE_BOSS_TIME_TRIAL)
         and (rs.ta_rank < 5) then
-        s.spr_ta_rank = sa3.ui.hud_sprite(ANIM_TIME_RECORD_RANKS, rs.ta_rank, {
-            oam_flags = 0x40, x = 104, y = 90,
+        s.spr_ta_rank = sa3.ui.hud_sprite(ANIMATION_TIME_RECORD_RANKS, rs.ta_rank, {
+            oam_flags = 0x40, x = 104 + ox, y = 90 + oy,
         })
     end
 end
 
 local function update_act_clear(ctx, s)
     local ph = s.phase
+    local ox = s.ox or 0
+    local oy = s.oy or 0
+    local cx = 120 + ox
+    local cy = 80 + oy
 
     if ph == "fade_in" then
         if s.fade:update() then
@@ -213,20 +228,25 @@ local function update_act_clear(ctx, s)
             s.phase = "win_close_to_bar"
         end
     elseif ph == "win_close_to_bar" then
-        s.win_t = s.win_t + 4
-        s.win_b = s.win_b - 4
+        local bar_t = 68 + oy
+        local bar_b = 92 + oy
+        s.win_t = math.min(bar_t, s.win_t + 4)
+        s.win_b = math.max(bar_b, s.win_b - 4)
         sa3.ui.set_win(1, s.win_l, s.win_t, s.win_r, s.win_b)
-        if s.win_t >= 68 then
+        if s.win_t >= bar_t and s.win_b <= bar_b then
+            s.win_t = bar_t
+            s.win_b = bar_b
             sa3.ui.set_win(1, s.win_l, s.win_t, s.win_r, s.win_b, 0x3000, 0x1F)
             sa3.ui.set_bld(0, 0, 0)
             s.timer = 0
             s.phase = "names_enter"
         end
     elseif ph == "names_enter" then
-        if s.names_x > 120 then
-            s.names_x = s.names_x - 12
+        if s.names_x > cx then
+            local step = math.max(12, (s.names_x - cx + 14) // 15)
+            s.names_x = math.max(cx, s.names_x - step)
         else
-            s.names_x = 120
+            s.names_x = cx
         end
         draw_names(s)
         s.timer = s.timer + 1
@@ -240,7 +260,7 @@ local function update_act_clear(ctx, s)
         s.names_y = s.names_y - 2
         sa3.ui.set_win(1, s.win_l, s.win_t, s.win_r, s.win_b)
         draw_names(s)
-        if s.win_t < 25 then
+        if s.win_t < (25 + oy) then
             s.names_x = s.names_x + s.off1
             s.off2 = s.off2 - s.off1
             s.off_amp = s.off_amp - s.off1
@@ -248,10 +268,11 @@ local function update_act_clear(ctx, s)
             s.phase = "names_align_left"
         end
     elseif ph == "names_align_left" then
-        if s.names_x > 8 then
-            s.names_x = s.names_x - 8
+        local target_nx = math.max(8, 8 + ox)
+        if s.names_x > target_nx then
+            s.names_x = math.max(target_nx, s.names_x - 8)
         else
-            s.names_x = 8
+            s.names_x = target_nx
         end
         draw_names(s)
         s.timer = s.timer + 1
@@ -260,10 +281,12 @@ local function update_act_clear(ctx, s)
             s.phase = "act_enter"
         end
     elseif ph == "act_enter" then
-        if s.act_x > 130 then
-            s.act_x = s.act_x - 12
+        local target_ax = 130 + ox
+        if s.act_x > target_ax then
+            local step = math.max(12, (s.act_x - target_ax + 9) // 10)
+            s.act_x = math.max(target_ax, s.act_x - step)
         else
-            s.act_x = 130
+            s.act_x = target_ax
         end
         draw_names(s)
         draw_act(s)
@@ -273,10 +296,15 @@ local function update_act_clear(ctx, s)
             s.phase = "time_enter"
         end
     elseif ph == "time_enter" then
-        if s.time_x > 132 then
-            s.time_x = s.time_x - 8
+        local target_tx = 132 + ox
+        if s.time_x > target_tx then
+            local step = math.max(8, (s.time_x - target_tx + 12) // 13)
+            s.time_x = math.max(target_tx, s.time_x - step)
+            if s.time_x == target_tx then
+                draw_time_label(s)
+            end
         else
-            s.time_x = 132
+            s.time_x = target_tx
             draw_time_label(s)
         end
         draw_names(s)
@@ -285,19 +313,20 @@ local function update_act_clear(ctx, s)
         s.timer = s.timer + 1
         if s.timer >= 30 then
             s.timer = 0
-            sa3.ui.play_sfx_id(SE_GOAL_RING_RESULT)
+            sa3.ui.play_sfx_id(SFX_GOAL_RING_RESULT)
             s.phase = "medal_drop"
         end
     elseif ph == "medal_drop" then
-        if s.medal_y < 80 then
-            s.medal_y = s.medal_y + 2
+        if s.medal_y < cy then
+            local step = (s.dh == 160) and 2 or math.max(2, (cy + 16 + 47) // 48)
+            s.medal_y = math.min(cy, s.medal_y + step)
         else
             local spd = s.spr_medal:get_speed()
             if spd > 0x10 then
-                s.medal_y = 80
+                s.medal_y = cy
                 s.spr_medal:set_speed(spd - 2)
             else
-                s.medal_y = 80
+                s.medal_y = cy
                 s.spr_medal:set_speed(0x10)
                 s.phase = "hold"
             end
@@ -343,7 +372,10 @@ end
 
 local function update_boss_banner(ctx, s)
     local ph = s.phase
-    local cy = s.dh // 2
+    local ox = s.ox or 0
+    local oy = s.oy or 0
+    local cx = 120 + ox
+    local cy = 80 + oy
 
     if ph == "fade_in" then
         if sa3.ui.host_fade_update() then
@@ -356,19 +388,24 @@ local function update_boss_banner(ctx, s)
             s.phase = "win_close_to_bar"
         end
     elseif ph == "win_close_to_bar" then
-        s.win_t = s.win_t + 4
-        s.win_b = s.win_b - 4
+        local bar_t = 68 + oy
+        local bar_b = 92 + oy
+        s.win_t = math.min(bar_t, s.win_t + 4)
+        s.win_b = math.max(bar_b, s.win_b - 4)
         sa3.ui.set_win(0, s.win_l, s.win_t, s.win_r, s.win_b)
-        if s.win_t >= 68 then
+        if s.win_t >= bar_t and s.win_b <= bar_b then
+            s.win_t = bar_t
+            s.win_b = bar_b
             sa3.ui.set_win(0, s.win_l, s.win_t, s.win_r, s.win_b, 0x10, 0x1F)
             sa3.ui.set_bld(0, 0, 0)
             s.phase = "names_enter"
         end
     elseif ph == "names_enter" then
-        if s.names_x > 120 then
-            s.names_x = s.names_x - 12
+        if s.names_x > cx then
+            local step = math.max(12, (s.names_x - cx + 14) // 15)
+            s.names_x = math.max(cx, s.names_x - step)
         else
-            s.names_x = 120
+            s.names_x = cx
         end
         draw_names(s)
         s.timer = s.timer + 1
@@ -382,7 +419,7 @@ local function update_boss_banner(ctx, s)
         s.names_y = s.names_y - 2
         draw_names(s)
         sa3.ui.set_win(0, s.win_l, s.win_t, s.win_r, s.win_b)
-        if s.win_t <= 0x18 then
+        if s.win_t <= (0x18 + oy) then
             s.names_x = s.names_x + s.off1
             s.off2 = s.off2 - s.off1
             s.off_amp = s.off_amp - s.off1
@@ -390,10 +427,11 @@ local function update_boss_banner(ctx, s)
             s.phase = "names_align_left"
         end
     elseif ph == "names_align_left" then
-        if s.names_x > 8 then
-            s.names_x = s.names_x - 8
+        local target_nx = math.max(8, 8 + ox)
+        if s.names_x > target_nx then
+            s.names_x = math.max(target_nx, s.names_x - 8)
         else
-            s.names_x = 8
+            s.names_x = target_nx
         end
         draw_names(s)
         s.timer = s.timer + 1
@@ -402,10 +440,12 @@ local function update_boss_banner(ctx, s)
             s.phase = "act_enter"
         end
     elseif ph == "act_enter" then
-        if s.act_x > 130 then
-            s.act_x = s.act_x - 12
+        local target_ax = 130 + ox
+        if s.act_x > target_ax then
+            local step = math.max(12, (s.act_x - target_ax + 9) // 10)
+            s.act_x = math.max(target_ax, s.act_x - step)
         else
-            s.act_x = 130
+            s.act_x = target_ax
         end
         draw_names(s)
         draw_act(s)
@@ -415,10 +455,15 @@ local function update_boss_banner(ctx, s)
             s.phase = "time_enter"
         end
     elseif ph == "time_enter" then
-        if s.time_x > 132 then
-            s.time_x = s.time_x - 8
+        local target_tx = 132 + ox
+        if s.time_x > target_tx then
+            local step = math.max(8, (s.time_x - target_tx + 12) // 13)
+            s.time_x = math.max(target_tx, s.time_x - step)
+            if s.time_x == target_tx then
+                draw_time_label(s)
+            end
         else
-            s.time_x = 132
+            s.time_x = target_tx
             draw_time_label(s)
         end
         draw_names(s)
@@ -437,12 +482,13 @@ local function update_boss_banner(ctx, s)
         s.timer = s.timer + 1
         if s.timer >= 60 then
             s.timer = 0
-            sa3.ui.play_sfx_id(SE_GOAL_RING_RESULT)
+            sa3.ui.play_sfx_id(SFX_GOAL_RING_RESULT)
             s.phase = "medal_drop"
         end
     elseif ph == "medal_drop" then
         if s.medal_y < cy then
-            s.medal_y = s.medal_y + 2
+            local step = (s.dh == 160) and 2 or math.max(2, (cy + 16 + 47) // 48)
+            s.medal_y = math.min(cy, s.medal_y + step)
         else
             local spd = s.spr_medal:get_speed()
             if spd > 0x10 then
@@ -484,6 +530,8 @@ end
 
 return {
     init = function(ctx, params)
+        local hud_pass = (sa3.ui and sa3.ui.begin_hud_pass and sa3.ui.end_hud_pass) ~= nil
+        if hud_pass then sa3.ui.begin_hud_pass() end
         local mode = (params and params.mode) or "act_clear"
         local s = ctx.state
         s.mode = mode
@@ -499,7 +547,8 @@ return {
             s.cy = rs.display_height // 2
             s.show_medal = (arg2 ~= 0)
             s.spr_mp_text = sa3.ui.hud_sprite(anim, arg1, { oam_order = 2, x = s.cx, y = s.cy })
-            s.spr_mp_medal = sa3.ui.hud_sprite(ANIM_GOAL_RING, 5 + arg0, { oam_order = 2, x = s.cx, y = s.cy - 40 })
+            s.spr_mp_medal = sa3.ui.hud_sprite(ANIMATION_GOAL_RING, 5 + arg0, { oam_order = 2, x = s.cx, y = s.cy - 40 })
+            if hud_pass then sa3.ui.end_hud_pass() end
             return
         end
 
@@ -513,11 +562,13 @@ return {
 
         s.dw = rs.display_width
         s.dh = rs.display_height
+        s.ox = (s.dw - 240) // 2
+        s.oy = (s.dh - 160) // 2
         s.level = rs.level
         s.team_size = resolve_team_size(params, rs)
         s.timer = 0
-        s.names_x = 300
-        s.names_y = 80
+        s.names_x = math.max(300 + s.ox, s.dw + 60)
+        s.names_y = 80 + s.oy
         s.act_x = s.dw
         s.phase = "fade_in"
 
@@ -528,9 +579,12 @@ return {
             sa3.ui.set_bg_palette0(0x7FFF)
             sa3.stage.results_finish("set_unk85", 1)
         end
+        if hud_pass then sa3.ui.end_hud_pass() end
     end,
 
     update = function(ctx)
+        local hud_pass = (sa3.ui and sa3.ui.begin_hud_pass and sa3.ui.end_hud_pass) ~= nil
+        if hud_pass then sa3.ui.begin_hud_pass() end
         local s = ctx.state
         if s.mode == "boss_banner" then
             update_boss_banner(ctx, s)
@@ -539,5 +593,6 @@ return {
         else
             update_act_clear(ctx, s)
         end
+        if hud_pass then sa3.ui.end_hud_pass() end
     end,
 }

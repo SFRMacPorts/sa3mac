@@ -1198,7 +1198,7 @@ int ModCampaign_CollectibleTotal(const char *ns)
 {
     const ModCampaignDef *c = ModCampaign_GetActive();
     if (c == NULL) {
-        return EMERALD_COUNT;
+        return EMERALD_TOTAL;
     }
     const ModCampaignCollectibleSet *set = ModCampaign_FindCollectibleSet(c, ns);
     if (set != NULL) {
@@ -1226,7 +1226,7 @@ bool32 ModCampaign_HasCollectibleByKey(const char *ns, const char *key)
     /* Pre-VM fallback for vanilla emerald keys. */
     if (strncmp(key, "emerald_", 8) == 0) {
         int idx = atoi(key + 8);
-        return (idx >= 0 && idx < EMERALD_COUNT) && ((LOADED_SAVE->collectedEmeralds & (1u << (unsigned)idx)) != 0);
+        return (idx >= 0 && idx < EMERALD_TOTAL) && ((ACTIVE_SAVE_PTR->emeraldMask & (1u << (unsigned)idx)) != 0);
     }
     return FALSE;
 }
@@ -1268,10 +1268,10 @@ bool32 ModCampaign_CollectCollectibleByKey(const char *ns, const char *key)
     /* Pre-VM fallback for vanilla emerald keys. */
     if (strncmp(key, "emerald_", 8) == 0) {
         int idx = atoi(key + 8);
-        if (idx >= 0 && idx < EMERALD_COUNT) {
+        if (idx >= 0 && idx < EMERALD_TOTAL) {
             u8 bit = (u8)(1u << (unsigned)idx);
-            bool32 newly = (LOADED_SAVE->collectedEmeralds & bit) == 0;
-            LOADED_SAVE->collectedEmeralds |= bit;
+            bool32 newly = (ACTIVE_SAVE_PTR->emeraldMask & bit) == 0;
+            ACTIVE_SAVE_PTR->emeraldMask |= bit;
             return newly;
         }
     }
@@ -1352,7 +1352,7 @@ bool32 ModCampaign_HasAllCollectibles(const char *ns)
 {
     const ModCampaignDef *c = ModCampaign_GetActive();
     if (c == NULL) {
-        return (LOADED_SAVE->collectedEmeralds & EMERALD_COLLECTED_ALL) == EMERALD_COLLECTED_ALL;
+        return (ACTIVE_SAVE_PTR->emeraldMask & EMERALD_FOUND_MASK_FULL) == EMERALD_FOUND_MASK_FULL;
     }
     if (c->hasAllCollectiblesRef != LUA_NOREF) {
         bool32 called = FALSE;
@@ -1401,7 +1401,7 @@ bool32 ModCampaign_HasWorldCollectible(int zoneIndex)
     }
     const ModCampaignDef *c = ModCampaign_GetActive();
     if (c == NULL) {
-        return (zoneIndex < EMERALD_COUNT) && ((LOADED_SAVE->collectedEmeralds & (1u << (unsigned)zoneIndex)) != 0);
+        return (zoneIndex < EMERALD_TOTAL) && ((ACTIVE_SAVE_PTR->emeraldMask & (1u << (unsigned)zoneIndex)) != 0);
     }
     const ModCampaignCollectibleSet *set = ModCampaign_FindCollectibleSet(c, NULL);
     if (set == NULL) {
@@ -1436,8 +1436,8 @@ bool32 ModCampaign_CheckExtraBossUnlock(const char *leaderId)
     const ModCampaignDef *c = ModCampaign_GetActive();
     if (c == NULL) {
         bool32 isSonic = (leaderId != NULL && strcmp(leaderId, "sonic") == 0);
-        return isSonic && ((LOADED_SAVE->collectedEmeralds & EMERALD_COLLECTED_ALL) == EMERALD_COLLECTED_ALL)
-            && (LOADED_SAVE->unlockedCharacters == ALL_CHARACTERS) && ((LOADED_SAVE->unk34 & 0x10) != 0);
+        return isSonic && ((ACTIVE_SAVE_PTR->emeraldMask & EMERALD_FOUND_MASK_FULL) == EMERALD_FOUND_MASK_FULL)
+            && (ACTIVE_SAVE_PTR->characterUnlockMask == PLAYABLE_SET_FULL) && ((ACTIVE_SAVE_PTR->progressFlags & 0x10) != 0);
     }
     if (c->extraBossUnlockedRef != LUA_NOREF) {
         bool32 called = FALSE;
@@ -1453,7 +1453,7 @@ bool32 ModCampaign_CheckSpecialStageSelectUnlock(void)
 {
     const ModCampaignDef *c = ModCampaign_GetActive();
     if (c == NULL) {
-        return (LOADED_SAVE->collectedEmeralds & EMERALD_COLLECTED_ALL) == EMERALD_COLLECTED_ALL;
+        return (ACTIVE_SAVE_PTR->emeraldMask & EMERALD_FOUND_MASK_FULL) == EMERALD_FOUND_MASK_FULL;
     }
     if (c->specialStageSelectUnlockedRef != LUA_NOREF) {
         bool32 called = FALSE;
@@ -1470,7 +1470,7 @@ bool32 ModCampaign_CheckTrueEndingUnlock(void)
 {
     const ModCampaignDef *c = ModCampaign_GetActive();
     if (c == NULL) {
-        return (LOADED_SAVE->collectedEmeralds & EMERALD_COLLECTED_ALL) == EMERALD_COLLECTED_ALL;
+        return (ACTIVE_SAVE_PTR->emeraldMask & EMERALD_FOUND_MASK_FULL) == EMERALD_FOUND_MASK_FULL;
     }
     if (c->trueEndingUnlockedRef != LUA_NOREF) {
         bool32 called = FALSE;

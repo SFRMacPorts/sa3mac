@@ -1,6 +1,6 @@
-#ifndef GUARD_SA3_STAGE_INTRO_H
-#define GUARD_SA3_STAGE_INTRO_H
+#ifndef INC_GAME_SHARED_STAGE_INTRO_H
+#define INC_GAME_SHARED_STAGE_INTRO_H
 
-void StageIntro_ShowZoneName(u16, u16, u8);
+void StageIntro_PresentZoneBanner(u16, u16, u8);
 
-#endif // GUARD_SA3_STAGE_INTRO_H
+#endif // INC_GAME_SHARED_STAGE_INTRO_H

@@ -1,7 +1,7 @@
 -- Waterfall Resist (Interactable 095, Sunset Hill / Ocean Base / Chaos Angel).
 -- 1:1 port of src/game/sa3/interactables/waterfall_resist.c.
 
-local SE_JUMP = 0x74
+local SFX_JUMP = 0x74
 
 local function sp_players()
     local p0 = sa3.player()
@@ -71,7 +71,7 @@ return {
 
                             if p.speed_y_q > 0 and (p.keys_pressed & jump_mask) ~= 0 then
                                 objs.player_enter_action(p, "waterfall_jump")
-                                objs.player_play_song(p, SE_JUMP)
+                                objs.player_play_song(p, SFX_JUMP)
                             end
 
                             self.active_mask = self.active_mask | bit

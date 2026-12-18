@@ -1,12 +1,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "global.h"
 #include "core.h"
+#include "game/sa3/stage/stage.h"
+#include "game/shared/stage/player.h"
 #include "platform/shared/box_view.h"
 #include "platform/shared/mod_events.h"
+#include "platform/shared/platform_paths.h"
 #include "platform/shared/ui_draw.h"
+#include "platform/shared/video_config.h"
 
 /*
  * Mod console: the last messages mods printed and the errors the runtime caught, drawn over
@@ -33,8 +38,192 @@ static int sErrorsSeen = 0;
 static bool8 sOpen = FALSE;
 
 #define CONSOLE_INPUT_LEN 64
+#define MOD_LOG_MAX_BYTES (256u * 1024u)
 static char sInput[CONSOLE_INPUT_LEN];
 static int sInputLen = 0;
+
+static char sLogPath[1536];
+static bool8 sLogInitDone = FALSE;
+static FILE *sLogFile = NULL;
+static size_t sLogBytes = 0;
+static bool8 sLogTruncated = FALSE;
+static int sLastLogLevel = -1;
+static char sLastLogMod[40];
+static char *sLastLogText = NULL;
+static u32 sLastRepeatCount = 0;
+static u32 sLastRepeatFrame = 0;
+static u16 sLastRepeatLevel = 0;
+static s32 sLastRepeatX = 0;
+static s32 sLastRepeatY = 0;
+
+static void FormatTimestamp(char *buf, size_t size)
+{
+    time_t now = time(NULL);
+    struct tm *tmNow = localtime(&now);
+    if (tmNow == NULL || strftime(buf, size, "%Y-%m-%d %H:%M:%S", tmNow) == 0) {
+        snprintf(buf, size, "0000-00-00 00:00:00");
+    }
+}
+
+void ModConsole_InitLog(void)
+{
+    if (sLogInitDone) {
+        return;
+    }
+    sLogInitDone = TRUE;
+    Platform_BuildPrefFilePath(sLogPath, sizeof(sLogPath), "mod_errors.log");
+    FILE *existing = fopen(sLogPath, "rb");
+    if (existing != NULL) {
+        long size = 0;
+        if (fseek(existing, 0, SEEK_END) == 0) {
+            size = ftell(existing);
+        }
+        fclose(existing);
+        if (size > 0) {
+            char prevPath[1536];
+            Platform_BuildPrefFilePath(prevPath, sizeof(prevPath), "mod_errors.prev.log");
+            rename(sLogPath, prevPath);
+        } else {
+            remove(sLogPath);
+        }
+    }
+}
+
+static void FlushPendingRepeats(void)
+{
+    if (sLogFile != NULL && sLastRepeatCount > 0u && !sLogTruncated) {
+        int n = fprintf(sLogFile, "  ... repeated %u more time(s) (last frame=%u level=%u pos=(%d,%d))\n",
+                        (unsigned)sLastRepeatCount, (unsigned)sLastRepeatFrame, (unsigned)sLastRepeatLevel,
+                        (int)sLastRepeatX, (int)sLastRepeatY);
+        if (n > 0) {
+            sLogBytes += (size_t)n;
+        }
+        fflush(sLogFile);
+    }
+    sLastRepeatCount = 0;
+}
+
+void ModConsole_CloseLog(void)
+{
+    FlushPendingRepeats();
+    if (sLogFile != NULL) {
+        fclose(sLogFile);
+        sLogFile = NULL;
+    }
+    free(sLastLogText);
+    sLastLogText = NULL;
+    sLastLogLevel = -1;
+    sLastLogMod[0] = '\0';
+    sLastRepeatCount = 0;
+    sLastRepeatFrame = 0;
+    sLastRepeatLevel = 0;
+    sLastRepeatX = 0;
+    sLastRepeatY = 0;
+    sLogBytes = 0;
+    sLogTruncated = FALSE;
+    sLogInitDone = FALSE;
+}
+
+const char *ModConsole_LogPath(void) { return sLogPath; }
+
+static void LogToFile(int level, const char *modStr, const char *textStr)
+{
+    if (level != MOD_LOG_ERROR && level != MOD_LOG_WARN) {
+        return;
+    }
+    if (!sLogInitDone) {
+        ModConsole_InitLog();
+    }
+    if (sLogTruncated) {
+        return;
+    }
+
+    u16 lvl = gStageData.mapId;
+    u8 zone = gStageData.zone;
+    u8 act = gStageData.act;
+    u8 mode = gStageData.playMode;
+    u8 pidx = (gStageData.playerIndex < MULTI_ROSTER_SIZE) ? gStageData.playerIndex : 0;
+    s32 px = gInGameplayStage ? I(gPlayers[pidx].qWorldX) : 0;
+    s32 py = gInGameplayStage ? I(gPlayers[pidx].qWorldY) : 0;
+
+    if (level == sLastLogLevel && strcmp(modStr, sLastLogMod) == 0 && sLastLogText != NULL
+        && strcmp(textStr, sLastLogText) == 0) {
+        sLastRepeatCount++;
+        sLastRepeatFrame = gFrameCounter;
+        sLastRepeatLevel = lvl;
+        sLastRepeatX = px;
+        sLastRepeatY = py;
+        if (sLogFile != NULL && (sLastRepeatCount % 60u) == 0u) {
+            int n = fprintf(sLogFile, "  ... repeated %u times so far (frame=%u level=%u pos=(%d,%d))\n",
+                            (unsigned)sLastRepeatCount, (unsigned)sLastRepeatFrame, (unsigned)sLastRepeatLevel,
+                            (int)sLastRepeatX, (int)sLastRepeatY);
+            if (n > 0) {
+                sLogBytes += (size_t)n;
+            }
+            fflush(sLogFile);
+            if (sLogBytes >= MOD_LOG_MAX_BYTES) {
+                fprintf(sLogFile, "=== Log size cap (256 KB) reached; further entries suppressed ===\n");
+                fflush(sLogFile);
+                sLogTruncated = TRUE;
+            }
+        }
+        return;
+    }
+
+    FlushPendingRepeats();
+    if (sLogFile == NULL) {
+        if (sLogPath[0] == '\0') {
+            return;
+        }
+        sLogFile = fopen(sLogPath, "w");
+        if (sLogFile == NULL) {
+            return;
+        }
+        char startTs[32];
+        FormatTimestamp(startTs, sizeof(startTs));
+        int hdr = fprintf(sLogFile, "=== SA3 Mod Error Log (started %s) ===\n", startTs);
+        if (hdr > 0) {
+            sLogBytes += (size_t)hdr;
+        }
+    }
+    if (sLogBytes >= MOD_LOG_MAX_BYTES) {
+        fprintf(sLogFile, "=== Log size cap (256 KB) reached; further entries suppressed ===\n");
+        fflush(sLogFile);
+        sLogTruncated = TRUE;
+        return;
+    }
+
+    char ts[32];
+    FormatTimestamp(ts, sizeof(ts));
+    const char *tag = (level == MOD_LOG_ERROR) ? "ERROR" : "WARN";
+    int n = fprintf(sLogFile, "[%s] [%s] [frame=%u inStage=%d level=%u zone=%u act=%u mode=%u pos=(%d,%d)] [mod=%s] %s\n",
+                    ts, tag, (unsigned)gFrameCounter, (int)gInGameplayStage, (unsigned)lvl, (unsigned)zone, (unsigned)act,
+                    (unsigned)mode, (int)px, (int)py, modStr, textStr);
+    if (n > 0) {
+        sLogBytes += (size_t)n;
+    }
+    fflush(sLogFile);
+    if (sLogBytes >= MOD_LOG_MAX_BYTES) {
+        fprintf(sLogFile, "=== Log size cap (256 KB) reached; further entries suppressed ===\n");
+        fflush(sLogFile);
+        sLogTruncated = TRUE;
+    }
+
+    size_t textLen = strlen(textStr);
+    char *copy = (char *)malloc(textLen + 1);
+    if (copy != NULL) {
+        memcpy(copy, textStr, textLen + 1);
+        free(sLastLogText);
+        sLastLogText = copy;
+        sLastLogLevel = level;
+        snprintf(sLastLogMod, sizeof(sLastLogMod), "%s", modStr);
+    } else {
+        free(sLastLogText);
+        sLastLogText = NULL;
+        sLastLogLevel = -1;
+        sLastLogMod[0] = '\0';
+    }
+}
 
 static const ConsoleLine *LineAt(int chronoIdx)
 {
@@ -56,7 +245,7 @@ void ModConsole_Add(int level, const char *modId, const char *text)
     line->text = NULL;
 
     line->level = (u8)level;
-    line->frame = gFrameCount;
+    line->frame = gFrameCounter;
     snprintf(line->mod, sizeof(line->mod), "%s", (modId != NULL) ? modId : "?");
 
     if (text != NULL) {
@@ -84,6 +273,7 @@ void ModConsole_Add(int level, const char *modId, const char *text)
     } else if (level == MOD_LOG_WARN) {
         sWarnings++;
     }
+    LogToFile(level, line->mod, (line->text != NULL) ? line->text : "");
 }
 
 void ModConsole_Toggle(void)
@@ -158,12 +348,14 @@ typedef struct {
 static void Cmd_Boxes(const char *args);
 static void Cmd_Clear(const char *args);
 static void Cmd_Help(const char *args);
+static void Cmd_Log(const char *args);
 
 static const ConsoleCommand kCommands[] = {
     { "boxes", "boxes [on|off]: draw every collision box (yellow) with its terrain test points (magenta), hurtbox (cyan) and "
                "attack box (red; other numbered boxes orange)",
       Cmd_Boxes },
     { "clear", "clear: empty the console", Cmd_Clear },
+    { "log", "log: show the mod_errors.log path", Cmd_Log },
     { "help", "help: the commands", Cmd_Help },
 };
 
@@ -195,6 +387,13 @@ static void Cmd_Help(const char *args)
     for (size_t i = 0; i < ARRAY_COUNT(kCommands); i++) {
         ModConsole_Add(MOD_LOG_INFO, "console", kCommands[i].help);
     }
+}
+
+static void Cmd_Log(const char *args)
+{
+    (void)args;
+    const char *p = ModConsole_LogPath();
+    ModConsole_Add(MOD_LOG_INFO, "console", (p != NULL && p[0] != '\0') ? p : "(mod_errors.log not initialized)");
 }
 
 bool32 ModConsole_Run(const char *line)

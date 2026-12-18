@@ -2164,6 +2164,7 @@ void ModLoader_Init(void)
     ModLimits_UnfreezeAll();
     TearDownModsForReload();
     ClearMods();
+    ModConsole_InitLog();
 
     ModLoader_GetModsDir(prefModsDir, sizeof(prefModsDir));
     SeedDefaultModsIfNeeded(prefModsDir);
@@ -2178,6 +2179,7 @@ void ModLoader_Shutdown(void)
     TearDownModsForReload();
     ModSprite_Shutdown();
     ClearMods();
+    ModConsole_CloseLog();
 }
 
 bool32 ModLoader_Reload(void)
@@ -2292,7 +2294,7 @@ bool32 ModLoader_PromptOpenModsFolder(void *sdlWindow)
 /* Marks everything as completed via the Lua save runtime, keeping player identity. */
 void ModLoader_CompleteSaveKeepingIdentity(void *savePtr)
 {
-    ModSave_Complete((SaveGame *)savePtr, TRUE);
+    ModSave_Complete((SaveProfile *)savePtr, TRUE);
 }
 
 bool32 ModLoader_RegisterAssetOverride(const char *assetKey, const char *filePath)
@@ -2307,12 +2309,12 @@ bool32 ModLoader_RegisterAssetOverride(const char *assetKey, const char *filePat
 
 bool32 ModLoader_ApplySavePatchesOnBoot(void *savePtr)
 {
-    return ModSave_RunBootHooks((SaveGame *)savePtr);
+    return ModSave_RunBootHooks((SaveProfile *)savePtr);
 }
 
 bool32 ModLoader_ApplySavePatchesOnNewGame(void *savePtr)
 {
-    return ModSave_RunNewGameHooks((SaveGame *)savePtr);
+    return ModSave_RunNewGameHooks((SaveProfile *)savePtr);
 }
 
 int ModLoader_GetModCount(void) { return sModCount; }
@@ -2443,13 +2445,13 @@ void ModLoader_FireOnStageLoad(u16 levelId)
     for (int i = 0; i < sCameraPatchCount; i++) {
         if (sCameraPatches[i].level == levelId) {
             if (sCameraPatches[i].hasMinX)
-                gCamera.minX = sCameraPatches[i].minX;
+                gCameraState.limitLeft = sCameraPatches[i].minX;
             if (sCameraPatches[i].hasMaxX)
-                gCamera.maxX = sCameraPatches[i].maxX;
+                gCameraState.maxX = sCameraPatches[i].maxX;
             if (sCameraPatches[i].hasMinY)
-                gCamera.minY = sCameraPatches[i].minY;
+                gCameraState.limitTop = sCameraPatches[i].minY;
             if (sCameraPatches[i].hasMaxY)
-                gCamera.maxY = sCameraPatches[i].maxY;
+                gCameraState.limitBottom = sCameraPatches[i].maxY;
         }
     }
     ModChar_OnStageLoad();
@@ -2467,31 +2469,31 @@ void ModLoader_ApplyBgPaletteSwaps(u16 dstOffset, u16 count)
         if (sPaletteSwaps[i].isObj) {
             continue;
         }
-        u16 base = (u16)(sPaletteSwaps[i].palId * PALETTE_LEN_4BPP);
+        u16 base = (u16)(sPaletteSwaps[i].palId * PAL_BANK_COLORS);
         for (u16 c = 0; c < sPaletteSwaps[i].count; c++) {
             u16 idx = (u16)(base + c);
             if (idx < 256 && idx >= dstOffset && idx < endOffset) {
-                gBgPalette[idx] = sPaletteSwaps[i].colors[c];
+                gBgPaletteShadow[idx] = sPaletteSwaps[i].colors[c];
                 changed = TRUE;
             }
         }
     }
     if (changed) {
-        gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+        gCoreFlags |= SYS_FLAG_BG_PAL_DIRTY;
     }
 }
 
 void ModLoader_ApplySpeedPatch(void *playerPtr)
 {
-    Player *p = (Player *)playerPtr;
+    PlayerActor *p = (PlayerActor *)playerPtr;
     if (p == NULL || !sPhysicsPatch.active) {
         return;
     }
     if (sPhysicsPatch.maxSpeedOverride > 0) {
-        p->unk8C = sPhysicsPatch.maxSpeedOverride;
+        p->qTopSpeed = sPhysicsPatch.maxSpeedOverride;
     } else if (fabsf(sPhysicsPatch.speedScale - 1.0f) > 0.001f) {
-        p->unk8C = (s32)((f32)p->unk8C * sPhysicsPatch.speedScale);
-        p->unk90 = (s32)((f32)p->unk90 * sPhysicsPatch.speedScale);
+        p->qTopSpeed = (s32)((f32)p->qTopSpeed * sPhysicsPatch.speedScale);
+        p->qAcceleration = (s32)((f32)p->qAcceleration * sPhysicsPatch.speedScale);
     }
 }
 
@@ -2505,12 +2507,12 @@ s32 ModLoader_ScaleJumpImpulse(s32 baseImpulse)
 
 void ModLoader_FireOnPlayerUpdate(void *playerPtr)
 {
-    Player *p = (Player *)playerPtr;
+    PlayerActor *p = (PlayerActor *)playerPtr;
     if (p != NULL) {
         ModChar_OnPlayerUpdate(p);
     }
     if (p != NULL && sPhysicsPatch.active) {
-        if ((p->moveState & MOVESTATE_IN_AIR) && fabsf(sPhysicsPatch.gravityScale - 1.0f) > 0.001f) {
+        if ((p->moveState & MOVE_FLAG_IN_AIR) && fabsf(sPhysicsPatch.gravityScale - 1.0f) > 0.001f) {
             p->qSpeedAirY = (s16)(p->qSpeedAirY + (s16)((s32)(32.0f * (sPhysicsPatch.gravityScale - 1.0f))));
         }
     }

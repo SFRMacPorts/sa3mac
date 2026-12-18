@@ -79,6 +79,7 @@
 ---@field config table Screen definition table copy (including overwritable layout/tunables).
 ---@field def table Alias for `config` in screen definitions.
 ---@field params? table Parameters passed to `sa3.screens.open(id, params)` (or C entry shim).
+---@field menu_pillarbox boolean `true` when non-gameplay menus render pillarboxed at 3:2 inside the window (read-only).
 ---@field close fun(self: Sa3ScreenContext, transition?: "none"|"title"|"main_menu"|"hub_warp"|"story_cancel"|"factory_cancel"|"coop_cancel"|"time_attack_cancel"|"options"|"game_intro"|"time_attack_stage"|"character_select"|"mp_multipak"|"mp_singlepak", arg1?: integer, arg2?: integer, arg3?: boolean|integer) Close this screen with optional engine transition.
 ---@field viewport fun(self: Sa3ScreenContext): integer, integer, integer, integer Return live viewport dimensions `(w, h, cx, cy)`.
 ---@field set_win fun(self: Sa3ScreenContext, win_idx: integer, x0: integer, x1: integer, y0: integer, y1: integer, winin?: integer, winout?: integer) Configure GBA hardware window 0 or 1 bounds (`0..65535`) and optional `WININ`/`WINOUT` masks.
@@ -362,6 +363,7 @@
 ---@field priority integer GBA BG priority (`0..3`).
 ---@field order integer OAM draw order (`0..31`).
 ---@field oam_order integer Alias for `order` (`0..31`).
+---@field pal_id integer GBA sprite palette override (`0..15`).
 ---@field colors string|Sa3ColorListDef|nil Active colour list ID or inline colours.
 ---@field look string|Sa3LookDef|nil Active look ID or inline effect table.
 ---@field underwater string|Sa3LookDef|nil Underwater colour list ID or look.
@@ -462,8 +464,11 @@ function Sa3ObjectSprite:detach_player(player) end
 function Sa3ObjectSprite:attach_player(player, clear_in_air) end
 
 --- Exact GBA Cheese attack collision check (`sub_805C510`).
+---@param require_lent? boolean When `true`, require `CMS_LENT` (`0x4`) in addition to `CMS_ATTACKING` (`0x2`).
+---@param wx? number Override world X (defaults to `spr.x`).
+---@param wy? number Override world Y (defaults to `spr.y`).
 ---@return boolean hit
-function Sa3ObjectSprite:collide_cheese() end
+function Sa3ObjectSprite:collide_cheese(require_lent, wx, wy) end
 
 --- Live stage object instance table (`self`) passed to all `Sa3ObjectDef` hooks.
 ---@class Sa3ObjectInstance
@@ -546,6 +551,7 @@ function Sa3ObjectInstance:distance_to(target) end
 ---@field on_late_update? fun(self: Sa3ObjectInstance)
 ---@field on_draw? fun(self: Sa3ObjectInstance, hud: Sa3Hud)
 ---@field on_despawn? fun(self: Sa3ObjectInstance)
+---@field on_enemy_defeated? fun(self: Sa3ObjectInstance, x: integer, y: integer, player?: Sa3Player)
 
 --- Named C player entry actions accepted by `sa3.objects.player_enter_action`.
 ---@alias Sa3PlayerEnterAction
@@ -569,7 +575,13 @@ function Sa3ObjectInstance:distance_to(target) end
 ---| "unkc"
 ---| "unk21"
 ---| "unk85"
+---| "unk86"
 ---| "unk8c"
+---| "unk8f"
+---| "mp_itembox_group"
+---| "mp_itembox_timer"
+---| "mp_itembox_kind"
+---| "mp_chao_group"
 ---| "unkb9"
 ---| "unkbc"
 ---| "unkbd"
@@ -609,7 +621,27 @@ function Sa3ObjectInstance:distance_to(target) end
 ---@field play_se fun(song_or_cue: integer|string) Play a stage sound effect (`sub_8003DF0`).
 ---@field stop_se fun(song_or_cue: integer|string) Stop a stage sound effect (`sub_8003E28`).
 ---@field play_se_loop fun(song_or_cue: integer|string) Start/keep alive a looping stage sound effect (`sub_8003E0C`).
----@field stop_all_se fun() Stop all active stage sound effects (`sub_8003D2C`).
+---@field stop_all_se fun() Stop all active stage sound effects (`m4aMPlayAllStop`).
+---@field teardown_stage_for_warp fun() Full stage teardown before warping (`sub_8003D2C`, `TasksDestroyAll`, queue pauses).
+---@field show_zone_name fun(zone: integer, act: integer, unk?: integer, set_hub?: boolean) Show zone/act name banner (`StageIntro_ShowZoneName`).
+---@field mp_notify_task90 fun() Notify MP stage task (`Task_800303C`).
+---@field mp_coop_goal_check fun(): boolean Story Co-op goal sync (`sub_8079FFC`).
+---@field mp_coop_goal_ready fun(): boolean Story Co-op goal ready (`sub_807A074`).
+---@field mp_notify_stage_warp fun(level: integer, warp_id?: integer, arg2?: integer) Broadcast MP stage warp (`sub_80275B8`).
+---@field mp_coop_warp_player fun() Trigger Story Co-op slot-2 warp (`sub_8004D30`).
+---@field mp_notify_checkpoint fun(cp_id: integer, x: integer, y: integer) Broadcast MP checkpoint (`sub_80274F4`).
+---@field mp_notify_itembox_break fun(self: Sa3ObjectInstance) Broadcast MP item box break (`sub_8027538`).
+---@field mp_notify_itembox_effect fun(kind: integer, player_idx: integer, flags: integer) Broadcast MP item box effect (`sub_80276F4` / `sub_80296F8`).
+---@field mp_itembox_type_next fun(): integer Advance and return MP item box rotation index.
+---@field mp_notify_chao_collect fun(player_idx: integer) Broadcast MP Chao collection (`sub_80276A8`).
+---@field mp_notify_extra_life fun() Broadcast MP 1-Up (`sub_8027834`).
+---@field spawn_mp_chao fun(player: Sa3Player, wx: number, wy: number) Spawn MP Chao (`CreateNewMPChao`).
+---@field pause_drowning_bgm fun() Pause drowning countdown music (`sub_80299FC`).
+---@field resume_drowning_bgm fun() Resume drowning countdown music (`sub_8029A18`).
+---@field save_if_dirty fun(): boolean Flush save if dirty (`sub_8001E58`).
+---@field notif_new fun(prompt_spr: Sa3ObjectSprite?, text_id: integer): Sa3NotificationText Create GBA sprite-font notification box (`sub_80236C8`).
+---@field bonus_capsule_halves_new fun(): Sa3BonusCapsuleHalves Create broken bonus capsule halves renderer.
+---@field ui_overlay_offset fun(): integer, integer Return centered `(ox, oy)` UI overlay offset (`VideoConfig_GetUiOverlayOffset`).
 ---@field player_reset_move_fx fun(player: Sa3Player) Reset active player move/tag visual effects (`sub_8016F28`).
 ---@field player_enter_action fun(player: Sa3Player, action: Sa3PlayerEnterAction, arg1?: integer, arg2?: integer) Invoke one of the 12 C player interactable entry helpers.
 ---@field player_is_state fun(player: Sa3Player, state_name: string): boolean Return `true` if `player` is currently running state `state_name`.
@@ -698,6 +730,8 @@ function Sa3ObjectInstance:distance_to(target) end
 ---@field keep_palette boolean Preserve sprite palette flag (`SPRITE_FLAG_MASK_18`).
 ---@field sprite_offset_x integer Draw X offset in pixels.
 ---@field sprite_offset_y integer Draw Y offset in pixels.
+---@field despawn_offset_x integer Screen X offset applied to `check_cam_range` / offscreen despawn.
+---@field despawn_offset_y integer Screen Y offset applied to `check_cam_range` / offscreen despawn.
 ---@field rotation integer Affine transform rotation (`0..1023`).
 ---@field rot_scale boolean Enable GBA affine transform rendering.
 ---@field rot_scale_slot integer Affine matrix slot index.
@@ -710,9 +744,9 @@ function Sa3ObjectInstance:distance_to(target) end
 ---@field [string] any Per-instance Lua state fields stored in the enemy's state table.
 ---@field set_anim fun(self: Sa3EnemyInstance, anim: string, variant?: integer, reset?: boolean)
 ---@field update_sprite fun(self: Sa3EnemyInstance): boolean
----@field snap_to_floor fun(self: Sa3EnemyInstance): integer
+---@field snap_to_floor fun(self: Sa3EnemyInstance, update_spawn?: boolean): integer
 ---@field snap_to_floor_at fun(self: Sa3EnemyInstance, qx: integer, qy: integer, floor_state?: integer): integer, integer, integer
----@field snap_to_ceiling fun(self: Sa3EnemyInstance): integer
+---@field snap_to_ceiling fun(self: Sa3EnemyInstance, update_spawn?: boolean): integer
 ---@field probe_floor fun(self: Sa3EnemyInstance, dx?: integer, dy?: integer, layer?: integer): integer, integer
 ---@field probe_ceiling fun(self: Sa3EnemyInstance, dx?: integer, dy?: integer, layer?: integer): integer, integer
 ---@field probe_ledge fun(self: Sa3EnemyInstance, dx?: integer, max_drop?: integer, layer?: integer): boolean, integer
@@ -722,15 +756,18 @@ function Sa3ObjectInstance:distance_to(target) end
 ---@field set_flash_palette fun(self: Sa3EnemyInstance, enable: boolean, alt?: boolean)
 ---@field sub_init fun(self: Sa3EnemyInstance, slot: integer, anim: string, variant?: integer, oam_order?: integer, priority?: integer)
 ---@field sub_set_anim fun(self: Sa3EnemyInstance, slot: integer, anim: string, variant?: integer, reset?: boolean)
----@field sub_draw fun(self: Sa3EnemyInstance, slot: integer, qx: integer, qy: integer, opts?: table): boolean
+---@field sub_draw fun(self: Sa3EnemyInstance, slot: integer, qx: integer, qy: integer, opts?: { flip_x?: boolean, flip_y?: boolean, rotation?: integer, rot_scale?: boolean, rot_scale_slot?: integer, rot_scale_double?: boolean, check_players?: boolean, bounce_only?: boolean }): boolean
 ---@field check_players fun(self: Sa3EnemyInstance): boolean, Sa3Player?, integer, integer
 ---@field check_despawn fun(self: Sa3EnemyInstance): boolean
+---@field check_cam_range fun(self: Sa3EnemyInstance, wx?: number, wy?: number): boolean
+---@field set_map_flags fun(self: Sa3EnemyInstance, flags: integer)
 ---@field damage fun(self: Sa3EnemyInstance, amount?: integer): boolean
 ---@field defeat fun(self: Sa3EnemyInstance)
 ---@field destroy fun(self: Sa3EnemyInstance, allow_respawn?: boolean)
 ---@field play_sound fun(self: Sa3EnemyInstance, cue: string)
 ---@field angle_to fun(self: Sa3EnemyInstance, x: number, y: number): integer
 ---@field set_hitbox fun(self: Sa3EnemyInstance, slot: 0|1, left?: integer, top?: integer, right?: integer, bottom?: integer)
+---@field clear_hitbox fun(self: Sa3EnemyInstance, slot: 0|1)
 ---@field get_hitbox fun(self: Sa3EnemyInstance, slot: 0|1): { left: integer, top: integer, right: integer, bottom: integer }?
 
 ---@class Sa3EnemyDef
@@ -787,6 +824,8 @@ function Sa3ObjectInstance:distance_to(target) end
 ---@field pause_on_stage_pause boolean Freeze motion while the stage is paused.
 ---@field sprite_offset_x integer Draw X offset in pixels.
 ---@field sprite_offset_y integer Draw Y offset in pixels.
+---@field despawn_offset_x integer Screen X offset applied to `check_cam_range` / offscreen despawn.
+---@field despawn_offset_y integer Screen Y offset applied to `check_cam_range` / offscreen despawn.
 ---@field rotation integer Affine transform rotation (`0..1023`).
 ---@field rot_scale boolean Enable GBA affine transform.
 ---@field rot_scale_slot integer Affine matrix slot index.
@@ -1070,19 +1109,24 @@ function Sa3BossInstance:clear_projectiles() end
 ---@return boolean hit
 function Sa3BossInstance:check_player_hits() end
 
---- Check whether any attacking player or Cheese overlaps world rect `(x1, y1, x2, y2)`.
+--- Check whether any attacking player (or Cheese when `allow_cheese ~= false`) overlaps world rect `(x1, y1, x2, y2)`.
 ---@param x1 number
 ---@param y1 number
 ---@param x2 number
 ---@param y2 number
+---@param allow_cheese? boolean
 ---@return Sa3Player? player
 ---@return boolean via_cheese
-function Sa3BossInstance:check_attack_overlap(x1, y1, x2, y2) end
+function Sa3BossInstance:check_attack_overlap(x1, y1, x2, y2, allow_cheese) end
 
 --- Apply standard boss hit damage/knockback to `player`; returns `true` if damage landed.
 ---@param player Sa3Player
 ---@return boolean damaged
 function Sa3BossInstance:hurt_player(player) end
+
+--- Clear `player`'s active attack hitbox (`hitboxes[1].index = -1`).
+---@param player Sa3Player
+function Sa3BossInstance:clear_player_attack_hitbox(player) end
 
 --- Deal `amount` damage (default `1`) to the boss, firing `on_hit` and `on_defeat` if HP reaches 0.
 ---@param amount? integer
@@ -1115,12 +1159,13 @@ function Sa3BossInstance:play_sound(cue) end
 ---@param fade_sec? number
 function Sa3BossInstance:stop_sound(cue, fade_sec) end
 
---- Trigger a GBA screen shake `(amp?, freq?, duration?, flags?)`.
+--- Trigger a GBA screen shake `(amp?, decay?, sine_step?, duration?, flags?)`.
 ---@param amp? integer
----@param freq? integer
----@param dur? integer
+---@param decay? integer
+---@param sine_step? integer
+---@param duration? integer
 ---@param flags? integer
-function Sa3BossInstance:screen_shake(amp, freq, dur, flags) end
+function Sa3BossInstance:screen_shake(amp, decay, sine_step, duration, flags) end
 
 --- Options table passed to `boss:spawn_projectile(opts)`.
 ---@class Sa3BossProjectileOpts
@@ -1935,6 +1980,21 @@ function Sa3SpecialStageContext:project_3d(x_q16, y_q16, z_q12, cam_x_q16, cam_y
 ---@param bld_y integer
 function Sa3SpecialStageContext:set_blend(bld_cnt, bld_alpha, bld_y) end
 
+--- Configure GBA hardware window 0 or 1 bounds (`0..65535`) and optional `WININ`/`WINOUT` masks.
+---@param win_idx integer Window index (`0` or `1`).
+---@param x0 integer
+---@param x1 integer
+---@param y0 integer
+---@param y1 integer
+---@param winin? integer
+---@param winout? integer
+function Sa3SpecialStageContext:set_win(win_idx, x0, x1, y0, y1, winin, winout) end
+
+--- Set `gWinRegs[WINREG_WININ]` (`win0_mask | (win1_mask << 8)`).
+---@param win0_mask integer
+---@param win1_mask? integer
+function Sa3SpecialStageContext:set_winin(win0_mask, win1_mask) end
+
 --- Set `gWinRegs[WINREG_WINOUT]`.
 ---@param val integer
 function Sa3SpecialStageContext:set_winout(val) end
@@ -2068,9 +2128,23 @@ function Sa3SpecialStageContext:finish(opts) end
 ---@field on_draw? fun(st: table, hud: Sa3Hud)
 ---@field on_exit? fun(st: table)
 
---- `sa3.bonus_games` registry + completion helper.
+--- `sa3.bonus_games` registry + completion/override helpers.
 ---@class Sa3BonusGames : Sa3ModeRegistry
 ---@field finish fun(opts?: Sa3BonusGameFinishOpts) Finish the active Lua bonus game, awarding lives and returning to the hub.
+---@field has_override fun(id: string): boolean Return `true` if `id` is overridden to run standalone Lua bonus-game callbacks.
+---@field consume_result fun(): boolean, integer, integer, boolean Consume the pending bonus-game result `(ready, lives, warp_id, skip_fade)`.
+
+--- GBA `NotificationText` dialogue renderer (`sa3.objects.notif_new`).
+---@class Sa3NotificationText
+---@field step fun(self: Sa3NotificationText): boolean
+---@field draw fun(self: Sa3NotificationText)
+---@field is_waiting fun(self: Sa3NotificationText): boolean
+---@field destroy fun(self: Sa3NotificationText)
+
+--- Broken bonus capsule halves renderer (`sa3.objects.bonus_capsule_halves_new`).
+---@class Sa3BonusCapsuleHalves
+---@field step_and_draw fun(self: Sa3BonusCapsuleHalves, half_idx: 0|1, sx: number, sy: number)
+---@field destroy fun(self: Sa3BonusCapsuleHalves)
 
 --- `sa3.mp_modes` registry.
 ---@class Sa3MpModes : Sa3ModeRegistry

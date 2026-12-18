@@ -2,7 +2,7 @@
 -- Ported from src/game/sa3/enemies/clam.c.
 
 local function player_in_range(self)
-    local range = self.def.detect_range or 120
+    local range = (self.def and self.def.detect_range) or 120
     local wx = sa3.int.i(self.qx)
     local players = sa3.players.list(true)
     for i = 1, #players do
@@ -42,8 +42,8 @@ local function spawn_clam_projectile(self)
         anim = self.def.projectile_anim or "clamp_proj",
         qx = self.qx + off_x * 256,
         qy = self.qy + off_y * 256,
-        qvx = step_qx,
-        qvy = step_qy,
+        qvx = 0,
+        qvy = 0,
         oam_order = 19,
         priority = 1,
         hurt_players = true,
@@ -52,10 +52,15 @@ local function spawn_clam_projectile(self)
         pause_on_stage_pause = true,
         on_update = function(proj)
             if not proj.stage_paused then
-                proj.total_dx = (proj.total_dx or 0) + step_qx
-                proj.total_dy = (proj.total_dy or 0) + step_qy
-                if math.abs(proj.total_dx) >= 140 * 256 and math.abs(proj.total_dy) >= 140 * 256 then
-                    proj:destroy()
+                if proj.age == 1 then
+                    proj.qvx = step_qx
+                    proj.qvy = step_qy
+                else
+                    proj.total_dx = (proj.total_dx or 0) + step_qx
+                    proj.total_dy = (proj.total_dy or 0) + step_qy
+                    if math.abs(proj.total_dx) >= 140 * 256 and math.abs(proj.total_dy) >= 140 * 256 then
+                        proj:destroy()
+                    end
                 end
             end
         end,
@@ -69,7 +74,6 @@ return {
     priority = 1,
     hp = 1,
     score = 100,
-    detect_range = 120,
     cooldown_frames = 120, -- 0x78
     shots_per_volley = 3,
     projectile_anim = "clamp_proj",

@@ -39,10 +39,10 @@ int ModLuaMovesInt_RefOptionalField(lua_State *L, int tblIdx, const char *field,
 bool32 ModLuaMovesInt_PushPlayerMethod(lua_State *L, const char *k);
 
 /* Player Q24.8 fields, scratch8 proxy & tag effect tasks (mod_lua_moves_player_fields.c) */
-void ModLuaMovesInt_PushScratch8(lua_State *L, Player *p);
+void ModLuaMovesInt_PushScratch8(lua_State *L, PlayerActor *p);
 void ModLuaMovesInt_RegisterScratch8(lua_State *L);
-void ModLuaMovesInt_TagAuraSpawn(Player *p);
-void ModLuaMovesInt_TagAuraClear(Player *p);
+void ModLuaMovesInt_TagAuraSpawn(PlayerActor *p);
+void ModLuaMovesInt_TagAuraClear(PlayerActor *p);
 
 /* Partner AI registry & bridge (mod_lua_moves_partner_ai.c) */
 void ModLuaMovesInt_PartnerAiInstall(lua_State *L);

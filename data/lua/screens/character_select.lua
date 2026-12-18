@@ -7,8 +7,8 @@ local DISPLAY_HEIGHT = 160
 local DISPLAY_CENTER_X = 120
 local DISPLAY_CENTER_Y = 80
 
-local GAME_MODE_TIME_ATTACK = 3
-local GAME_MODE_BOSS_TIME_ATTACK = 4
+local PLAY_MODE_TIME_TRIAL = 3
+local PLAY_MODE_BOSS_TIME_TRIAL = 4
 
 -- GBA register / tilemap / animation constants for vanilla presentation parity.
 local DISPCNT_MODE_0    = 0x0000
@@ -45,14 +45,14 @@ local VANILLA_TXT_TM = {
     amy = 369,
 }
 
-local ANIM_SINGLE_NAMETAG_BG   = 1392
-local ANIM_HEADER_BG           = 1393
-local ANIM_COMBINED_NAMETAG_BG = 1394
-local ANIM_ARROW               = 1395
-local ANIM_NAMETAG_JP          = 1396
-local ANIM_NAMETAG_EN          = 1409
-local ANIM_HEADER_EN           = 1415
-local ANIM_TEAM_DESC_EN        = 1410
+local ANIMATION_SINGLE_NAMETAG_BG   = 1392
+local ANIMATION_HEADER_BG           = 1393
+local ANIMATION_COMBINED_NAMETAG_BG = 1394
+local ANIMATION_ARROW               = 1395
+local ANIMATION_NAMETAG_JP          = 1396
+local ANIMATION_NAMETAG_EN          = 1409
+local ANIMATION_HEADER_EN           = 1415
+local ANIMATION_TEAM_DESC_EN        = 1410
 
 local NAMETAG_PAL_ASSETS = {
     sonic    = { color_id = "charselect.nametag.sonic",    asset = "misc/char_select_pal_0" },
@@ -230,11 +230,11 @@ local function draw_team_desc(ctx, lang, leader, partner, x, y)
         variant = tidx
         pal = TEAM_DESC_COLORS_BY_LANG[0]
     elseif tidx == 0 then
-        anim = ANIM_TEAM_DESC_EN
+        anim = ANIMATION_TEAM_DESC_EN
         variant = 0
         pal = "charselect_select_a_character_jp"
     else
-        anim = TEAM_DESC_ANIM_BY_LANG[lang] or ANIM_TEAM_DESC_EN
+        anim = TEAM_DESC_ANIM_BY_LANG[lang] or ANIMATION_TEAM_DESC_EN
         variant = (lang == 1) and tidx or (tidx - 1)
         pal = TEAM_DESC_COLORS_BY_LANG[lang] or TEAM_DESC_COLORS_BY_LANG[1]
     end
@@ -363,7 +363,7 @@ local function next_distinct_index(cur, dir, count, exclude)
     return cur
 end
 
--- Exact GBA combined-nametag X positions { leader_x, amp_x, partner_x } (gUnknown_080D8F95 / gUnknown_080D8F1D).
+-- Exact GBA combined-nametag X positions { leader_x, amp_x, partner_x } (kCharSelectPairNameXLatin / kCharSelectPairNameXJp).
 -- Indexed by "leader_id:partner_id" in GBA display order (sonic, tails, knuckles, cream, amy).
 local COMBINED_NT_X_EN = {
     ["sonic:tails"]    = { 0x5C, 0x78, 0x95 },
@@ -473,7 +473,7 @@ local VANILLA_PORTRAIT_PARTS = {
 }
 
 -- Pair-specific confirmation poses composed at screen center (DISPLAY_CENTER_X, portrait_y),
--- matching GBA sub_809B970 / sub_809BA58 in code_2.c.
+-- matching GBA CharPortrait_PickPoseSet / CharPortrait_UpdateAndDisplay in multiplayer_vs_screens.c.
 local VANILLA_PAIR_POSES = {
     ["sonic:tails"] = {
         sonic = { anim = "charselect_character_sonic_n", count = 6 },
@@ -577,11 +577,11 @@ local function draw_nametag(ctx, entry, x, y, lang, key_prefix)
     local pfx = key_prefix or "nt"
     local ix, iy = math.floor(x), math.floor(y)
     local backdrop_colors = get_nametag_backdrop_colors(entry)
-    ctx:draw_gba_sprite(ANIM_SINGLE_NAMETAG_BG, 0, ix, iy, {
+    ctx:draw_gba_sprite(ANIMATION_SINGLE_NAMETAG_BG, 0, ix, iy, {
         oam_flags = 0x40, flip_h = false, key = pfx .. "_l", static_frame = true,
         colors = backdrop_colors,
     })
-    ctx:draw_gba_sprite(ANIM_SINGLE_NAMETAG_BG, 0, ix, iy, {
+    ctx:draw_gba_sprite(ANIMATION_SINGLE_NAMETAG_BG, 0, ix, iy, {
         oam_flags = 0x40, flip_h = true, key = pfx .. "_r", static_frame = true,
         colors = backdrop_colors,
     })
@@ -589,7 +589,7 @@ local function draw_nametag(ctx, entry, x, y, lang, key_prefix)
     local ui = entry.def.ui or {}
     local is_jp = (lang == 0)
     if not entry.unlocked then
-        draw_nametag_text_sprite(ctx, is_jp and ANIM_NAMETAG_JP or ANIM_NAMETAG_EN, 6, ix, iy, pfx .. "_txt")
+        draw_nametag_text_sprite(ctx, is_jp and ANIMATION_NAMETAG_JP or ANIMATION_NAMETAG_EN, 6, ix, iy, pfx .. "_txt")
         return
     end
     local anim, variant = unpack_anim(get_nametag_ref(entry), nil, 0)
@@ -667,7 +667,7 @@ local function is_time_attack_mode(st)
     end
     if st.mode == "story" and sa3.stage then
         local gm = sa3.stage.game_mode
-        return gm == GAME_MODE_TIME_ATTACK or gm == GAME_MODE_BOSS_TIME_ATTACK
+        return gm == PLAY_MODE_TIME_TRIAL or gm == PLAY_MODE_BOSS_TIME_TRIAL
     end
     return false
 end
@@ -772,7 +772,7 @@ return {
         local roster = st.roster
         local count = #roster
 
-        -- Match GBA Task_CharacterSelectInit (+ Task_80981A8 for coop/mp_2) frame delay before fade-in.
+        -- Match GBA Task_CharacterSelectInit (+ CharSelect_TaskLinkSetup for coop/mp_2) frame delay before fade-in.
         if st.init_delay and st.init_delay > 0 then
             st.init_delay = st.init_delay - 1
             return
@@ -801,7 +801,7 @@ return {
         local slide_speed = tonumber(cfg.slide_speed) or 14
         local confirm_delay = tonumber(cfg.confirm_delay) or 120
 
-        -- Rotate affine BG2 on matching GBA tasks (sub_809B13C).
+        -- Rotate affine BG2 on matching GBA tasks (CharSelect_StepNameAngle).
         if st.phase == "fade_in" or st.phase == "select_leader"
             or st.phase == "slide_leader_out" or st.phase == "slide_leader_in"
             or st.phase == "slide_to_partner" or st.phase == "select_partner"
@@ -811,7 +811,7 @@ return {
             st.angle = (st.angle + 0xC0) & 0xFFFF
         end
 
-        -- Tick selection arrow bob when arrows are visible (matches GBA sub_809B284).
+        -- Tick selection arrow bob when arrows are visible (matches GBA CharSelect_StepArrowPulse).
         if st.phase == "fade_in" or st.phase == "select_leader" or st.phase == "select_partner" then
             if st.arrow_bob < 5.0 then
                 st.arrow_bob = st.arrow_bob + 0.25
@@ -890,14 +890,14 @@ return {
             end
 
         elseif st.phase == "confirm_leader_1" then
-            -- Matches GBA Task_8099300 (1-frame leader lock-in: sub_809B6C0 runs before qUnk4C = Q(300)).
+            -- Matches GBA CharSelect_TaskConfirmPlayer (1-frame leader lock-in: CharSelect_UpdateNameAffine runs before qUnk4C = Q(300)).
             draw_bg2_cx = st.bg2_cx
             st.bg2_cx = 300
             st.bg2_cy = DISPLAY_CENTER_Y + 5
             st.phase = "confirm_leader_2"
 
         elseif st.phase == "confirm_leader_2" then
-            -- Matches GBA Task_SetupPartnerCharIndices (1-frame partner BG2/palette load; no sub_809B13C).
+            -- Matches GBA Task_SetupPartnerCharIndices (1-frame partner BG2/palette load; no CharSelect_StepNameAngle).
             st.partner_idx = next_distinct_index(0, 1, count, st.leader_idx)
             st.partner_id = roster[st.partner_idx].id
             st.leader_x = DISPLAY_CENTER_X
@@ -914,7 +914,7 @@ return {
             st.phase = "slide_to_partner"
 
         elseif st.phase == "slide_leader_out" then
-            -- Matches GBA Task_8098FF0: draw at pre-step coordinates, then slide portrait/BG2/nametag and swap.
+            -- Matches GBA CharSelect_TaskSlidePlayerOut: draw at pre-step coordinates, then slide portrait/BG2/nametag and swap.
             draw_leader_idx = st.leader_idx
             draw_leader_x = st.leader_x
             draw_leader_nt_y = st.leader_nt_y
@@ -951,8 +951,8 @@ return {
             end
 
         elseif st.phase == "slide_leader_in" then
-            -- Matches GBA Task_8099200: draw at pre-step coords; sub_809B148 returns TRUE on the frame it hits center,
-            -- immediately running sub_809B184 on that same frame.
+            -- Matches GBA CharSelect_TaskSlidePlayerIn: draw at pre-step coords; CharSelect_SlideActiveIn returns TRUE on the frame it hits center,
+            -- immediately running CharSelect_RaisePlayerNameTag on that same frame.
             draw_leader_nt_y = st.leader_nt_y
             draw_bg2_cx = st.bg2_cx
             local x_done = false
@@ -985,7 +985,7 @@ return {
             end
 
         elseif st.phase == "slide_to_partner" then
-            -- Matches GBA Task_8099680 (sub_809AC44, sub_809B32C, sub_809B3C4, sub_809B41C).
+            -- Matches GBA CharSelect_TaskEnterPartnerPick (CharSelect_SlideChosenPanel, CharSelect_SlideActivePortrait, CharSelect_SlidePlayerNameTagX, CharSelect_SyncPartnerNameTagX).
             local was_done = (st.leader_x <= 60 and st.bg0_scroll_x >= 120 and st.partner_x <= 180 and st.leader_nt_x <= 60)
             if was_done then
                 st.leader_x = 60
@@ -1023,7 +1023,7 @@ return {
             end
 
         elseif st.phase == "select_partner" then
-            -- Matches GBA Task_8099758.
+            -- Matches GBA CharSelect_TaskChoosePartner.
             if input_cancel() and st.mode ~= "coop" and st.mode ~= "mp_2" then
                 safe_play_cue("se.abort")
                 st.phase = "back_to_leader"
@@ -1049,8 +1049,8 @@ return {
             end
 
         elseif st.phase == "confirm_setup" then
-            -- Matches GBA Task_8099C9C: 1-frame switch of BG2 to partner text tilemap in MODE_0;
-            -- WIN0 and BLDCNT=0x3FBF activate on the next frame in Task_8099EC8 (confirm_converge).
+            -- Matches GBA CharSelect_TaskConfirmPartner: 1-frame switch of BG2 to partner text tilemap in MODE_0;
+            -- WIN0 and BLDCNT=0x3FBF activate on the next frame in CharSelect_TaskCollapseAndFade (confirm_converge).
             local partner = roster[st.partner_idx]
             local partner_txt_tm = partner and VANILLA_TXT_TM[partner.id] or nil
             st.fade = 0
@@ -1067,7 +1067,7 @@ return {
             st.phase = "confirm_converge"
 
         elseif st.phase == "slide_partner_out" then
-            -- Matches GBA Task_8099968: slide old partner & BG2 offscreen right, drop partner nametag down.
+            -- Matches GBA CharSelect_TaskSlidePartnerOut: slide old partner & BG2 offscreen right, drop partner nametag down.
             local was_done = (st.partner_x >= 300 and st.partner_nt_y >= 180)
             if was_done then
                 draw_bg2_cx = st.bg2_cx
@@ -1089,7 +1089,7 @@ return {
             end
 
         elseif st.phase == "slide_partner_in" then
-            -- Matches GBA Task_8099B78: slide new partner & BG2 in from right, raise partner nametag up.
+            -- Matches GBA CharSelect_TaskSlidePartnerIn: slide new partner & BG2 in from right, raise partner nametag up.
             local was_done = (st.partner_x <= 180 and st.partner_nt_y <= nametag_y)
             if was_done then
                 st.partner_x = 180
@@ -1107,7 +1107,7 @@ return {
             end
 
         elseif st.phase == "back_to_leader" then
-            -- Matches GBA Task_809AABC -> Task_809AA28: reverse split-screen smoothly; A resumes partner select.
+            -- Matches GBA CharSelect_TaskCancelPartnerPick -> CharSelect_TaskResumePlayerPick: reverse split-screen smoothly; A resumes partner select.
             if input_confirm() then
                 st.phase = "slide_to_partner"
             else
@@ -1150,7 +1150,7 @@ return {
             end
 
         elseif st.phase == "back_to_leader_finish" then
-            -- Matches GBA Task_809AA28 (1-frame reset of BG2 angle & header before Task_8098DE4).
+            -- Matches GBA CharSelect_TaskResumePlayerPick (1-frame reset of BG2 angle & header before CharSelect_TaskChoosePlayer).
             st.leader_x = DISPLAY_CENTER_X
             st.angle = 0
             st.bg2_cx = DISPLAY_CENTER_X
@@ -1159,7 +1159,7 @@ return {
             st.phase = "select_leader"
 
         elseif st.phase == "confirm_converge" then
-            -- Matches GBA Task_8099EC8: enable WIN0/BLDCNT on entry, then converge portraits & nametags while flashing to white.
+            -- Matches GBA CharSelect_TaskCollapseAndFade: enable WIN0/BLDCNT on entry, then converge portraits & nametags while flashing to white.
             if not st.converge_ready then
                 st.converge_ready = true
                 st.fade = 0
@@ -1180,7 +1180,7 @@ return {
                 ctx:set_blend(0x3FBF, 0, st.fade)
                 st.fade = st.fade + 1
             elseif was_converged then
-                -- Matches GBA sub_809A9A0 + sub_809A808: restore MODE_1 without WIN0_ON, hide BG1, show TM_AFF_OK on BG2.
+                -- Matches GBA CharSelect_ShowOkBackground + CharSelect_ShowTeamDescription: restore MODE_1 without WIN0_ON, hide BG1, show TM_AFF_OK on BG2.
                 st.bg2_text_mode = false
                 st.bg2_cx = DISPLAY_CENTER_X
                 st.bg2_cy = DISPLAY_CENTER_Y + 5
@@ -1197,7 +1197,7 @@ return {
             end
 
         elseif st.phase == "announce_flash_in" then
-            -- Matches GBA Task_809A018: fade back from white flash into team announcement (WIN0 stays off, BLDCNT=0x3FBF).
+            -- Matches GBA CharSelect_TaskFadeInTeam: fade back from white flash into team announcement (WIN0 stays off, BLDCNT=0x3FBF).
             if not st.flash_in_ready then
                 st.flash_in_ready = true
                 st.fade = 16
@@ -1279,7 +1279,7 @@ return {
             end
         end
 
-        -- Update BG scroll & affine transforms (matches GBA sub_809B69C + sub_809B6C0 / sub_809B094).
+        -- Update BG scroll & affine transforms (matches GBA CharSelect_ApplyScrollTwoBgs + CharSelect_UpdateNameAffine / CharSelect_ApplyScrollThreeBgs).
         ctx:bg_scroll(0, math.floor(st.bg0_scroll_x), 0)
         ctx:bg_scroll(1, math.floor(st.bg1_scroll_x), st.bg1_scroll_y or -22)
         if st.bg2_text_mode then
@@ -1289,7 +1289,7 @@ return {
         end
 
         local lang = get_language()
-        local header_anim = HEADER_ANIM_BY_LANG[lang] or ANIM_HEADER_EN
+        local header_anim = HEADER_ANIM_BY_LANG[lang] or ANIMATION_HEADER_EN
         local header_colors = HEADER_COLORS_BY_LANG[lang] or HEADER_COLORS_BY_LANG[1]
         local leader = roster[draw_leader_idx]
         local partner = roster[draw_partner_idx]
@@ -1303,7 +1303,7 @@ return {
             or prev_phase == "back_to_leader" or prev_phase == "back_to_leader_finish"
             or prev_phase == "confirm_setup" or prev_phase == "confirm_converge")
 
-        -- Draw portraits first (matches GBA Task_270_809B8C8 priority 0xFF before CharacterSelect 0x100).
+        -- Draw portraits first (matches GBA CharPortrait_TaskUpdate priority 0xFF before CharacterSelect 0x100).
         if is_leader_phase then
             draw_char_portrait(ctx, leader, draw_leader_x, portrait_y, 0x40, false, false, "p1", nil)
             draw_wheel_strip(ctx, st, cfg, draw_leader_idx, nil)
@@ -1330,12 +1330,12 @@ return {
             end
         end
 
-        -- Draw header (matches GBA sub_809ADF0).
-        ctx:draw_gba_sprite(ANIM_HEADER_BG, 0, DISPLAY_CENTER_X, header_y, {
+        -- Draw header (matches GBA CharSelect_DrawHeader).
+        ctx:draw_gba_sprite(ANIMATION_HEADER_BG, 0, DISPLAY_CENTER_X, header_y, {
             oam_flags = 0x40, flip_h = true, key = "hdr_l", static_frame = true,
             colors = "charselect_header_backdrop",
         })
-        ctx:draw_gba_sprite(ANIM_HEADER_BG, 0, DISPLAY_CENTER_X, header_y, {
+        ctx:draw_gba_sprite(ANIMATION_HEADER_BG, 0, DISPLAY_CENTER_X, header_y, {
             oam_flags = 0x40, flip_h = false, key = "hdr_r", static_frame = true,
             colors = "charselect_header_backdrop",
         })
@@ -1369,7 +1369,7 @@ return {
             end
         end
 
-        -- Draw nametags (matches GBA sub_809AE50, sub_809AF08, sub_809AFC0).
+        -- Draw nametags (matches GBA CharSelect_DrawPlayerNameTag, CharSelect_DrawPartnerNameTag, CharSelect_DrawTeamNameTags).
         if is_leader_phase then
             draw_nametag(ctx, leader, st.leader_nt_x, draw_leader_nt_y or st.leader_nt_y, lang, "p1_nt")
         elseif is_partner_phase then
@@ -1379,11 +1379,11 @@ return {
             if st.team_size == 1 or count <= 1 then
                 draw_nametag(ctx, leader, DISPLAY_CENTER_X, nametag_y, lang, "p1_nt")
             else
-                ctx:draw_gba_sprite(ANIM_COMBINED_NAMETAG_BG, 0, DISPLAY_CENTER_X, nametag_y, {
+                ctx:draw_gba_sprite(ANIMATION_COMBINED_NAMETAG_BG, 0, DISPLAY_CENTER_X, nametag_y, {
                     oam_flags = 0x40, flip_h = false, key = "cnt_l", static_frame = true,
                     colors = "charselect_header_backdrop",
                 })
-                ctx:draw_gba_sprite(ANIM_COMBINED_NAMETAG_BG, 0, DISPLAY_CENTER_X, nametag_y, {
+                ctx:draw_gba_sprite(ANIMATION_COMBINED_NAMETAG_BG, 0, DISPLAY_CENTER_X, nametag_y, {
                     oam_flags = 0x40, flip_h = true, key = "cnt_r", static_frame = true,
                     colors = "charselect_header_backdrop",
                 })
@@ -1393,7 +1393,7 @@ return {
                 local lx = pos and pos[1] or 82
                 local ax = pos and pos[2] or DISPLAY_CENTER_X
                 local px = pos and pos[3] or 158
-                ctx:draw_gba_sprite(ANIM_NAMETAG_JP, 5, ax, nametag_y, {
+                ctx:draw_gba_sprite(ANIMATION_NAMETAG_JP, 5, ax, nametag_y, {
                     oam_flags = 0, key = "cnt_amp", static_frame = true,
                     colors = "charselect_nametag_names_jp",
                 })
@@ -1414,15 +1414,15 @@ return {
             end
         end
 
-        -- Draw selection arrows (matches GBA sub_809AD74 in Task_CharSelect_FadeIn / Task_8098DE4 / Task_8099758).
+        -- Draw selection arrows (matches GBA CharSelect_DrawArrows in Task_CharSelect_FadeIn / CharSelect_TaskChoosePlayer / CharSelect_TaskChoosePartner).
         if prev_phase == "fade_in" or prev_phase == "select_leader" or prev_phase == "select_partner" then
             local cx = (prev_phase == "select_partner") and 180 or DISPLAY_CENTER_X
             local bob = math.floor(st.arrow_bob)
-            ctx:draw_gba_sprite(ANIM_ARROW, 0, cx + arrow_offset + bob, arrow_y, {
+            ctx:draw_gba_sprite(ANIMATION_ARROW, 0, cx + arrow_offset + bob, arrow_y, {
                 oam_flags = 0xFFC0, flip_h = false, key = "arrow_r", static_frame = true,
                 colors = "charselect_arrow",
             })
-            ctx:draw_gba_sprite(ANIM_ARROW, 0, cx - arrow_offset - bob, arrow_y, {
+            ctx:draw_gba_sprite(ANIMATION_ARROW, 0, cx - arrow_offset - bob, arrow_y, {
                 oam_flags = 0xFFC0, flip_h = true, key = "arrow_l", static_frame = true,
                 colors = "charselect_arrow",
             })
@@ -1445,8 +1445,17 @@ return {
 
         local w = hud.width or DISPLAY_WIDTH
         local h = hud.height or DISPLAY_HEIGHT
-        local scale = (h > DISPLAY_HEIGHT) and (h / DISPLAY_HEIGHT) or 1.0
-        local ox = (w - DISPLAY_WIDTH * scale) * 0.5
+        local pillar = (ctx.menu_pillarbox ~= false)
+        local scale_x, scale_y, ox
+        if pillar then
+            scale_y = (h > DISPLAY_HEIGHT) and (h / DISPLAY_HEIGHT) or 1.0
+            scale_x = scale_y
+            ox = (w - DISPLAY_WIDTH * scale_x) * 0.5
+        else
+            scale_x = w / DISPLAY_WIDTH
+            scale_y = h / DISPLAY_HEIGHT
+            ox = 0.0
+        end
         local fh = hud.font_height or 8
 
         local fade_t = 0
@@ -1482,9 +1491,9 @@ return {
             if anim then return end
             local label = get_char_name(entry)
             if type(label) ~= "string" or label == "" then return end
-            local nw = math.floor(64 * scale)
-            local nx = math.floor(ox + gx * scale - nw * 0.5)
-            local ny = math.floor(gy * scale - fh * 0.5)
+            local nw = math.floor(64 * scale_x)
+            local nx = math.floor(ox + gx * scale_x - nw * 0.5)
+            local ny = math.floor(gy * scale_y - fh * 0.5)
             hud:draw_text(nx, ny, label, { color = desc_col, outline = out_col, align = "center", width = nw })
         end
 
@@ -1507,15 +1516,15 @@ return {
         if not use_custom then return end
 
         local title_col = faded_rgb(255, 232, 80)
-        local box_w = math.floor(224 * scale)
-        local bx = math.floor(ox + 8 * scale)
+        local box_w = math.floor(224 * scale_x)
+        local bx = math.floor(ox + 8 * scale_x)
         if tname and not st.drew_team_banner then
-            local ty = math.floor(header_y * scale - fh * 0.5)
+            local ty = math.floor(header_y * scale_y - fh * 0.5)
             hud:draw_text(bx, ty, tname, { color = title_col, outline = out_col, align = "center", width = box_w })
         end
         if tdesc then
             local _, dh = hud:measure_text(tdesc, { wrap = box_w })
-            local dy = math.floor((nametag_y - 13) * scale - dh)
+            local dy = math.floor((nametag_y - 13) * scale_y - dh)
             hud:draw_text(bx, dy, tdesc, { color = desc_col, outline = out_col, align = "center", wrap = box_w, width = box_w })
         end
     end,

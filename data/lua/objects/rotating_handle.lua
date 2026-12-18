@@ -1,7 +1,7 @@
 -- Rotating Handle (SP 044).
 -- 1:1 GBA parity port of src/game/sa3/interactables/rotating_handle.c.
 
-local MOVESTATE_1000000_OR_DEAD = 0x01000100
+local MOVE_FLAGS_TAG_SUMMONED_OR_DEAD = 0x01000100
 
 local function draw_handle(self, wx, wy, keep_alive)
     local spr = self.sprite
@@ -21,7 +21,7 @@ return {
 
     on_spawn = function(self, props)
         local cfg = self.config or {}
-        self.phase = 0 -- 0=idle, 1=spinning (Task_80326D8), 2=cooldown (Task_8032A8C)
+        self.phase = 0 -- 0=idle, 1=spinning (RotatingHandle_TaskSpin), 2=cooldown (RotatingHandle_TaskSlowDown)
         self.angle_acc = 0
         self.rot_speed = 0
         self.entry_dir = 0
@@ -110,7 +110,7 @@ return {
 
             draw_handle(self, wx, wy, false)
         elseif self.phase == 1 then
-            -- Task_80326D8
+            -- RotatingHandle_TaskSpin
             self.angle_acc = (self.angle_acc + self.rot_speed) & 0x3FF0
             local ang = self.angle_acc >> 4
             local jump_btn = sa3.stage.jump_button
@@ -120,7 +120,7 @@ return {
                 if p and not (not is_sp and p.some_index == 3) then
                     local skip = false
                     if self.rider_slot ~= pid then
-                        if (p.move_state & MOVESTATE_1000000_OR_DEAD) ~= 0
+                        if (p.move_state & MOVE_FLAGS_TAG_SUMMONED_OR_DEAD) ~= 0
                             or not spr:collide_player(p, 0, 0, wx, wy)
                         then
                             skip = true
@@ -157,7 +157,7 @@ return {
                     end
 
                     if not skip then
-                        if (p.move_state & MOVESTATE_1000000_OR_DEAD) ~= 0
+                        if (p.move_state & MOVE_FLAGS_TAG_SUMMONED_OR_DEAD) ~= 0
                             or sa3.objects.player_is_state(p, "stage_clear_pose_wait")
                         then
                             p.move_state = p.move_state & ~0x10000000
@@ -211,7 +211,7 @@ return {
 
             draw_handle(self, wx, wy, true)
         else
-            -- Task_8032A8C: spin down to rest
+            -- RotatingHandle_TaskSlowDown: spin down to rest
             self.rot_speed = self.rot_speed - 1
             if self.rot_speed < 0xE0 then
                 self.rot_speed = 0xE0

@@ -59,7 +59,7 @@ typedef struct {
 } ModSpriteInstanceState;
 
 /* The sprite tables the engine draws from (the game's animations and the mods'). */
-const SpriteTables *ModSprite_GetTables(void);
+const SpriteAssetSet *ModSprite_GetTables(void);
 
 /*
  * Builds the animation `id` from its definition (sa3.animations; docs/MODDING_LUA.md chapter 12):
@@ -117,7 +117,7 @@ bool32 ModSprite_GetInstanceState(int idx, u32 gen, ModSpriteInstanceState *out)
 bool32 ModSprite_SetInstanceState(int idx, u32 gen, const ModSpriteInstanceState *in, char *err, size_t errSize);
 bool32 ModSprite_ResetInstanceAnim(int idx, u32 gen);
 bool32 ModSprite_DestroyInstance(int idx, u32 gen);
-bool32 ModSprite_GetInstanceHitbox(int idx, u32 gen, int slot, Hitbox *out);
+bool32 ModSprite_GetInstanceHitbox(int idx, u32 gen, int slot, HitboxSlot *out);
 void ModSprite_UpdateInstances(void);
 /* Colours a look's Lua `map` has met but not answered get their answer (once a frame). */
 void ModSprite_AnswerLookMaps(void);

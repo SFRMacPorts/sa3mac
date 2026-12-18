@@ -11,93 +11,93 @@
 #include "game/shared/stage/screen_shake.h"
 
 typedef struct {
-    /* 0x00 */ s32 p0;
-    /* 0x04 */ s32 p1;
-    /* 0x08 */ s32 p2;
-    /* 0x0C */ s32 p3;
+    /* 0x00 */ s32 qAmplitude;
+    /* 0x04 */ s32 qAmplitudeDecay;
+    /* 0x08 */ s32 phaseStep;
+    /* 0x0C */ s32 framesLeft;
     /* 0x10 */ u32 flags;
-    /* 0x14 */ s32 unk14;
-} ScreenShake; /* size: 0x18 */
+    /* 0x14 */ s32 phase;
+} ScreenShakeState; /* size: 0x18 */
 
-void Task_ScreenShake(void);
-static void TaskDestructor_ScreenShake(struct Task *);
+void ScreenShake_TaskOscillate(void);
+static void ScreenShake_OnDestroy(struct TaskNode *);
 
-void Task_ScreenShake(void)
+void ScreenShake_TaskOscillate(void)
 {
-    ScreenShake *shake = TASK_DATA(gCurTask);
+    ScreenShakeState *shake = TASK_PAYLOAD(gRunningTask);
 
     s32 factor;
-    s32 r2;
+    s32 shakeOffset;
 
-    if (shake->p3 == 0 || shake->p0 <= 0) {
-        TaskDestroy(gCurTask);
+    if (shake->framesLeft == 0 || shake->qAmplitude <= 0) {
+        Tasks_Kill(gRunningTask);
         return;
     } else {
-        struct Camera *cam = &gCamera;
+        struct CameraState *cam = &gCameraState;
 
-        if (shake->flags & SCREENSHAKE_RANDOM_VALUE) {
-            factor = ((u32)(PseudoRandom32() << 15) >> 23) - 0xFF;
+        if (shake->flags & SHAKE_SOURCE_NOISE) {
+            factor = ((u32)(LCG_NEXT_U32() << 15) >> 23) - 0xFF;
         } else {
-            factor = SIN_24_8(shake->unk14);
+            factor = SIN_AS_Q8(shake->phase);
         }
 
-        r2 = (shake->p0 * factor) >> 16;
+        shakeOffset = (shake->qAmplitude * factor) >> 16;
 
-        switch (shake->flags & SCREENSHAKE_FACTOR_MASK) {
-            case SCREENSHAKE_FACTOR_POSITIVE: {
-                r2 = +ABS(r2);
+        switch (shake->flags & SHAKE_SIGN_MASK) {
+            case SHAKE_SIGN_POS: {
+                shakeOffset = +ABS(shakeOffset);
             } break;
 
-            case SCREENSHAKE_FACTOR_NEGATIVE: {
-                r2 = -ABS(r2);
+            case SHAKE_SIGN_NEG: {
+                shakeOffset = -ABS(shakeOffset);
             } break;
         }
 
-        if (!(shake->flags & 0x20) || ((STAGE_TIMER & 0x1) == 0)) {
-            if (shake->flags & SCREENSHAKE_HORIZONTAL) {
-                cam->shakeOffsetX = r2;
+        if (!(shake->flags & 0x20) || ((STAGE_ELAPSED_FRAMES & 0x1) == 0)) {
+            if (shake->flags & SHAKE_AXIS_X) {
+                cam->rumbleOffsetX = shakeOffset;
             }
-            if (shake->flags & SCREENSHAKE_VERTICAL) {
-                cam->shakeOffsetY = r2;
+            if (shake->flags & SHAKE_AXIS_Y) {
+                cam->shakeOffsetY = shakeOffset;
             }
         }
 
-        if (shake->p3 > 0)
-            shake->p3--;
+        if (shake->framesLeft > 0)
+            shake->framesLeft--;
 
-        if (shake->p0 > 0)
-            shake->p0 -= shake->p1;
+        if (shake->qAmplitude > 0)
+            shake->qAmplitude -= shake->qAmplitudeDecay;
 
-        shake->unk14 = (shake->unk14 + shake->p2) & ONE_CYCLE;
+        shake->phase = (shake->phase + shake->phaseStep) & TRIG_INDEX_MASK;
     }
 }
 
-struct Task *CreateScreenShake(u32 p0, u32 p1, u32 p2, u32 p3, u32 flags)
+struct TaskNode *ScreenShake_Start(u32 qAmplitude, u32 qAmplitudeDecay, u32 phaseStep, u32 framesLeft, u32 flags)
 {
-    struct Task *t = TaskCreate(Task_ScreenShake, sizeof(ScreenShake), 0xEFF, 0, TaskDestructor_ScreenShake);
+    struct TaskNode *t = Tasks_Spawn(ScreenShake_TaskOscillate, sizeof(ScreenShakeState), 0xEFF, 0, ScreenShake_OnDestroy);
 
-    ScreenShake *shake = TASK_DATA(t);
-    shake->p0 = p0;
-    shake->p1 = p1;
-    shake->p2 = p2;
-    shake->unk14 = 0;
-    shake->p3 = p3;
+    ScreenShakeState *shake = TASK_PAYLOAD(t);
+    shake->qAmplitude = qAmplitude;
+    shake->qAmplitudeDecay = qAmplitudeDecay;
+    shake->phaseStep = phaseStep;
+    shake->phase = 0;
+    shake->framesLeft = framesLeft;
     shake->flags = flags;
 
     return t;
 }
 
-static void TaskDestructor_ScreenShake(struct Task *t)
+static void ScreenShake_OnDestroy(struct TaskNode *t)
 {
-    ScreenShake *shake = TASK_DATA(t);
+    ScreenShakeState *shake = TASK_PAYLOAD(t);
 
-    struct Camera *cam = &gCamera;
+    struct CameraState *cam = &gCameraState;
 
-    if (shake->flags & SCREENSHAKE_HORIZONTAL) {
-        cam->shakeOffsetX = 0;
+    if (shake->flags & SHAKE_AXIS_X) {
+        cam->rumbleOffsetX = 0;
     }
 
-    if (shake->flags & SCREENSHAKE_VERTICAL) {
+    if (shake->flags & SHAKE_AXIS_Y) {
         cam->shakeOffsetY = 0;
     }
 }

@@ -81,6 +81,7 @@ return {
         breathe = "knuckles.breathe", -- breathing an air bubble
         piggy_back = "knuckles.piggy_back", -- riding piggyback on a flying partner (Tails' tag action)
         hanging = "knuckles.hanging", -- hanging from a carrying partner
+        hanging_turn = "knuckles.hanging_turn", -- hanging while the carrying partner turns
         command_cheese = "knuckles.command_cheese", -- lent Cheese, standing (Cream's tag action) (shared.cheese_lent_ground)
         command_cheese_air = "knuckles.command_cheese_air", -- lent Cheese, running (shared.cheese_lent_ground)
         command_cheese_air_2 = "knuckles.command_cheese_air_2", -- lent Cheese, in the air (shared.cheese_lent_air)
@@ -115,6 +116,9 @@ return {
         atk_neutral_a = "knuckles.atk_neutral_a", -- the first ground attack pose (knuckles.punch)
         atk_neutral_b = "knuckles.atk_neutral_b", -- the second ground attack pose (knuckles.uppercut)
         atk_piko_piko = "knuckles.atk_piko_piko", -- starting a tag attack
+        throw = "sonic.throw", -- thrown by a partner (Knuckles' tag action; no knuckles.throw in ROM)
+        gliding_atop = "sonic.gliding_atop", -- riding a gliding partner (no knuckles.gliding_atop in ROM)
+        gliding_atop_turn = "sonic.gliding_atop_turn", -- riding a gliding partner as it turns (no knuckles.gliding_atop_turn in ROM)
         swim_float = "knuckles.swim_float", -- floating in water
         swim_float_turn = "knuckles.swim_float_turn", -- floating, turning
         swim_float_look_up = "knuckles.swim_float_look_up", -- floating, looking up

@@ -10,8 +10,8 @@
 #include "global.h"
 #include "core.h"
 #include "flags.h"
-#include "code_0_1.h" // WarpToMap
-#include "code_z_1.h"
+#include "stage_entry.h" // StageEntry_WarpToLevel
+#include "palette_filter.h"
 #include "game/game.h"
 #include "game/main_menu.h"
 #include "game/save.h"
@@ -28,30 +28,30 @@
 
 #include "lauxlib.h"
 
-extern void CreateNameEntryScreen(u8);
-extern void sub_80A1A4C(u8 param0);
-extern void CreateMultiPakConnectionCheck(u8 param0);
-extern void sub_8000340(u16 arg0);
-extern void LaunchOptionsMenu(u16 arg0);
-extern void CreateTimeRecordScreen(u8 param0);
-extern const ColorRaw gUnknown_080D66D8[0x40];
+extern void NameEntry_Create(u8);
+extern void ConnectionStatus_Create(u8 param0);
+extern void LinkLobby_CreateConnectionCheck(u8 param0);
+extern void Game_LaunchSinglePakTransfer(u16 ignoredArg);
+extern void Game_StartOptions(u16 entryMode);
+extern void TimeRecord_Create(u8 param0);
+extern const ColorBits kMainMenuObjPalette[0x40];
 
-/* Retained as link stubs for gUnknown_080D6758 in src/platform/shared/data_portable.c. */
-void Task_3F0_8088770(void) { }
-void Task_3F0_8087B80(void) { }
-void Task_3F0_8088440(void) { }
-void Task_3F0_80885CC(void) { }
+/* Retained as link stubs for kMainMenuEntryTasks in src/platform/shared/data_portable.c. */
+void MainMenu_TaskEntryStorySubmenu(void) { }
+void MainMenu_TaskFadeIn(void) { }
+void MainMenu_TaskEntryMultiplayerSubmenu(void) { }
+void MainMenu_TaskEntryTimeAttackSubmenu(void) { }
 
 static int MainMenuHost_SetBg0Stripes(lua_State *L)
 {
     u16 offset = (u16)luaL_checkinteger(L, 1);
-    u16 *dst = gBgOffsetsHBlankPrimary;
+    u16 *dst = gHBlankScrollFront;
     u16 stripe = 0;
     u16 y;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = (void *)&REG_BG0HOFS;
-    gHBlankCopySize = 2;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+    gHBlankDmaDest = (void *)&REG_BG0HOFS;
+    gHBlankDmaBytes = 2;
 
     for (y = 0; y < DISPLAY_HEIGHT; y++) {
         dst[y] = (stripe & 1) ? (u16)(0 - offset) : offset;
@@ -65,7 +65,7 @@ static int MainMenuHost_SetBg0Stripes(lua_State *L)
 static int MainMenuHost_ClearHBlank(lua_State *L)
 {
     (void)L;
-    gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
     return 0;
 }
 
@@ -81,32 +81,32 @@ static int MainMenuHost_Transition(lua_State *L)
     s16 highlitButton = (s16)luaL_checkinteger(L, 2);
     u8 subChoice = (u8)luaL_optinteger(L, 3, 0);
 
-    gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
 
     if (isTaResults) {
         switch (highlitButton) {
             case 0:
-                SetDefaultDisplaySettings();
-                WarpToMap((gStageData.zone * 0xA) + gStageData.act, 0);
+                Game_ResetDisplayState();
+                StageEntry_WarpToLevel((gStageData.zone * 0xA) + gStageData.act, 0);
                 gStageData.difficulty = 0;
                 break;
             case 1:
                 gStageData.playerIndex = 0;
-                CreateCharacterSelect(CSCI_TIME_ATTACK_RESULTS);
+                CharSelect_Create(CHARSEL_ENTRY_TA_RESULTS);
                 break;
             case 2:
-                if (CURRENT_GAME_MODE == GAME_MODE_TIME_ATTACK) {
-                    SetDefaultDisplaySettings();
-                    CreateTimeRecordScreen(3);
-                } else if (CURRENT_GAME_MODE == GAME_MODE_BOSS_TIME_ATTACK) {
-                    SetDefaultDisplaySettings();
-                    CreateTimeRecordScreen(4);
+                if (ACTIVE_PLAY_MODE == PLAY_MODE_TIME_TRIAL) {
+                    Game_ResetDisplayState();
+                    TimeRecord_Create(3);
+                } else if (ACTIVE_PLAY_MODE == PLAY_MODE_BOSS_TIME_TRIAL) {
+                    Game_ResetDisplayState();
+                    TimeRecord_Create(4);
                 } else {
-                    CreateTitleScreen(1);
+                    TitleScreen_Create(1);
                 }
                 break;
             default:
-                CreateTitleScreen(1);
+                TitleScreen_Create(1);
                 break;
         }
         return 0;
@@ -115,94 +115,94 @@ static int MainMenuHost_Transition(lua_State *L)
     switch (highlitButton) {
         case 0:
             if (subChoice == 0) {
-                CURRENT_GAME_MODE = GAME_MODE_SINGLE_PLAYER;
-                gStageData.playerIndex = PLAYER_1;
-                CreateCharacterSelect(CSCI_STORY_SINGLE);
+                ACTIVE_PLAY_MODE = PLAY_MODE_SOLO;
+                gStageData.playerIndex = PLAYER_SLOT_A;
+                CharSelect_Create(CHARSEL_ENTRY_STORY_SOLO);
             } else {
-                CURRENT_GAME_MODE = GAME_MODE_MP_STORY_COOP;
-                sub_80A1A4C(0);
+                ACTIVE_PLAY_MODE = GAME_MODE_MP_STORY_COOP;
+                ConnectionStatus_Create(0);
             }
             break;
         case 1:
             if (subChoice == 0) {
-                if (LOADED_SAVE->playerName[0] == 0xFFFF) {
-                    CreateNameEntryScreen(2);
+                if (ACTIVE_SAVE_PTR->profileName[0] == 0xFFFF) {
+                    NameEntry_Create(2);
                 } else {
-                    CURRENT_GAME_MODE = GAME_MODE_MP_MULTI_PACK;
-                    CreateMultiPakConnectionCheck(0);
+                    ACTIVE_PLAY_MODE = GAME_MODE_MP_MULTI_PACK;
+                    LinkLobby_CreateConnectionCheck(0);
                 }
             } else {
-                CURRENT_GAME_MODE = GAME_MODE_MP_SINGLE_PACK;
-                SetDefaultDisplaySettings();
-                sub_8000340(0);
+                ACTIVE_PLAY_MODE = PLAY_MODE_MP_ONE_CART;
+                Game_ResetDisplayState();
+                Game_LaunchSinglePakTransfer(0);
             }
             break;
         case 2:
-            gStageData.gameMode = (subChoice == 0) ? GAME_MODE_TIME_ATTACK : GAME_MODE_BOSS_TIME_ATTACK;
-            gStageData.playerIndex = PLAYER_1;
-            gStageData.buttonConfig.jump = LOADED_SAVE->buttonConfig.jump;
-            gStageData.buttonConfig.attack = LOADED_SAVE->buttonConfig.attack;
-            gStageData.buttonConfig.trick = LOADED_SAVE->buttonConfig.trick;
-            CreateCharacterSelect(CSCI_STORY_SINGLE);
+            gStageData.playMode = (subChoice == 0) ? PLAY_MODE_TIME_TRIAL : PLAY_MODE_BOSS_TIME_TRIAL;
+            gStageData.playerIndex = PLAYER_SLOT_A;
+            gStageData.padLayout.keyJump = ACTIVE_SAVE_PTR->padBindings.keyJump;
+            gStageData.padLayout.attack = ACTIVE_SAVE_PTR->padBindings.attack;
+            gStageData.padLayout.keyTrick = ACTIVE_SAVE_PTR->padBindings.keyTrick;
+            CharSelect_Create(CHARSEL_ENTRY_STORY_SOLO);
             break;
         case 3:
-            LaunchOptionsMenu(0);
+            Game_StartOptions(0);
             break;
         case 4:
-            CreateTitleScreen(1);
+            TitleScreen_Create(1);
             break;
         case 10:
-            TasksDestroyAll();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
-            gStageData.buttonConfig.jump = LOADED_SAVE->buttonConfig.jump;
-            gStageData.buttonConfig.attack = LOADED_SAVE->buttonConfig.attack;
-            gStageData.buttonConfig.trick = LOADED_SAVE->buttonConfig.trick;
-            CURRENT_GAME_MODE = GAME_MODE_SINGLE_PLAYER;
-            gStageData.unkD = 1;
-            sub_80B1AF4(0, 0, 0);
+            TASKS_DESTROY_EVERY();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
+            gStageData.padLayout.keyJump = ACTIVE_SAVE_PTR->padBindings.keyJump;
+            gStageData.padLayout.attack = ACTIVE_SAVE_PTR->padBindings.attack;
+            gStageData.padLayout.keyTrick = ACTIVE_SAVE_PTR->padBindings.keyTrick;
+            ACTIVE_PLAY_MODE = PLAY_MODE_SOLO;
+            gStageData.specialStageFromMenu = 1;
+            SpecialStage_Create(0, 0, 0);
             break;
         case 11:
-            sub_80AB120(3);
+            CreditsEndBg_Create(3);
             break;
         default:
-            CreateTitleScreen(1);
+            TitleScreen_Create(1);
             break;
     }
     return 0;
 }
 
-void CreateMainMenu(s16 highlitButton, u8 arg1)
+void MainMenu_Create(s16 highlitButton, u8 entryMode)
 {
     lua_State *L = ModLua_State();
-    const char *mode = (arg1 == 2 || arg1 == 5) ? "time_attack"
-                       : ((arg1 == 3) ? "boss_time_attack" : ((arg1 == 4) ? "coop" : "main_menu"));
+    const char *mode = (entryMode == 2 || entryMode == 5) ? "time_attack"
+                       : ((entryMode == 3) ? "boss_time_attack" : ((entryMode == 4) ? "coop" : "main_menu"));
     int paramsRef = LUA_NOREF;
     int i;
 
     ModEvent_Screen("main_menu");
     VideoConfig_SetInGameplayStage(FALSE);
 
-    gDispCnt = DISPCNT_MODE_1 | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP;
-    gPseudoRandom = gFrameCount;
+    gDisplayControl = DISPCNT_MODE_1 | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP;
+    gRngState = gFrameCounter;
 
     DmaFill32(3, 0, BG_CHAR_ADDR_FROM_BGCNT(2), 0x40);
     for (i = 0; i < 3; i++) {
-        gBgSprites_Unknown1[i] = 0;
-        gBgSprites_Unknown2[i][0] = 0;
-        gBgSprites_Unknown2[i][1] = 0;
-        gBgSprites_Unknown2[i][2] = -1;
-        gBgSprites_Unknown2[i][3] = 0x40;
+        gBgFillTiles[i] = 0;
+        gBgFillRects[i][0] = 0;
+        gBgFillRects[i][1] = 0;
+        gBgFillRects[i][2] = -1;
+        gBgFillRects[i][3] = 0x40;
     }
 
-    gDispCnt |= DISPCNT_WIN0_ON;
-    gWinRegs[0] = WIN_RANGE(0, DISPLAY_WIDTH);
-    gWinRegs[2] = WIN_RANGE(0, DISPLAY_HEIGHT);
-    gBldRegs.bldCnt = 0x3FFF;
-    gBldRegs.bldY = 0x10;
+    gDisplayControl |= DISPCNT_WIN0_ON;
+    gWindowRegs[0] = WIN_RANGE(0, DISPLAY_WIDTH);
+    gWindowRegs[2] = WIN_RANGE(0, DISPLAY_HEIGHT);
+    gBlendRegs.ctrlBits = 0x3FFF;
+    gBlendRegs.fadeAmount = 0x10;
 
-    Colors_FillRows("main_menu", gUnknown_080D66D8, 0, ARRAY_COUNT(gUnknown_080D66D8));
+    Colors_FillRows("main_menu", kMainMenuObjPalette, 0, ARRAY_COUNT(kMainMenuObjPalette));
 
     if (L != NULL) {
         lua_createtable(L, 0, 8);
@@ -212,7 +212,7 @@ void CreateMainMenu(s16 highlitButton, u8 arg1)
         lua_setfield(L, -2, "mode_id");
         lua_pushinteger(L, (lua_Integer)highlitButton);
         lua_setfield(L, -2, "highlit_button");
-        lua_pushinteger(L, (lua_Integer)arg1);
+        lua_pushinteger(L, (lua_Integer)entryMode);
         lua_setfield(L, -2, "init_arg1");
         lua_pushcfunction(L, MainMenuHost_SetBg0Stripes);
         lua_setfield(L, -2, "_set_bg0_stripes");

@@ -1,0 +1,4 @@
+#ifndef INC_GAME_SA3_CODE_2_H
+#define INC_GAME_SA3_CODE_2_H
+
+#endif // INC_GAME_SA3_CODE_2_H

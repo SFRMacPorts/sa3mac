@@ -20,7 +20,7 @@ local BGCNT_BG0 = 0x1783 -- SCREENBASE(23) | CHARBASE(0) | 256COLOR | PRIORITY(3
 local BGCNT_BG1 = 0x1F8A -- SCREENBASE(31) | CHARBASE(2) | 256COLOR | PRIORITY(2)
 local BGCNT_BG2 = 0x5D8D -- SCREENBASE(29) | CHARBASE(3) | AFF256x256 | 256COLOR | 0xD | PRIORITY(1)
 
--- gUnknown_080D68D0[8]: JP (293, 294, 295) / non-JP (296, 297, 298)
+-- kTitleScreenTilemapIds[8]: JP (293, 294, 295) / non-JP (296, 297, 298)
 local TM_TITLE_SKY     = 292
 local TM_LOGO_JP_INTRO = 293
 local TM_LOGO_JP_3     = 294
@@ -29,14 +29,14 @@ local TM_LOGO_EN_INTRO = 296
 local TM_LOGO_EN_3     = 297
 local TM_LOGO_EN_FINAL = 298
 
--- gUnknown_080D68E0[17]: BLDALPHA ramp during BG2 "3" emblem slam-in
+-- kTitleScreenAlphaRamp[17]: BLDALPHA ramp during BG2 "3" emblem slam-in
 local ALPHA_TABLE = {
     0x1F00, 0x0F01, 0x0E02, 0x0D03, 0x0C04, 0x0B05, 0x0B06, 0x0A07,
     0x0908, 0x0809, 0x060A, 0x050B, 0x040C, 0x030D, 0x020E, 0x010F,
     0x001F,
 }
 
--- gUnknown_080D694C[10] / gUnknown_080D6956[10]: 10-frame impact shake offsets
+-- kTitleScreenShakeOffsetX[10] / kTitleScreenShakeOffsetY[10]: 10-frame impact shake offsets
 local SHAKE_X = { 3, -2, 1, -1, 2, -2, 1, -3, 3, 0 }
 local SHAKE_Y = { -1, 2, 3, -3, 1, -2, -1, 3, -2, 0 }
 
@@ -50,8 +50,8 @@ local PRESS_START_ANIM = {
     [5] = 1013,
 }
 
--- gUnknown_080D68C8: Copyright sprite
-local ANIM_COPYRIGHT = 1008
+-- kTitleScreenFooterTile: Copyright sprite
+local ANIMATION_COPYRIGHT = 1008
 
 -- Main menu button anims (used only when a mod supplies custom menu_entries)
 local MM_ANIM_BY_LANG = {
@@ -135,7 +135,7 @@ local function update_bg2_emblem(ctx, unk24, dx, dy)
 end
 
 local function draw_copyright(ctx)
-    ctx:draw_gba_sprite(ANIM_COPYRIGHT, 0, 0, 130, {
+    ctx:draw_gba_sprite(ANIMATION_COPYRIGHT, 0, 0, 130, {
         oam_flags = 0,
         frame_flags = 0x1000,
         key = "copyright",
@@ -203,7 +203,7 @@ return {
             params = p,
         }
 
-        -- Set up exact GBA Title Screen backgrounds (title_screen.c: sub_808A4EC)
+        -- Set up exact GBA Title Screen backgrounds (title_screen.c: TitleScreen_InitBackgrounds)
         ctx:set_dispcnt(DISPCNT_TITLE)
 
         ctx:set_bgcnt(0, BGCNT_BG0)
@@ -280,7 +280,7 @@ return {
             end
 
         elseif st.phase == "emblem_zoom" then
-            -- Task_808A854 (title_screen.c:347)
+            -- TitleScreen_TaskLogoZoom (title_screen.c:347)
             local done_cnt = 0
             st.unk24 = st.unk24 - 0x2000
             if st.unk24 < 0x10000 then
@@ -306,7 +306,7 @@ return {
             end
 
         elseif st.phase == "shake" then
-            -- Task_808A8E4 (title_screen.c:380)
+            -- TitleScreen_TaskLogoShake (title_screen.c:380)
             local dx = SHAKE_X[st.unk1 + 1] or 0
             local dy = SHAKE_Y[st.unk1 + 1] or 0
             ctx:bg_scroll(1, -20 - dx, -8 - dy)
@@ -326,7 +326,7 @@ return {
             end
 
         elseif st.phase == "flash_white" then
-            -- Task_808A9D8 (title_screen.c:406)
+            -- TitleScreen_TaskFlashToWhite (title_screen.c:406)
             update_bg2_emblem(ctx, st.unk24, 0, 0)
             if st.bld_y <= 0x0E then
                 st.bld_y = (st.unkA >> 8) & 0xFFFF
@@ -382,7 +382,7 @@ return {
             end
 
         elseif st.phase == "announcer_hold" then
-            -- Task_808A7F0 (title_screen.c:329)
+            -- TitleScreen_TaskHoldAfterAnnouncer (title_screen.c:329)
             draw_copyright(ctx)
             if st.fade_mode == 0 and st.bld_y ~= 0 then
                 st.bld_y = (st.unkA >> 8) & 0xFFFF
@@ -396,7 +396,7 @@ return {
             st.phase = "idle"
 
         elseif st.phase == "idle" then
-            -- Task_808ABD0 (title_screen.c:491)
+            -- TitleScreen_TaskWaitForStart (title_screen.c:491)
             draw_copyright(ctx)
             local entries = cfg.menu_entries
             if type(entries) == "table" and #entries > 0 then
@@ -461,7 +461,7 @@ return {
             end
 
         elseif st.phase == "start_blink" then
-            -- Task_808AE4C (title_screen.c:543)
+            -- TitleScreen_TaskStartPressed (title_screen.c:543)
             draw_copyright(ctx)
             if st.unk1E > 7 then
                 st.unk1E = 0
@@ -477,7 +477,7 @@ return {
             end
 
         elseif st.phase == "fade_out" then
-            -- Task_808A768 (title_screen.c:302)
+            -- TitleScreen_TaskFadeToMenu (title_screen.c:302)
             st.bld_cnt = 0x3FFF
             if st.fade_mode == 0 then
                 st.bld_y = 0

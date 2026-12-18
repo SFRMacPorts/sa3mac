@@ -22,20 +22,20 @@ local cos24_8 = int.cos24_8
 local atan2_1024 = int.atan2_1024
 
 -- Player MoveState flags (include/constants/move_states.h)
-local MOVESTATE_FACING_LEFT      = 0x00000001
-local MOVESTATE_IN_AIR           = 0x00000004
-local MOVESTATE_DEAD             = 0x00000100
-local MOVESTATE_GRAVITY_SWITCHED = 0x00010000
+local MOVE_FLAG_FACING_LEFT     = 0x00000001
+local MOVE_FLAG_IN_AIR          = 0x00000004
+local MOVE_FLAG_DEAD            = 0x00000100
+local MOVE_FLAG_GRAVITY_FLIPPED = 0x00010000
 
 -- Cheese MoveState flags (include/game/shared/stage/player.h)
-local CMS_FACING_LEFT = 0x0001
-local CMS_ATTACKING   = 0x0002
-local CMS_LENT        = 0x0004
-local CMS_INVISIBLE   = 0x0008
+local CHEESE_MOVE_MIRRORED = 0x0001
+local CMS_ATTACKING        = 0x0002
+local CMS_LENT             = 0x0004
+local CHEESE_MOVE_HIDDEN   = 0x0008
 
 -- Stage bonus acts (include/constants/zones.h)
-local ACT_BONUS_CAPSULE = 8
-local ACT_BONUS_ENEMIES = 9
+local ACT_SLOT_BONUS_CAPSULE = 8
+local ACT_SLOT_BONUS_ENEMIES = 9
 
 -- Sentinel for "no homing target" (u32 -1U)
 local NO_TARGET = 0xFFFFFFFF
@@ -100,12 +100,12 @@ local function get_outfit(comp, p, home)
 end
 
 local function set_follow_target(comp, p, ox, oy)
-    if band(p.move_state, MOVESTATE_FACING_LEFT) ~= 0 then
+    if band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0 then
         comp.target_x_q = p.x_q + Q(ox)
     else
         comp.target_x_q = p.x_q - Q(ox)
     end
-    if band(p.move_state, MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+    if band(p.move_state, MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
         comp.target_y_q = p.y_q + Q(oy)
     else
         comp.target_y_q = p.y_q - Q(oy)
@@ -117,7 +117,7 @@ local function face_owner_pos(comp, p)
 end
 
 local function sync_owner_facing(comp, p)
-    comp.facing_left = (band(p.move_state, MOVESTATE_FACING_LEFT) ~= 0)
+    comp.facing_left = (band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0)
 end
 
 local function play_attack_sound(comp, p)
@@ -141,7 +141,7 @@ local function is_warp_ring_state(pl)
         or pl:in_state("stage_flow.warp_ring_sparkle")
 end
 
--- sub_8020284: update sprite animation, check fade-wait invisibility, and display sprite.
+-- Cheese_UpdateSprite: update sprite animation, check fade-wait invisibility, and display sprite.
 local function update_and_draw(comp)
     local p = comp.owner
     if p == nil or p.some_index == 5 then
@@ -154,10 +154,10 @@ local function update_and_draw(comp)
     comp:update_and_draw()
 end
 
--- sub_8020130: steer Cheese toward (target_x_q, target_y_q) with speed multiplier `speed_mult`.
+-- Cheese_MoveTowardTarget: steer Cheese toward (target_x_q, target_y_q) with speed multiplier `speed_mult`.
 local function move_toward(comp, speed_mult)
     local stg = sa3.stage
-    if stg.unk85 ~= 0 and stg.act ~= ACT_BONUS_CAPSULE and stg.act ~= ACT_BONUS_ENEMIES and stg.unk4 ~= 9 then
+    if stg.unk85 ~= 0 and stg.act ~= ACT_SLOT_BONUS_CAPSULE and stg.act ~= ACT_SLOT_BONUS_ENEMIES and stg.unk4 ~= 9 then
         return
     end
 
@@ -202,7 +202,7 @@ local function move_toward(comp, speed_mult)
     comp.y_q = ny
 
     local p = comp.owner
-    if band(p.move_state, MOVESTATE_DEAD) ~= 0 then
+    if band(p.move_state, MOVE_FLAG_DEAD) ~= 0 then
         local lf = comp.lent_from
         if lf ~= nil then
             dispatch_command(comp, 0, lf)
@@ -238,12 +238,12 @@ end
 -- State handlers (1:1 with Task_* / sub_801* in src/game/sa3/stage/player.c)
 local STATES = {}
 
--- Task_802056C: initial spawn follow countdown
+-- Cheese_TaskSpawnFollow: initial spawn follow countdown
 STATES.spawn_intro = function(comp)
     local p = comp.owner
     local ox = comp.tunables.follow_offset_x or 24
     local oy = comp.tunables.follow_offset_y or 24
-    if band(p.move_state, MOVESTATE_FACING_LEFT) ~= 0 then
+    if band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0 then
         comp.target_x_q = p.x_q + Q(ox)
     else
         comp.target_x_q = p.x_q - Q(ox)
@@ -263,7 +263,7 @@ STATES.spawn_intro = function(comp)
     end
 end
 
--- Task_801EE74 -> sub_801EEE8: normal follow
+-- Cheese_TaskEnterFollow -> Cheese_TaskFollow: normal follow
 STATES.follow_enter = function(comp)
     comp.target_x_q = comp.x_q
     comp.target_y_q = comp.y_q
@@ -286,7 +286,7 @@ STATES.follow = function(comp)
     update_and_draw(comp)
 end
 
--- sub_801EF6C -> sub_801EFE8: orbiting attack follow (Cream + Amy / ability_bits & 0x18 == 0x10)
+-- Cheese_TaskEnterOrbit -> Cheese_TaskOrbit: orbiting attack follow (Cream + Amy / ability_bits & 0x18 == 0x10)
 STATES.orbit_follow_enter = function(comp)
     comp.target_x_q = comp.x_q
     comp.target_y_q = comp.y_q
@@ -314,7 +314,7 @@ STATES.orbit_follow = function(comp)
     update_and_draw(comp)
 end
 
--- Task_801F064 -> Task_80205F4: lend / return warp transition
+-- Cheese_TaskEnterHandOver -> Cheese_TaskHandOver: lend / return warp transition
 STATES.lend_transition_enter = function(comp)
     comp.target_x_q = comp.x_q
     comp.target_y_q = comp.y_q
@@ -347,7 +347,7 @@ STATES.lend_transition = function(comp)
     update_and_draw(comp)
 end
 
--- Task_801F0DC -> Task_801F184: owner hurt / dead reaction
+-- Cheese_TaskEnterHolderHurt -> Cheese_TaskHolderHurt: owner hurt / dead reaction
 STATES.hurt_enter = function(comp)
     local p = comp.owner
     local home = is_home(comp)
@@ -378,7 +378,7 @@ STATES.hurt = function(comp)
     if t == 0 then
         if not is_home(comp) then
             comp.state.mode = "lent_follow_enter"
-        elseif band(p.move_state, MOVESTATE_DEAD) ~= 0 then
+        elseif band(p.move_state, MOVE_FLAG_DEAD) ~= 0 then
             comp.timer = comp.tunables.hurt_frames or 60
         elseif band(p.ability_bits, 0x18) == 0x10 then
             comp.state.mode = "orbit_follow_enter"
@@ -388,11 +388,11 @@ STATES.hurt = function(comp)
     end
 end
 
--- sub_801F258 -> Task_801F2FC -> Task_801F418: fly exhausted perch
+-- Cheese_TaskEnterAboveHolder -> Cheese_TaskApproachAboveHolder -> Cheese_TaskAboveHolder: fly exhausted perch
 STATES.fly_exhausted_enter = function(comp)
     local p = comp.owner
     comp.target_x_q = p.x_q
-    if band(p.move_state, MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+    if band(p.move_state, MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
         comp.target_y_q = p.y_q + Q(16)
     else
         comp.target_y_q = p.y_q - Q(16)
@@ -403,7 +403,7 @@ STATES.fly_exhausted_enter = function(comp)
     comp.cmd = 5
     comp.anim_idx = 7
     comp.move_state = band(comp.move_state, 0xFFF9)
-    comp.frame_flags = (band(p.move_state, MOVESTATE_FACING_LEFT) ~= 0) and 0x400 or 0
+    comp.frame_flags = (band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0) and 0x400 or 0
     comp:set_anim(comp.tunables.anim_idle or "sa3_cheese_idle", 0)
     comp.state.mode = "fly_exhausted_approach"
 end
@@ -411,7 +411,7 @@ end
 STATES.fly_exhausted_approach = function(comp)
     local p = comp.owner
     comp.target_x_q = p.x_q
-    if band(p.move_state, MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+    if band(p.move_state, MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
         comp.target_y_q = p.y_q + Q(12)
     else
         comp.target_y_q = p.y_q - Q(12)
@@ -443,7 +443,7 @@ end
 STATES.fly_exhausted_hold = function(comp)
     local p = comp.owner
     comp.x_q = p.x_q
-    if band(p.move_state, MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+    if band(p.move_state, MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
         comp.y_q = p.y_q + Q(12)
     else
         comp.y_q = p.y_q - Q(12)
@@ -460,7 +460,7 @@ STATES.fly_exhausted_hold = function(comp)
     end
 end
 
--- Task_801F4B4 -> Task_8020660: act clear pose
+-- Cheese_TaskEnterClearPose -> Cheese_TaskClearPose: act clear pose
 STATES.act_clear_enter = function(comp)
     local p = comp.owner
     comp.target_x_q = p.x_q
@@ -487,7 +487,7 @@ STATES.act_clear = function(comp)
     update_and_draw(comp)
 end
 
--- Task_801F534 -> Task_80206B0: act clear gold pose
+-- Cheese_TaskEnterBestClearPose -> Cheese_TaskBestClearPose: act clear gold pose
 STATES.act_clear_gold_enter = function(comp)
     local p = comp.owner
     comp.target_x_q = p.x_q
@@ -514,7 +514,7 @@ STATES.act_clear_gold = function(comp)
     update_and_draw(comp)
 end
 
--- Task_801F5B4 -> Task_801F630: homing attack on locked target
+-- Cheese_TaskEnterHomingAttack -> Cheese_TaskHomingAttack: homing attack on locked target
 STATES.homing_attack_enter = function(comp)
     local p = comp.owner
     comp.target_x_q = p.homing_x_q
@@ -550,7 +550,7 @@ STATES.homing_attack = function(comp)
     end
 end
 
--- Task_801F6D8 -> Task_801F740: attack miss (no target, normal follow)
+-- Cheese_TaskEnterNoTargetFollow -> Cheese_TaskNoTargetFollow: attack miss (no target, normal follow)
 STATES.attack_miss_enter = function(comp)
     comp.attacking = false
     comp.cmd = 0xB
@@ -574,7 +574,7 @@ STATES.attack_miss = function(comp)
     end
 end
 
--- Task_801F7E0 -> Task_801F848: attack miss (no target, orbit follow)
+-- Cheese_TaskEnterNoTargetOrbit -> Cheese_TaskNoTargetOrbit: attack miss (no target, orbit follow)
 STATES.orbit_attack_miss_enter = function(comp)
     comp.attacking = false
     comp.cmd = 0xB
@@ -600,11 +600,11 @@ STATES.orbit_attack_miss = function(comp)
     end
 end
 
--- Task_801F8D8 -> Task_801F970 -> Task_801F9D4: air straight-dash attack (ability_bits & 0x18 == 8, in air)
+-- Cheese_TaskEnterStraightDash -> Cheese_TaskStraightDashAim -> Cheese_TaskStraightDash: air straight-dash attack (ability_bits & 0x18 == 8, in air)
 STATES.air_dash_attack_enter = function(comp)
     local p = comp.owner
     local ox = comp.tunables.dash_windup_offset_x or 24
-    if band(p.move_state, MOVESTATE_FACING_LEFT) ~= 0 then
+    if band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0 then
         comp.target_x_q = p.x_q - Q(ox)
     else
         comp.target_x_q = p.x_q + Q(ox)
@@ -653,11 +653,11 @@ STATES.air_dash_attack_rush = function(comp)
     end
 end
 
--- Task_801FA64 -> Task_801FAFC -> Task_801FBA8: ground angled-dash attack (ability_bits & 0x18 == 8, grounded)
+-- Cheese_TaskEnterSlopeDash -> Cheese_TaskSlopeDashAim -> Cheese_TaskSlopeDash: ground angled-dash attack (ability_bits & 0x18 == 8, grounded)
 STATES.ground_dash_attack_enter = function(comp)
     local p = comp.owner
     local ox = comp.tunables.dash_windup_offset_x or 24
-    if band(p.move_state, MOVESTATE_FACING_LEFT) ~= 0 then
+    if band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0 then
         comp.target_x_q = p.x_q - Q(ox)
     else
         comp.target_x_q = p.x_q + Q(ox)
@@ -711,7 +711,7 @@ STATES.ground_dash_attack_rush = function(comp)
     end
 end
 
--- Task_801FC2C -> Task_801FCD8: lent follow (wearing borrower's outfit)
+-- Cheese_TaskEnterLentFollow -> Cheese_TaskLentFollow: lent follow (wearing borrower's outfit)
 STATES.lent_follow_enter = function(comp)
     local p = comp.owner
     local outfit = get_outfit(comp, p, false)
@@ -736,7 +736,7 @@ STATES.lent_follow = function(comp)
     tick_lent_timer(comp, 0xFFFB)
 end
 
--- Task_801FDAC -> Task_801FED0: lent homing attack
+-- Cheese_TaskEnterLentAttack -> Cheese_TaskLentHomingAttack: lent homing attack
 STATES.lent_attack_enter = function(comp)
     local p = comp.owner
     local outfit = get_outfit(comp, p, false)
@@ -780,7 +780,7 @@ STATES.lent_attack = function(comp)
     tick_lent_timer(comp, 0xFFF9)
 end
 
--- Task_801FFA8 -> Task_8020038: lent attack miss (no target)
+-- Cheese_TaskEnterLentNoTarget -> Cheese_TaskLentNoTarget: lent attack miss (no target)
 STATES.lent_attack_miss_enter = function(comp)
     local p = comp.owner
     local outfit = get_outfit(comp, p, false)
@@ -810,7 +810,7 @@ STATES.lent_attack_miss = function(comp)
     tick_lent_timer(comp, 0xFFFB)
 end
 
--- sub_801ECAC: transfer Cheese between home owner and borrower
+-- Cheese_TransferToPlayer: transfer Cheese between home owner and borrower
 switch_owner = function(comp, p)
     local ref = comp.owner
     if p == nil or (ref ~= nil and ref.index == p.index) then
@@ -834,12 +834,12 @@ switch_owner = function(comp, p)
     if new_lf ~= nil and new_lf.some_index == 5 then
         local ox = comp.tunables.follow_offset_x or 24
         local oy = comp.tunables.follow_offset_y or 24
-        if band(p.move_state, MOVESTATE_FACING_LEFT) ~= 0 then
+        if band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0 then
             comp.x_q = p.x_q + Q(ox)
         else
             comp.x_q = p.x_q - Q(ox)
         end
-        if band(p.move_state, MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+        if band(p.move_state, MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
             comp.y_q = p.y_q + Q(oy)
         else
             comp.y_q = p.y_q - Q(oy)
@@ -847,12 +847,15 @@ switch_owner = function(comp, p)
     end
 
     comp.cmd = 0xF
-    comp.owner_facing = (band(p.move_state, MOVESTATE_FACING_LEFT) ~= 0) and 1 or 0
+    comp.owner_facing = (band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0) and 1 or 0
     comp.owner_angle = p.angle
+    if comp.send_mp_owner then
+        comp:send_mp_owner(p)
+    end
     comp.state.mode = "lend_transition_enter"
 end
 
--- sub_8020444: command 0 / 1 / 12 (follow / return / tag_hold)
+-- Cheese_StartIdle: command 0 / 1 / 12 (follow / return / tag_hold)
 local function cmd_follow(comp, p)
     if is_home(comp) then
         if band(p.ability_bits, 0x18) ~= 0x10 then
@@ -865,7 +868,7 @@ local function cmd_follow(comp, p)
     end
 end
 
--- sub_8020488: command 9 / 10 / 13 (attack / attack_air / trick_attack)
+-- Cheese_StartAttack: command 9 / 10 / 13 (attack / attack_air / trick_attack)
 local function cmd_attack(comp, p)
     if is_home(comp) then
         if band(p.ability_bits, 0x18) ~= 8 then
@@ -878,7 +881,7 @@ local function cmd_attack(comp, p)
             else
                 comp.state.mode = "homing_attack_enter"
             end
-        elseif band(p.move_state, MOVESTATE_IN_AIR) ~= 0 then
+        elseif band(p.move_state, MOVE_FLAG_IN_AIR) ~= 0 then
             comp.state.mode = "air_dash_attack_enter"
         else
             comp.state.mode = "ground_dash_attack_enter"
@@ -890,7 +893,7 @@ local function cmd_attack(comp, p)
     end
 end
 
--- sub_801EBC0: command dispatcher
+-- Cheese_RequestAction: command dispatcher
 dispatch_command = function(comp, cmd, p)
     if p == nil then
         return
@@ -925,7 +928,7 @@ dispatch_command = function(comp, cmd, p)
         end
         comp.owner = p
         comp.cmd = cmd
-        comp.owner_facing = (band(p.move_state, MOVESTATE_FACING_LEFT) ~= 0) and 1 or 0
+        comp.owner_facing = (band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0) and 1 or 0
         comp.owner_angle = p.angle
     end
 end

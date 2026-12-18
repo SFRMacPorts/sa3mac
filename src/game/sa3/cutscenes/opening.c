@@ -1,6 +1,6 @@
 #include "global.h"
 #include "core.h"
-#include "code_0_1.h"
+#include "stage_entry.h"
 #include "game/save.h"
 #include "game/special_stage.h"
 #include "game/sa3/cutscenes/opening.h"
@@ -22,20 +22,20 @@
 static int BootIntro_OnCompleteL(lua_State *L)
 {
     (void)L;
-    sub_808ADF0(2U);
+    TitleScreen_Relaunch(2U);
     return 0;
 }
 
 static int IntroNewGame_OnCompleteL(lua_State *L)
 {
     (void)L;
-    gLoadedSaveGame.unk34 |= 1;
-    sub_8001E58();
-    WarpToMap(2, 0);
+    gLoadedSaveGame.progressFlags |= 1;
+    SaveGame_WriteIfChanged();
+    StageEntry_WarpToLevel(2, 0);
     return 0;
 }
 
-void CreateGameIntroState(s16 state)
+void OpeningRun_Create(s16 state)
 {
     bool32 isNewGameFlow = (state == 0 || state == 4 || state == 5);
     lua_State *L = ModLua_State();
@@ -55,11 +55,11 @@ void CreateGameIntroState(s16 state)
 
     if (!ModCutscenes_PlayFullscreen("boot_intro", optsRef)) {
         if (isNewGameFlow) {
-            gLoadedSaveGame.unk34 |= 1;
-            sub_8001E58();
-            WarpToMap(2, 0);
+            gLoadedSaveGame.progressFlags |= 1;
+            SaveGame_WriteIfChanged();
+            StageEntry_WarpToLevel(2, 0);
         } else {
-            sub_808ADF0(2U);
+            TitleScreen_Relaunch(2U);
         }
     }
 }

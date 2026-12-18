@@ -1,5 +1,5 @@
 -- Zone 3: Ocean Base & Hub background scroll + sinusoidal HBlank wave
--- (`camera.c` sub_8050864 / sub_80508D4 / sub_8050920 / sub_805137C).
+-- (`camera.c` StageBg_InitZone3 / StageBg_TaskZone3Parallax / StageBg_BuildZone3WaveLines / StageBg_TaskZone3HubParallax).
 
 local fx = sa3.stage_fx
 
@@ -16,12 +16,13 @@ local act_def = {
         fx.set_bg_scroll(3, bg3_x, bg3_y)
         fx.set_bg_scroll(0, (cam_x >> 2) & 0xFF, (cam_y >> 2) & 0x1FF)
 
-        -- Sinusoidal HBlank ripple on BG3 (`sub_80508D4` -> `sub_8050920`, SP/TA only)
+        -- Sinusoidal HBlank ripple on BG3 (`StageBg_TaskZone3Parallax` -> `StageBg_BuildZone3WaveLines`, SP/TA only)
         if (sa3.stage.game_mode or 0) <= 4 then
             local timer = sa3.stage.timer or 0
             local phase = (((timer & 0xFF) >> 3) + bg3_y) & 0xF
+            local lines = fx.get_hblank_lines(3)
             local buf = {}
-            for line = 1, 160 do
+            for line = 1, lines do
                 local wave = fx.sin(phase << 6) >> 13
                 buf[line] = (bg3_x + wave) & 0xFFFF
                 phase = (phase + 1) & 0xF

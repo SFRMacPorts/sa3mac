@@ -7,7 +7,7 @@
 
 #include "global.h"
 #include "core.h"
-#include "code_0_1.h"
+#include "stage_entry.h"
 #include "lib/m4a/m4a.h"
 #include "game/game.h"
 #include "game/sa3/stage/stage.h"
@@ -25,13 +25,13 @@ static void Task_ChaoMapLuaBridge(void)
         return;
     }
     if (!ModLuaScreens_IsOpen("title") && !ModLuaScreens_IsOpen("main_menu")) {
-        WarpToMap(LEVEL_INDEX(ZONE_2, ACT_CHAO_PLAYGROUND), 1);
+        StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_CHAO_GARDEN), 1);
         return;
     }
-    TaskDestroy(gCurTask);
+    Tasks_Kill(gRunningTask);
 }
 
-void CreateChaoMap(void)
+void ChaoMap_Create(void)
 {
     lua_State *L = ModLua_State();
     int paramsRef = LUA_NOREF;
@@ -40,12 +40,12 @@ void CreateChaoMap(void)
 
     ModEvent_Screen("chao_map");
     VideoConfig_SetInGameplayStage(FALSE);
-    SetDefaultDisplaySettings();
+    Game_ResetDisplayState();
     MPlayStop(&gMPlayInfo_SE1);
     MPlayStop(&gMPlayInfo_SE2);
     MPlayStop(&gMPlayInfo_SE3);
 
-    for (z = 0; z < NUM_COURSE_ZONES; z++) {
+    for (z = 0; z < COURSE_ZONE_COUNT; z++) {
         if (ModCampaign_HasWorldCollectible(z)) {
             emeraldMask |= (1u << (unsigned)z);
         }
@@ -65,8 +65,8 @@ void CreateChaoMap(void)
     }
 
     if (ModLuaScreens_Open("chao_map", paramsRef, 0x100U, NULL) != NULL) {
-        TaskCreate(Task_ChaoMapLuaBridge, 0U, 0x101U, 0U, NULL);
+        Tasks_Spawn(Task_ChaoMapLuaBridge, 0U, 0x101U, 0U, NULL);
     } else {
-        WarpToMap(LEVEL_INDEX(ZONE_2, ACT_CHAO_PLAYGROUND), 1);
+        StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_CHAO_GARDEN), 1);
     }
 }

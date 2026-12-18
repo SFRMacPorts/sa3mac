@@ -4,10 +4,10 @@
 local I = sa3.int
 local COL = sa3.collision
 
-local MOVESTATE_40 = 0x40
+local MOVE_FLAG_PUSHING = 0x40
 local DPAD_RIGHT = 0x10
 local DPAD_LEFT = 0x20
-local ACT_BONUS_ENEMIES = 9
+local ACT_SLOT_BONUS_ENEMIES = 9
 
 local function resolve_player(self, p, bit_idx)
     if p == nil or not COL.is_player_active(p) then
@@ -38,7 +38,7 @@ local function resolve_player(self, p, bit_idx)
         p.ground_speed_q = 0
         if (p.keys & DPAD_LEFT) ~= 0 then
             p.x_q = p.x_q - 256
-            p.move_state = p.move_state | MOVESTATE_40
+            p.move_state = p.move_state | MOVE_FLAG_PUSHING
         end
     elseif (res & 0x80000) ~= 0 then
         p.x_q = p.x_q + I.s16(res & 0xFF00)
@@ -48,7 +48,7 @@ local function resolve_player(self, p, bit_idx)
         p.ground_speed_q = 0
         if (p.keys & DPAD_RIGHT) ~= 0 then
             p.x_q = p.x_q + 256
-            p.move_state = p.move_state | MOVESTATE_40
+            p.move_state = p.move_state | MOVE_FLAG_PUSHING
         end
     end
 
@@ -80,7 +80,7 @@ return {
         self.state = "idle"
 
         local act = sa3.stage.act or 0
-        local anim = props.anim or ((act == ACT_BONUS_ENEMIES) and "platform_bonus" or "platform_ts")
+        local anim = props.anim or ((act == ACT_SLOT_BONUS_ENEMIES) and "platform_bonus" or "platform_ts")
         self.spr = self:add_sprite({
             anim = anim,
             variant = props.variant or 0,

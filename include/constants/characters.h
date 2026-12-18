@@ -1,29 +1,29 @@
-#ifndef GUARD_CONSTANTS_CHARACTERS_H
-#define GUARD_CONSTANTS_CHARACTERS_H
+#ifndef INC_CONSTANTS_CHARACTERS_H
+#define INC_CONSTANTS_CHARACTERS_H
 
 typedef enum {
-    CHARACTER_SONIC,
-    CHARACTER_CREAM,
-    CHARACTER_TAILS,
-    CHARACTER_KNUCKLES,
-    CHARACTER_AMY,
+    PLAYABLE_SONIC,
+    PLAYABLE_CREAM,
+    PLAYABLE_TAILS,
+    PLAYABLE_KNUCKLES,
+    PLAYABLE_AMY,
 
-    NUM_CHARACTERS
-} ECharacters;
+    PLAYABLE_COUNT
+} PlayableId;
 
-// NOTE: Put this after NUM_CHARACTERS, to allow BriBaSA_ex to parse this file properly.
-//       Naming it CHARACTER_<something> before NUM_CHARACTERS confuses it.
-#define CHARACTER_SHARED_ANIM 0
+// NOTE: Put this after PLAYABLE_COUNT, to allow BriBaSA_ex to parse this file properly.
+//       Naming it CHARACTER_<something> before PLAYABLE_COUNT confuses it.
+#define PLAYABLE_ANIM_COMMON 0
 
-#define CHARACTER_BIT(character) (1 << (character))
+#define PLAYABLE_BIT(character) (1 << (character))
 
-#define MAIN_CHARACTERS                                                                                                                    \
-    (CHARACTER_BIT(CHARACTER_SONIC) | CHARACTER_BIT(CHARACTER_CREAM) | CHARACTER_BIT(CHARACTER_TAILS) | CHARACTER_BIT(CHARACTER_KNUCKLES))
+#define PLAYABLE_SET_NO_AMY                                                                                                                    \
+    (PLAYABLE_BIT(PLAYABLE_SONIC) | PLAYABLE_BIT(PLAYABLE_CREAM) | PLAYABLE_BIT(PLAYABLE_TAILS) | PLAYABLE_BIT(PLAYABLE_KNUCKLES))
 
-#define NEWGAME_CHARACTERS (CHARACTER_BIT(CHARACTER_SONIC) | CHARACTER_BIT(CHARACTER_TAILS))
+#define PLAYABLE_SET_STARTER (PLAYABLE_BIT(PLAYABLE_SONIC) | PLAYABLE_BIT(PLAYABLE_TAILS))
 
-#define ALL_CHARACTERS                                                                                                                     \
-    (CHARACTER_BIT(CHARACTER_SONIC) | CHARACTER_BIT(CHARACTER_CREAM) | CHARACTER_BIT(CHARACTER_TAILS) | CHARACTER_BIT(CHARACTER_KNUCKLES)  \
-     | CHARACTER_BIT(CHARACTER_AMY))
+#define PLAYABLE_SET_FULL                                                                                                                     \
+    (PLAYABLE_BIT(PLAYABLE_SONIC) | PLAYABLE_BIT(PLAYABLE_CREAM) | PLAYABLE_BIT(PLAYABLE_TAILS) | PLAYABLE_BIT(PLAYABLE_KNUCKLES)  \
+     | PLAYABLE_BIT(PLAYABLE_AMY))
 
 #endif

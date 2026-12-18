@@ -1,9 +1,9 @@
 -- Zone 6: Cyber Track & Hub background scroll + animated BG tiles + HBlank bands
--- (`camera.c` sub_805120C / sub_8050D40 / sub_8050D90 / sub_80513FC).
+-- (`camera.c` StageBg_InitZone6 / StageBg_TaskZone6Parallax / StageBg_BuildZone6DriftLines / StageBg_TaskZone6HubParallax).
 
 local fx = sa3.stage_fx
 
--- Per-8px-band scroll speed multipliers (`gUnknown_080D096C` in camera.c)
+-- Per-8px-band scroll speed multipliers (`kStageBgZone6BandSpeeds` in camera.c)
 local CYBER_BAND_SPEEDS = {
     1, 2, 2, 3, 3, 3, 2, 2, 4, 4, 4, 1, 2, 2, 2, 2,
     1, 2, 2, 3, 3, 3, 2, 2, 4, 4, 4, 1, 2, 2, 2, 2,
@@ -23,11 +23,12 @@ local act_def = {
         fx.set_bg_scroll(3, (cam_x >> 6) & 0xFF, bg3_y)
         fx.update_bg_anim_tiles(3)
 
-        -- HBlank digital scanline drift (`sub_8050D40` -> `sub_8050D90`, SP/TA only)
+        -- HBlank digital scanline drift (`StageBg_TaskZone6Parallax` -> `StageBg_BuildZone6DriftLines`, SP/TA only)
         if (sa3.stage.game_mode or 0) <= 4 then
             local timer = (((sa3.stage.timer or 0) << 21) & 0xFFFFFFFF) >> 22
+            local lines = fx.get_hblank_lines(3)
             local buf = {}
-            for line = 0, 159 do
+            for line = 0, lines - 1 do
                 local idx = (bg3_y + line) >> 3
                 if idx < 0 then idx = 0 elseif idx > 31 then idx = 31 end
                 buf[line + 1] = (timer * CYBER_BAND_SPEEDS[idx + 1]) & 0xFF

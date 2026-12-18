@@ -4,7 +4,7 @@
 --   0 = Boot first-time setup -> LaunchGameIntro
 --   1 = Options -> Player Data -> Name Entry -> LaunchOptionsMenu(8)
 --   2 = Multi-Pak -> CreateMultiPakConnectionCheck(0)
---   3 = Single-Pak -> sub_8000340(0)
+--   3 = Single-Pak -> Game_LaunchSinglePakTransfer(0)
 
 local DISPCNT_NE      = 0x1340 -- MODE_0 | OBJ_1D_MAP | BG0_ON | BG1_ON | OBJ_ON
 local DISPCNT_WIN_ALL = 0x6000 -- WIN0_ON | WIN1_ON
@@ -16,7 +16,7 @@ local TM_NE_BG1 = 352
 
 local WININ_NE = 0x3D32 -- (WIN1_ALL & ~WIN1_BG1) | WIN0_CLR | WIN0_OBJ | WIN0_BG1
 
--- Header banner by language and mode (gUnknown_080D73D0)
+-- Header banner by language and mode (kNameEntryHeadlineTiles)
 local HDR_BY_LANG = {
     [0] = { [0] = { 1027, 2 }, [1] = { 1027, 1 } },
     [1] = { [0] = { 1080, 1 }, [1] = { 1080, 0 } },
@@ -26,23 +26,23 @@ local HDR_BY_LANG = {
     [5] = { [0] = { 1083, 1 }, [1] = { 1083, 0 } },
 }
 
-local ANIM_UI         = 1027 -- 3=lr_btn, 4=name_box, 5=end_btn, 6=underline, 7=grid_cursor, 8=side_cursor
-local ANIM_GLYPH_LO   = 1028 -- gUnknown_080D7458
-local ANIM_GLYPH_HI   = 1029 -- gUnknown_080D7460 (dakuten / handakuten)
-local ANIM_SCROLL_ARR = 1040 -- gUnknown_080D7468
+local ANIMATION_UI         = 1027 -- 3=lr_btn, 4=name_box, 5=end_btn, 6=underline, 7=grid_cursor, 8=side_cursor
+local ANIMATION_GLYPH_LO   = 1028 -- kNameEntryCharTile
+local ANIMATION_GLYPH_HI   = 1029 -- kNameEntryAltCharTile (dakuten / handakuten)
+local ANIMATION_SCROLL_ARR = 1040 -- kNameEntryScrollArrowTile
 
 local HEADER_SPRING_VEL = { [0] = 0x0C00, [1] = -0x0400, [2] = 0x0400 }
 
--- Pulsing grid highlight alpha table (gUnknown_080D74A8)
+-- Pulsing grid highlight alpha table (kNameEntryCursorBlendAlphas)
 local PULSE_ALPHA = { 0x000F, 0x000F, 0x020D, 0x020D, 0x040B, 0x0807, 0x0A06, 0x0E02 }
 
--- Empty (skipped) character grid cells (gUnknown_080D7470: { col, row })
+-- Empty (skipped) character grid cells (kNameEntryBlockedCells: { col, row })
 local SKIP_CELLS = {
     { 6, 1 }, { 8, 1 }, { 6, 3 }, { 8, 3 }, { 9, 6 }, { 10, 6 }, { 6, 5 },
     { 8, 5 }, { 10, 9 }, { 10, 12 }, { 9, 15 }, { 10, 15 }, { 10, 18 }, { 10, 21 },
 }
 
--- Rounded window horizontal edges (gUnknown_080D74CE: 24 rows, 12 top + 12 bottom)
+-- Rounded window horizontal edges (kNameEntryWindowEdges: 24 rows, 12 top + 12 bottom)
 local WIN_ROUND = {
     { 38, 203 }, { 35, 206 }, { 34, 207 }, { 33, 208 }, { 32, 209 }, { 31, 210 },
     { 31, 210 }, { 31, 210 }, { 30, 211 }, { 30, 211 }, { 30, 211 }, { 30, 211 },
@@ -186,23 +186,23 @@ local function draw_common_sprites(ctx, st, show_underlines)
     ctx:draw_gba_sprite(hdr[1], hdr[2], qi(st.hdr_x), 16, {
         oam_flags = 0xC0, key = "ne_hdr",
     })
-    ctx:draw_gba_sprite(ANIM_UI, 4, 150, 24, {
+    ctx:draw_gba_sprite(ANIMATION_UI, 4, 150, 24, {
         oam_flags = 0xC0, key = "ne_namebox",
     })
-    ctx:draw_gba_sprite(ANIM_UI, 5, 217, 140, {
+    ctx:draw_gba_sprite(ANIMATION_UI, 5, 217, 140, {
         oam_flags = 0xC0, key = "ne_endbtn",
     })
-    ctx:draw_gba_sprite(ANIM_UI, 3, 217, 125, {
+    ctx:draw_gba_sprite(ANIMATION_UI, 3, 217, 125, {
         oam_flags = 0xC0, flip_h = true, key = "ne_lr_l",
     })
-    ctx:draw_gba_sprite(ANIM_UI, 3, 217, 110, {
+    ctx:draw_gba_sprite(ANIMATION_UI, 3, 217, 110, {
         oam_flags = 0xC0, flip_h = false, key = "ne_lr_r",
     })
 
     if show_underlines then
         for i = 0, 5 do
             if (i == st.cursor_pos and st.blink < 40) or i > st.cursor_pos then
-                ctx:draw_gba_sprite(ANIM_UI, 6, 160 + i * 12, 25, {
+                ctx:draw_gba_sprite(ANIMATION_UI, 6, 160 + i * 12, 25, {
                     oam_flags = 0x80, key = "ne_ul_" .. i,
                 })
             end
@@ -220,19 +220,19 @@ end
 
 local function draw_scroll_arrows(ctx, st)
     if st.grid_scroll <= 0xF0 then
-        ctx:draw_gba_sprite(ANIM_SCROLL_ARR, 0, 5, 150, {
+        ctx:draw_gba_sprite(ANIMATION_SCROLL_ARR, 0, 5, 150, {
             oam_flags = 0x40, flip_v = true, key = "ne_arr_dn",
         })
     end
     if st.grid_scroll > 0 then
-        ctx:draw_gba_sprite(ANIM_SCROLL_ARR, 0, 5, 42, {
+        ctx:draw_gba_sprite(ANIMATION_SCROLL_ARR, 0, 5, 42, {
             oam_flags = 0x40, flip_v = false, key = "ne_arr_up",
         })
     end
 end
 
 local function draw_side_cursor(ctx, st)
-    ctx:draw_gba_sprite(ANIM_UI, 8, 216, 140 - st.side_visual * 15, {
+    ctx:draw_gba_sprite(ANIMATION_UI, 8, 216, 140 - st.side_visual * 15, {
         oam_flags = 0x80, key = "ne_side_cur",
     })
 end
@@ -260,23 +260,23 @@ local function apply_dakuten(st)
     local ch = st.name_chars[st.cursor_pos]
     if ch == nil then return end
     local v = ch.var
-    if ch.anim == ANIM_GLYPH_LO and v >= 0x0A and v <= 0x0F then
-        ch.var = v - 0x19
+    if ch.anim == ANIMATION_GLYPH_LO and v >= 0x0A and v <= 0x0F then
+        ch.var = (v - 0x19) & 0xFF
     elseif v >= 0x16 and v <= 0x1A then
-        ch.var = v - 0x1F
+        ch.var = (v - 0x1F) & 0xFF
     elseif v >= 0x21 and v <= 0x24 then
-        ch.var = v - 0x25
+        ch.var = (v - 0x25) & 0xFF
     elseif v == 0x25 then
-        ch.anim = ANIM_GLYPH_HI
+        ch.anim = ANIMATION_GLYPH_HI
         ch.var = 0
     elseif v >= 0x37 and v <= 0x3B then
-        ch.anim = ANIM_GLYPH_HI
+        ch.anim = ANIMATION_GLYPH_HI
         ch.var = v - 0x36
-    elseif ch.anim == ANIM_GLYPH_HI and v >= 6 and v <= 10 then
-        ch.anim = ANIM_GLYPH_HI
+    elseif ch.anim == ANIMATION_GLYPH_HI and v >= 6 and v <= 10 then
+        ch.anim = ANIMATION_GLYPH_HI
         ch.var = v - 5
     elseif v == 2 then
-        ch.anim = ANIM_GLYPH_HI
+        ch.anim = ANIMATION_GLYPH_HI
         ch.var = 0x0B
     end
 end
@@ -287,10 +287,10 @@ local function apply_handakuten(st)
     if ch == nil then return end
     local v = ch.var
     if v >= 0x37 and v <= 0x3B then
-        ch.anim = ANIM_GLYPH_HI
+        ch.anim = ANIMATION_GLYPH_HI
         ch.var = v - 0x31
-    elseif ch.anim == ANIM_GLYPH_HI and v >= 1 and v <= 5 then
-        ch.anim = ANIM_GLYPH_HI
+    elseif ch.anim == ANIMATION_GLYPH_HI and v >= 1 and v <= 5 then
+        ch.anim = ANIMATION_GLYPH_HI
         ch.var = v + 5
     end
 end
@@ -302,7 +302,7 @@ local function commit_char(st)
     if st.cursor_pos > st.name_len then
         st.name_len = math.min(6, st.name_len + 1)
     end
-    st.name_chars[slot] = { anim = ANIM_GLYPH_LO, var = st.cur_char }
+    st.name_chars[slot] = { anim = ANIMATION_GLYPH_LO, var = st.cur_char }
 end
 
 local function save_name_to_save(st)
@@ -310,7 +310,7 @@ local function save_name_to_save(st)
     for i = 1, st.name_len do
         local ch = st.name_chars[i]
         local code = ch.var
-        if ch.anim ~= ANIM_GLYPH_LO then
+        if ch.anim ~= ANIMATION_GLYPH_LO then
             code = code + 0x100
         end
         codes[i] = code
@@ -338,9 +338,9 @@ return {
                     local code = tonumber(codes[i])
                     if code ~= nil and code ~= 0xFFFF then
                         if code > 0xFF then
-                            name_chars[#name_chars + 1] = { anim = ANIM_GLYPH_HI, var = code & 0xFF }
+                            name_chars[#name_chars + 1] = { anim = ANIMATION_GLYPH_HI, var = code & 0xFF }
                         else
-                            name_chars[#name_chars + 1] = { anim = ANIM_GLYPH_LO, var = code }
+                            name_chars[#name_chars + 1] = { anim = ANIMATION_GLYPH_LO, var = code }
                         end
                     end
                 end
@@ -349,7 +349,7 @@ return {
 
         local pulse_spr = nil
         if sa3.ui and sa3.ui.hud_sprite then
-            pulse_spr = sa3.ui.hud_sprite(ANIM_UI, 7, { oam_flags = 0x80, frame_flags = 0xE1 })
+            pulse_spr = sa3.ui.hud_sprite(ANIMATION_UI, 7, { oam_flags = 0x80, frame_flags = 0xE1 })
             pulse_spr:update()
         end
 
@@ -432,7 +432,7 @@ return {
             return
         end
 
-        -- Open rounded window + header spring (sub_8092604)
+        -- Open rounded window + header spring (NameEntry_TaskSlideIn)
         if st.phase == "open_window" then
             update_hblank_win0h(ctx, st)
             update_bg_scrolls(ctx, st)
@@ -446,7 +446,7 @@ return {
             return
         end
 
-        -- Character grid editing (Task_8092AC8)
+        -- Character grid editing (NameEntry_TaskCharGrid)
         if st.phase == "grid" then
             if sa3.ui and sa3.ui.options_save_action then
                 sa3.ui.options_save_action("advance_rng")
@@ -554,10 +554,10 @@ return {
             end
 
             -- Grid cursor + current char preview + pulsing affine box
-            ctx:draw_gba_sprite(ANIM_UI, 7, st.grid_x, st.grid_y, {
+            ctx:draw_gba_sprite(ANIMATION_UI, 7, st.grid_x, st.grid_y, {
                 oam_flags = 0x80, key = "ne_grid_cur",
             })
-            ctx:draw_gba_sprite(ANIM_GLYPH_LO, st.cur_char, st.grid_x, st.grid_y, {
+            ctx:draw_gba_sprite(ANIMATION_GLYPH_LO, st.cur_char, st.grid_x, st.grid_y, {
                 oam_flags = 0x40, static_frame = true, key = "ne_grid_preview",
             })
             if st.pulse_spr then
@@ -568,7 +568,7 @@ return {
                 })
             end
 
-            -- Update pulse scale & blend alpha (sub_8092274)
+            -- Update pulse scale & blend alpha (NameEntry_PulseCursor)
             local step = (st.pulse_scale > 0x190) and 0x10 or 0x08
             st.pulse_scale = st.pulse_scale + step
             if st.pulse_scale >= 0x200 then
@@ -605,7 +605,7 @@ return {
             return
         end
 
-        -- Side buttons (END / <- / ->, Task_8092690)
+        -- Side buttons (END / <- / ->, NameEntry_TaskButtonRow)
         if st.phase == "side_panel" then
             if sa3.ui and sa3.ui.options_save_action then
                 sa3.ui.options_save_action("advance_rng")
@@ -637,7 +637,7 @@ return {
                     local spaces = 0
                     for i = 1, st.name_len do
                         local ch = st.name_chars[i]
-                        if ch.anim == ANIM_GLYPH_LO and ch.var == 0x4D then
+                        if ch.anim == ANIMATION_GLYPH_LO and ch.var == 0x4D then
                             spaces = spaces + 1
                         end
                     end
@@ -713,7 +713,7 @@ return {
             return
         end
 
-        -- Close rounded window (Task_8093710)
+        -- Close rounded window (NameEntry_TaskSlideOut)
         if st.phase == "close_window" then
             update_hblank_win0h(ctx, st)
             update_bg_scrolls(ctx, st)
@@ -727,7 +727,7 @@ return {
             return
         end
 
-        -- Fade out & commit (Task_80924DC)
+        -- Fade out & commit (NameEntry_TaskExit)
         if st.phase == "fade_out" then
             if not st.fade_inited then
                 ctx:set_blend(0x3FFF, 0, 0)

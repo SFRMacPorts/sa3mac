@@ -2,7 +2,7 @@
 #include "core.h"
 #include "platform/shared/mod_bosses.h"
 
-Task *CreateEggGravity(u8 *bossPhase, s32 worldX, s32 worldY)
+TaskNode *Boss7_Create(u8 *bossPhase, s32 worldX, s32 worldY)
 {
     (void)worldX;
     (void)worldY;

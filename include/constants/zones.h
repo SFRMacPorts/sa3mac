@@ -1,72 +1,72 @@
-#ifndef GUARD_ZONES_H
-#define GUARD_ZONES_H
+#ifndef INC_CONSTANTS_ZONES_H
+#define INC_CONSTANTS_ZONES_H
 
-#define ZONE_1     0
-#define ZONE_2     1
-#define ZONE_3     2
-#define ZONE_4     3
-#define ZONE_5     4
-#define ZONE_6     5
-#define ZONE_7     6
-#define ZONE_FINAL 7
-#define ZONE_EXTRA 8
+#define ZONE_INDEX_0      0
+#define ZONE_INDEX_1      1
+#define ZONE_INDEX_2      2
+#define ZONE_INDEX_3      3
+#define ZONE_INDEX_4      4
+#define ZONE_INDEX_5      5
+#define ZONE_INDEX_6      6
+#define ZONE_INDEX_FINALE 7
+#define ZONE_INDEX_EXTRA  8
 
-#define ACT_DUMMY           0
-#define ACT_SPECIAL         1
-#define ACT_SONIC_FACTORY   1
-#define ACT_CHAO_PLAYGROUND 1
-#define ACT_ALTAR_EMERALD   1
-#define ACT_HUB             2
-#define ACT_OVERWORLD       2
-#define ACT_NONAGGRESSION   2
-#define ACT_1               3
-#define ACT_2               4
-#define ACT_3               5
-#define ACT_4               6 // Unused in final game
-#define ACT_BOSS            7
-#define ACT_BONUS_CAPSULE   8
-#define ACT_BONUS_ENEMIES   9
+#define ACT_SLOT_PLACEHOLDER   0
+#define ACT_SLOT_SPECIAL_AREA  1
+#define ACT_SLOT_FACTORY       1
+#define ACT_SLOT_CHAO_GARDEN   1
+#define ACT_SLOT_ALTAR         1
+#define ACT_SLOT_HUB_AREA      2
+#define ACT_SLOT_WORLD_MAP     2
+#define ACT_SLOT_EXTRA_STAGE   2
+#define ACT_SLOT_STAGE_1       3
+#define ACT_SLOT_STAGE_2       4
+#define ACT_SLOT_STAGE_3       5
+#define ACT_SLOT_STAGE_4       6 // Unused in final game
+#define ACT_SLOT_BOSS          7
+#define ACT_SLOT_BONUS_CAPSULE 8
+#define ACT_SLOT_BONUS_ENEMIES 9
 
-#define ACT_MASK_DEFAULT_UNLOCKED ((1 << ACT_DUMMY) | (1 << ACT_SPECIAL) | (1 << ACT_HUB))
+#define ACT_UNLOCK_MASK_INITIAL ((1 << ACT_SLOT_PLACEHOLDER) | (1 << ACT_SLOT_SPECIAL_AREA) | (1 << ACT_SLOT_HUB_AREA))
 
-#define ACT_XX_FINAL_ZONE ACT_1
-#define ACT_TRUE_AREA_53  ACT_2
+#define ACT_FINALE_ENTRY_SA2 ACT_SLOT_STAGE_1
+#define ACT_FINALE_EXTRA_SA2 ACT_SLOT_STAGE_2
 
-#define NUM_COURSE_ZONES   7
-#define ACTS_PER_ZONE      10
-#define ACT_SLOTS_PER_ZONE (ACTS_PER_ZONE)
+#define COURSE_ZONE_COUNT    7
+#define ZONE_ACT_COUNT       10
+#define ZONE_ACT_SLOT_STRIDE (ZONE_ACT_COUNT)
 
-#define STAGE_ALTAR_EMERALD 71
-#define STAGE_NONAGGRESSION 72
+#define LEVEL_ID_ALTAR_EMERALD 71
+#define LEVEL_ID_EXTRA_STAGE 72
 
-#define LEVEL_INDEX(zone, act) ((zone)*ACT_SLOTS_PER_ZONE) + (act)
-#define ACT_INDEX(lvl)         ((lvl) & (ACT_SLOTS_PER_ZONE - 1))
+#define LEVEL_ID_OF(zone, act) ((zone)*ZONE_ACT_SLOT_STRIDE) + (act)
+#define LEVEL_ACT_SLOT(lvl)         ((lvl) & (ZONE_ACT_SLOT_STRIDE - 1))
 
 /* Legacy vanilla stage slot count kept for tables not yet migrated off static arrays.
  * New code and resolvers MUST use ModLevels_Count() / ModLevel_Resolve* (mod_levels.h). */
 #define VANILLA_NUM_LEVEL_IDS 73
-#define NUM_LEVEL_IDS         VANILLA_NUM_LEVEL_IDS
+#define LEVEL_ID_COUNT        VANILLA_NUM_LEVEL_IDS
 #define MAX_STAGE_IDS         65535
 
-#define LEVEL_TO_ZONE(level) ((level) >> 2)
-// ((((level) / (ACTS_PER_ZONE + 1)) * 2) | ((level) & 1))
-#define LEVEL_TO_COURSE_INDEX(level)        ((((level) / ACT_SLOTS_PER_ZONE) << 0x19 >> 0x18) | ((level)&1))
-#define COURSE_LEVEL_TO_COURSE_INDEX(level) (((level) >> 1) + ((level)&1))
+#define LEVEL_ZONE_OF(level) ((level) >> 2)
+// ((((level) / (ZONE_ACT_COUNT + 1)) * 2) | ((level) & 1))
+#define LEVEL_COURSE_SLOT_OF(level)        ((((level) / ZONE_ACT_SLOT_STRIDE) << 0x19 >> 0x18) | ((level)&1))
+#define COURSE_LEVEL_SLOT_OF(level) (((level) >> 1) + ((level)&1))
 
-#define COURSE_INDEX(zone, act) (LEVEL_TO_COURSE_INDEX(LEVEL_INDEX(zone, act)))
+#define COURSE_SLOT_OF(zone, act) (LEVEL_COURSE_SLOT_OF(LEVEL_ID_OF(zone, act)))
 
-#define CHAOS_EMERALD(zone) (1 << (zone))
-#define ALL_ZONE_CHAOS_EMERALDS                                                                                                            \
-    (CHAOS_EMERALD(ZONE_1) | CHAOS_EMERALD(ZONE_2) | CHAOS_EMERALD(ZONE_3) | CHAOS_EMERALD(ZONE_4) | CHAOS_EMERALD(ZONE_5)                 \
-     | CHAOS_EMERALD(ZONE_6) | CHAOS_EMERALD(ZONE_7))
+#define EMERALD_ZONE_BIT(zone) (1 << (zone))
+#define EMERALD_MASK_ALL_ZONES                                                                                                            \
+    (EMERALD_ZONE_BIT(ZONE_INDEX_0) | EMERALD_ZONE_BIT(ZONE_INDEX_1) | EMERALD_ZONE_BIT(ZONE_INDEX_2) | EMERALD_ZONE_BIT(ZONE_INDEX_3) | EMERALD_ZONE_BIT(ZONE_INDEX_4)                 \
+     | EMERALD_ZONE_BIT(ZONE_INDEX_5) | EMERALD_ZONE_BIT(ZONE_INDEX_6))
 
-#define CHAOS_EMERALDS_COMPLETED CHAOS_EMERALD(7)
+#define EMERALD_MASK_FINALE_DONE EMERALD_ZONE_BIT(7)
 
-#define IS_FINAL_STAGE(lvl) ((lvl) == LEVEL_INDEX(ZONE_FINAL, ACT_ALTAR_EMERALD))
-#define IS_EXTRA_STAGE(lvl) ((lvl) == LEVEL_INDEX(ZONE_FINAL, ACT_NONAGGRESSION))
-#define IS_BOSS_STAGE(lvl)  ((ACT_INDEX(lvl) == ACT_BOSS) || (IS_FINAL_STAGE(lvl) && !gFinalBossActive) || IS_EXTRA_STAGE(lvl))
+#define LEVEL_IS_FINALE(lvl) ((lvl) == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR))
+#define LEVEL_IS_EXTRA(lvl) ((lvl) == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE))
+#define LEVEL_IS_BOSS(lvl)  ((LEVEL_ACT_SLOT(lvl) == ACT_SLOT_BOSS) || (LEVEL_IS_FINALE(lvl) && !gFinalBossActive) || LEVEL_IS_EXTRA(lvl))
 
-#define TIME(minutes, seconds) (int)(((minutes * 60.) + seconds) * GBA_FRAMES_PER_SECOND)
-#define MAX_COURSE_TIME        (TIME(10, 0))
+#define DURATION_FRAMES(minutes, seconds) (int)(((minutes * 60.) + seconds) * NOMINAL_FPS)
+#define COURSE_TIME_LIMIT        (DURATION_FRAMES(10, 0))
 
-#endif // GUARD_ZONES_H
+#endif // INC_CONSTANTS_ZONES_H

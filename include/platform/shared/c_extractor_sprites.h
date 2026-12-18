@@ -17,7 +17,7 @@
 bool32 CExtractor_NeedsPalettesExtract(void);
 
 /* Extracts all standalone JASC-PAL palettes (stage_ui_singlepak_palettes/char_0..3.pal,
- * gOptionsBgPalette, Hariisen palettes, opening palettes, GB Player palette) from raw
+ * kOptionsMenuBackdropPalette, Hariisen palettes, opening palettes, GB Player palette) from raw
  * ROM bytes into <vanillaDir>. Parallelized via Platform_RunParallel. */
 bool32 CExtractorPalettes_ExtractAll(const u8 *rom, size_t romSize, const char *vanillaDir);
 

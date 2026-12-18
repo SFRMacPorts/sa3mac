@@ -62,7 +62,7 @@ return {
                 st.cursor = (st.cursor > 1) and (st.cursor - 1) or count
             elseif sa3.input.pressed("down") then
                 st.cursor = (st.cursor < count) and (st.cursor + 1) or 1
-            elseif sa3.input.pressed("confirm") or sa3.input.pressed("start") then
+            elseif sa3.input.action_pressed("confirm") or sa3.input.pressed("start") then
                 local ch = st.chapters[st.cursor]
                 if ch and ch.unlocked ~= false then
                     if sa3.save and sa3.save.set_bookmark then
@@ -79,14 +79,14 @@ return {
                         sa3.screens.open("world_map", { chapter = ch.id })
                     end
                 end
-            elseif sa3.input.pressed("cancel") then
+            elseif sa3.input.action_pressed("cancel") then
                 ctx:close()
             end
         end
     end,
 
-    draw = function(ctx)
-        if not sa3.ui then
+    draw = function(ctx, hud)
+        if hud == nil then
             return
         end
         local cfg = ctx.config or {}
@@ -94,19 +94,30 @@ return {
         local mx = cfg.margin_x or 24
         local my = cfg.margin_y or 32
         local rh = cfg.row_height or 24
-        if sa3.ui.fill_rect then
-            sa3.ui.fill_rect(0, 0, 240, 160, "#101830")
-        end
-        if sa3.ui.draw_text then
-            sa3.ui.draw_text(cfg.title or "CHAPTER SELECT", mx, 10, "#ffffff")
-            for i = 1, #st.chapters do
-                local ch = st.chapters[i]
-                local y = my + (i - 1) * rh
-                local sel = (i == st.cursor)
-                local prefix = sel and "> " or "  "
-                local col = (ch.unlocked == false) and "#666677" or (sel and "#ffdd44" or "#dce4ff")
-                sa3.ui.draw_text(prefix .. (ch.name or ch.id), mx, y, col)
-            end
+        local w = hud.width or 240
+        local h = hud.height or 160
+        local c_bg = hud:rgb(16, 24, 48)
+        local c_white = hud:rgb(255, 255, 255)
+        local c_locked = hud:rgb(102, 102, 119)
+        local c_sel = hud:rgb(255, 221, 68)
+        local c_text = hud:rgb(220, 228, 255)
+        local c_black = hud:rgb(0, 0, 0)
+
+        hud:fill_rect(0, 0, w, h, c_bg)
+        hud:draw_text(mx, 10, cfg.title or "CHAPTER SELECT", c_white, c_black)
+        local max_vis = math.max(2, (h - my - 6) // rh)
+        local scroll = st.scroll or 0
+        if st.cursor - 1 < scroll then scroll = st.cursor - 1
+        elseif st.cursor > scroll + max_vis then scroll = st.cursor - max_vis end
+        st.scroll = scroll
+        local last = math.min(#st.chapters, scroll + max_vis)
+        for i = scroll + 1, last do
+            local ch = st.chapters[i]
+            local y = my + (i - scroll - 1) * rh
+            local sel = (i == st.cursor)
+            local prefix = sel and "> " or "  "
+            local col = (ch.unlocked == false) and c_locked or (sel and c_sel or c_text)
+            hud:draw_text(mx, y, prefix .. (ch.name or ch.id), col, c_black)
         end
     end,
 }

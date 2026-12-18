@@ -373,6 +373,8 @@ deterministic C physics kernel primitives below:
 | `player:collide_walls()` | Ground wall-push collision. |
 | `player:apply_slope()` | Apply the character's slope factor to `ground_speed_q`. |
 | `player:sensor(dir)` → `dist, angle, extra, ev` | Box sensor (`dir` `0..3`). |
+| `player:sensor_raw(dir)` → `dist, angle, extra` | Raw GBA terrain sensor without water-surface side effects (`sub_80110E8`). |
+| `player:slot_variants(slot)` → `int` | Number of animation variants available for character slot `slot`. |
 | `player:clearance(angle)` → `int` | Overhead clearance along `angle` (vanilla jump requires `> 3`). |
 | `player:collide_glide()` | Glide terrain collision (result bits in `move_u8_3`). |
 | `player:glide_wall_check()` → `ev` or `nil` | Glide wall-stick / drop check (`"glide_drop"` or `nil`). |
@@ -396,7 +398,7 @@ deterministic C physics kernel primitives below:
 | `player:show_slot(slot)` / `player:anim2_is(slot)` | Set / test `anim2` directly by slot name without resetting `anim_state`. |
 | `player:sound_continue(event [, cue])` | Start the sound event only if not already playing. |
 | `player:land_event()` | Trigger the once-per-frame landing sound event. |
-| `player:effect(name [, dx, dy])` | Spawn a character effect slot or one of the 13 built-in C effect spawners (`"spindash_dust"`, `"skid_dust"`, `"water_run"`, `"run_dust"`, `"air_attack"`, `"bound_attack"`, `"water_splash"`, `"hearts_tag"`, `"hearts_tag_air"`, `"hearts_hammer_ground"`, `"hearts_hammer_air"`, `"hearts_hammer_spin"`, `"hearts_hammer_swirl"`). |
+| `player:effect(name [, dx, dy])` | Spawn a character effect slot or one of the 14 built-in C effect spawners (`"spindash_dust"`, `"skid_dust"`, `"water_run"`, `"run_dust"`, `"air_attack"`, `"bound_attack"`, `"water_splash"`, `"warp_sparkle"`, `"hearts_tag"`, `"hearts_tag_air"`, `"hearts_hammer_ground"`, `"hearts_hammer_air"`, `"hearts_hammer_spin"`, `"hearts_hammer_swirl"`). |
 | `player:command_companion(cmd)` | Command an attack companion (Cheese): `"follow"` (0), `"return"` (1), `"hurt"` (4), `"fly_exhausted"` / `"attack_return"` (5), `"act_clear"` / `"lend"` (6), `"act_clear_gold"` / `"lend_air"` (7), `"attack"` (9), `"attack_air"` (10), `"tag_hold"` (12), `"trick_attack"` (13), or integer `0..15`. |
 | `player:death_event()` → `bool` | Fire `player_death`; returns `false` if a mod cancelled it. |
 | `player:tag_action([in_air])`, `player:invoke_tag_action([in_air])` | Query or run the resolved partner tag action (`moves/tag.lua` or Lua function). |
@@ -1687,7 +1689,7 @@ The `sa3.Companion` userdata (`comp`, also accessible as `sa3.stage.companion`) 
 `timer`, `phase`, `owner_facing`, `owner_angle`, `owner`, `lent_from`, `anim_done`, `frame_flags`,
 `oam_flags`, `anim_speed`, `sprite_anim`, `sprite_variant`), and methods `comp:set_anim(anim_name [, variant])`,
 `comp:update_and_draw()`, `comp:update_sprite()`, `comp:draw_sprite()`, `comp:hitboxes_clear()`,
-`comp:destroy()`.
+`comp:send_mp_owner(player)`, `comp:destroy()`.
 
 #### The verbs on characters
 
@@ -2445,7 +2447,7 @@ lifecycle hooks `on_spawn(self, props)`, `on_update(self)`, `on_late_update(self
   Lua state fields.
 - **Instance methods:** `self:add_sprite(opts_or_anim [, ox, oy]) -> Sa3ObjectSprite`,
   `self:remove_sprite(spr) -> bool`, `self:sprites() -> Sa3ObjectSprite[]`, `self:sync_sprites()`,
-  `self:set_map_entity_state(val_s8)` (writes raw `MapEntity.x`, e.g. `-3` for permanent
+  `self:get_map_entity_state() -> s8?`, `self:set_map_entity_state(val_s8)` (reads/writes raw `MapEntity.x`, e.g. `-3` for permanent
   destruction/collection), `self:despawn([respawn_or_opts])`, `self:is_alive() -> bool`,
   `self:bounds() -> l, t, r, b`, `self:distance_to(target_or_x [, y]) -> number`.
 
@@ -2459,7 +2461,7 @@ lifecycle hooks `on_spawn(self, props)`, `on_update(self)`, `on_late_update(self
 - **Options & fields:** `anim`, `x`, `y`, `offset_x`, `offset_y`, `world_space`, `variant`,
   `speed`, `flip_h`, `flip_v`, `mosaic`, `rotation` (degrees), `rotation_q` (raw 10-bit `0..1023`),
   `scale` (write-only), `scale_x`, `scale_y`, `priority` (`0..3`), `order` / `oam_order` (`0..31`),
-  `colors`, `look`, `underwater`, `visible`, `auto_update`, `frame_flags`, read-only `valid`,
+  `pal_id` (`0..15`), `colors`, `look`, `underwater`, `visible`, `auto_update`, `frame_flags`, read-only `valid`,
   `anim_over`, `frame`, plus `update_on_spawn = true` in `add_sprite(opts)` to populate hitboxes
   immediately on spawn.
 - **Methods:**
@@ -2472,7 +2474,7 @@ lifecycle hooks `on_spawn(self, props)`, `on_update(self)`, `on_late_update(self
     `spr:collide_rect(p [, hb, phb, param6, wx, wy]) -> mask` (`sub_8020874`),
     `spr:collide_hurt(p [, hb, wx, wy]) -> bool` (`sub_8020CE0`),
     `spr:is_player_standing(p) -> bool`, `spr:attach_player(p [, clear_in_air])`,
-    `spr:detach_player(p)`, `spr:collide_cheese() -> bool` (`sub_805C510`).
+    `spr:detach_player(p)`, `spr:collide_cheese([require_lent [, wx, wy]]) -> bool` (`sub_805C510`).
 
 #### `sa3.objects.*` Runtime & GBA Helpers
 
@@ -2480,9 +2482,9 @@ lifecycle hooks `on_spawn(self, props)`, `on_update(self)`, `on_late_update(self
 | --- | --- |
 | Registry & queries | Rule 13 verbs (`add`, `overwrite`, `replace`, `disable`, `get`, `list`, `info`), `spawn(id, x, y [, props])`, `find(id_or_predicate)`, `query_rect(x, y, w, h [, filter_id])`, `count([id])`, `all([id])` |
 | Math & bits | `cos(angle10)` (`COS_24_8`), `sin(angle10)` (`SIN_24_8`), `first_set_bit(val [, max_bits=8])` |
-| Audio | `player_play_song(p, song_or_cue) -> bool`, `player_stop_song(p, song_or_cue)`, `play_se(song_or_cue)`, `stop_se(song_or_cue)`, `play_se_loop(song_or_cue)`, `stop_all_se()` |
-| Player actions & state | `player_reset_move_fx(p)`, `player_is_state(p, state_name) -> bool`, `itembox_icon(char_id) -> anim, variant`, `player_enter_action(p, action [, arg1, arg2])` (`"ramp_launch"`, `"spring_box_launch"`, `"curved_dip_enter"`, `"barrel_spin_enter"`, `"ice_slide_exit"`, `"waterfall_jump"`, `"ferris_grab"`, `"breakable_wall_bounce"`, `"rocket_grab"`, `"reset_anim_state"`, `"grind_rail_launch"`, `"restore_air_bubble"`) |
-| Stage fields, targeting & events | `get_stage_field(name [, idx])`, `set_stage_field(name, val [, idx])` (`"unk4"`, `"unk5"`, `"unkc"`, `"unk21"`, `"unk85"`, `"unk8c"`, `"unkb9"`, `"unkbc"`, `"unkbd"`, `"unkbe"`, `"spring_timer_bits"`, `"platform_timer_bits"`, `"spring_timer"`, `"platform_timer"`, `"unk4e"`, `"unk5e"`, `"unk6e"`, `"flag_sp_key"`, `"next_map_index"`, `"warp_id"`, `"mp_opponent_index"`, `"language"`, `"timer"`), `cheese_register_target(wx, wy)`, `register_homing_target(wx, wy)`, `fire_item_box_event(p, kind) -> bool`, `fire_checkpoint_event(p, wx, wy)` |
+| Audio | `player_play_song(p, song_or_cue) -> bool`, `player_stop_song(p, song_or_cue)`, `play_se(song_or_cue)`, `stop_se(song_or_cue)`, `play_se_loop(song_or_cue)`, `stop_all_se()`, `pause_drowning_bgm()`, `resume_drowning_bgm()` |
+| Player actions & state | `player_reset_move_fx(p)`, `player_is_state(p, state_name) -> bool`, `itembox_icon(char_id) -> anim, variant`, `player_enter_action(p, action [, arg1, arg2])` (`"ramp_launch"`, `"spring_box_launch"`, `"curved_dip_enter"`, `"barrel_spin_enter"`, `"ice_slide_exit"`, `"waterfall_jump"`, `"ferris_grab"`, `"breakable_wall_bounce"`, `"rocket_grab"`, `"reset_anim_state"`, `"grind_rail_launch"`, `"restore_air_bubble"`), `teardown_stage_for_warp()`, `show_zone_name(zone, act [, unk, set_hub])`, `save_if_dirty() -> bool`, `notif_new(prompt_spr, text_id)`, `bonus_capsule_halves_new()`, `ui_overlay_offset() -> ox, oy` |
+| Stage fields, targeting & events | `get_stage_field(name [, idx])`, `set_stage_field(name, val [, idx])` (`"unk4"`, `"unk5"`, `"unkc"`, `"unk21"`, `"unk85"`, `"unk86"`, `"unk8c"`, `"unk8f"`, `"mp_itembox_group"`, `"mp_itembox_timer"`, `"mp_itembox_kind"`, `"mp_chao_group"`, `"unkb9"`, `"unkbc"`, `"unkbd"`, `"unkbe"`, `"spring_timer_bits"`, `"platform_timer_bits"`, `"spring_timer"`, `"platform_timer"`, `"unk4e"`, `"unk5e"`, `"unk6e"`, `"flag_sp_key"`, `"next_map_index"`, `"warp_id"`, `"mp_opponent_index"`, `"language"`, `"timer"`), `cheese_register_target(wx, wy)`, `register_homing_target(wx, wy)`, `fire_item_box_event(p, kind) -> bool`, `fire_checkpoint_event(p, wx, wy)`, `mp_notify_*` / `mp_coop_*` / `mp_itembox_type_next()` / `spawn_mp_chao(p, wx, wy)` |
 
 #### Collision, Stage FX, Tiles, Enemies, RNG, MP & Players
 
@@ -2492,7 +2494,7 @@ lifecycle hooks `on_spawn(self, props)`, `on_update(self)`, `on_late_update(self
 | `sa3.stages`, `sa3.stage_fx`, `sa3.tiles` | Stage registry (`sa3.stages`: `map` `.tmj`, `tileset`, `music`, `boss_music`, `is_hub`, `team_size`, `on_*` hooks), runtime stage effects (`sa3.stage_fx`: BG scroll/regs/anim tiles, parallax mask, HBlank scroll arrays, BG palette updates, player colors/looks, dynamic water ranges/level, stage gravity), and copy-on-write tilemap editor (`sa3.tiles`: `map_size`, `chunk_count`, `get_chunk`/`set_chunk`, `get_tile`/`set_tile`, `get_chunk_tiles`, `create_chunk`, `get_tile_collision`). Stage cue routing lives at `sa3.audio.stage` (`set_cues`, `get_cues`, `set_active`, `active`, `music`, `boss_music`, `jingle`, `play_boss_music`, `play_jingle`). |
 | `sa3.rng` | Deterministic simulation RNG (`PseudoRandom32`): `next()`, `range(min, max)`, `float()`, `state()`, `seed(val)`. |
 | `sa3.mp`, `sa3.players` | Multiplayer queries (`sa3.mp`: `is_multiplayer()`, `mode() -> "single"\|"coop"\|"vs"\|"single_pak"`, `player_count()`, `local_player_index()`, `is_host()`) and stage player iteration (`sa3.players`: `all()`, `list([include_dead])`, `count()`, `get(idx)`, `nearest(x, y [, include_dead]) -> p, dist, dx, dy`). |
-| `sa3.enemies`, `sa3.projectiles` | Pure-Lua badnik registry (`enemies/*.lua`: `anim`, `variant`, `hp`, `score`, `armored`, `on_spawn`, `on_update`, `on_hit`, `on_defeat`, `on_despawn` + `sa3.enemies.spawn(id, x, y [, props])`; instances expose terrain probes/snaps, sub-sprites `sub_init`/`sub_set_anim`/`sub_draw`, ring inhale, hitboxes, flash palettes, `check_players`, `damage`, `defeat`, `destroy`) and standalone projectiles (`sa3.projectiles.spawn(def)`). |
+| `sa3.enemies`, `sa3.projectiles` | Pure-Lua badnik registry (`enemies/*.lua`: `anim`, `variant`, `hp`, `score`, `armored`, `on_spawn`, `on_update`, `on_hit`, `on_defeat`, `on_despawn` + `sa3.enemies.spawn(id, x, y [, props])`; instances expose terrain probes/snaps, `despawn_offset_x`/`despawn_offset_y`, `check_cam_range([wx, wy])`, `set_map_flags(flags)`, `clear_hitbox(slot)`, sub-sprites `sub_init`/`sub_set_anim`/`sub_draw` with `bounce_only = true`, ring inhale, hitboxes, flash palettes, `check_players`, `damage`, `defeat`, `destroy`) and standalone projectiles (`sa3.projectiles.spawn(def)` with `check_cam_range()`). |
 | `sa3.bosses` | Boss registry & runtime engine (`bosses/*.lua`). See [Bosses (`sa3.bosses`)](#bosses-sa3bosses). |
 | `sa3.special_stage`, `sa3.bonus_games`, `sa3.mp_modes` | Arbitrary-Lua special stages (`special_stages/*.lua`), bonus games (`bonus_games/*.lua`), and multiplayer mode rules (`mp_modes/*.lua`). See [Special Stages, Bonus Games & MP Modes](#special-stages-bonus-games--mp-modes). |
 
@@ -2517,7 +2519,7 @@ A boss definition table supports `hp` (`nil` for custom win conditions or intege
   `set_vertical_loop(false)`, `set_vertical_cam_span(threshold_y, span_below [, span_above [, max_y_offset]])` /
   `set_vertical_cam_span(false)`, `set_scroll(speed [, accel [, max_speed]])`, `set_screen_pos(sx, sy)`,
   `set_world_pos(wx, wy)`, `set_autorun(opts_or_false)`, `notify_fall_behind([player])`,
-  `screen_shake([amp, freq, dur, flags])`, `clear_camera_freeze()`.
+  `screen_shake([amp, decay, sine_step, duration, flags])`, `clear_camera_freeze()`.
 - **Multi-part sprites & hitboxes (`Sa3BossPart`):** `add_part(name, opts) -> part`,
   `get_part(name) -> part?`, `remove_part(name)`, `hide_all_parts()`. `add_part` options accept
   `anim`, `variant`, `ox`, `oy`, `x`, `y`, `visible`, `flip_h`, `flip_v`, `priority`, `oam_order`,
@@ -2533,8 +2535,8 @@ A boss definition table supports `hp` (`nil` for custom win conditions or intege
   - `set_box(kind, box_or_coords)` (where `kind` is `"hurtbox"`, `"attack"`, or `"solid"`; pass
     `{ x1, y1, x2, y2, one_way = true }` on `"solid"` boxes for one-way jump-through platforms),
     `get_box(kind)`, `world_bounds([kind])`, and `destroy()`.
-- **Combat, projectiles, rings, audio & endings:** `check_player_hits()`, `check_attack_overlap(x1, y1, x2, y2)`,
-  `hurt_player(player)`, `damage([amount [, player [, part_name]]])`, `defeat()`, `set_phase(p)`,
+- **Combat, projectiles, rings, audio & endings:** `check_player_hits()`, `check_attack_overlap(x1, y1, x2, y2 [, allow_cheese])`,
+  `hurt_player(player)`, `clear_player_attack_hitbox(player)`, `damage([amount [, player [, part_name]]])`, `defeat()`, `set_phase(p)`,
   `spawn_projectile({ x?, y?, vx?, vy?, gravity?, radius?, life?, damage?, anim?, variant?, flip_h?, flip_v?, speed?, screen_relative? })`
   (set `damage = false` for decorative particles/confetti/debris; `variant`, `flip_h`, `flip_v`,
   and `speed` configure the projectile sprite directly), `clear_projectiles()`, `spawn_rings(opts)`,
@@ -2618,6 +2620,7 @@ and providing `on_enter(st, params)`, `on_update(st)`, `on_draw(st, hud)`, `on_e
 
 - `sa3.bonus_games.finish({ won?, lives?, warp_id?, skip_fade? })` — awards `lives` (if specified),
   warps back to the hub via `warp_id`, and cleanly stops the bonus game.
+- `sa3.bonus_games.has_override(id)` / `sa3.bonus_games.consume_result()` — dispatch & result-polling helpers for vanilla bonus-game object wrappers when a mod sets `mode = "lua"`.
 
 ### Worlds & Hubs
 

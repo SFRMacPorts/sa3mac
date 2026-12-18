@@ -5,9 +5,9 @@ local I = sa3.int
 local OBJ = sa3.objects
 local COL = sa3.collision
 
-local MOVESTATE_40 = 0x00000040
-local MOVESTATE_8000 = 0x00008000
-local MOVESTATE_GRAVITY_SWITCHED = 0x00010000
+local MOVE_FLAG_PUSHING = 0x00000040
+local MOVE_FLAG_ATTACK_ACTION = 0x00008000
+local MOVE_FLAG_GRAVITY_FLIPPED = 0x00010000
 local DPAD_RIGHT = 0x10
 local DPAD_LEFT = 0x20
 local GBA_FPS = 60
@@ -103,6 +103,12 @@ return {
         self.pressed = active
         self.timer = active and OBJ.get_stage_field(timer_field, self.channel) or 0
         self.destroy = function(btn)
+            local p0 = sa3.players.get(sa3.stage.player_index)
+            local p1 = p0 and p0.partner or nil
+            if btn.spr then
+                if p0 ~= nil then btn.spr:detach_player(p0) end
+                if p1 ~= nil then btn.spr:detach_player(p1) end
+            end
             btn:despawn(false)
         end
 
@@ -131,7 +137,7 @@ return {
 
         if p ~= nil and COL.is_player_interactive(p) then
             local r6 = 0x10000 << (self.unk35 - 1)
-            if (p.move_state & MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+            if (p.move_state & MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
                 if r6 == 0x10000 then
                     r6 = 0x20000
                 elseif r6 == 0x20000 then
@@ -149,13 +155,13 @@ return {
                     p.ground_speed_q = 0
                     p.x_q = p.x_q + I.s16(res & 0xFF00)
 
-                    if (p.move_state & MOVESTATE_8000) == 0 then
+                    if (p.move_state & MOVE_FLAG_ATTACK_ACTION) == 0 then
                         if (res & 0x40000) ~= 0 and (p.keys & DPAD_LEFT) ~= 0 then
                             p.x_q = p.x_q - 256
-                            p.move_state = p.move_state | MOVESTATE_40
+                            p.move_state = p.move_state | MOVE_FLAG_PUSHING
                         elseif (res & 0x80000) ~= 0 and (p.keys & DPAD_RIGHT) ~= 0 then
                             p.x_q = p.x_q + 256
-                            p.move_state = p.move_state | MOVESTATE_40
+                            p.move_state = p.move_state | MOVE_FLAG_PUSHING
                         end
                     end
                 else
@@ -166,7 +172,7 @@ return {
                     p.speed_y_q = 0
                 end
             else
-                if spr:collide_cheese() then
+                if spr:collide_cheese(true, wx, wy) then
                     apply_button(self)
                 end
                 if spr:collide_player(p, 0, 1, wx, wy) then

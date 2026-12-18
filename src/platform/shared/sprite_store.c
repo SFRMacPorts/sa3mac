@@ -21,7 +21,7 @@
 #include "platform/shared/picture_store.h"
 #include "platform/shared/sprite_store.h"
 
-#define GAME  SPRITE_STORE_ANIMATIONS
+#define GAME_TITLE_ACTIVE  SPRITE_STORE_ANIMATIONS
 
 /* A pose's collision box (Step 3C2 item 3): what a "show" step (or its animation) gives. */
 enum {
@@ -51,7 +51,7 @@ typedef struct {
     u16 variantCount;
     u16 frameCount;
     s32 **variants;       /* compiled commands */
-    const ACmd **variantPtrs;
+    const AnimOpRecord **variantPtrs;
     SpriteFrame *frames;
     char **frameFiles;
     u16 *recolors;
@@ -78,17 +78,17 @@ static u32 sDupNames; /* names given to more than one used number since the inde
 static char sFullReason[200];
 
 /* the tables the engine draws from, sized to the list's room */
-static const ACmd ***sAnimPtrs;
+static const AnimOpRecord ***sAnimPtrs;
 static const SpriteFrame **sFramePtrs;
 static u16 *sFrameCounts;
 static u16 *sVariantCounts;
 static u16 *sColors;
 static u32 sPublishedCap;
-static SpriteTables sTables;
+static SpriteAssetSet sTables;
 static bool32 sReady;
 
 /* the game's animations as read at start, to put back after the mods */
-static Anim sGameAnims[GAME];
+static Anim sGameAnims[GAME_TITLE_ACTIVE];
 
 /* files for sa3.assets: one per game animation, then one per game picture */
 typedef struct {
@@ -102,7 +102,7 @@ static StoreFile *sFiles;
 static char *sFilePathPool;
 static int sFileCount, sFileCap;
 
-const SpriteTables *SpriteStore_Tables(void) { return &sTables; }
+const SpriteAssetSet *SpriteStore_Tables(void) { return &sTables; }
 int SpriteStore_Count(void) { return TOTAL; }
 const char *SpriteStore_FullReason(void) { return sFullReason; }
 
@@ -158,7 +158,7 @@ static void NameRebuild(void)
     }
 }
 
-/* The published tables follow the list's room (the engine reads them through gRefSpriteTables,
+/* The published tables follow the list's room (the engine reads them through gSpriteTableBase,
  * which points at sTables). */
 static bool32 GrowPublished(void)
 {
@@ -166,7 +166,7 @@ static bool32 GrowPublished(void)
     if (cap <= sPublishedCap) {
         return TRUE;
     }
-    const ACmd ***ap = (const ACmd ***)realloc(sAnimPtrs, sizeof(*ap) * cap);
+    const AnimOpRecord ***ap = (const AnimOpRecord ***)realloc(sAnimPtrs, sizeof(*ap) * cap);
     if (ap != NULL) {
         sAnimPtrs = ap;
     }
@@ -197,7 +197,7 @@ static bool32 GrowPublished(void)
         sColors[i] = COLORS_NONE;
     }
     sPublishedCap = cap;
-    sTables.animations = (const ACmd **const *)sAnimPtrs;
+    sTables.animations = (const AnimOpRecord **const *)sAnimPtrs;
     sTables.frames = (const SpriteFrame *const *)sFramePtrs;
     sTables.frameCounts = sFrameCounts;
     sTables.variantCounts = sVariantCounts;
@@ -260,7 +260,7 @@ static void FreeAnimData(Anim *a);
 static void ReleaseAnim(int n)
 {
     NameDrop(n);
-    if (n < GAME && sReady && (*ANIM(n)).variants == sGameAnims[n].variants && (*ANIM(n)).frames == sGameAnims[n].frames) {
+    if (n < GAME_TITLE_ACTIVE && sReady && (*ANIM(n)).variants == sGameAnims[n].variants && (*ANIM(n)).frames == sGameAnims[n].frames) {
         memset(&(*ANIM(n)), 0, sizeof(Anim));
         (*ANIM(n)).aliasOf = -1;
     } else {
@@ -272,11 +272,11 @@ static void ReleaseAnim(int n)
  * first (as Step 3A's did), so a character's animation with fewer variants than the game asks of
  * that state still plays. */
 #define VARIANT_SLOTS 32
-static const ACmd **NewVariantPtrs(int count)
+static const AnimOpRecord **NewVariantPtrs(int count)
 {
-    return (const ACmd **)calloc((size_t)(count > VARIANT_SLOTS ? count : VARIANT_SLOTS), sizeof(ACmd *));
+    return (const AnimOpRecord **)calloc((size_t)(count > VARIANT_SLOTS ? count : VARIANT_SLOTS), sizeof(AnimOpRecord *));
 }
-static void PadVariantPtrs(const ACmd **ptrs, int count)
+static void PadVariantPtrs(const AnimOpRecord **ptrs, int count)
 {
     for (int v = count; v < VARIANT_SLOTS; v++) {
         ptrs[v] = ptrs[0];
@@ -299,7 +299,7 @@ static void Publish(int n)
         sColors[n] = COLORS_NONE;
         return;
     }
-    sAnimPtrs[n] = (const ACmd **)a->variantPtrs;
+    sAnimPtrs[n] = (const AnimOpRecord **)a->variantPtrs;
     sFramePtrs[n] = a->frames;
     sFrameCounts[n] = a->frameCount;
     sVariantCounts[n] = a->variantCount;
@@ -320,7 +320,7 @@ static void PublishAll(void)
     }
 }
 
-static s32 **PackVariants(s32 *const *vars, const int *lens, int count, const ACmd **variantPtrs)
+static s32 **PackVariants(s32 *const *vars, const int *lens, int count, const AnimOpRecord **variantPtrs)
 {
     int n = (count > 0) ? count : 1;
     size_t ptrBytes = (size_t)n * sizeof(s32 *);
@@ -347,7 +347,7 @@ static s32 **PackVariants(s32 *const *vars, const int *lens, int count, const AC
             memcpy(dst, vars[i], words * sizeof(s32));
         }
         if (variantPtrs != NULL) {
-            variantPtrs[i] = (const ACmd *)dst;
+            variantPtrs[i] = (const AnimOpRecord *)dst;
         }
         dst += words;
     }
@@ -430,7 +430,7 @@ bool32 SpriteStore_GetAnim(int number, SpriteStoreAnim *out)
     }
     out->variantCount = a->variantCount;
     out->frameCount = a->frameCount;
-    out->variants = (const ACmd *const *)a->variantPtrs;
+    out->variants = (const AnimOpRecord *const *)a->variantPtrs;
     out->frames = a->frames;
     out->colors = a->colors;
     out->frameFiles = (const char *const *)a->frameFiles;
@@ -554,10 +554,10 @@ bool32 SpriteStore_AnimMadeForBox(u16 anim, u16 *w, u16 *h) { return CharShape(A
  * written; a shape name as the owner's shape of that name), else the owner's shape of the name in
  * force (`inShape`: a rolling pose was made for the owner's "curled"), else the owner's standing box.
  */
-static bool32 PoseMadeFor(const ModCharDef *owner, const Sprite *s, const char *inShape, u16 *w, u16 *h)
+static bool32 PoseMadeFor(const ModCharDef *owner, const SpriteInstance *s, const char *inShape, u16 *w, u16 *h)
 {
     const char *shape = NULL;
-    if (SpriteStore_PoseCollision(s->anim, s->variant, s->animCursor, w, h, &shape)) {
+    if (SpriteStore_PoseCollision(s->animId, s->variant, s->scriptPos, w, h, &shape)) {
         if (shape == NULL || CharShape(owner, shape, w, h)) {
             return TRUE;
         }
@@ -571,20 +571,20 @@ static bool32 PoseMadeFor(const ModCharDef *owner, const Sprite *s, const char *
  * mod's poses with no origin) put one here, so the five vanilla characters never do. */
 #define FOLLOW_MAX 32
 typedef struct {
-    const Sprite *s;
-    u32 stamp;        /* gFrameCount when SpriteStore_FollowCollision last saw it */
+    const SpriteInstance *s;
+    u32 stamp;        /* gFrameCounter when SpriteStore_FollowCollision last saw it */
     s16 shift;        /* how far its poses move down, in the sprite's own frame (pixels) */
     u16 feetHalf;     /* half the box in force's height: where a pose with no origin stands */
     bool8 scaled;     /* boxes 0 and 1 hold `written`, scaled from `raw` */
     bool8 dirty[2];   /* an animation step set the box since */
-    Hitbox raw[2];    /* the boxes as the animation (or game code) set them */
-    Hitbox written[2];
+    HitboxSlot raw[2];    /* the boxes as the animation (or game code) set them */
+    HitboxSlot written[2];
     SpriteFrame frame; /* what SpriteGetFrame gives for it */
 } Follow;
 static Follow sFollow[FOLLOW_MAX];
 static int sFollowCount;
 
-static Follow *FindFollow(const Sprite *s)
+static Follow *FindFollow(const SpriteInstance *s)
 {
     for (int i = 0; i < sFollowCount; i++) {
         if (sFollow[i].s == s) {
@@ -599,11 +599,11 @@ static void DropFollow(Follow *e)
     *e = sFollow[--sFollowCount];
 }
 
-static Follow *NewFollow(const Sprite *s)
+static Follow *NewFollow(const SpriteInstance *s)
 {
     Follow *e;
     for (int i = 0; i < sFollowCount; i++) {
-        if (gFrameCount - sFollow[i].stamp > 1) {
+        if (gFrameCounter - sFollow[i].stamp > 1) {
             DropFollow(&sFollow[i--]); /* a sprite no player has shown lately */
         }
     }
@@ -616,7 +616,7 @@ static Follow *NewFollow(const Sprite *s)
     return e;
 }
 
-void SpriteStore_BoxWritten(const Sprite *s, int slot)
+void SpriteStore_BoxWritten(const SpriteInstance *s, int slot)
 {
     Follow *e;
     if (sFollowCount == 0 || slot < 0 || slot > 1 || (e = FindFollow(s)) == NULL) {
@@ -625,10 +625,10 @@ void SpriteStore_BoxWritten(const Sprite *s, int slot)
     e->dirty[slot] = TRUE;
 }
 
-const SpriteFrame *SpriteStore_SpriteFrame(const Sprite *s, const SpriteFrame *f)
+const SpriteFrame *SpriteStore_SpriteFrame(const SpriteInstance *s, const SpriteFrame *f)
 {
     Follow *e;
-    if (sFollowCount == 0 || (e = FindFollow(s)) == NULL || gFrameCount - e->stamp > 1) {
+    if (sFollowCount == 0 || (e = FindFollow(s)) == NULL || gFrameCounter - e->stamp > 1) {
         return f;
     }
     if (f->defaultOrigin && e->feetHalf != 0) {
@@ -653,17 +653,17 @@ static s16 ScaleEdge(s32 v, s32 in, s32 made)
     return (s16)((r > RECT16_EDGE_MAX) ? RECT16_EDGE_MAX : (r < -RECT16_EDGE_MAX) ? -RECT16_EDGE_MAX : r);
 }
 
-static void FollowSprite(const ModCharDef *def, Sprite *s, u16 inW, u16 inH, const char *inShape)
+static void FollowSprite(const ModCharDef *def, SpriteInstance *s, u16 inW, u16 inH, const char *inShape)
 {
-    const ModCharDef *owner = AnimOwner(s->anim);
+    const ModCharDef *owner = AnimOwner(s->animId);
     const SpriteFrame *frame = NULL;
     bool32 borrowed = (owner != NULL && def != NULL && strcmp(owner->id, def->id) != 0);
     bool32 scale = FALSE, feet;
     s16 shift = 0;
     u16 mw = 0, mh = 0;
     Follow *e = FindFollow(s);
-    if (s->frameNum != (u32)-1 && s->anim < TOTAL && sFramePtrs[s->anim] != NULL && s->frameNum < sFrameCounts[s->anim]) {
-        frame = &sFramePtrs[s->anim][s->frameNum];
+    if (s->frameIdx != (u32)-1 && s->animId < TOTAL && sFramePtrs[s->animId] != NULL && s->frameIdx < sFrameCounts[s->animId]) {
+        frame = &sFramePtrs[s->animId][s->frameIdx];
     }
     feet = (frame != NULL && frame->defaultOrigin);
     if (borrowed && inW != 0 && inH != 0 && PoseMadeFor(owner, s, inShape, &mw, &mh)) {
@@ -674,9 +674,9 @@ static void FollowSprite(const ModCharDef *def, Sprite *s, u16 inW, u16 inH, con
     if (shift == 0 && !scale && !feet) {
         if (e != NULL) {
             /* nothing follows any more: the boxes as the animation set them */
-            for (int k = 0; k < 2 && e->scaled && gFrameCount - e->stamp <= 1; k++) {
-                if (!e->dirty[k] && memcmp(&s->hitboxes[k], &e->written[k], sizeof(Hitbox)) == 0) {
-                    s->hitboxes[k] = e->raw[k];
+            for (int k = 0; k < 2 && e->scaled && gFrameCounter - e->stamp <= 1; k++) {
+                if (!e->dirty[k] && memcmp(&s->hitboxSlots[k], &e->written[k], sizeof(HitboxSlot)) == 0) {
+                    s->hitboxSlots[k] = e->raw[k];
                 }
             }
             DropFollow(e);
@@ -686,40 +686,40 @@ static void FollowSprite(const ModCharDef *def, Sprite *s, u16 inW, u16 inH, con
     if (e == NULL && (e = NewFollow(s)) == NULL) {
         return;
     }
-    if (gFrameCount - e->stamp > 1) {
+    if (gFrameCounter - e->stamp > 1) {
         /* not followed lately (another stage, another character on this sprite): what the sprite
          * holds now is as its animation set it */
         e->scaled = FALSE;
     }
-    e->stamp = gFrameCount;
+    e->stamp = gFrameCounter;
     e->shift = shift;
     e->feetHalf = (u16)(inH / 2);
     for (int k = 0; k < 2; k++) {
-        if (!e->scaled || e->dirty[k] || memcmp(&s->hitboxes[k], &e->written[k], sizeof(Hitbox)) != 0) {
-            e->raw[k] = s->hitboxes[k];
+        if (!e->scaled || e->dirty[k] || memcmp(&s->hitboxSlots[k], &e->written[k], sizeof(HitboxSlot)) != 0) {
+            e->raw[k] = s->hitboxSlots[k];
         }
         e->dirty[k] = FALSE;
-        s->hitboxes[k] = e->raw[k];
-        if (scale && e->raw[k].index != HITBOX_STATE_INACTIVE) {
+        s->hitboxSlots[k] = e->raw[k];
+        if (scale && e->raw[k].index != HITBOX_SLOT_EMPTY) {
             /* about the centre of the collision box (the position), per axis */
-            Rect16 *b = &s->hitboxes[k].b;
-            b->left = ScaleEdge(b->left, inW, mw);
-            b->right = ScaleEdge(b->right, inW, mw);
-            b->top = ScaleEdge(b->top, inH, mh);
-            b->bottom = ScaleEdge(b->bottom, inH, mh);
+            Rect16 *b = &s->hitboxSlots[k].bounds;
+            b->xMin = ScaleEdge(b->xMin, inW, mw);
+            b->xMax = ScaleEdge(b->xMax, inW, mw);
+            b->yMin = ScaleEdge(b->yMin, inH, mh);
+            b->yMax = ScaleEdge(b->yMax, inH, mh);
         }
-        e->written[k] = s->hitboxes[k];
+        e->written[k] = s->hitboxSlots[k];
     }
     e->scaled = TRUE;
 }
 
-void SpriteStore_FollowCollision(struct Player *p)
+void SpriteStore_FollowCollision(struct PlayerActor *p)
 {
     const ModCharDef *def;
     u16 w = 0, h = 0;
     int shapeIdx = -1;
     const char *inShape = NULL;
-    if (p == NULL || p->spriteInfoBody == NULL) {
+    if (p == NULL || p->bodyDraw == NULL) {
         return;
     }
     def = ModChar_GetForPlayer(p);
@@ -730,10 +730,10 @@ void SpriteStore_FollowCollision(struct Player *p)
     if (shapeIdx >= 0 && (u32)shapeIdx < def->shapeCount && def->shapes[shapeIdx].used) {
         inShape = def->shapes[shapeIdx].name;
     }
-    FollowSprite(def, (Sprite *)&p->spriteInfoBody->s, w, h, inShape);
-    if (p->spriteInfoLimbs != NULL) {
+    FollowSprite(def, (SpriteInstance *)&p->bodyDraw->s, w, h, inShape);
+    if (p->limbsDraw != NULL) {
         for (u16 i = 0; i < p->limbCount; i++) {
-            FollowSprite(def, (Sprite *)&p->spriteInfoLimbs[i].s, w, h, inShape);
+            FollowSprite(def, (SpriteInstance *)&p->limbsDraw[i].s, w, h, inShape);
         }
     }
 }
@@ -929,7 +929,7 @@ static void LoadPoseRows(void)
                     }
                     AssetFiles_IdFromPath(writes->keys[i], animId, sizeof(animId));
                     anim = NameIndex_Get(&sAnimNames, animId, AnimNameOf, NULL);
-                    if (anim < 0 || anim >= GAME) {
+                    if (anim < 0 || anim >= GAME_TITLE_ACTIVE) {
                         continue;
                     }
                     for (size_t j = 0; j < vmap->count; j++) {
@@ -1034,7 +1034,7 @@ static u32 PictureForFile(Builder *b, const char *file, Why *why);
 int SpriteStore_RowWrites(int number, int variant, u8 *rows, u16 *lists, int max)
 {
     size_t lo = 0, hi = sRowWriteGroupCount;
-    if (sRowWriteGroupCount == 0 || number < 0 || number >= GAME || variant < 0 || variant > 0xFFFF
+    if (sRowWriteGroupCount == 0 || number < 0 || number >= GAME_TITLE_ACTIVE || variant < 0 || variant > 0xFFFF
         || max <= 0 || !(*ANIM(number)).used || SpriteStore_AnimMod(number) != NULL) {
         return 0;
     }
@@ -1832,7 +1832,7 @@ int SpriteStore_PictureAnim(const char *name, u32 picture, s16 originX, s16 orig
     a.variants[0][0] = 1;  /* show frame 0 for a frame */
     a.variants[0][1] = 0;
     a.variants[0][2] = -4; /* end */
-    a.variantPtrs[0] = (const ACmd *)a.variants[0];
+    a.variantPtrs[0] = (const AnimOpRecord *)a.variants[0];
     PadVariantPtrs(a.variantPtrs, 1);
     a.frameCount = 1;
     a.frames = (SpriteFrame *)calloc(1, sizeof(SpriteFrame));
@@ -1987,7 +1987,7 @@ int SpriteStore_Clone(int src, int dst, const char *name, const u16 *recolorFrom
 
 bool32 SpriteStore_RestoreGame(int number)
 {
-    if (number < 0 || number >= GAME || !sReady) {
+    if (number < 0 || number >= GAME_TITLE_ACTIVE || !sReady) {
         return FALSE;
     }
     if ((*ANIM(number)).variants != sGameAnims[number].variants || (*ANIM(number)).aliasOf != sGameAnims[number].aliasOf) {
@@ -2010,7 +2010,7 @@ int SpriteStore_NewBlock(int count)
     if (count <= 0) {
         return -1;
     }
-    for (int n = GAME; n + count <= TOTAL; n++) {
+    for (int n = GAME_TITLE_ACTIVE; n + count <= TOTAL; n++) {
         int k = 0;
         while (k < count && !(*ANIM(n + k)).used) {
             k++;
@@ -2022,7 +2022,7 @@ int SpriteStore_NewBlock(int count)
     }
     /* the free numbers at the end, and as many more as the block needs */
     start = TOTAL;
-    while (start > GAME && !ANIM(start - 1)->used) {
+    while (start > GAME_TITLE_ACTIVE && !ANIM(start - 1)->used) {
         start--;
     }
     while (TOTAL < start + count) {
@@ -2035,7 +2035,7 @@ int SpriteStore_NewBlock(int count)
 
 int SpriteStore_NewNumber(void)
 {
-    for (int n = GAME; n < TOTAL; n++) {
+    for (int n = GAME_TITLE_ACTIVE; n < TOTAL; n++) {
         if (!(*ANIM(n)).used) {
             return n;
         }
@@ -2061,7 +2061,7 @@ bool32 SpriteStore_Alias(int number, int target, const char *modId)
         char name[SPRITE_NAME_MAX];
         snprintf(name, sizeof(name), "%s", (*ANIM(number)).name);
         ReleaseAnim(number);
-        if (number < GAME && name[0] != '\0') {
+        if (number < GAME_TITLE_ACTIVE && name[0] != '\0') {
             snprintf((*ANIM(number)).name, sizeof((*ANIM(number)).name), "%s", name);
         } else {
             snprintf((*ANIM(number)).name, sizeof((*ANIM(number)).name), "%d", number);
@@ -2126,12 +2126,12 @@ bool32 SpriteStore_Init(void)
     if (index == NULL) {
         return FALSE;
     }
-    if (index->type != JSON_ARRAY || index->count != GAME) {
-        fprintf(stderr, "[ASSETS] sprites/index.json: a list of %d animation names (null for an empty number)\n", GAME);
+    if (index->type != JSON_ARRAY || index->count != GAME_TITLE_ACTIVE) {
+        fprintf(stderr, "[ASSETS] sprites/index.json: a list of %d animation names (null for an empty number)\n", GAME_TITLE_ACTIVE);
         Json_Free(index);
         return FALSE;
     }
-    while (TOTAL < GAME) {
+    while (TOTAL < GAME_TITLE_ACTIVE) {
         if (!AppendNumber()) {
             fprintf(stderr, "[ASSETS] sprites/index.json: %s\n", sFullReason);
             Json_Free(index);
@@ -2142,7 +2142,7 @@ bool32 SpriteStore_Init(void)
         (*ANIM(n)).aliasOf = -1;
     }
     /* names first, so a "same_as" or "goto" may name an animation after its own */
-    for (int n = 0; n < GAME; n++) {
+    for (int n = 0; n < GAME_TITLE_ACTIVE; n++) {
         const JsonValue *v = index->items[n];
         if (v->type == JSON_STRING) {
             (*ANIM(n)).used = TRUE;
@@ -2156,7 +2156,7 @@ bool32 SpriteStore_Init(void)
     if (ok && !sPoseRowsLoaded) {
         LoadPoseRows();
     }
-    for (int n = 0; n < GAME && ok; n++) {
+    for (int n = 0; n < GAME_TITLE_ACTIVE && ok; n++) {
         if ((*ANIM(n)).used) {
             char name[SPRITE_NAME_MAX];
             snprintf(name, sizeof(name), "%s", (*ANIM(n)).name);
@@ -2167,7 +2167,7 @@ bool32 SpriteStore_Init(void)
     if (!ok) {
         return FALSE;
     }
-    for (int n = 0; n < GAME; n++) {
+    for (int n = 0; n < GAME_TITLE_ACTIVE; n++) {
         if ((*ANIM(n)).used) {
             char path[2 * SPRITE_NAME_MAX + 16], file[SPRITE_NAME_MAX];
             AssetFiles_PathFromId((*ANIM(n)).name, file, sizeof(file));
@@ -2224,7 +2224,7 @@ void SpriteStore_Reset(void)
         return;
     }
     for (int n = 0; n < TOTAL; n++) {
-        if (n < GAME && (*ANIM(n)).variants == sGameAnims[n].variants && (*ANIM(n)).aliasOf == sGameAnims[n].aliasOf) {
+        if (n < GAME_TITLE_ACTIVE && (*ANIM(n)).variants == sGameAnims[n].variants && (*ANIM(n)).aliasOf == sGameAnims[n].aliasOf) {
             if ((*ANIM(n)).frames != sGameAnims[n].frames) {
                 /* a mod's pose took a picture's place: only the frames were copied (SetPosePicture) */
                 free((*ANIM(n)).frames);
@@ -2232,19 +2232,19 @@ void SpriteStore_Reset(void)
             }
             continue;
         }
-        if (n >= GAME || !((*ANIM(n)).variants == sGameAnims[n].variants)) {
-            if (n < GAME && (*ANIM(n)).frames == sGameAnims[n].frames) {
+        if (n >= GAME_TITLE_ACTIVE || !((*ANIM(n)).variants == sGameAnims[n].variants)) {
+            if (n < GAME_TITLE_ACTIVE && (*ANIM(n)).frames == sGameAnims[n].frames) {
                 memset(&(*ANIM(n)), 0, sizeof(Anim)); /* the buffers are the game's */
             } else {
                 FreeAnimData(&(*ANIM(n)));
             }
         }
-        if (n < GAME) {
+        if (n < GAME_TITLE_ACTIVE) {
             (*ANIM(n)) = sGameAnims[n];
         }
     }
     /* the mods' numbers go: the list holds the game's again */
-    while (TOTAL > GAME) {
+    while (TOTAL > GAME_TITLE_ACTIVE) {
         free(ANIM(TOTAL - 1));
         GrowList_Pop(&sAnimList);
     }

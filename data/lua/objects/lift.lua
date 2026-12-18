@@ -5,12 +5,12 @@ local I = sa3.int
 local OBJ = sa3.objects
 local COL = sa3.collision
 
-local MOVESTATE_FACING_LEFT = 0x00000001
-local MOVESTATE_DEAD = 0x00000100
-local MOVESTATE_1000000 = 0x01000000
-local MOVESTATE_10000000 = 0x10000000
+local MOVE_FLAG_FACING_LEFT = 0x00000001
+local MOVE_FLAG_DEAD = 0x00000100
+local MOVE_FLAG_TAG_SUMMONED = 0x01000000
+local MOVE_FLAG_OBJECT_CONTROLLED = 0x10000000
 
-local LIFT_VERTICAL_SPEED = 512      -- Q(2)
+local LIFT_CABLE_RATE = 512      -- Q(2)
 local LIFT_MIN_CHAIN = 2048          -- Q(8)
 local LIFT_MAX_CHAIN = 30720         -- Q(120)
 
@@ -91,7 +91,7 @@ end
 local function update_lifting(self)
     local plat = self.spr_plat
     local handle = self.spr_handle
-    self.q_chain = I.s16(self.q_chain - LIFT_VERTICAL_SPEED)
+    self.q_chain = I.s16(self.q_chain - LIFT_CABLE_RATE)
     if self.q_chain < LIFT_MIN_CHAIN then
         self.q_chain = LIFT_MIN_CHAIN
         OBJ.stop_se("se.lift")
@@ -114,13 +114,13 @@ local function update_lifting(self)
                 end
             end
 
-            if (p.move_state & (MOVESTATE_1000000 | MOVESTATE_DEAD)) ~= 0 then
-                p.move_state = p.move_state & ~MOVESTATE_10000000
+            if (p.move_state & (MOVE_FLAG_TAG_SUMMONED | MOVE_FLAG_DEAD)) ~= 0 then
+                p.move_state = p.move_state & ~MOVE_FLAG_OBJECT_CONTROLLED
                 self.holds[i] = false
             end
 
             if OBJ.player_is_state(p, "stage_clear_pose_wait") then
-                p.move_state = p.move_state & ~MOVESTATE_10000000
+                p.move_state = p.move_state & ~MOVE_FLAG_OBJECT_CONTROLLED
                 self.holds[i] = false
             end
 
@@ -128,7 +128,7 @@ local function update_lifting(self)
                 p:set_anim("handle_hanging")
                 p.speed_x_q = 0
                 p.speed_y_q = 0
-                if (p.move_state & MOVESTATE_FACING_LEFT) ~= 0 then
+                if (p.move_state & MOVE_FLAG_FACING_LEFT) ~= 0 then
                     p.x_q = wx * 256 + 1024
                 else
                     p.x_q = wx * 256 - 1024
@@ -136,7 +136,7 @@ local function update_lifting(self)
                 p.y_q = handle_wy * 256 + 10240 -- Q(40)
 
                 if p:pressed("jump") then
-                    p.move_state = p.move_state & ~MOVESTATE_10000000
+                    p.move_state = p.move_state & ~MOVE_FLAG_OBJECT_CONTROLLED
                     p:set_state("lift_handle_jump_off")
                     p.speed_y_q = -1280 -- -Q(5)
                     p.speed_x_q = 0
@@ -163,7 +163,7 @@ end
 
 local function update_returning(self)
     local plat = self.spr_plat
-    self.q_chain = I.s16(self.q_chain + LIFT_VERTICAL_SPEED)
+    self.q_chain = I.s16(self.q_chain + LIFT_CABLE_RATE)
     if self.q_chain >= LIFT_MAX_CHAIN then
         self.q_chain = LIFT_MAX_CHAIN
         self.state = "idle"

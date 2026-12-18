@@ -1,5 +1,5 @@
--- Tails' character-specific moves (21 CHARMOVES states + tails.attack_fly_attack for sub_801B824).
--- Faithful port of src/game/sa3/stage/player.c (sub_801ADF4 .. sub_801C1D4).
+-- Tails' character-specific moves (21 CHARMOVES states + tails.attack_fly_attack for PlayerTails_StateFlightTailAttack).
+-- Faithful port of src/game/sa3/stage/player.c (PlayerTails_StartGlide .. PlayerTails_SwitchToSwimInWater).
 
 local I = sa3.int
 local band, bor, bnot = I.band, I.bor, I.bnot
@@ -9,7 +9,7 @@ local DPAD_RIGHT = 0x10
 local DPAD_LEFT = 0x20
 local DPAD_SIDEWAYS = 0x30
 
--- Bitmask cleared by Player_800D880.
+-- Bitmask cleared by Player_ClearTransientState.
 local CLEAR_ACTION_MASK = bnot(0x23AEF45E)
 
 local function abs_int(v)
@@ -31,7 +31,7 @@ local function is_single_player_mode()
     return m ~= "mp_story_coop" and m ~= "mp_multi_pack" and m ~= "mp_single_pack"
 end
 
--- Player_800D880: reset transient action flags on move entry.
+-- Player_ClearTransientState: reset transient action flags on move entry.
 local function reset_action_flags(p)
     if sa3.stage.mode ~= "mp_single_pack" then
         if band(p.move_state, 0x1000) ~= 0 then
@@ -46,7 +46,7 @@ local function reset_action_flags(p)
     p.cam_offset_y_q = 0
 end
 
--- Uncurl into standing shape (centred) if currently curled (MOVESTATE_2).
+-- Uncurl into standing shape (centred) if currently curled (MOVE_FLAG_SPINNING).
 local function uncurl_centred(p)
     local ms = p.move_state
     if band(ms, 2) ~= 0 then
@@ -77,7 +77,7 @@ local function apply_phys_event(p, ev)
     end
 end
 
--- sub_8015064: stage bounds clamp and death-pit check. Returns true if player is dead.
+-- Player_EnforceStageBounds: stage bounds clamp and death-pit check. Returns true if player is dead.
 local function check_bounds(p)
     local qx = p.x_q
     local qy = p.y_q
@@ -125,7 +125,7 @@ local function check_bounds(p)
     return dead
 end
 
--- sub_8016E00: slip off steep walls/ceilings when ground speed is too low.
+-- Player_SlipOnSteepSlope: slip off steep walls/ceilings when ground speed is too low.
 local function slip_off_steep_ground(p)
     if p.wall_lock_frames ~= 0 then
         p.wall_lock_frames = p.wall_lock_frames - 1
@@ -137,7 +137,7 @@ local function slip_off_steep_ground(p)
     end
 end
 
--- sub_8016EB0: relax air rotation angle toward 0 by 2 per frame.
+-- Player_LevelAirRotation: relax air rotation angle toward 0 by 2 per frame.
 local function relax_air_angle(p)
     local a = s8(p.angle)
     if a < 0 then
@@ -154,7 +154,7 @@ local function relax_air_angle(p)
     p.angle = u8(a)
 end
 
--- sub_8017004: landed on a solid object (MOVESTATE_COLLIDING_ENT without MOVESTATE_IN_AIR).
+-- Player_LandOnObjectIfStanding: landed on a solid object (MOVE_FLAG_ON_ENTITY without MOVE_FLAG_IN_AIR).
 local function check_object_land(p)
     if band(p.move_state, 0x24) == 0x20 then
         p:land_event()
@@ -168,7 +168,7 @@ local function check_object_land(p)
     end
 end
 
--- sub_8014940: standard air steering.
+-- Player_ApplyAirSteering: standard air steering.
 local function air_steer(p)
     local air_accel = p.air_accel_q
     local max_speed = p.max_speed_q
@@ -204,7 +204,7 @@ local function air_steer(p)
     end
 end
 
--- sub_800E04C: half-acceleration air step used by fly / attack_fly / swim.
+-- Player_ApplyFlightPhysics: half-acceleration air step used by fly / attack_fly / swim.
 local function fly_air_step(p)
     p.accel_q = asr(p.accel_q, 1)
     air_steer(p)
@@ -215,7 +215,7 @@ local function fly_air_step(p)
     check_bounds(p)
 end
 
--- sub_801C00C: half-acceleration air step with tight horizontal speed clamp (high_fly & hover_release_fall).
+-- PlayerTails_ApplyDampedAirControl: half-acceleration air step with tight horizontal speed clamp (high_fly & hover_release_fall).
 local function clamped_air_step(p, max_x)
     p.accel_q = asr(p.accel_q, 1)
     air_steer(p)
@@ -233,7 +233,7 @@ local function clamped_air_step(p, max_x)
     end
 end
 
--- sub_801B458: flight animation & sound update for tails.fly_update.
+-- PlayerTails_UpdateFlyingAnim: flight animation & sound update for tails.fly_update.
 local function update_fly_anim(p)
     if p.move2_s16_1 == 0 then
         p:set_anim("fly_exhausted")
@@ -250,7 +250,7 @@ local function update_fly_anim(p)
     p:sound_continue("fly")
 end
 
--- sub_801B58C: flight animation & sound update for tails.high_fly_update.
+-- PlayerTails_UpdateVerticalFlightAnim: flight animation & sound update for tails.high_fly_update.
 local function update_high_fly_anim(p)
     if p.move2_s16_1 == 0 then
         p:set_anim("fly_exhausted")
@@ -268,7 +268,7 @@ local function update_high_fly_anim(p)
     p:sound_continue("fly")
 end
 
--- sub_801B6A8: hover animation & sound update for tails.hover_update.
+-- PlayerTails_UpdateGlideAnim: hover animation & sound update for tails.hover_update.
 local function update_hover_anim(p)
     if p.move2_s16_1 == 0 then
         p:set_anim("fly_exhausted")
@@ -288,7 +288,7 @@ local function update_hover_anim(p)
     p:sound_continue("fly")
 end
 
--- sub_801C068: attack-fly animation & sound update.
+-- PlayerTails_UpdateAttackFlightAnim: attack-fly animation & sound update.
 local function update_attack_fly_anim(p)
     if p.move2_s16_1 == 0 then
         p:set_anim("fly_exhausted")
@@ -299,7 +299,7 @@ local function update_attack_fly_anim(p)
     p:sound_continue("fly")
 end
 
--- sub_801B9A8: swim animation & sound update for tails.swim_update.
+-- PlayerTails_UpdateSwimmingAnim: swim animation & sound update for tails.swim_update.
 local function update_swim_anim(p)
     if p.move2_s16_1 == 0 then
         p:set_anim("fly_exhausted_2")
@@ -322,7 +322,7 @@ local function update_swim_anim(p)
     end
 end
 
--- sub_801BAFC: steering and dash trigger for tails.swim_dash_update.
+-- PlayerTails_UpdateDashSwimControl: steering and dash trigger for tails.swim_dash_update.
 local function swim_dash_steer(p, dash_duration, dash_speed_x)
     local keys = p.keys
     if p:anim_is("swim_turn") then
@@ -392,7 +392,7 @@ local function swim_dash_steer(p, dash_duration, dash_speed_x)
     end
 end
 
--- sub_801BC48: animation & sound update for tails.swim_dash_update.
+-- PlayerTails_UpdateDashSwimAnim: animation & sound update for tails.swim_dash_update.
 local function update_swim_dash_anim(p)
     if p.move2_s16_1 == 0 then
         p:set_anim("fly_exhausted_2")
@@ -420,7 +420,7 @@ local function update_swim_dash_anim(p)
     end
 end
 
--- sub_801C098: glide-style collision for tails.swim_dash_update.
+-- PlayerTails_UpdateDashSwimCollision: glide-style collision for tails.swim_dash_update.
 local function swim_dash_collide(p)
     p:collide_glide()
     if band(p.move_u8_3, 4) == 0 then
@@ -440,7 +440,7 @@ local function swim_dash_collide(p)
     end
 end
 
--- sub_801C14C: transition from swim / swim_dash to flight when exiting water.
+-- PlayerTails_SwitchToFlightOutOfWater: transition from swim / swim_dash to flight when exiting water.
 local function check_exit_water_to_fly(p)
     if band(p.move_state, 0x80) == 0 and p.move2_s16_1 ~= 0 then
         local variant = band(p.ability_bits, 0x180)
@@ -458,7 +458,7 @@ local function check_exit_water_to_fly(p)
     end
 end
 
--- sub_801C1D4: transition from flight to swim / swim_dash when entering water.
+-- PlayerTails_SwitchToSwimInWater: transition from flight to swim / swim_dash when entering water.
 local function check_enter_water_from_fly(p)
     if band(p.move_state, 0x80) ~= 0 and p.move2_s16_1 ~= 0 then
         local bits = p.ability_bits
@@ -499,7 +499,7 @@ local function tail_spin_decel_and_move(p)
 end
 
 return {
-    -- sub_801BDD8: Tails standard flight entry.
+    -- PlayerTails_StartFlying: Tails standard flight entry.
     ["tails.fly"] = {
         tunables = {
             duration = 240,
@@ -517,7 +517,7 @@ return {
         end,
     },
 
-    -- sub_801B2E4: Tails standard flight update.
+    -- PlayerTails_StateFlying: Tails standard flight update.
     ["tails.fly_update"] = {
         tunables = {
             flap_cap_q = -192,  -- -Q(0.75)
@@ -587,7 +587,7 @@ return {
         end,
     },
 
-    -- sub_801ADF4: Tails hover entry.
+    -- PlayerTails_StartGlide: Tails hover entry.
     ["tails.hover"] = {
         tunables = {
             duration = 120,
@@ -615,7 +615,7 @@ return {
         end,
     },
 
-    -- sub_801B608: Tails hover update.
+    -- PlayerTails_StateGlide: Tails hover update.
     ["tails.hover_update"] = {
         tunables = {
             gravity_q = 8,
@@ -653,7 +653,7 @@ return {
         end,
     },
 
-    -- sub_801BFD4: Tails fall after releasing jump during hover.
+    -- PlayerTails_StateGlideFall: Tails fall after releasing jump during hover.
     ["tails.hover_release_fall"] = {
         tunables = {
             gravity_q = 42,    -- 0x2A
@@ -670,7 +670,7 @@ return {
         end,
     },
 
-    -- sub_801BEA0: Tails high-fly entry.
+    -- PlayerTails_StartVerticalFlight: Tails high-fly entry.
     ["tails.high_fly"] = {
         tunables = {
             duration = 120,          -- 0x78
@@ -690,7 +690,7 @@ return {
         end,
     },
 
-    -- sub_801B4CC: Tails high-fly update.
+    -- PlayerTails_StateVerticalFlight: Tails high-fly update.
     ["tails.high_fly_update"] = {
         tunables = {
             flap_cap_q = -384, -- -Q(1.5)
@@ -737,7 +737,7 @@ return {
         end,
     },
 
-    -- sub_801BF08: Tails attack-fly entry.
+    -- PlayerTails_StartAttackFlight: Tails attack-fly entry.
     ["tails.attack_fly"] = {
         no_itembox_bounce = true,
         tunables = {
@@ -756,7 +756,7 @@ return {
         end,
     },
 
-    -- sub_801B71C: Tails attack-fly update.
+    -- PlayerTails_StateAttackFlight: Tails attack-fly update.
     ["tails.attack_fly_update"] = {
         no_itembox_bounce = true,
         tunables = {
@@ -813,7 +813,7 @@ return {
         end,
     },
 
-    -- sub_801B824: Tails in-flight attack substate (anim0=0xD5, state1=1 -> break_tier = 2).
+    -- PlayerTails_StateFlightTailAttack: Tails in-flight attack substate (anim0=0xD5, state1=1 -> break_tier = 2).
     ["tails.attack_fly_attack"] = {
         no_itembox_bounce = true,
         break_tier = 2,
@@ -854,7 +854,7 @@ return {
         end,
     },
 
-    -- sub_801BF6C: Tails underwater swim entry.
+    -- PlayerTails_StartSwimming: Tails underwater swim entry.
     ["tails.swim"] = {
         sound_events = { "swim" },
         tunables = {
@@ -873,7 +873,7 @@ return {
         end,
     },
 
-    -- sub_801B8DC: Tails underwater swim update.
+    -- PlayerTails_StateSwimming: Tails underwater swim update.
     ["tails.swim_update"] = {
         sound_events = { "swim" },
         tunables = {
@@ -923,7 +923,7 @@ return {
         end,
     },
 
-    -- sub_801AE70: Tails underwater swim-dash entry.
+    -- PlayerTails_StartDashSwim: Tails underwater swim-dash entry.
     ["tails.swim_dash"] = {
         sound_events = { "swim" },
         tunables = {
@@ -966,7 +966,7 @@ return {
         end,
     },
 
-    -- sub_801BA2C: Tails underwater swim-dash update.
+    -- PlayerTails_StateDashSwim: Tails underwater swim-dash update.
     ["tails.swim_dash_update"] = {
         sound_events = { "swim" },
         tunables = {
@@ -1023,7 +1023,7 @@ return {
         end,
     },
 
-    -- sub_801BCCC: Tails tail-swipe ground attack entry.
+    -- PlayerTails_StartTailAttack: Tails tail-swipe ground attack entry.
     ["tails.tail_swipe"] = {
         no_itembox_bounce = true,
         sound_events = { "tail_swipe" },
@@ -1039,7 +1039,7 @@ return {
         end,
     },
 
-    -- sub_801AF50: Tails tail-swipe ground attack update.
+    -- PlayerTails_StateTailAttack: Tails tail-swipe ground attack update.
     ["tails.tail_swipe_update"] = {
         no_itembox_bounce = true,
         on_update = function(p)
@@ -1071,7 +1071,7 @@ return {
         end,
     },
 
-    -- sub_801BD1C: Tails tail-spin ground attack entry.
+    -- PlayerTails_StartTailSpin: Tails tail-spin ground attack entry.
     ["tails.tail_spin"] = {
         sound_events = { "tail_spin" },
         tunables = {
@@ -1091,7 +1091,7 @@ return {
         end,
     },
 
-    -- sub_801AFEC: Tails tail-spin ground attack update.
+    -- PlayerTails_StateTailSpin: Tails tail-spin ground attack update.
     ["tails.tail_spin_update"] = {
         sound_events = { "tail_spin" },
         tunables = {
@@ -1159,7 +1159,7 @@ return {
         end,
     },
 
-    -- sub_801B11C: Tails tail-spin recovery/end.
+    -- PlayerTails_StateTailSpinEnd: Tails tail-spin recovery/end.
     ["tails.tail_spin_end"] = {
         on_update = function(p)
             if p.anim_done then
@@ -1169,7 +1169,7 @@ return {
         end,
     },
 
-    -- sub_801B1B0: Tails tail-spin dizzy recovery.
+    -- PlayerTails_StateTailSpinRecovery: Tails tail-spin dizzy recovery.
     ["tails.tail_spin_dizzy"] = {
         on_update = function(p)
             p.move2_s16_2 = p.move2_s16_2 - 1
@@ -1183,7 +1183,7 @@ return {
         end,
     },
 
-    -- sub_801BD84: Tails air attack entry.
+    -- PlayerTails_StartAirTailAttack: Tails air attack entry.
     ["tails.air_attack"] = {
         sound_events = { "air_attack" },
         on_update = function(p)
@@ -1198,7 +1198,7 @@ return {
         end,
     },
 
-    -- sub_801B258: Tails air attack update.
+    -- PlayerTails_StateAirTailAttack: Tails air attack update.
     ["tails.air_attack_update"] = {
         on_update = function(p)
             air_steer(p)

@@ -20,7 +20,7 @@
 static ModCharHookDispatcher sDispatch = NULL;
 static ModCharIntHookDispatcher sIntDispatch = NULL;
 static ModCharPairHookDispatcher sPairDispatch = NULL;
-static bool8 sPlayerInitDone[NUM_MULTI_PLAYER_CHARS];
+static bool8 sPlayerInitDone[MULTI_ROSTER_SIZE];
 
 /* player:play — a slot shown over the state's own until the state changes */
 static struct {
@@ -30,21 +30,21 @@ static struct {
     s32 variant; /* -1: the slot's own; else 0..65535 */
     s16 speed;
     s16 anim0;
-} sPlay[NUM_MULTI_PLAYER_CHARS];
+} sPlay[MULTI_ROSTER_SIZE];
 
 void ModCharInternal_ResetPlayOverlay(void) { memset(sPlay, 0, sizeof(sPlay)); }
 void ModCharInternal_ResetPlayerInitDone(void) { memset(sPlayerInitDone, 0, sizeof(sPlayerInitDone)); }
 
 void ModCharInternal_ClearPlayerInitDone(int playerIndex)
 {
-    if (playerIndex >= 0 && playerIndex < NUM_MULTI_PLAYER_CHARS) {
+    if (playerIndex >= 0 && playerIndex < MULTI_ROSTER_SIZE) {
         sPlayerInitDone[playerIndex] = FALSE;
     }
 }
 
 bool32 ModCharInternal_HasPairDispatch(void) { return sPairDispatch != NULL; }
 
-bool32 ModCharInternal_InvokePairDispatch(int idx, int roleCode, int hookKind, Player *self, Player *other)
+bool32 ModCharInternal_InvokePairDispatch(int idx, int roleCode, int hookKind, PlayerActor *self, PlayerActor *other)
 {
     if (sPairDispatch == NULL) {
         return FALSE;
@@ -60,27 +60,27 @@ void ModChar_SetPairHookDispatcher(ModCharPairHookDispatcher fn) { sPairDispatch
 /* Physics & sound queries                                             */
 /* ------------------------------------------------------------------ */
 
-void ModChar_ApplyPhysics(Player *p)
+void ModChar_ApplyPhysics(PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     if (c == NULL) {
         return;
     }
-    if (CURRENT_GAME_MODE == GAME_MODE_MP_SINGLE_PACK) {
-        p->unk8C = Q(7.5);
-        p->unk88 = Q(9.5);
-        p->unk90 = 0xC;
-        p->unk94 = 0x40;
+    if (ACTIVE_PLAY_MODE == PLAY_MODE_MP_ONE_CART) {
+        p->qTopSpeed = Q(7.5);
+        p->qMaxSpeed = Q(9.5);
+        p->qAcceleration = 0xC;
+        p->qBrakeDeceleration = 0x40;
         return;
     }
 
-    bool32 boost = ((p->charFlags.boostIsActive && (p->unkC & 1) && !(p->moveState & MOVESTATE_TAG_ACTION_CHARGED))
-                    || (p->moveState & MOVESTATE_2));
+    bool32 boost = ((p->identityBits.boostEngaged && (p->teamAbilities & 1) && !(p->moveState & MOVE_FLAG_TAG_ACTION_CHARGED))
+                    || (p->moveState & MOVE_FLAG_SPINNING));
     f32 speedPx = boost ? c->physics.boostSpeed : c->physics.maxSpeed;
     s32 cap = (s32)lroundf(speedPx * 256.0f);
     s32 margin = (s32)lroundf(c->physics.topSpeedMargin * 256.0f);
 
-    u8 rsf = p->charFlags.ringSpeedFactor;
+    u8 rsf = p->identityBits.ringSpeedTier;
     if (rsf >= MOD_CHAR_RING_SPEED_CNT) {
         rsf = MOD_CHAR_RING_SPEED_CNT - 1;
     }
@@ -90,29 +90,29 @@ void ModChar_ApplyPhysics(Player *p)
     }
     s32 dec = (s32)lroundf(c->physics.decel * 256.0f);
 
-    p->unk8C = cap;
-    p->unk88 = cap + margin;
-    p->unk90 = acc;
-    p->unk94 = dec;
+    p->qTopSpeed = cap;
+    p->qMaxSpeed = cap + margin;
+    p->qAcceleration = acc;
+    p->qBrakeDeceleration = dec;
 
-    if (p->timerSpeedup != 0) {
-        p->unk90 *= 2;
-        p->unk94 *= 2;
-    } else if ((CURRENT_GAME_MODE == GAME_MODE_MP_MULTI_PACK) && (p->timerSlowItem != 0)) {
-        p->unk8C >>= 2;
-        p->unk88 >>= 2;
-        p->unk90 >>= 1;
-        p->unk94 >>= 1;
+    if (p->speedShoesFrames != 0) {
+        p->qAcceleration *= 2;
+        p->qBrakeDeceleration *= 2;
+    } else if ((ACTIVE_PLAY_MODE == GAME_MODE_MP_MULTI_PACK) && (p->slowItemFrames != 0)) {
+        p->qTopSpeed >>= 2;
+        p->qMaxSpeed >>= 2;
+        p->qAcceleration >>= 1;
+        p->qBrakeDeceleration >>= 1;
     }
 }
 
-s32 ModChar_ScaleJumpImpulse(const Player *p, s32 impulse)
+s32 ModChar_ScaleJumpImpulse(const PlayerActor *p, s32 impulse)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     if (c == NULL) {
         return impulse;
     }
-    if (p->moveState & MOVESTATE_80) {
+    if (p->moveState & MOVE_FLAG_UNDERWATER) {
         if (fabsf(c->physics.underwaterJumpForce - 2.625f) < 1e-5f) {
             return impulse;
         }
@@ -146,7 +146,7 @@ s32 ModChar_OwnSound(int rosterId, int event)
 /* Step 3C: Ability & movement dispatch                                */
 /* ------------------------------------------------------------------ */
 
-const char *ModChar_SelectGroundAttack(const Player *p)
+const char *ModChar_SelectGroundAttack(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     bool32 spec = FALSE;
@@ -154,10 +154,10 @@ const char *ModChar_SelectGroundAttack(const Player *p)
     if (c == NULL) {
         return NULL;
     }
-    if (p->unk54 != 0 && !c->abilities.hasAttackCompanion) {
+    if (p->cheeseLendTimer != 0 && !c->abilities.hasAttackCompanion) {
         return "shared.cheese_lent_ground";
     }
-    if ((p->keyInput & DPAD_ANY) == DPAD_DOWN) {
+    if ((p->heldKeys & DPAD_ANY) == DPAD_DOWN) {
         pm = ModChar_ResolvePairMove(p, MOD_PAIR_MOVE_ATTACK_GROUND_DOWN, &spec);
         if (pm != NULL) {
             return pm;
@@ -167,7 +167,7 @@ const char *ModChar_SelectGroundAttack(const Player *p)
     if (spec) {
         return pm;
     }
-    if (((p->keyInput & DPAD_ANY) == DPAD_DOWN) && (p->unkC & 0x20) && c->abilities.moveAttackGroundDown[0] != '\0') {
+    if (((p->heldKeys & DPAD_ANY) == DPAD_DOWN) && (p->teamAbilities & 0x20) && c->abilities.moveAttackGroundDown[0] != '\0') {
         return c->abilities.moveAttackGroundDown;
     }
     if (c->abilities.moveAttackGround[0] != '\0') {
@@ -176,7 +176,7 @@ const char *ModChar_SelectGroundAttack(const Player *p)
     return NULL;
 }
 
-const char *ModChar_SelectAirAttack(const Player *p)
+const char *ModChar_SelectAirAttack(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     bool32 spec = FALSE;
@@ -184,16 +184,16 @@ const char *ModChar_SelectAirAttack(const Player *p)
     if (c == NULL) {
         return NULL;
     }
-    if (p->unk54 != 0 && !c->abilities.hasAttackCompanion) {
+    if (p->cheeseLendTimer != 0 && !c->abilities.hasAttackCompanion) {
         return "shared.cheese_lent_air";
     }
-    if ((p->keyInput & DPAD_ANY) == DPAD_UP) {
+    if ((p->heldKeys & DPAD_ANY) == DPAD_UP) {
         pm = ModChar_ResolvePairMove(p, MOD_PAIR_MOVE_ATTACK_AIR_UP, &spec);
         if (pm != NULL) {
             return pm;
         }
     }
-    if ((p->keyInput & DPAD_ANY) == DPAD_DOWN) {
+    if ((p->heldKeys & DPAD_ANY) == DPAD_DOWN) {
         pm = ModChar_ResolvePairMove(p, MOD_PAIR_MOVE_ATTACK_AIR_DOWN, &spec);
         if (pm != NULL) {
             return pm;
@@ -201,15 +201,15 @@ const char *ModChar_SelectAirAttack(const Player *p)
     }
     pm = ModChar_ResolvePairMove(p, MOD_PAIR_MOVE_ATTACK_AIR, &spec);
     if (spec) {
-        if (pm != NULL && strcmp(pm, "shared.air_spin") == 0 && (p->moveState & MOVESTATE_2)) {
+        if (pm != NULL && strcmp(pm, "shared.air_spin") == 0 && (p->moveState & MOVE_FLAG_SPINNING)) {
             return NULL;
         }
         return pm;
     }
-    if ((p->keyInput & DPAD_ANY) == DPAD_UP && (p->unkC & 0x10000) && c->abilities.moveAttackAirUp[0] != '\0') {
+    if ((p->heldKeys & DPAD_ANY) == DPAD_UP && (p->teamAbilities & 0x10000) && c->abilities.moveAttackAirUp[0] != '\0') {
         return c->abilities.moveAttackAirUp;
     }
-    if ((p->keyInput & DPAD_ANY) == DPAD_DOWN && (p->unkC & 0x20000) && c->abilities.moveAttackAirDown[0] != '\0') {
+    if ((p->heldKeys & DPAD_ANY) == DPAD_DOWN && (p->teamAbilities & 0x20000) && c->abilities.moveAttackAirDown[0] != '\0') {
         return c->abilities.moveAttackAirDown;
     }
     if (c->abilities.moveAttackAir[0] != '\0') {
@@ -218,7 +218,7 @@ const char *ModChar_SelectAirAttack(const Player *p)
     return NULL;
 }
 
-const char *ModChar_SelectAirJump(const Player *p)
+const char *ModChar_SelectAirJump(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     bool32 spec = FALSE;
@@ -226,9 +226,9 @@ const char *ModChar_SelectAirJump(const Player *p)
     if (c == NULL) {
         return NULL;
     }
-    if (p->moveState & MOVESTATE_80) {
+    if (p->moveState & MOVE_FLAG_UNDERWATER) {
         pm = ModChar_ResolvePairMove(p, MOD_PAIR_MOVE_UNDERWATER_ACTION_ALT, &spec);
-        if (spec && pm != NULL && (p->unkC & 0x400000)) {
+        if (spec && pm != NULL && (p->teamAbilities & 0x400000)) {
             return pm;
         }
         pm = ModChar_ResolvePairMove(p, MOD_PAIR_MOVE_UNDERWATER_ACTION, &spec);
@@ -237,13 +237,13 @@ const char *ModChar_SelectAirJump(const Player *p)
         }
         if (c->abilities.moveUnderwater[0] != '\0' || c->abilities.moveUnderwaterAlt[0] != '\0') {
             if (c->abilities.moveUnderwaterAlt[0] != '\0') {
-                if (p->unkC & 0x200000) return c->abilities.moveUnderwater;
-                if (p->unkC & 0x400000) return c->abilities.moveUnderwaterAlt;
+                if (p->teamAbilities & 0x200000) return c->abilities.moveUnderwater;
+                if (p->teamAbilities & 0x400000) return c->abilities.moveUnderwaterAlt;
                 return NULL;
             }
             return c->abilities.moveUnderwater;
         }
-        if (!c->abilities.jumpAirAllowUnderwater && ((p->unkC & 0x180) >> 7) != 1) {
+        if (!c->abilities.jumpAirAllowUnderwater && ((p->teamAbilities & 0x180) >> 7) != 1) {
             return NULL;
         }
     }
@@ -257,7 +257,7 @@ const char *ModChar_SelectAirJump(const Player *p)
     return NULL;
 }
 
-const char *ModChar_SelectAirTrick(const Player *p)
+const char *ModChar_SelectAirTrick(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     bool32 spec = FALSE;
@@ -265,21 +265,21 @@ const char *ModChar_SelectAirTrick(const Player *p)
     if (c == NULL) {
         return NULL;
     }
-    if (p->keyInput & DPAD_UP) {
+    if (p->heldKeys & DPAD_UP) {
         pm = ModChar_ResolvePairMove(p, MOD_PAIR_MOVE_TRICK_UP, &spec);
         if (spec) {
             return pm;
         }
         return (c->abilities.canAirTrick && c->abilities.moveTrickUp[0] != '\0') ? c->abilities.moveTrickUp : NULL;
     }
-    if (p->keyInput & DPAD_DOWN) {
+    if (p->heldKeys & DPAD_DOWN) {
         pm = ModChar_ResolvePairMove(p, MOD_PAIR_MOVE_TRICK_DOWN, &spec);
         if (spec) {
             return pm;
         }
         return (c->abilities.canAirTrick && c->abilities.moveTrickDown[0] != '\0') ? c->abilities.moveTrickDown : NULL;
     }
-    if (p->keyInput & (DPAD_LEFT | DPAD_RIGHT)) {
+    if (p->heldKeys & (DPAD_LEFT | DPAD_RIGHT)) {
         pm = ModChar_ResolvePairMove(p, MOD_PAIR_MOVE_TRICK_SIDE, &spec);
         if (spec) {
             return pm;
@@ -292,7 +292,7 @@ const char *ModChar_SelectAirTrick(const Player *p)
     return (c->abilities.canAirTrick && c->abilities.moveTrickNeutral[0] != '\0') ? c->abilities.moveTrickNeutral : NULL;
 }
 
-bool32 ModChar_CanAirTrick(const Player *p)
+bool32 ModChar_CanAirTrick(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     if (c == NULL) {
@@ -318,25 +318,25 @@ bool32 ModChar_CanAirTrick(const Player *p)
     return FALSE;
 }
 
-bool32 ModChar_JumpAirCancelsTagCharge(const Player *p)
+bool32 ModChar_JumpAirCancelsTagCharge(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     return (c != NULL) && c->abilities.jumpAirCancelsTagCharge;
 }
 
-bool32 ModChar_CanHomingScan(const Player *p)
+bool32 ModChar_CanHomingScan(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     return (c != NULL) && c->abilities.canHomingScan;
 }
 
-bool32 ModChar_CanGlideTargetScan(const Player *p)
+bool32 ModChar_CanGlideTargetScan(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     return (c != NULL) && c->abilities.canGlideTargetScan;
 }
 
-f32 ModChar_DeathImpulse(const Player *p, bool32 underwater)
+f32 ModChar_DeathImpulse(const PlayerActor *p, bool32 underwater)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     if (c == NULL) {
@@ -345,37 +345,37 @@ f32 ModChar_DeathImpulse(const Player *p, bool32 underwater)
     return underwater ? c->physics.underwaterDeathImpulse : c->physics.deathImpulse;
 }
 
-f32 ModChar_SpindashInitial(const Player *p)
+f32 ModChar_SpindashInitial(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     return (c != NULL) ? c->physics.spindashInitial : 2.0f;
 }
 
-f32 ModChar_SpindashTapBoost(const Player *p)
+f32 ModChar_SpindashTapBoost(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     return (c != NULL) ? c->physics.spindashTapBoost : 2.0f;
 }
 
-f32 ModChar_SpindashMax(const Player *p)
+f32 ModChar_SpindashMax(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     return (c != NULL) ? c->physics.spindashMax : 8.0f;
 }
 
-s32 ModChar_RollFriction(const Player *p)
+s32 ModChar_RollFriction(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     return (c != NULL) ? (s32)lroundf(c->physics.rollFriction * 256.0f) : 8;
 }
 
-s32 ModChar_Friction(const Player *p)
+s32 ModChar_Friction(const PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     return (c != NULL) ? (s32)lroundf(c->physics.friction * 256.0f) : 8;
 }
 
-s32 ModChar_JumpReleaseCap(const Player *p, bool32 underwater)
+s32 ModChar_JumpReleaseCap(const PlayerActor *p, bool32 underwater)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     if (c == NULL) {
@@ -384,7 +384,7 @@ s32 ModChar_JumpReleaseCap(const Player *p, bool32 underwater)
     return (s32)lroundf((underwater ? c->physics.underwaterJumpReleaseCap : c->physics.jumpReleaseCap) * 256.0f);
 }
 
-f32 ModChar_SpindashRelease(const Player *p, int chargeLevel)
+f32 ModChar_SpindashRelease(const PlayerActor *p, int chargeLevel)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     int level = chargeLevel;
@@ -400,10 +400,10 @@ f32 ModChar_SpindashRelease(const Player *p, int chargeLevel)
     return c->physics.spindashRelease[level];
 }
 
-void ModChar_ApplyGravity(Player *p)
+void ModChar_ApplyGravity(PlayerActor *p)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
-    if (p->moveState & MOVESTATE_80) {
+    if (p->moveState & MOVE_FLAG_UNDERWATER) {
         f32 uwg = (c != NULL) ? c->physics.underwaterGravity : 0.046875f;
         p->qSpeedAirY += (s16)lroundf(uwg * 256.0f);
     } else {
@@ -412,17 +412,17 @@ void ModChar_ApplyGravity(Player *p)
     }
 }
 
-void ModChar_ApplyAirAccel(Player *p, s32 *outAirAccelQ)
+void ModChar_ApplyAirAccel(PlayerActor *p, s32 *outAirAccelQ)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     if (c != NULL && c->physics.hasCustomAirAccel) {
         *outAirAccelQ = (s32)lroundf(c->physics.airAccel * 256.0f);
     } else {
-        *outAirAccelQ = p->unk90 * 2;
+        *outAirAccelQ = p->qAcceleration * 2;
     }
 }
 
-s32 ModChar_ScaleSlopeFactor(const Player *p, s32 qSlopeDelta)
+s32 ModChar_ScaleSlopeFactor(const PlayerActor *p, s32 qSlopeDelta)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     if (c == NULL || !c->physics.hasCustomSlope) {
@@ -435,7 +435,7 @@ s32 ModChar_ScaleSlopeFactor(const Player *p, s32 qSlopeDelta)
 /* Hook dispatchers                                                    */
 /* ------------------------------------------------------------------ */
 
-static bool32 CallHook(int rosterId, const ModCharDef *c, int hook, Player *p, Player *partner)
+static bool32 CallHook(int rosterId, const ModCharDef *c, int hook, PlayerActor *p, PlayerActor *partner)
 {
     if (sDispatch == NULL || !(c->hookMask & (1u << hook))) {
         return FALSE;
@@ -443,13 +443,13 @@ static bool32 CallHook(int rosterId, const ModCharDef *c, int hook, Player *p, P
     return sDispatch(rosterId, hook, p, partner);
 }
 
-static void DispatchPairHook(Player *p, int hookKind)
+static void DispatchPairHook(PlayerActor *p, int hookKind)
 {
     const ModCharInteractionRole *roles[4];
     int idxs[4], codes[4];
     int selfId, otherId, n;
     bool32 asPartner;
-    Player *mate;
+    PlayerActor *mate;
     if (sPairDispatch == NULL || p == NULL) {
         return;
     }
@@ -457,7 +457,7 @@ static void DispatchPairHook(Player *p, int hookKind)
     if (selfId < 0 || otherId < 0) {
         return;
     }
-    mate = &gPlayers[p->charFlags.partnerIndex];
+    mate = &gPlayers[p->identityBits.partnerIndex];
     n = ModCharInternal_CollectPairRoles(selfId, otherId, asPartner, roles, idxs, codes);
     for (int i = 0; i < n; i++) {
         if (roles[i]->hookMask & (1u << hookKind)) {
@@ -469,7 +469,7 @@ static void DispatchPairHook(Player *p, int hookKind)
 
 void ModChar_OnStageLoad(void) { memset(sPlayerInitDone, 0, sizeof(sPlayerInitDone)); }
 
-void ModChar_OnPlayerUpdate(Player *p)
+void ModChar_OnPlayerUpdate(PlayerActor *p)
 {
     int rosterId = ModChar_GetPlayerChar(p);
     const ModCharDef *c = ModChar_Get(rosterId);
@@ -486,7 +486,7 @@ void ModChar_OnPlayerUpdate(Player *p)
     DispatchPairHook(p, MOD_PAIR_HOOK_UPDATE);
 }
 
-static void CallIntHook(int rosterId, const ModCharDef *c, int hook, Player *p, int argc, int a0, int a1, int a2)
+static void CallIntHook(int rosterId, const ModCharDef *c, int hook, PlayerActor *p, int argc, int a0, int a1, int a2)
 {
     if (sIntDispatch == NULL || c == NULL || !(c->hookMask & (1u << hook))) {
         return;
@@ -494,7 +494,7 @@ static void CallIntHook(int rosterId, const ModCharDef *c, int hook, Player *p, 
     sIntDispatch(rosterId, hook, p, argc, a0, a1, a2);
 }
 
-void ModChar_OnHurt(Player *p)
+void ModChar_OnHurt(PlayerActor *p)
 {
     int rosterId = ModChar_GetPlayerChar(p);
     const ModCharDef *c = ModChar_Get(rosterId);
@@ -503,7 +503,7 @@ void ModChar_OnHurt(Player *p)
     }
 }
 
-void ModChar_OnDeath(Player *p)
+void ModChar_OnDeath(PlayerActor *p)
 {
     int rosterId = ModChar_GetPlayerChar(p);
     const ModCharDef *c = ModChar_Get(rosterId);
@@ -512,7 +512,7 @@ void ModChar_OnDeath(Player *p)
     }
 }
 
-void ModChar_OnRingGain(Player *p, int count, int total)
+void ModChar_OnRingGain(PlayerActor *p, int count, int total)
 {
     int rosterId = ModChar_GetPlayerChar(p);
     const ModCharDef *c = ModChar_Get(rosterId);
@@ -521,7 +521,7 @@ void ModChar_OnRingGain(Player *p, int count, int total)
     }
 }
 
-void ModChar_OnRingLoss(Player *p, int count)
+void ModChar_OnRingLoss(PlayerActor *p, int count)
 {
     int rosterId = ModChar_GetPlayerChar(p);
     const ModCharDef *c = ModChar_Get(rosterId);
@@ -530,7 +530,7 @@ void ModChar_OnRingLoss(Player *p, int count)
     }
 }
 
-void ModChar_OnStageClear(Player *p, int level, int timer, int rings)
+void ModChar_OnStageClear(PlayerActor *p, int level, int timer, int rings)
 {
     int rosterId = ModChar_GetPlayerChar(p);
     const ModCharDef *c = ModChar_Get(rosterId);
@@ -543,7 +543,7 @@ void ModChar_OnStageClear(Player *p, int level, int timer, int rings)
  * roster entry mid-stage without a full character select round-trip). */
 void ModChar_RefreshPlayerInit(int playerIndex)
 {
-    if (playerIndex >= 0 && playerIndex < NUM_MULTI_PLAYER_CHARS) {
+    if (playerIndex >= 0 && playerIndex < MULTI_ROSTER_SIZE) {
         sPlayerInitDone[playerIndex] = FALSE;
     }
 }
@@ -575,7 +575,7 @@ bool32 ModChar_SlotAnim(int rosterId, int slot, s16 *anim, u16 *variant)
     return TRUE;
 }
 
-bool32 ModChar_PlayerSlot(const Player *p, int slot, s16 *anim, u16 *variant)
+bool32 ModChar_PlayerSlot(const PlayerActor *p, int slot, s16 *anim, u16 *variant)
 {
     int selfId, otherId;
     bool32 asPartner;
@@ -589,13 +589,13 @@ bool32 ModChar_PlayerSlot(const Player *p, int slot, s16 *anim, u16 *variant)
     return ModChar_SlotAnim(selfId, slot, anim, variant);
 }
 
-bool32 ModChar_IsSlotAnim(const Player *p, int slot, s16 anim)
+bool32 ModChar_IsSlotAnim(const PlayerActor *p, int slot, s16 anim)
 {
     s16 resolved;
     return ModChar_PlayerSlot(p, slot, &resolved, NULL) && resolved == anim;
 }
 
-int ModChar_PlayerSlotOfAnim(const Player *p, s16 anim)
+int ModChar_PlayerSlotOfAnim(const PlayerActor *p, s16 anim)
 {
     const ModCharDef *c = ModChar_GetForPlayer(p);
     int selfId, otherId;
@@ -623,7 +623,7 @@ int ModChar_PlayerSlotOfAnim(const Player *p, s16 anim)
     return -1;
 }
 
-int ModChar_PlayerCurrentSlot(const Player *p)
+int ModChar_PlayerCurrentSlot(const PlayerActor *p)
 {
     int idx = ModCharInternal_PlayerIndex(p);
     int slot;
@@ -633,14 +633,14 @@ int ModChar_PlayerCurrentSlot(const Player *p)
     if (sPlay[idx].active) {
         return sPlay[idx].slot;
     }
-    slot = ModChar_StateSlot(p->charFlags.anim0);
-    if (slot >= 0 && ModChar_IsSlotAnim(p, slot, p->charFlags.anim2)) {
+    slot = ModChar_StateSlot(p->identityBits.animState);
+    if (slot >= 0 && ModChar_IsSlotAnim(p, slot, p->identityBits.animIndex)) {
         return slot;
     }
-    return ModChar_PlayerSlotOfAnim(p, p->charFlags.anim2);
+    return ModChar_PlayerSlotOfAnim(p, p->identityBits.animIndex);
 }
 
-void ModChar_PlaySlot(Player *p, int slot, int variant, int speed, bool32 restart)
+void ModChar_PlaySlot(PlayerActor *p, int slot, int variant, int speed, bool32 restart)
 {
     int idx = ModCharInternal_PlayerIndex(p);
     if (idx < 0 || slot < 0 || slot >= ModChar_SlotCount()) {
@@ -656,10 +656,10 @@ void ModChar_PlaySlot(Player *p, int slot, int variant, int speed, bool32 restar
     sPlay[idx].slot = slot;
     sPlay[idx].variant = variant;
     sPlay[idx].speed = (s16)speed;
-    sPlay[idx].anim0 = (s16)p->charFlags.anim0;
+    sPlay[idx].anim0 = (s16)p->identityBits.animState;
 }
 
-void ModChar_ApplyPlay(Player *p, Sprite2 *s, AnimId *anim, u16 *variant)
+void ModChar_ApplyPlay(PlayerActor *p, SpriteInstanceHb2 *s, AnimIndex *anim, u16 *variant)
 {
     int idx = ModCharInternal_PlayerIndex(p);
     s16 a;
@@ -667,18 +667,18 @@ void ModChar_ApplyPlay(Player *p, Sprite2 *s, AnimId *anim, u16 *variant)
     if (idx < 0 || !sPlay[idx].active) {
         return;
     }
-    if (p->charFlags.anim0 != sPlay[idx].anim0 || !ModChar_PlayerSlot(p, sPlay[idx].slot, &a, &v)) {
+    if (p->identityBits.animState != sPlay[idx].anim0 || !ModChar_PlayerSlot(p, sPlay[idx].slot, &a, &v)) {
         sPlay[idx].active = FALSE; /* the state changed: its own animation again */
         return;
     }
     *anim = a;
     *variant = (sPlay[idx].variant >= 0) ? (u16)sPlay[idx].variant : v;
     if (sPlay[idx].speed > 0) {
-        s->animSpeed = (u8)sPlay[idx].speed;
+        s->playbackRate = (u8)sPlay[idx].speed;
     }
     if (sPlay[idx].restart) {
         sPlay[idx].restart = FALSE;
-        p->charFlags.someFlag1 = 1; /* the sprite starts the animation again */
+        p->identityBits.forceAnimRestart = 1; /* the sprite starts the animation again */
     }
 }
 
@@ -698,8 +698,9 @@ bool32 ModChar_EffectAnim(int rosterId, int effect, s16 *anim, u16 *variant)
 }
 
 typedef struct {
-    Sprite s;
-    Player *p;
+    SpriteInstance s;
+    HitboxSlot extraHitboxes[15];
+    PlayerActor *p;
     s32 dx;
     s32 dy;
 } ModCharEffectTask;
@@ -707,49 +708,49 @@ typedef struct {
 /* An effect plays once at the player (following it) and is gone when its animation ends. */
 static void Task_ModCharEffect(void)
 {
-    ModCharEffectTask *e = TASK_DATA(gCurTask);
-    Player *p = e->p;
-    s32 dx = (p->moveState & MOVESTATE_FACING_LEFT) ? -e->dx : e->dx;
-    e->s.x = I(p->qWorldX) + dx - gCamera.x;
-    e->s.y = I(p->qWorldY) + e->dy - gCamera.y;
-    if (p->moveState & MOVESTATE_FACING_LEFT) {
-        e->s.frameFlags &= ~SPRITE_FLAG_MASK_X_FLIP;
+    ModCharEffectTask *e = TASK_PAYLOAD(gRunningTask);
+    PlayerActor *p = e->p;
+    s32 dx = (p->moveState & MOVE_FLAG_FACING_LEFT) ? -e->dx : e->dx;
+    e->s.x = I(p->qWorldX) + dx - gCameraState.x;
+    e->s.y = I(p->qWorldY) + e->dy - gCameraState.y;
+    if (p->moveState & MOVE_FLAG_FACING_LEFT) {
+        e->s.frameFlags &= ~FRAME_BIT_MASK_X_FLIP;
     } else {
-        e->s.frameFlags |= SPRITE_FLAG_MASK_X_FLIP;
+        e->s.frameFlags |= FRAME_BIT_MASK_X_FLIP;
     }
-    if (UpdateSpriteAnimation(&e->s) == ACMD_RESULT__ENDED) {
-        TaskDestroy(gCurTask);
+    if (SpriteAnim_Step(&e->s) == ANIM_STEP_FINISHED) {
+        Tasks_Kill(gRunningTask);
         return;
     }
-    DisplaySprite(&e->s);
+    SpriteDraw_Emit(&e->s);
 }
 
-bool32 ModChar_SpawnEffect(Player *p, int effect, s32 dx, s32 dy)
+bool32 ModChar_SpawnEffect(PlayerActor *p, int effect, s32 dx, s32 dy)
 {
     s16 anim;
     u16 variant;
-    struct Task *t;
+    struct TaskNode *t;
     ModCharEffectTask *e;
     if (p == NULL || !ModChar_EffectAnim(ModChar_GetPlayerChar(p), effect, &anim, &variant)) {
         return FALSE;
     }
-    t = TaskCreate(Task_ModCharEffect, sizeof(ModCharEffectTask), 0x3100U, 0U, NULL);
+    t = Tasks_Spawn(Task_ModCharEffect, sizeof(ModCharEffectTask), 0x3100U, 0U, NULL);
     if (t == NULL) {
         return FALSE;
     }
-    e = TASK_DATA(t);
+    e = TASK_PAYLOAD(t);
     memset(e, 0, sizeof(*e));
     e->p = p;
     e->dx = dx;
     e->dy = dy;
-    e->s.anim = anim;
+    e->s.animId = anim;
     e->s.variant = variant;
-    e->s.prevVariant = -1;
-    e->s.prevAnim = -1;
+    e->s.lastVariantId = -1;
+    e->s.lastAnimId = -1;
     e->s.frameFlags = 0x1000;
-    e->s.oamFlags = SPRITE_OAM_ORDER(15);
-    e->s.animSpeed = SPRITE_ANIM_SPEED(1.0);
-    e->s.hitboxes[0].index = -1;
+    e->s.oamOrderBits = SPRITE_OAM_ORDER_BITS(15);
+    e->s.playbackRate = SPRITE_PLAYBACK_RATE(1.0);
+    e->s.hitboxSlots[0].index = -1;
     e->s.look = ModChar_Look(ModChar_GetPlayerChar(p), MOD_CHAR_LOOK_NORMAL);
     return TRUE;
 }
@@ -824,11 +825,11 @@ bool32 ModChar_ResultsName(int rosterId, s16 *anim, u16 *variant, s16 *width)
 bool32 ModChar_OpeningName(int rosterId, s16 *anim, u16 *variant) { return UiRef(rosterId, offsetof(ModCharUi, openingName), anim, variant); }
 bool32 ModChar_TimeRecordIcon(int rosterId, s16 *anim, u16 *variant, s16 *wJp, s16 *wEn)
 {
-    static const u16 kVanillaJpVar[NUM_CHARACTERS] = { 10, 14, 11, 12, 13 };
-    static const u16 kVanillaEnVar[NUM_CHARACTERS] = { 3, 7, 4, 5, 6 };
-    static const s16 kVanillaWJp[NUM_CHARACTERS] = { 40, 40, 40, 48, 32 };
-    static const s16 kVanillaWEn[NUM_CHARACTERS] = { 40, 40, 40, 52, 32 };
-    bool32 isJp = (LOADED_SAVE->language == 0);
+    static const u16 kVanillaJpVar[PLAYABLE_COUNT] = { 10, 14, 11, 12, 13 };
+    static const u16 kVanillaEnVar[PLAYABLE_COUNT] = { 3, 7, 4, 5, 6 };
+    static const s16 kVanillaWJp[PLAYABLE_COUNT] = { 40, 40, 40, 48, 32 };
+    static const s16 kVanillaWEn[PLAYABLE_COUNT] = { 40, 40, 40, 52, 32 };
+    bool32 isJp = (ACTIVE_SAVE_PTR->language == 0);
     const ModCharDef *c = ModChar_Get(rosterId);
 
     if (UiRef(rosterId, offsetof(ModCharUi, timeRecordIcon), anim, variant)) {
@@ -838,15 +839,15 @@ bool32 ModChar_TimeRecordIcon(int rosterId, s16 *anim, u16 *variant, s16 *wJp, s
         }
         if (wJp != NULL) {
             *wJp = (c != NULL && c->ui.timeRecordWidthJp > 0) ? c->ui.timeRecordWidthJp
-                 : ((rosterId >= 0 && rosterId < NUM_CHARACTERS) ? kVanillaWJp[rosterId] : 32);
+                 : ((rosterId >= 0 && rosterId < PLAYABLE_COUNT) ? kVanillaWJp[rosterId] : 32);
         }
         if (wEn != NULL) {
             *wEn = (c != NULL && c->ui.timeRecordWidthEn > 0) ? c->ui.timeRecordWidthEn
-                 : ((rosterId >= 0 && rosterId < NUM_CHARACTERS) ? kVanillaWEn[rosterId] : 32);
+                 : ((rosterId >= 0 && rosterId < PLAYABLE_COUNT) ? kVanillaWEn[rosterId] : 32);
         }
         return TRUE;
     }
-    if (rosterId >= 0 && rosterId < NUM_CHARACTERS) {
+    if (rosterId >= 0 && rosterId < PLAYABLE_COUNT) {
         if (anim != NULL) *anim = isJp ? 1036 : 1105;
         if (variant != NULL) *variant = isJp ? kVanillaJpVar[rosterId] : kVanillaEnVar[rosterId];
         if (wJp != NULL) *wJp = kVanillaWJp[rosterId];

@@ -1,29 +1,29 @@
-#ifndef GUARD_FLAGS_H
-#define GUARD_FLAGS_H
+#ifndef INC_FLAGS_H
+#define INC_FLAGS_H
 
 #include "global.h"
 
 // used by 'animCmd_GetPalette_COPY' (0x08004314 in SA2)
-#define FLAGS_UPDATE_BACKGROUND_PALETTES 0x1
-#define FLAGS_UPDATE_SPRITE_PALETTES     0x2
-#define FLAGS_EXECUTE_HBLANK_COPY        0x4
-#define FLAGS_EXECUTE_HBLANK_CALLBACKS   0x8
-#define FLAGS_EXECUTE_VBLANK_CALLBACKS   0x10
-#define FLAGS_20                         0x20
-#define FLAGS_40                         0x40
-#define FLAGS_80                         0x80
-#define FLAGS_NO_FLASH_MEMORY            0x100
-#define FLAGS_200                        0x200
-#define FLAGS_PAUSE_GAME                 0x400
-#define FLAGS_800                        0x800
-#define FLAGS_SKIP_INTRO                 0x1000
-#define FLAGS_4000                       0x4000
-#define FLAGS_8000                       0x8000
-#define FLAGS_10000                      0x10000
-#define FLAGS_20000                      0x20000 // Disable DMA?
-#define FLAGS_40000                      0x40000
-#define FLAGS_RUNNING_ON_GB_PLAYER       0x80000
+#define SYS_FLAG_BG_PAL_DIRTY       0x1
+#define SYS_FLAG_OBJ_PAL_DIRTY      0x2
+#define SYS_FLAG_HBLANK_BUFFER_COPY 0x4
+#define SYS_FLAG_HBLANK_HOOKS_ON    0x8
+#define SYS_FLAG_VBLANK_HOOKS_ON    0x10
+#define FLAGS_FREEZE_HBLANK_BUFFERS 0x20
+#define FLAGS_ENABLE_VCOUNT_INTR    0x40
+#define FLAGS_UNUSED_80             0x80
+#define SYS_FLAG_SAVE_UNAVAILABLE   0x100
+#define FLAGS_SIO_ACTIVE_AT_BOOT    0x200
+#define SYS_FLAG_GAME_PAUSED        0x400
+#define FLAGS_PAUSE_LATCHED         0x800
+#define SYS_FLAG_BYPASS_INTRO       0x1000
+#define FLAGS_NO_DMA_NO_SOUND       0x4000
+#define FLAGS_BLOCK_SOFT_RESET      0x8000
+#define FLAGS_PALETTE_FILTER_BG     0x10000
+#define FLAGS_PALETTE_FILTER_OBJ    0x20000 // Disable DMA?
+#define FLAGS_REQUEST_SLEEP_MODE    0x40000
+#define SYS_FLAG_GB_PLAYER_HOST     0x80000
 
-extern u32 gFlags;
+extern u32 gCoreFlags;
 
 #endif

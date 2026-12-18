@@ -68,6 +68,8 @@ Temporary Items
 *.o
 *.dump
 build
+/build/audio_audit/
+/build/audio_audit_zones/
 tools/agbcc
 **/sound/songs/midi/*.s
 /ctx.c
@@ -104,10 +106,21 @@ scripts/extractors/sprite_census.json
 __pycache__/
 *.pyc
 
-# Local planning docs & fork policy
+# Local planning docs, AI instructions/memory & fork policy
 docs/*.md
 !docs/MODDING_LUA.md
 FORK_POLICY.md
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
+MEMORY.md
+.claude/
+.agent/
+.agents/
+/gba_audio_ref/
+/decomp_ref/
+/SonicAdvance3Decomp/
 CHARACTER_LUA_PLAN.md
 LUA_MOD_PLAN.md
 STEP_3C_REMAINING.md

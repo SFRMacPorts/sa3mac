@@ -825,11 +825,11 @@ static int Ui_GameFont(lua_State *L)
     const char *name = luaL_checkstring(L, 1);
     if (strcmp(name, "ascii") == 0) {
         /* the HUD / results lettering: '!' .. '~', variant 1 onwards */
-        char chars[ANIM_NUM_ASCII_CHARS + 1];
-        for (int i = 0; i < ANIM_NUM_ASCII_CHARS; i++) {
-            chars[i] = (char)(ANIM_ASCII_FIRST_CHAR + i);
+        char chars[ANIMATION_NUM_ASCII_CHARS + 1];
+        for (int i = 0; i < ANIMATION_NUM_ASCII_CHARS; i++) {
+            chars[i] = (char)(ANIMATION_ASCII_FIRST_CHAR + i);
         }
-        return BuildSpriteFont(L, ANIM_ASCII, chars, ANIM_NUM_ASCII_CHARS, 1, 0, -1, 0);
+        return BuildSpriteFont(L, ANIMATION_ASCII, chars, ANIMATION_NUM_ASCII_CHARS, 1, 0, -1, 0);
     }
     return luaL_error(L, "unknown game font '%s' (available: \"ascii\")", name);
 }
@@ -1180,7 +1180,7 @@ static u16 sInjectKeys;
 static u16 sInjectFrames;
 
 /*
- * Called by GetInput() with the keys the game is about to see. Mods always read the real
+ * Called by Core_PollInput() with the keys the game is about to see. Mods always read the real
  * keys; while a mod has captured input (its own menu is open) the game sees none.
  */
 u16 ModInput_Process(u16 keys)
@@ -1266,7 +1266,7 @@ static int Input_Keys(lua_State *L)
 
 static int Input_GameKeys(lua_State *L)
 {
-    lua_pushinteger(L, gInput); /* what the game itself received this frame */
+    lua_pushinteger(L, gHeldKeys); /* what the game itself received this frame */
     return 1;
 }
 
@@ -1282,13 +1282,13 @@ static u16 ActionMask(lua_State *L, int idx)
     };
     const char *name = luaL_checkstring(L, idx);
     if (strcmp(name, "jump") == 0) {
-        return gStageData.buttonConfig.jump;
+        return gStageData.padLayout.keyJump;
     }
     if (strcmp(name, "attack") == 0) {
-        return gStageData.buttonConfig.attack;
+        return gStageData.padLayout.attack;
     }
     if (strcmp(name, "trick") == 0 || strcmp(name, "tag") == 0) {
-        return gStageData.buttonConfig.trick;
+        return gStageData.padLayout.keyTrick;
     }
     for (size_t i = 0; i < ARRAY_COUNT(kFixed); i++) {
         if (strcmp(name, kFixed[i].name) == 0) {
@@ -1380,7 +1380,7 @@ static void NewType(lua_State *L, const char *name, lua_CFunction index, lua_CFu
 static int Ui_OpenEngineSettings(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.ui.open_engine_settings");
-    if (gFlags & FLAGS_PAUSE_GAME) {
+    if (gCoreFlags & SYS_FLAG_GAME_PAUSED) {
         if (!OverlayMenu_IsPauseConfigOpen()) {
             OverlayMenu_OnPauseConfigEnter();
         }

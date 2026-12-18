@@ -4,7 +4,7 @@
 #include "global.h"
 #include "sprite.h"
 
-struct Player;
+struct PlayerActor;
 
 /*
  * The box view (CHARACTER_LUA_PLAN.md Step 3C2 item 9): every box drawn over the game, so that a
@@ -50,7 +50,7 @@ void BoxView_Set(bool32 on);
 
 /* sprite.c: a sprite put on the screen this frame (called only while the view is on). Its boxes are
  * copied at once; nothing keeps the sprite. */
-void BoxView_NoteSprite(const Sprite *s);
+void BoxView_NoteSprite(const SpriteInstance *s);
 
 /* For checks: the sprites noted this frame (put on the screen while the view is on): how many, and
  * one's animation and position on the screen. */
@@ -72,6 +72,6 @@ int BoxView_Collect(BoxViewItem *out, int max);
  * than the step depth allows, from the middle toward each end. Turned with the ground quadrant on the
  * ground and mirrored with switched gravity.
  * Returns the count (at most max). */
-int BoxView_PlayerTestPoints(const struct Player *p, s16 (*pts)[2], int max);
+int BoxView_PlayerTestPoints(const struct PlayerActor *p, s16 (*pts)[2], int max);
 
 #endif // GUARD_PLATFORM_SHARED_BOX_VIEW_H

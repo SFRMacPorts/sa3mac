@@ -86,25 +86,25 @@ local BGCNT_RESULTS        = 0x0703 -- SCREENBASE(7) | CHARBASE(0) | PRIORITY(3)
 local WINOUT_FADE          = 0x103F -- WINOUT_WINOBJ_OBJ | WINOUT_WIN01_ALL
 
 -- Sprite animation IDs (verified against include/constants/animations.h)
-local ANIM_RING_COLLECT_FX = 1116
-local ANIM_RING            = 1117
-local ANIM_TXT_SP_STAGE    = 1120
-local ANIM_ASCII           = 1122
-local ANIM_MULTIPLIER      = 1123
-local ANIM_RING_BACKDROP   = 1124
-local ANIM_RESULT_MESSAGES = 1133
-local ANIM_START_BANNER    = 1137
-local ANIM_IRON_BALL       = 1139
-local ANIM_BADNIK_PROJ     = 1140
-local ANIM_RING_BOOSTER    = 1141
-local ANIM_MISSILE_BADNIK  = 1142
-local ANIM_NOTIF_DIGITS    = 1143
-local ANIM_NOTIF_WORDS     = 1144
-local ANIM_EMERALD         = 1145
-local ANIM_EXPLOSION       = 1146
-local ANIM_DISCLAIMERS     = 1153
+local ANIMATION_RING_COLLECT_FX = 1116
+local ANIMATION_RING            = 1117
+local ANIMATION_TXT_SP_STAGE    = 1120
+local ANIMATION_ASCII           = 1122
+local ANIMATION_MULTIPLIER      = 1123
+local ANIMATION_RING_BACKDROP   = 1124
+local ANIMATION_RESULT_MESSAGES = 1133
+local ANIMATION_START_BANNER    = 1137
+local ANIMATION_IRON_BALL       = 1139
+local ANIMATION_BADNIK_PROJ     = 1140
+local ANIMATION_RING_BOOSTER    = 1141
+local ANIMATION_MISSILE_BADNIK  = 1142
+local ANIMATION_NOTIF_DIGITS    = 1143
+local ANIMATION_NOTIF_WORDS     = 1144
+local ANIMATION_EMERALD         = 1145
+local ANIMATION_EXPLOSION       = 1146
+local ANIMATION_DISCLAIMERS     = 1153
 
-local ASCII_ZERO_VARIANT   = 16 -- ANIM_ASCII_CHAR('0') == ('0' - '!' + 1)
+local ASCII_ZERO_VARIANT   = 16 -- ANIMATION_ASCII_CHAR('0') == ('0' - '!' + 1)
 
 -- Sprite frameFlags
 local SF_X_FLIP     = 0x0400
@@ -117,20 +117,20 @@ local SF_INTRO_TF   = 0x1070
 
 -- Notification digit/word lookup (0..9 = digits, 10 = GET, 11 = RINGS, 12 = GOOD!, 13 = BAD!)
 local NOTIF_INFO = {
-    [0]  = { anim = ANIM_NOTIF_DIGITS, variant = 9 },
-    [1]  = { anim = ANIM_NOTIF_DIGITS, variant = 0 },
-    [2]  = { anim = ANIM_NOTIF_DIGITS, variant = 1 },
-    [3]  = { anim = ANIM_NOTIF_DIGITS, variant = 2 },
-    [4]  = { anim = ANIM_NOTIF_DIGITS, variant = 3 },
-    [5]  = { anim = ANIM_NOTIF_DIGITS, variant = 4 },
-    [6]  = { anim = ANIM_NOTIF_DIGITS, variant = 5 },
-    [7]  = { anim = ANIM_NOTIF_DIGITS, variant = 6 },
-    [8]  = { anim = ANIM_NOTIF_DIGITS, variant = 7 },
-    [9]  = { anim = ANIM_NOTIF_DIGITS, variant = 8 },
-    [10] = { anim = ANIM_NOTIF_WORDS,  variant = 0 }, -- "GET"
-    [11] = { anim = ANIM_NOTIF_WORDS,  variant = 1 }, -- "RINGS"
-    [12] = { anim = ANIM_NOTIF_WORDS,  variant = 2 }, -- "GOOD!"
-    [13] = { anim = ANIM_NOTIF_WORDS,  variant = 3 }, -- "BAD!"
+    [0]  = { anim = ANIMATION_NOTIF_DIGITS, variant = 9 },
+    [1]  = { anim = ANIMATION_NOTIF_DIGITS, variant = 0 },
+    [2]  = { anim = ANIMATION_NOTIF_DIGITS, variant = 1 },
+    [3]  = { anim = ANIMATION_NOTIF_DIGITS, variant = 2 },
+    [4]  = { anim = ANIMATION_NOTIF_DIGITS, variant = 3 },
+    [5]  = { anim = ANIMATION_NOTIF_DIGITS, variant = 4 },
+    [6]  = { anim = ANIMATION_NOTIF_DIGITS, variant = 5 },
+    [7]  = { anim = ANIMATION_NOTIF_DIGITS, variant = 6 },
+    [8]  = { anim = ANIMATION_NOTIF_DIGITS, variant = 7 },
+    [9]  = { anim = ANIMATION_NOTIF_DIGITS, variant = 8 },
+    [10] = { anim = ANIMATION_NOTIF_WORDS,  variant = 0 }, -- "GET"
+    [11] = { anim = ANIMATION_NOTIF_WORDS,  variant = 1 }, -- "RINGS"
+    [12] = { anim = ANIMATION_NOTIF_WORDS,  variant = 2 }, -- "GOOD!"
+    [13] = { anim = ANIMATION_NOTIF_WORDS,  variant = 3 }, -- "BAD!"
 }
 
 -- B-spline control tables (exact vanilla SA3 curves)
@@ -383,7 +383,7 @@ local function init_gameplay_scene(st, ss)
         oam_order = 9,
         anim_speed = idle_anim.speed,
     })
-    local mult_spr = ss:sprite(ANIM_MULTIPLIER, 0, {
+    local mult_spr = ss:sprite(ANIMATION_MULTIPLIER, 0, {
         frame_flags = SF_PRIO_1,
         oam_order = 4,
         anim_speed = 16,
@@ -452,16 +452,16 @@ local function init_gameplay_scene(st, ss)
 
     -- Shared object template sprites (matches Arg2Task4)
     st.obj_sprites = {
-        ring       = ss:sprite(ANIM_RING, 0, { frame_flags = SF_PRIO_3, oam_order = 14 }),
-        ring5      = ss:sprite(ANIM_RING, 5, { frame_flags = SF_PRIO_3, oam_order = 14 }),
-        iron_ball  = ss:sprite(ANIM_IRON_BALL, 0, { frame_flags = SF_PRIO_3, oam_order = 14 }),
-        booster    = ss:sprite(ANIM_RING_BOOSTER, 0, { frame_flags = SF_PRIO_3, oam_order = 14 }),
-        badnik     = ss:sprite(ANIM_MISSILE_BADNIK, 0, { frame_flags = SF_PRIO_3, oam_order = 14 }),
-        proj       = ss:sprite(ANIM_BADNIK_PROJ, 0, { frame_flags = SF_PRIO_3, oam_order = 14 }),
-        explosion  = ss:sprite(ANIM_EXPLOSION, 0, { frame_flags = SF_PRIO_1, oam_order = 14 }),
-        emerald    = ss:sprite(ANIM_EMERALD, 0, { frame_flags = SF_PRIO_1, oam_order = 14 }),
-        ring_fx_0  = ss:sprite(ANIM_RING_COLLECT_FX, 0, { frame_flags = SF_PRIO_1, oam_order = 14 }),
-        ring_fx_1  = ss:sprite(ANIM_RING_COLLECT_FX, 1, { frame_flags = SF_PRIO_1, oam_order = 14 }),
+        ring       = ss:sprite(ANIMATION_RING, 0, { frame_flags = SF_PRIO_3, oam_order = 14 }),
+        ring5      = ss:sprite(ANIMATION_RING, 5, { frame_flags = SF_PRIO_3, oam_order = 14 }),
+        iron_ball  = ss:sprite(ANIMATION_IRON_BALL, 0, { frame_flags = SF_PRIO_3, oam_order = 14 }),
+        booster    = ss:sprite(ANIMATION_RING_BOOSTER, 0, { frame_flags = SF_PRIO_3, oam_order = 14 }),
+        badnik     = ss:sprite(ANIMATION_MISSILE_BADNIK, 0, { frame_flags = SF_PRIO_3, oam_order = 14 }),
+        proj       = ss:sprite(ANIMATION_BADNIK_PROJ, 0, { frame_flags = SF_PRIO_3, oam_order = 14 }),
+        explosion  = ss:sprite(ANIMATION_EXPLOSION, 0, { frame_flags = SF_PRIO_1, oam_order = 14 }),
+        emerald    = ss:sprite(ANIMATION_EMERALD, 0, { frame_flags = SF_PRIO_1, oam_order = 14 }),
+        ring_fx_0  = ss:sprite(ANIMATION_RING_COLLECT_FX, 0, { frame_flags = SF_PRIO_1, oam_order = 14 }),
+        ring_fx_1  = ss:sprite(ANIMATION_RING_COLLECT_FX, 1, { frame_flags = SF_PRIO_1, oam_order = 14 }),
     }
 
     st.scattered_rings = {}
@@ -481,34 +481,34 @@ local function init_gameplay_scene(st, ss)
     local rh, rt, ro = split_digits(st.rings_required)
     st.hud = {
         cur_digits = {
-            ss:sprite(ANIM_ASCII, ASCII_ZERO_VARIANT, { frame_flags = SF_PRIO_1, oam_order = 1 }),
-            ss:sprite(ANIM_ASCII, ASCII_ZERO_VARIANT, { frame_flags = SF_PRIO_1, oam_order = 1 }),
-            ss:sprite(ANIM_ASCII, ASCII_ZERO_VARIANT, { frame_flags = SF_PRIO_1, oam_order = 1 }),
+            ss:sprite(ANIMATION_ASCII, ASCII_ZERO_VARIANT, { frame_flags = SF_PRIO_1, oam_order = 1 }),
+            ss:sprite(ANIMATION_ASCII, ASCII_ZERO_VARIANT, { frame_flags = SF_PRIO_1, oam_order = 1 }),
+            ss:sprite(ANIMATION_ASCII, ASCII_ZERO_VARIANT, { frame_flags = SF_PRIO_1, oam_order = 1 }),
         },
-        backdrop = ss:sprite(ANIM_RING_BACKDROP, 0, { frame_flags = SF_PRIO_1, oam_order = 2 }),
+        backdrop = ss:sprite(ANIMATION_RING_BACKDROP, 0, { frame_flags = SF_PRIO_1, oam_order = 2 }),
         req_digits = {
-            ss:sprite(ANIM_ASCII, ASCII_ZERO_VARIANT + rh, { frame_flags = SF_PRIO_1, oam_order = 1 }),
-            ss:sprite(ANIM_ASCII, ASCII_ZERO_VARIANT + rt, { frame_flags = SF_PRIO_1, oam_order = 1 }),
-            ss:sprite(ANIM_ASCII, ASCII_ZERO_VARIANT + ro, { frame_flags = SF_PRIO_1, oam_order = 1 }),
+            ss:sprite(ANIMATION_ASCII, ASCII_ZERO_VARIANT + rh, { frame_flags = SF_PRIO_1, oam_order = 1 }),
+            ss:sprite(ANIMATION_ASCII, ASCII_ZERO_VARIANT + rt, { frame_flags = SF_PRIO_1, oam_order = 1 }),
+            ss:sprite(ANIMATION_ASCII, ASCII_ZERO_VARIANT + ro, { frame_flags = SF_PRIO_1, oam_order = 1 }),
         },
         start_active = false,
         start_t = 0,
-        start_spr = ss:sprite(ANIM_START_BANNER, 0, { frame_flags = 0, oam_order = 1 }),
+        start_spr = ss:sprite(ANIMATION_START_BANNER, 0, { frame_flags = 0, oam_order = 1 }),
         get_state = 0, -- 0=init, 1..3=lap1 sliding, 4=lap1 done, 5..6=lap2 sliding, 7=done
         get_t = { 0, 0, 0 },
         get_sprites = {
-            ss:sprite(ANIM_NOTIF_WORDS, 0, { frame_flags = 0, oam_order = 1 }),
-            ss:sprite(ANIM_NOTIF_DIGITS, 9, { frame_flags = 0, oam_order = 1 }),
-            ss:sprite(ANIM_NOTIF_DIGITS, 9, { frame_flags = 0, oam_order = 1 }),
-            ss:sprite(ANIM_NOTIF_DIGITS, 9, { frame_flags = 0, oam_order = 1 }),
-            ss:sprite(ANIM_NOTIF_WORDS, 1, { frame_flags = 0, oam_order = 1 }),
+            ss:sprite(ANIMATION_NOTIF_WORDS, 0, { frame_flags = 0, oam_order = 1 }),
+            ss:sprite(ANIMATION_NOTIF_DIGITS, 9, { frame_flags = 0, oam_order = 1 }),
+            ss:sprite(ANIMATION_NOTIF_DIGITS, 9, { frame_flags = 0, oam_order = 1 }),
+            ss:sprite(ANIMATION_NOTIF_DIGITS, 9, { frame_flags = 0, oam_order = 1 }),
+            ss:sprite(ANIMATION_NOTIF_WORDS, 1, { frame_flags = 0, oam_order = 1 }),
         },
         judge_state = 0, -- 0=wait lap1, 1=show lap1, 2=wait lap2, 3=show lap2, 4=done
         judge_t = 0,
-        judge_spr = ss:sprite(ANIM_NOTIF_WORDS, 2, { frame_flags = 0, oam_order = 1 }),
+        judge_spr = ss:sprite(ANIMATION_NOTIF_WORDS, 2, { frame_flags = 0, oam_order = 1 }),
     }
 
-    -- Start fade-in from black (matches Task_8E8_80B1DA0 -> Task_8E8_80B1E34 -> Task_8E8_80B2284)
+    -- Start fade-in from black (matches SpecialStage_TaskTitleCard -> SpecialStage_TaskSpawnChildren -> SpecialStage_TaskWaitFadeIn)
     ss:set_blend(0xBF, 0, 0x10)
     ss:start_fade(0, 2, 0, 0x100, 0xBF, 0)
 
@@ -571,7 +571,7 @@ local function update_player_state(st, ss, inp)
     local s = p.state
 
     if s == 0 then
-        -- Idle on Tornado wing (`sub_80B41B0`)
+        -- Idle on Tornado wing (`SpecialStagePlayer_UpdateIdle`)
         local ns = 0
         if st.phase_state > 4 then
             if not p.at_edge then
@@ -605,7 +605,7 @@ local function update_player_state(st, ss, inp)
         p.state = ns
 
     elseif s == 1 or s == 2 then
-        -- Walking laterally on Tornado wing (`sub_80B4294`)
+        -- Walking laterally on Tornado wing (`SpecialStagePlayer_UpdateDrift`)
         local ns = s
         if inp.left then
             p.vx = p.vx + 0xA80
@@ -644,7 +644,7 @@ local function update_player_state(st, ss, inp)
         p.state = ns
 
     elseif s == 3 then
-        -- Jumping (`sub_80B43B4`)
+        -- Jumping (`SpecialStagePlayer_UpdateJump`)
         local ns = s
         local alt = p.alt_y
         local vz = p.vz + 0x30
@@ -677,7 +677,7 @@ local function update_player_state(st, ss, inp)
         p.state = ns
 
     elseif s == 4 then
-        -- Hurt bounce (`sub_80B46E0`)
+        -- Hurt bounce (`SpecialStagePlayer_UpdateHurt`)
         p.vz = p.vz + 0x40
         p.alt_y = p.alt_y + p.vz
         if p.alt_y >= t.alt_y then
@@ -688,7 +688,7 @@ local function update_player_state(st, ss, inp)
         end
 
     elseif s == 5 then
-        -- Boost active (`sub_80B3F1C`)
+        -- Boost active (`SpecialStagePlayer_UpdateBoost`)
         local finished = false
         p.y = p.y + p.boost_timer
         st.floor_scroll_z = st.floor_scroll_z + p.boost_timer * 4
@@ -736,7 +736,7 @@ local function update_player_state(st, ss, inp)
         end
 
     elseif s == 6 then
-        -- Boost wind-down (`sub_80B407C`)
+        -- Boost wind-down (`SpecialStagePlayer_UpdateBoostEnd`)
         p.boost_end_timer = p.boost_end_timer - 1
         local finished = (p.boost_end_timer <= 0)
 
@@ -775,7 +775,7 @@ local function update_player_state(st, ss, inp)
         end
 
     elseif s == 7 then
-        -- Fall off (`sub_80B4738`)
+        -- Fall off (`SpecialStagePlayer_UpdateRise`)
         p.vz = p.vz + 0x30
         p.alt_y = p.alt_y + p.vz
         if asr(p.alt_y, 8) > 0xC8 then
@@ -783,7 +783,7 @@ local function update_player_state(st, ss, inp)
         end
 
     elseif s == 9 then
-        -- Lap 1 checkpoint landing (`sub_80B3B1C`)
+        -- Lap 1 checkpoint landing (`SpecialStagePlayer_UpdateLap1End`)
         p.vz = p.vz + 0x30
         p.alt_y = p.alt_y + p.vz
         p.vx = 0
@@ -805,7 +805,7 @@ local function update_player_state(st, ss, inp)
         end
 
     elseif s == 10 or s == 11 then
-        -- Lap 1 Pass celebration + target ramp to Lap 2 (`sub_80B3C28`)
+        -- Lap 1 Pass celebration + target ramp to Lap 2 (`SpecialStagePlayer_UpdateLap1Success`)
         if s == 10 then
             p.state_timer = p.state_timer + 1
             local lap2_req = get_ring_target(st, 2)
@@ -820,7 +820,7 @@ local function update_player_state(st, ss, inp)
         end
 
     elseif s == 12 or s == 13 then
-        -- Lap 1 Fail hop (`sub_80B3BD4`)
+        -- Lap 1 Fail hop (`SpecialStagePlayer_UpdateLap1Fail`)
         p.vz = p.vz + 0x30
         p.alt_y = p.alt_y + p.vz
         if s == 12 then
@@ -832,7 +832,7 @@ local function update_player_state(st, ss, inp)
         end
 
     elseif s == 14 then
-        -- Lap 2 checkpoint landing (`sub_80B3D4C`)
+        -- Lap 2 checkpoint landing (`SpecialStagePlayer_UpdateLap2End`)
         p.vz = p.vz + 0x30
         p.alt_y = p.alt_y + p.vz
         p.vx = 0
@@ -855,7 +855,7 @@ local function update_player_state(st, ss, inp)
         end
 
     elseif s == 15 or s == 16 then
-        -- Lap 2 Pass center Tornado for Emerald grab (`sub_80B3E68`)
+        -- Lap 2 Pass center Tornado for Emerald grab (`SpecialStagePlayer_UpdateLap2Success`)
         if s == 15 then
             p.state_timer = p.state_timer + 1
             if p.state_timer > 0x168 then
@@ -873,7 +873,7 @@ local function update_player_state(st, ss, inp)
         end
 
     elseif s == 17 or s == 18 then
-        -- Emerald grab celebration (`sub_80B4778`)
+        -- Emerald grab celebration (`SpecialStagePlayer_UpdateEmeraldGet`)
         if s ~= 18 then
             local prev = p.state_timer
             p.state_timer = prev + 1
@@ -886,7 +886,7 @@ local function update_player_state(st, ss, inp)
         end
 
     elseif s == 19 or s == 20 then
-        -- Lap 2 Fail hop (`sub_80B3E14`)
+        -- Lap 2 Fail hop (`SpecialStagePlayer_UpdateLap2Fail`)
         p.vz = p.vz + 0x30
         p.alt_y = p.alt_y + p.vz
         if s == 19 then
@@ -1073,7 +1073,9 @@ local function render_tornado(st, ss, cx, vh)
     local ty = asr(t.alt_y, 8) + asr(t.spring_y, 9) + 0x19 + (vh - 160)
     local rot10 = asr(t.roll, 8) & 0x3FF
     ss:set_bg_affine(1, rot10, s16(sc), s16(sc), 0x40, 0x40, s16(tx), s16(ty))
-    st.cam_x = t.x
+    if st.phase ~= "fade_in" and st.phase ~= "intro" then
+        st.cam_x = t.x
+    end
 end
 
 local function update_tornado(st, ss, inp, cx, vh, paused)
@@ -1113,7 +1115,7 @@ local function update_tornado(st, ss, inp, cx, vh, paused)
         else
             t.swoop_timer = t.swoop_timer + 1
 
-            -- Spring bounce damping (`sub_80B4D58`)
+            -- Spring bounce damping (`SpecialStageCamera_UpdateBounce`)
             if t.spring_y ~= 0 or t.spring_vy ~= 0 then
                 local prev = t.spring_y
                 if prev < 0 then
@@ -1131,7 +1133,7 @@ local function update_tornado(st, ss, inp, cx, vh, paused)
                 end
             end
 
-            -- Follow & roll (`sub_80B4A7C`)
+            -- Follow & roll (`SpecialStageCamera_UpdateFollow`)
             local failing = (p.state == 12 or p.state == 13 or p.state == 19 or p.state == 20)
             if not failing then
                 local edge = false
@@ -1155,7 +1157,7 @@ local function update_tornado(st, ss, inp, cx, vh, paused)
                 t.roll = t.roll + 0x1000
             end
 
-            -- Altitude pitch control (`sub_80B4DA8`)
+            -- Altitude pitch control (`SpecialStageCamera_HandleAltitudeInput`)
             if st.phase_state > 4 and p.state <= 2 then
                 if inp.down then
                     t.alt_y = math.min(t.alt_y + 0x180, 0x7800)
@@ -1305,11 +1307,13 @@ local function update_and_render_objects(st, ss, vh, paused)
         sp.proj:update()
         sp.explosion:update()
         sp.emerald:update()
-        ss:apply_palette_anim(EMERALD_PAL_ANIMS[st.zone] or ANIM_EMERALD)
+        sp.ring_fx_0:update()
+        sp.ring_fx_1:update()
+        ss:apply_palette_anim(EMERALD_PAL_ANIMS[st.zone] or ANIMATION_EMERALD)
 
         update_object_collisions(st, ss)
 
-        -- Advance scattered rings (`sub_80B62FC`)
+        -- Advance scattered rings (`SpecialStageObjects_UpdateScatter`)
         for i = 1, 8 do
             local r = st.scattered_rings[i]
             if r.active then
@@ -1326,9 +1330,9 @@ local function update_and_render_objects(st, ss, vh, paused)
 
         st.scatter_parity = (st.scatter_parity + 1) & 1
 
-        -- Render alternating 4 of 8 scattered rings on OAM affine slots 24..27 (`sub_80B6370`)
-        local scatter_hshift = cdiv((30 - asr(t.alt_y, 8)) * vh, 160)
-        local scatter_y_off = cdiv(st.scatter_y_off * vh, 160)
+        -- Render alternating 4 of 8 scattered rings on OAM affine slots 24..27 (`SpecialStageObjects_DrawScatterRing`)
+        local scatter_hshift = get_horizon_shift_y(t.alt_y, vh) + (asr(t.alt_y, 10) - asr(t.alt_y, 8))
+        local scatter_y_off = st.scatter_y_off
         for k = 0, 3 do
             local r = st.scattered_rings[st.scatter_parity + k * 2 + 1]
             if r and r.active then
@@ -1339,12 +1343,12 @@ local function update_and_render_objects(st, ss, vh, paused)
                 )
                 if sx ~= nil then
                     local slot = 24 + k
-                    sp.ring:draw_affine(slot, sx, (sy - zoff) + scatter_y_off + (vh - 160), pa, pb, pc, pd, 6, SF_SCATTER_3D | slot)
+                    sp.ring:draw_affine(slot, sx, (sy - zoff) + scatter_y_off, pa, pb, pc, pd, 6, SF_SCATTER_3D | slot)
                 end
             end
         end
 
-        -- Render active explosions on OAM affine slot 20 (`sub_80B6464`)
+        -- Render active explosions on OAM affine slot 20 (`SpecialStageObjects_DrawExplosion`)
         local horizon_shift_exp = get_horizon_shift_y(t.alt_y, vh)
         for i = 1, 4 do
             local ex = st.explosions[i]
@@ -1364,7 +1368,7 @@ local function update_and_render_objects(st, ss, vh, paused)
 
     local horizon_shift = get_horizon_shift_y(t.alt_y, vh)
 
-    -- Advance course cursor & checkpoints (`sub_80B5944`)
+    -- Advance course cursor & checkpoints (`SpecialStageObjects_AdvanceWindow`)
     if not paused then
         advance_course_cursor(st)
     end
@@ -1443,6 +1447,10 @@ local function update_and_render_objects(st, ss, vh, paused)
                 if ost > 10 then
                     local fx_spr = (((ost - 11) >> 3) == 0) and sp.ring_fx_0 or sp.ring_fx_1
                     fx_spr:draw_affine(slot, sx, sy - zoff, pa, pb, pc, pd, ord, fflags)
+                    if not paused then
+                        local nxt = ost + 1
+                        st.obj_state[o.id] = (nxt > 26) and 0 or nxt
+                    end
                 elseif o.kind == 0 then
                     sp.ring:draw_affine(slot, sx, sy - zoff, pa, pb, pc, pd, ord, fflags)
                 elseif o.kind == 1 then
@@ -1450,7 +1458,7 @@ local function update_and_render_objects(st, ss, vh, paused)
                 elseif o.kind == 2 then
                     sp.iron_ball:draw_affine(slot, sx, sy - zoff, pa, pb, pc, pd, ord, fflags)
                 elseif o.kind == 3 then
-                    -- 6 orbiting booster orbs (`sub_80B5EBC`)
+                    -- 6 orbiting booster orbs (`SpecialStageObjects_DrawBooster`)
                     for ring_i = 0, 1 do
                         for orb_i = 0, 2 do
                             local base_a = (ring_i ~= 0) and (-st.orbit_angle) or st.orbit_angle
@@ -1474,7 +1482,7 @@ local function update_and_render_objects(st, ss, vh, paused)
                     end
                     sp.badnik:draw_affine(slot, sx, sy - zoff, pa, pb, pc, pd, ord, fflags)
                 elseif o.kind == 8 then
-                    -- Chaos Emerald (`sub_80B5DF4`, hidden on fail states 19/20)
+                    -- Chaos Emerald (`SpecialStageObjects_DrawEmerald`, hidden on fail states 19/20)
                     if p.state ~= 19 and p.state ~= 20 then
                         sp.emerald:draw_affine(slot, sx, sy - zoff, pa, pb, pc, pd, 13, fflags)
                     end
@@ -1522,7 +1530,7 @@ local function update_and_render_hud(st, ss, vw, vh, cx, cy, paused)
     local x_off = cx - 120
     local y_off = cdiv(vh - 160, 2)
 
-    -- Ring counter digits (`sub_2A4_80B2640` + `UpdateRingCounterSprites`)
+    -- Ring counter digits (`SpecialStageHud_DisplayCounter` + `UpdateRingCounterSprites`)
     local ch, ct, co = split_digits(st.rings)
     local rh, rt, ro = split_digits(st.rings_required)
     local cur_vals = { ch, ct, co }
@@ -1530,21 +1538,21 @@ local function update_and_render_hud(st, ss, vw, vh, cx, cy, paused)
 
     if not paused then
         for i = 1, 3 do
-            h.cur_digits[i]:set_anim(ANIM_ASCII, ASCII_ZERO_VARIANT + cur_vals[i], 16, SF_PRIO_1, false)
+            h.cur_digits[i]:set_anim(ANIMATION_ASCII, ASCII_ZERO_VARIANT + cur_vals[i], 16, SF_PRIO_1, false)
             h.cur_digits[i]:update()
-            h.req_digits[i]:set_anim(ANIM_ASCII, ASCII_ZERO_VARIANT + req_vals[i], 16, SF_PRIO_1, false)
+            h.req_digits[i]:set_anim(ANIMATION_ASCII, ASCII_ZERO_VARIANT + req_vals[i], 16, SF_PRIO_1, false)
             h.req_digits[i]:update()
         end
         if not st.rings_met then
             if st.rings >= st.rings_required then
                 st.rings_met = true
-                h.backdrop:set_anim(ANIM_RING_BACKDROP, 1, 16, SF_PRIO_1, false)
+                h.backdrop:set_anim(ANIMATION_RING_BACKDROP, 1, 16, SF_PRIO_1, false)
                 h.backdrop:update()
             end
         else
             if st.rings < st.rings_required then
                 st.rings_met = false
-                h.backdrop:set_anim(ANIM_RING_BACKDROP, 0, 16, SF_PRIO_1, false)
+                h.backdrop:set_anim(ANIMATION_RING_BACKDROP, 0, 16, SF_PRIO_1, false)
                 h.backdrop:update()
             else
                 h.backdrop:update()
@@ -1568,12 +1576,12 @@ local function update_and_render_hud(st, ss, vw, vh, cx, cy, paused)
     end
     h.req_digits[3]:draw(0x8C + x_off, 0x18, 1)
 
-    -- "START" banner (`sub_80B28AC`)
+    -- "START" banner (`SpecialStageHud_UpdateStartBanner`)
     if not h.start_active then
         if st.phase_state == 4 then
             h.start_active = true
             h.start_t = 0
-            h.start_spr:set_anim(ANIM_START_BANNER, 0, 16, 0, true)
+            h.start_spr:set_anim(ANIMATION_START_BANNER, 0, 16, 0, true)
             h.start_spr:update()
         end
     else
@@ -1596,7 +1604,7 @@ local function update_and_render_hud(st, ss, vw, vh, cx, cy, paused)
         end
     end
 
-    -- "GOOD!" / "BAD!" banner (`sub_80B2C98` / `sub_80B2D0C`)
+    -- "GOOD!" / "BAD!" banner (`SpecialStageHud_ShowResultBanner` / `SpecialStageHud_UpdateResultBanner`)
     if h.judge_state == 0 then
         if p.state == 10 then
             init_judge_banner(st, ss, false)
@@ -1628,13 +1636,23 @@ local function update_and_render_hud(st, ss, vw, vh, cx, cy, paused)
         end
     end
 
-    -- "GET <N> RINGS" banner (`sub_80B29B4` / `sub_80B2B38`)
+    -- "GET <N> RINGS" banner (`SpecialStageHud_ShowGoalBanner` / `SpecialStageHud_UpdateGoalBanner`)
     if st.phase_state == 4 and h.get_state == 0 then
         init_get_rings_banner(st, 1)
     elseif st.phase_state == 6 and h.get_state == 4 then
         init_get_rings_banner(st, 2)
     elseif h.get_state ~= 0 and h.get_state ~= 4 and h.get_state ~= 7 then
-        if h.get_t[3] > 0xA800 then -- Q(168)
+        local get_done = false
+        if vw <= 240 then
+            get_done = (h.get_t[3] > 0xA800) -- Q(168)
+        elseif h.get_t[3] > 0xA800 then
+            local layout_chk = (h.get_state <= 3) and h.get_state or (h.get_state - 4)
+            local xrow_chk = BANNER_X[layout_chk] or BANNER_X[1]
+            local sp_last = asr(ss:spline(BANNER_SPLINE, h.get_t[3]), 1)
+            local sx_last = sp_last + xrow_chk[5] + x_off
+            get_done = (sx_last > vw + 24) or (h.get_t[3] >= 0xFE00)
+        end
+        if get_done then
             h.get_state = (h.get_state < 4) and 4 or 7
             ss:set_blend(0xBF, 0, 0)
         else
@@ -1678,11 +1696,16 @@ local function init_results_screen(st, ss)
     local res_y_off = cdiv(vh - 160, 2)
 
     ss:clear_floor_hblank()
-    ss:set_mode(DISPCNT_MODE0_RES)
+    if (vw > 240 or vh > 160) and ss.set_win then
+        ss:set_mode(DISPCNT_MODE0_RES | 0x2000) -- DISPCNT_WIN0_ON
+        ss:set_win(0, res_x_off, res_x_off + 240, res_y_off, res_y_off + 160, 0x3F, 0x00)
+    else
+        ss:set_mode(DISPCNT_MODE0_RES)
+    end
     ss:set_bgcnt(1, BGCNT_RESULTS)
-    ss:set_bg_scroll(1, 0, 0)
     ss:clear_bg_screen(7, 0x800)
-    ss:set_bg(1, 427, 0, 7, math.min(30, vw // 8), math.min(20, vh // 8), 1)
+    ss:set_bg(1, 427, 0, 7, 30, 20, 1, nil, (-res_x_off) & 0x1FF, (-res_y_off) & 0x1FF)
+    ss:set_bg_scroll(1, (-res_x_off) & 0x1FF, (-res_y_off) & 0x1FF)
     ss:set_blend(0, 0, 0)
 
     local won = (st.rings >= st.rings_required)
@@ -1726,12 +1749,12 @@ local function init_results_screen(st, ss)
             res.char_name_spr = ss:sprite(name_anim, name_var, { frame_flags = 0, oam_order = 0 })
             res.char_name_x = 0x104 + res_x_off
             res.char_name_y = 0x14 + res_y_off
-            res.msg_spr = ss:sprite(ANIM_RESULT_MESSAGES, 1, { frame_flags = 0, oam_order = 0 })
+            res.msg_spr = ss:sprite(ANIMATION_RESULT_MESSAGES, 1, { frame_flags = 0, oam_order = 0 })
             res.msg_x = 0x14A + res_x_off
             res.msg_y = 0x1C + res_y_off
             ss:play_music("mus.special_stage_result_got_emerald")
         else
-            res.msg_spr = ss:sprite(ANIM_RESULT_MESSAGES, 0, { frame_flags = 0, oam_order = 0 })
+            res.msg_spr = ss:sprite(ANIMATION_RESULT_MESSAGES, 0, { frame_flags = 0, oam_order = 0 })
             res.msg_x = 0x42 + res_x_off
             res.msg_y = 0x1C + res_y_off
             ss:play_music("mus.special_stage_result_no_emerald")
@@ -1746,15 +1769,15 @@ local function init_results_screen(st, ss)
         local plural = (count > 1) and 1 or 0
         local dy = won and 0 or -16
         res.sel_y = dy + 28 + res_y_off
-        res.sel_got = ss:sprite(ANIM_DISCLAIMERS, 8, { frame_flags = 0, oam_order = 0 })
-        res.sel_num = ss:sprite(ANIM_DISCLAIMERS, count, { frame_flags = 0, oam_order = 0 })
-        res.sel_em  = ss:sprite(ANIM_DISCLAIMERS, 9, { frame_flags = 0, oam_order = 0 })
-        res.sel_sfx = ss:sprite(ANIM_DISCLAIMERS, 10 + plural, { frame_flags = 0, oam_order = 0 })
+        res.sel_got = ss:sprite(ANIMATION_DISCLAIMERS, 8, { frame_flags = 0, oam_order = 0 })
+        res.sel_num = ss:sprite(ANIMATION_DISCLAIMERS, count, { frame_flags = 0, oam_order = 0 })
+        res.sel_em  = ss:sprite(ANIMATION_DISCLAIMERS, 9, { frame_flags = 0, oam_order = 0 })
+        res.sel_sfx = ss:sprite(ANIMATION_DISCLAIMERS, 10 + plural, { frame_flags = 0, oam_order = 0 })
         if won then
             ss:play_music("mus.special_stage_result_got_emerald")
         else
-            res.btn_retry = ss:sprite(ANIM_DISCLAIMERS, 12, { frame_flags = 0, oam_order = 0 })
-            res.btn_exit  = ss:sprite(ANIM_DISCLAIMERS, 14, { frame_flags = 0, oam_order = 0 })
+            res.btn_retry = ss:sprite(ANIMATION_DISCLAIMERS, 12, { frame_flags = 0, oam_order = 0 })
+            res.btn_exit  = ss:sprite(ANIMATION_DISCLAIMERS, 14, { frame_flags = 0, oam_order = 0 })
             ss:play_music("mus.special_stage_result_no_emerald")
         end
     end
@@ -1784,10 +1807,10 @@ local function render_results_screen(st, ss)
         res.sel_em:draw(0x58 + res_x_off, res.sel_y, 0)
         res.sel_sfx:draw(0x8C + res_x_off, res.sel_y, 0)
         if not st.won then
-            res.btn_retry:set_anim(ANIM_DISCLAIMERS, (res.choice & 1) + 12, 16, 0, false)
+            res.btn_retry:set_anim(ANIMATION_DISCLAIMERS, (res.choice & 1) + 12, 16, 0, false)
             res.btn_retry:update()
             res.btn_retry:draw(0x24 + res_x_off, 0x8C + res_y_off, 0)
-            res.btn_exit:set_anim(ANIM_DISCLAIMERS, ((res.choice ~ 1) & 1) + 14, 16, 0, false)
+            res.btn_exit:set_anim(ANIMATION_DISCLAIMERS, ((res.choice ~ 1) & 1) + 14, 16, 0, false)
             res.btn_exit:update()
             res.btn_exit:draw(0xAC + res_x_off, 0x8C + res_y_off, 0)
             y_offset = -16
@@ -1929,7 +1952,7 @@ return {
         st.timer = 0
         st.won = false
 
-        -- Initial Mode 2 register state + "SPECIAL STAGE" splash (`sub_80B1D30` + `Task_InitSpecialStageTxtAndMusic`)
+        -- Initial Mode 2 register state + "SPECIAL STAGE" splash (`SpecialStage_InitDisplay` + `Task_InitSpecialStageTxtAndMusic`)
         ss:set_mode(DISPCNT_MODE2)
         ss:set_bgcnt(2, BGCNT_FLOOR)
         ss:set_bgcnt(3, BGCNT_TORNADO)
@@ -1940,7 +1963,7 @@ return {
         ss:set_bg_sprite_bounds(3, 0, 0, 0, -1, 0x20)
         ss:set_status({ mode2_active = false, can_pause = false, in_results = false, stage_state = 3 })
 
-        st.splash_spr = ss:sprite(ANIM_TXT_SP_STAGE, 0, { frame_flags = 0, oam_order = 0 })
+        st.splash_spr = ss:sprite(ANIMATION_TXT_SP_STAGE, 0, { frame_flags = 0, oam_order = 0 })
         ss:play_music(cfg.music or "mus.special_stage")
     end,
 
@@ -1949,7 +1972,7 @@ return {
         local inp = ss:input()
         local paused = ss:is_paused()
 
-        -- Phase 1: "SPECIAL STAGE" splash (`Task_8E8_80B1DA0`)
+        -- Phase 1: "SPECIAL STAGE" splash (`SpecialStage_TaskTitleCard`)
         if st.phase == "splash" then
             if (not st.select_mode) or (st.zone == 0) then
                 st.splash_spr:draw(cx, cy, 0)
@@ -1973,10 +1996,10 @@ return {
         -- Phase 2..5: Active Mode 2 3D Special Stage (`setup_1`, `fade_in`, `intro`, `active`, `fade_out`)
         if st.phase == "setup_1" or st.phase == "fade_in" or st.phase == "intro"
            or st.phase == "active" or st.phase == "fade_out_init" or st.phase == "fade_out" then
-            local floor_cam_x = (st.phase == "intro") and 0x02000000 or st.cam_x
+            local floor_cam_x = (st.phase == "fade_in" or st.phase == "intro") and 0x02000000 or st.cam_x
             -- Main controller tick (priority 0x2000)
             if st.phase == "setup_1" then
-                -- `Task_8E8_80B1E34` case 1 -> `Task_8E8_80B2284` on next frame
+                -- `SpecialStage_TaskSpawnChildren` case 1 -> `SpecialStage_TaskWaitFadeIn` on next frame
                 st.phase = "fade_in"
             elseif st.phase == "fade_in" then
                 if ss:update_fade() == "complete" then
@@ -2015,7 +2038,7 @@ return {
                     ss:open_pause()
                 end
             elseif st.phase == "fade_out_init" then
-                ss:start_fade(1, 1, 0, 0x40, 0xBF, 0) -- Q(0.25) fade to black (`Task_8E8_80B205C`)
+                ss:start_fade(1, 1, 0, 0x40, 0xBF, 0) -- Q(0.25) fade to black (`SpecialStage_TaskBeginFadeOut`)
                 ss:update_fade()
                 ss:set_mode(DISPCNT_MODE2_OBJWIN)
                 ss:set_winout(WINOUT_FADE)
@@ -2042,7 +2065,7 @@ return {
                 end
             end
 
-            -- Floor HBlank Mode-7 DMA (priority 0x8000, `Task_80B3080`)
+            -- Floor HBlank Mode-7 DMA (priority 0x8000, `SpecialStageGround_TaskUpdate`)
             if not paused then
                 st.floor_scroll_z = st.floor_scroll_z + st.floor_scroll_speed
             end
@@ -2064,7 +2087,7 @@ return {
             return
         end
 
-        -- Phase 6..8: Mode 0 Results Screen (`Task_80B6D78` -> `Task_80B7314` -> `Task_80B73A4` -> `Task_80B75A0`)
+        -- Phase 6..8: Mode 0 Results Screen (`SpecialStageResults_TaskInit` -> `SpecialStageResults_TaskSlideIn` -> `SpecialStageResults_TaskWaitInput` -> `SpecialStageResults_TaskFadeOut`)
         if st.phase == "results_init" then
             st.phase = "results_slide"
             return

@@ -2,7 +2,7 @@
 -- 1:1 GBA parity port of src/game/sa3/interactables/grind_rail.c.
 
 local TILE_WIDTH = 8
-local MOVESTATE_1000000_OR_DEAD = 0x01000100
+local MOVE_FLAGS_TAG_SUMMONED_OR_DEAD = 0x01000100
 
 -- Map (is_mp, map_entity_index) -> { mode, rail_kind }
 local SP_MAP = {
@@ -27,7 +27,7 @@ local MP_MAP = {
     [22] = { "rail", 4 },
 }
 
--- Exact port of sub_8039538 diagonal triangle inclusion test.
+-- Exact port of GrindRail_IsPlayerInTriangle diagonal triangle inclusion test.
 local function check_rail_triangle(q_left, q_top, width, height, kind, p)
     local bx = sa3.int.i(p.x_q - q_left)
     local by = sa3.int.i(p.y_q - q_top)
@@ -130,7 +130,7 @@ return {
                 if not (single_pak and i ~= 0) then
                     local p = (i == 0) and p0 or p1
                     if p and sa3.collision.is_player_valid_role(p)
-                        and (p.move_state & MOVESTATE_1000000_OR_DEAD) == 0
+                        and (p.move_state & MOVE_FLAGS_TAG_SUMMONED_OR_DEAD) == 0
                         and p.x_q > q_left and p.x_q < q_right
                         and p.y_q > q_top and p.y_q < q_bottom
                     then
@@ -149,7 +149,7 @@ return {
                 if not (single_pak and i ~= 0) then
                     local p = (i == 0) and p0 or p1
                     if p and sa3.collision.is_player_valid_role(p)
-                        and (p.move_state & MOVESTATE_1000000_OR_DEAD) == 0
+                        and (p.move_state & MOVE_FLAGS_TAG_SUMMONED_OR_DEAD) == 0
                         and p.grinding
                         and p.x_q > q_left and p.x_q < q_right
                         and p.y_q > q_top and p.y_q < q_bottom
@@ -161,7 +161,7 @@ return {
             return
         end
 
-        -- Task_8039230: GrindRail0..4
+        -- GrindRail_TaskMain: GrindRail0..4
         local width = self.u2 * TILE_WIDTH
         local height = self.u3 * TILE_WIDTH
         local kind = self.rail_kind
@@ -172,7 +172,7 @@ return {
             if not (single_pak and i ~= 0) then
                 local p = (i == 0) and p0 or p1
                 if p and sa3.collision.is_player_valid_role(p)
-                    and (p.move_state & MOVESTATE_1000000_OR_DEAD) == 0
+                    and (p.move_state & MOVE_FLAGS_TAG_SUMMONED_OR_DEAD) == 0
                     and not sa3.objects.player_is_state(p, "maze_travel")
                     and not sa3.objects.player_is_state(p, "panda_cart_ride_update")
                     and (p.speed_y_q >= 0 or not p.in_air)

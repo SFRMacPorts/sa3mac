@@ -57,8 +57,8 @@ return {
         self.phases = { 0, 0, 0, 0, 0 }
         self.seg_x = { self.qspawn_x, self.qspawn_x, self.qspawn_x, self.qspawn_x }
         self.seg_y = { self.qspawn_y, self.qspawn_y, self.qspawn_y, self.qspawn_y }
-        self:sub_init(1, "guruguru", 1, 18, 1) -- body (s[2], gUnknown_080D2180[2])
-        self:sub_init(2, "guruguru", 2, 18, 1) -- tail (s[1], gUnknown_080D2180[1])
+        self:sub_init(1, "guruguru", 1, 18, 1) -- body (s[2], kGuruGuruSprites[2])
+        self:sub_init(2, "guruguru", 2, 18, 1) -- tail (s[1], kGuruGuruSprites[1])
     end,
 
     on_update = function(self)
@@ -69,11 +69,12 @@ return {
         for i = 1, 4 do
             local slot = (i <= 2) and 1 or 2
             self:sub_draw(slot, self.seg_x[i], self.seg_y[i], {
-                flip_x = segment_flip_x(self, self.phases[i + 1]),
+                flip_x = segment_flip_x(self, self.phases[i]),
                 flip_y = self.on_ceiling,
                 update_anim = false,
                 hitbox1 = { -6, -6, 6, 6 },
                 check_players = (i >= 2),
+                bounce_only = true,
             })
         end
 

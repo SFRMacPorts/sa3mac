@@ -3,10 +3,10 @@
 
 local I = sa3.int
 
-local GAME_MODE_SINGLE_PLAYER = 0
-local DPAD_RIGHT              = 0x0010
-local DPAD_LEFT               = 0x0020
-local MOVESTATE_40            = 0x00000040
+local PLAY_MODE_SOLO    = 0
+local DPAD_RIGHT        = 0x0010
+local DPAD_LEFT         = 0x0020
+local MOVE_FLAG_PUSHING = 0x00000040
 
 return {
     auto_cull = false,
@@ -70,7 +70,7 @@ return {
                     local zone = sa3.stage.zone
                     local sp_keys = (sa3.save and sa3.save.get_special_keys) and sa3.save:get_special_keys(zone) or 0
                     if self.from_map_entity then
-                        if sp_keys > 0 and sa3.stage.game_mode == GAME_MODE_SINGLE_PLAYER then
+                        if sp_keys > 0 and sa3.stage.game_mode == PLAY_MODE_SOLO then
                             sa3.save:set_special_keys(zone, sp_keys - 1)
                             p:set_state("special_spring_launch")
                             local partner = p.partner
@@ -108,10 +108,10 @@ return {
                     p.x_q = p.x_q + q_dx
                     if I.band(mask, 0x40000) ~= 0 and I.band(p.keys, DPAD_LEFT) ~= 0 then
                         p.x_q = p.x_q - 256
-                        p.move_state = I.bor(p.move_state, MOVESTATE_40)
+                        p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
                     elseif I.band(mask, 0x80000) ~= 0 and I.band(p.keys, DPAD_RIGHT) ~= 0 then
                         p.x_q = p.x_q + 256
-                        p.move_state = I.bor(p.move_state, MOVESTATE_40)
+                        p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
                     end
                 else
                     local q_dy = I.s16(I.shl(I.band(mask, 0x00FF), 8))

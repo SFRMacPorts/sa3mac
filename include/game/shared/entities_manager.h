@@ -1,27 +1,27 @@
-#ifndef GUARD_STAGE_ENTITIES_MANAGER_H
-#define GUARD_STAGE_ENTITIES_MANAGER_H
+#ifndef INC_GAME_SHARED_ENTITIES_MANAGER_H
+#define INC_GAME_SHARED_ENTITIES_MANAGER_H
 
 #include "global.h"
 #include "sprite.h"
 #include "task.h"
-#include "game/shared/stage/camera.h" // CamCoord
+#include "game/shared/stage/camera.h" // CameraPosInt
 #include "game/shared/stage/entity.h"
 
 // TODO: merge with the below
 typedef struct {
-    /* 0x00 */ SpriteBase base;
-    /* 0x0C */ Sprite s;
-} EntityShared;
+    /* 0x00 */ EntitySpawnRef base;
+    /* 0x0C */ SpriteInstance s;
+} EntityBaseSprite;
 
 typedef struct {
-    /* 0x00 */ SpriteBase base;
-    /* 0x0C */ Sprite displayed;
-} Sprite_Entity;
+    /* 0x00 */ EntitySpawnRef base;
+    /* 0x0C */ SpriteInstance visual;
+} EntityBaseDrawn;
 
 typedef struct {
-    /* 0x00 */ u32 uncompSize; // unsigned Q_24_8
-    /* 0x04 */ u32 h_regionCount;
-    /* 0x08 */ u32 v_regionCount;
+    /* 0x00 */ u32 unpackedSize; // unsigned Q_24_8
+    /* 0x04 */ u32 gridColumns;
+    /* 0x08 */ u32 gridRows;
     /* 0x0C */ u32 offsets[0]; // (h*v) * sizeof(u32)
 
     /* *** Data the offsets point to goes here ***
@@ -30,32 +30,27 @@ typedef struct {
      *  - IAs / Enemies: X/Y Pos, Type, 4 data bytes (5 in SA3)
      *  - Rings have X/Y position
      *  - Itemboxes have X/Y Pos and Type */
-} MapData; /* Unknown size */
+} EntityRegionMap; /* Unknown size */
 
-typedef struct EntitiesManager {
-    /* 0x00|0x00 */ MapData *interactables;
-    /* 0x04|0x04 */ MapData *items;
-    /* 0x08|0x08 */ MapData *enemies;
-    /* 0x0C|0x0C */ CamCoord prevCamX;
-    /* 0x0E|0x10 */ CamCoord prevCamY;
-    /* 0x10|0x14 */ bool8 SA2_LABEL(unk14); // something like "needToCreateEntities" / "enableSpawnEntities" ?
-    /* 0x18|0x18 */ struct Task *preInit;
+typedef struct EntitiesStreamState {
+    /* 0x00|0x00 */ EntityRegionMap *interactableMap;
+    /* 0x04|0x04 */ EntityRegionMap *itemMap;
+    /* 0x08|0x08 */ EntityRegionMap *enemyMap;
+    /* 0x0C|0x0C */ CameraPosInt lastCamX;
+    /* 0x0E|0x10 */ CameraPosInt lastCamY;
+    /* 0x10|0x14 */ bool8 needsFullSpawn; // something like "needToCreateEntities" / "enableSpawnEntities" ?
+    /* 0x18|0x18 */ struct TaskNode *setupTask;
     u16 prevDisplayWidth;
     u16 prevDisplayHeight;
-} EntitiesManager;
-extern struct Task *gEntitiesManagerTask;
+} EntitiesStreamState;
+extern struct TaskNode *gEntitiesManagerTask;
 
-void CreateStageEntitiesManager(void);
-bool32 sub_802C140(s32 worldX, s32 worldY, s32 screenX, s32 screenY);
+void EntitiesManager_Spawn(void);
+bool32 EntitiesManager_IsWorldOrScreenPtActive(s32 worldX, s32 worldY, s32 screenX, s32 screenY);
 
 void CreateEnemyDefeatScoreAndManageLives(s16 x, s16 y);
 
-bool32 IsScreenPtActive32px(s32, s32);
-void DestroyStageEntitiesManager(void);
-
-// TaskDestructor_SpriteEntity
-void TaskDestructor_80095E8(struct Task *);
-// The same as above, should align the name
-void TaskDestructor_EntityShared(struct Task *);
+bool32 EntitiesManager_IsScreenPosInNarrowMargin(s32, s32);
+void EntitiesManager_Teardown(void);
 
 #endif

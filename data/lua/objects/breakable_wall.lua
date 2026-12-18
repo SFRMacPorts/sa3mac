@@ -96,7 +96,7 @@ return {
         local wy = math.floor(self.y + 0.5)
 
         if self.broken then
-            -- Task_8034E44 + Task_Debris
+            -- BreakableWall_TaskBreaking + Task_Debris
             if self.break_timer == 0 then
                 local count = sa3.players.count()
                 for i = 0, count - 1 do
@@ -126,7 +126,7 @@ return {
                         update_on_spawn = true,
                     })
                     if i > 1 then
-                        ds.frame_flags = 0x80000 -- SPRITE_FLAG_MASK_19
+                        ds.frame_flags = 0x80000 -- FRAME_BIT_MASK_SKIP_TILE_LOAD
                     end
                     self.debris[#self.debris + 1] = {
                         spr = ds,
@@ -226,7 +226,7 @@ return {
             self.break_timer = 0
         end
 
-        -- sub_8034D74
+        -- BreakableWall_DisplayOrDestroy
         if not sa3.collision.is_world_pt_active(wx, wy) then
             if p0 then spr:detach_player(p0) end
             if p1 then spr:detach_player(p1) end

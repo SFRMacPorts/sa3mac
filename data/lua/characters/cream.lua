@@ -93,6 +93,7 @@ return {
         breathe = "cream.breathe", -- breathing an air bubble
         piggy_back = "cream.piggy_back", -- riding piggyback on a flying partner (Tails' tag action)
         hanging = "cream.hanging", -- hanging from a carrying partner
+        hanging_turn = "cream.hanging_turn", -- hanging while the carrying partner turns
         upper_spin = "cream.tag_action_amy_hit", -- spun up by a partner
         hit = "cream.used_102", -- hurt, knocked back
         died = "cream.died", -- dying

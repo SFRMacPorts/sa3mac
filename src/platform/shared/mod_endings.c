@@ -486,7 +486,7 @@ static const char *EvaluateWithCtxIndex(lua_State *L, int ctxAbsIdx)
             continue;
         }
         lua_rawgeti(L, LUA_REGISTRYINDEX, e->conditionRef);
-        ModSave_PushSaveHandle(L, LOADED_SAVE);
+        ModSave_PushSaveHandle(L, ACTIVE_SAVE_PTR);
         if (ctxAbsIdx > 0) {
             lua_pushvalue(L, ctxAbsIdx);
         } else {

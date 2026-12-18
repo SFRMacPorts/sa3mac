@@ -21,6 +21,7 @@
 #include "platform/shared/mod_content.h"
 #include "platform/shared/mod_events.h"
 #include "platform/shared/mod_levels.h"
+#include "platform/shared/mod_worlds.h"
 #include "platform/shared/mod_lua.h"
 #include "platform/shared/mod_lua_api_ext.h"
 #include "platform/shared/mod_stage_fx.h"
@@ -29,10 +30,10 @@
 #include "lauxlib.h"
 
 /* External engine symbols owned by camera.c, color.c, water_effects.c, tables_store.c. */
-extern Background gStageBackgroundsRam[4];
-extern const u16 gCameraMaxCoords[NUM_LEVEL_IDS][2];
-extern void CreateStageWaterTask(s32 blendColors, u32 flags);
-extern void CopyBgPaletteMasked(const u16 *pal, u8 paletteOffset, u16 palSize);
+extern BgLayerState gStageBgLayers[4];
+extern const u16 kCameraMapLimits[LEVEL_ID_COUNT][2];
+extern void Water_StartStageTask(s32 blendColors, u32 flags);
+extern void PaletteFilter_UploadBgThroughMap(const u16 *pal, u8 paletteOffset, u16 palSize);
 
 typedef struct StagePalAnimEntry {
     u16 offset;
@@ -42,19 +43,19 @@ typedef struct StagePalAnimEntry {
     const u16 *ptr;
 } StagePalAnimEntry;
 
-extern u16 gUnknown_080D5248[];
-extern const StagePalAnimEntry *const gUnknown_08E2EC98[];
+extern u16 kBgPaletteAnimDefCounts[];
+extern const StagePalAnimEntry *const kBgPaletteAnimSets[];
 
 #define STAGE_FX_ID_MAX   96
 #define CAMERA_ID_MAX     64
-#define TILES_PER_CHUNK   (TILES_PER_METATILE_AXIS * TILES_PER_METATILE_AXIS) /* 144 */
+#define TILES_PER_CHUNK   (METATILE_EDGE_TILES * METATILE_EDGE_TILES) /* 144 */
 #define MAX_HBLANK_LINES  MAX_DISPLAY_HEIGHT
 
 enum {
-    BGID_BACKGROUND_HI = 0,
-    BGID_STAGE_HI = 1,
-    BGID_STAGE_LO = 2,
-    BGID_BACKGROUND_LO = 3,
+    STAGE_BG_SLOT_FAR_HI = 0,
+    STAGE_BG_SLOT_MAP_HI = 1,
+    STAGE_BG_SLOT_MAP_LO = 2,
+    STAGE_BG_SLOT_FAR_LO = 3,
 };
 
 /* ============================================================================
@@ -62,51 +63,51 @@ enum {
  * ============================================================================ */
 
 static const char *const kZoneNames[9] = {
-    "route_99",     /* ZONE_1 */
-    "sunset_hill",  /* ZONE_2 */
-    "ocean_base",   /* ZONE_3 */
-    "toy_kingdom",  /* ZONE_4 */
-    "twinkle_snow", /* ZONE_5 */
-    "cyber_track",  /* ZONE_6 */
-    "chaos_angel",  /* ZONE_7 */
-    "final_zone",   /* ZONE_FINAL */
-    "extra_zone",   /* ZONE_EXTRA */
+    "route_99",     /* ZONE_INDEX_0 */
+    "sunset_hill",  /* ZONE_INDEX_1 */
+    "ocean_base",   /* ZONE_INDEX_2 */
+    "toy_kingdom",  /* ZONE_INDEX_3 */
+    "twinkle_snow", /* ZONE_INDEX_4 */
+    "cyber_track",  /* ZONE_INDEX_5 */
+    "chaos_angel",  /* ZONE_INDEX_6 */
+    "final_zone",   /* ZONE_INDEX_FINALE */
+    "extra_zone",   /* ZONE_INDEX_EXTRA */
 };
 
 static const char *const kActNames[10] = {
-    "dummy",         /* ACT_DUMMY */
-    "special",       /* ACT_SPECIAL */
-    "hub",           /* ACT_HUB */
-    "act_1",         /* ACT_1 */
-    "act_2",         /* ACT_2 */
-    "act_3",         /* ACT_3 */
-    "act_4",         /* ACT_4 */
-    "boss",          /* ACT_BOSS */
-    "bonus_capsule", /* ACT_BONUS_CAPSULE */
-    "bonus_enemies", /* ACT_BONUS_ENEMIES */
+    "dummy",         /* ACT_SLOT_PLACEHOLDER */
+    "special",       /* ACT_SLOT_SPECIAL_AREA */
+    "hub",           /* ACT_SLOT_HUB_AREA */
+    "act_1",         /* ACT_SLOT_STAGE_1 */
+    "act_2",         /* ACT_SLOT_STAGE_2 */
+    "act_3",         /* ACT_SLOT_STAGE_3 */
+    "act_4",         /* ACT_SLOT_STAGE_4 */
+    "boss",          /* ACT_SLOT_BOSS */
+    "bonus_capsule", /* ACT_SLOT_BONUS_CAPSULE */
+    "bonus_enemies", /* ACT_SLOT_BONUS_ENEMIES */
 };
 
 const char *ModStageFx_VanillaStageId(int level)
 {
     static char sBuf[64];
-    if (level < 0 || level >= NUM_LEVEL_IDS) {
+    if (level < 0 || level >= LEVEL_ID_COUNT) {
         return "";
     }
-    if (level == LEVEL_INDEX(ZONE_1, ACT_SPECIAL)) {
+    if (level == LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_SPECIAL_AREA)) {
         return "sonic_factory";
     }
-    if (level == LEVEL_INDEX(ZONE_2, ACT_SPECIAL)) {
+    if (level == LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_SPECIAL_AREA)) {
         return "chao_playground";
     }
-    if (level == LEVEL_INDEX(ZONE_FINAL, ACT_ALTAR_EMERALD)) {
+    if (level == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR)) {
         return "altar_emerald";
     }
-    if (level == LEVEL_INDEX(ZONE_FINAL, ACT_NONAGGRESSION)) {
+    if (level == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE)) {
         return "nonaggression";
     }
     {
-        int zone = level / ACTS_PER_ZONE;
-        int act = level % ACTS_PER_ZONE;
+        int zone = level / ZONE_ACT_COUNT;
+        int act = level % ZONE_ACT_COUNT;
         if (zone >= 0 && zone < 9 && act >= 0 && act < 10) {
             snprintf(sBuf, sizeof(sBuf), "%s.%s", kZoneNames[zone], kActNames[act]);
             return sBuf;
@@ -148,7 +149,7 @@ static int sStageGravity = 1; /* 1 = down (normal), -1 = up (flipped) */
 static bool8 sStageFxUsedWinBlend = FALSE;
 
 /* Dynamic water ranges owned by Lua (replaces fixed GBA water tables). */
-static WaterRange *sDynamicWaterRanges = NULL;
+static WaterBox *sDynamicWaterRanges = NULL;
 static u16 sDynamicWaterCount = 0;
 
 #define SFX_AT(i) GROW_LIST_AT(&sStageFx, StageFxDef, (i))
@@ -310,6 +311,10 @@ typedef struct {
     int onUpdateRef;
     int onUpdateMpRef;
     int defRef; /* full definition table (passed as cfg to callbacks) */
+    s32 deadzoneX;
+    s32 speedY;
+    bool8 hasDeadzoneX;
+    bool8 hasSpeedY;
     bool8 used;
     bool8 disabled;
 } CameraBehaviorDef;
@@ -394,6 +399,21 @@ static bool32 Camera_Apply(lua_State *L, const char *id, int defIdx, ContentMode
     tmp.onInitRef = RefOptFn(L, defIdx, "on_init", err, errSize, &ok);
     if (ok) tmp.onUpdateRef = RefOptFn(L, defIdx, "on_update", err, errSize, &ok);
     if (ok) tmp.onUpdateMpRef = RefOptFn(L, defIdx, "on_update_multiplayer", err, errSize, &ok);
+    if (ok) {
+        lua_getfield(L, defIdx, "deadzone_x");
+        if (lua_isinteger(L, -1)) {
+            tmp.deadzoneX = (s32)lua_tointeger(L, -1);
+            tmp.hasDeadzoneX = TRUE;
+        }
+        lua_pop(L, 1);
+
+        lua_getfield(L, defIdx, "speed_y");
+        if (lua_isinteger(L, -1)) {
+            tmp.speedY = (s32)lua_tointeger(L, -1);
+            tmp.hasSpeedY = TRUE;
+        }
+        lua_pop(L, 1);
+    }
 
     if (!ok) {
         UnrefCamBehaviorSlot(L, &tmp);
@@ -421,6 +441,10 @@ static bool32 Camera_Apply(lua_State *L, const char *id, int defIdx, ContentMode
 
     if (strcmp(id, "default") == 0 && sActiveCamBehaviorIdx < 0) {
         sActiveCamBehaviorIdx = idx;
+    }
+    if (gInGameplayStage && idx == sActiveCamBehaviorIdx) {
+        if (CAM_AT(idx)->hasDeadzoneX) gCameraState.deadZoneX = CAM_AT(idx)->deadzoneX;
+        if (CAM_AT(idx)->hasSpeedY) gCameraState.maxScrollSpeedY = CAM_AT(idx)->speedY;
     }
     return TRUE;
 }
@@ -453,10 +477,10 @@ typedef struct {
     u16 mapH;
     u16 chunkCount;
     u16 chunkCap;
-    const Collision *origColl;
-    Collision mutColl;
-    u16 *visMap[MAP_LAYER_COUNT];
-    MetatileIndexType *collMap[MAP_LAYER_COUNT];
+    const TerrainCollisionData *origColl;
+    TerrainCollisionData mutColl;
+    u16 *visMap[TERRAIN_MAP_LAYERS];
+    MetatileIndexType *collMap[TERRAIN_MAP_LAYERS];
     u16 *visMetatiles;  /* chunkCap * 144 u16 entries */
     u16 *collMetatiles; /* chunkCap * 144 u16 entries */
 } CowTileState;
@@ -466,8 +490,8 @@ static CowTileState sCowTiles;
 static void FreeCowTiles(void)
 {
     if (sCowTiles.active && sCowTiles.origColl != NULL) {
-        if (gRefCollision == &sCowTiles.mutColl) {
-            gRefCollision = sCowTiles.origColl;
+        if (gTerrainActiveCollision == &sCowTiles.mutColl) {
+            gTerrainActiveCollision = sCowTiles.origColl;
         }
     }
     free(sCowTiles.visMap[0]);
@@ -479,35 +503,35 @@ static void FreeCowTiles(void)
     memset(&sCowTiles, 0, sizeof(sCowTiles));
 }
 
-static u16 DetectStageChunkCount(const Collision *coll, const Background *bg0, const Background *bg1)
+static u16 DetectStageChunkCount(const TerrainCollisionData *coll, const BgLayerState *bg0, const BgLayerState *bg1)
 {
     u32 maxIdx = 0;
     u32 cells, i;
     if (coll != NULL) {
-        cells = (u32)coll->levelX * (u32)coll->levelY;
-        for (int layer = 0; layer < MAP_LAYER_COUNT; layer++) {
-            if (coll->map[layer] != NULL) {
+        cells = (u32)coll->mapColumns * (u32)coll->mapRows;
+        for (int layer = 0; layer < TERRAIN_MAP_LAYERS; layer++) {
+            if (coll->layerMaps[layer] != NULL) {
                 for (i = 0; i < cells; i++) {
-                    if (coll->map[layer][i] > maxIdx) {
-                        maxIdx = coll->map[layer][i];
+                    if (coll->layerMaps[layer][i] > maxIdx) {
+                        maxIdx = coll->layerMaps[layer][i];
                     }
                 }
             }
         }
     }
-    if (bg0 != NULL && bg0->metatileMap != NULL) {
-        cells = (u32)bg0->mapWidth * (u32)bg0->mapHeight;
+    if (bg0 != NULL && bg0->metatileGrid != NULL) {
+        cells = (u32)bg0->gridWidth * (u32)bg0->gridHeight;
         for (i = 0; i < cells; i++) {
-            if (bg0->metatileMap[i] > maxIdx) {
-                maxIdx = bg0->metatileMap[i];
+            if (bg0->metatileGrid[i] > maxIdx) {
+                maxIdx = bg0->metatileGrid[i];
             }
         }
     }
-    if (bg1 != NULL && bg1->metatileMap != NULL) {
-        cells = (u32)bg1->mapWidth * (u32)bg1->mapHeight;
+    if (bg1 != NULL && bg1->metatileGrid != NULL) {
+        cells = (u32)bg1->gridWidth * (u32)bg1->gridHeight;
         for (i = 0; i < cells; i++) {
-            if (bg1->metatileMap[i] > maxIdx) {
-                maxIdx = bg1->metatileMap[i];
+            if (bg1->metatileGrid[i] > maxIdx) {
+                maxIdx = bg1->metatileGrid[i];
             }
         }
     }
@@ -516,10 +540,10 @@ static u16 DetectStageChunkCount(const Collision *coll, const Background *bg0, c
 
 static void MarkStageBgsDirty(void)
 {
-    gStageBackgroundsRam[BGID_STAGE_HI].prevScrollX = 32767;
-    gStageBackgroundsRam[BGID_STAGE_HI].prevScrollY = 32767;
-    gStageBackgroundsRam[BGID_STAGE_LO].prevScrollX = 32767;
-    gStageBackgroundsRam[BGID_STAGE_LO].prevScrollY = 32767;
+    gStageBgLayers[STAGE_BG_SLOT_MAP_HI].lastScrollX = 32767;
+    gStageBgLayers[STAGE_BG_SLOT_MAP_HI].lastScrollY = 32767;
+    gStageBgLayers[STAGE_BG_SLOT_MAP_LO].lastScrollX = 32767;
+    gStageBgLayers[STAGE_BG_SLOT_MAP_LO].lastScrollY = 32767;
 }
 
 static bool32 EnsureCowTiles(lua_State *L)
@@ -527,17 +551,17 @@ static bool32 EnsureCowTiles(lua_State *L)
     if (sCowTiles.active) {
         return TRUE;
     }
-    if (!gInGameplayStage || gRefCollision == NULL) {
+    if (!gInGameplayStage || gTerrainActiveCollision == NULL) {
         luaL_error(L, "sa3.tiles: no active stage map is loaded");
         return FALSE;
     }
 
-    const Collision *orig = gRefCollision;
-    Background *bgFg = &gStageBackgroundsRam[BGID_STAGE_HI];
-    Background *bgBg = &gStageBackgroundsRam[BGID_STAGE_LO];
+    const TerrainCollisionData *orig = gTerrainActiveCollision;
+    BgLayerState *bgFg = &gStageBgLayers[STAGE_BG_SLOT_MAP_HI];
+    BgLayerState *bgBg = &gStageBgLayers[STAGE_BG_SLOT_MAP_LO];
 
-    u16 w = orig->levelX;
-    u16 h = orig->levelY;
+    u16 w = orig->mapColumns;
+    u16 h = orig->mapRows;
     if (w == 0 || h == 0) {
         luaL_error(L, "sa3.tiles: stage map dimensions are zero");
         return FALSE;
@@ -564,44 +588,44 @@ static bool32 EnsureCowTiles(lua_State *L)
         return FALSE;
     }
 
-    if (bgFg->metatileMap != NULL && bgFg->mapWidth == w && bgFg->mapHeight == h) {
-        memcpy(sCowTiles.visMap[0], bgFg->metatileMap, mapCells * sizeof(u16));
+    if (bgFg->metatileGrid != NULL && bgFg->gridWidth == w && bgFg->gridHeight == h) {
+        memcpy(sCowTiles.visMap[0], bgFg->metatileGrid, mapCells * sizeof(u16));
     }
-    if (bgBg->metatileMap != NULL && bgBg->mapWidth == w && bgBg->mapHeight == h) {
-        memcpy(sCowTiles.visMap[1], bgBg->metatileMap, mapCells * sizeof(u16));
+    if (bgBg->metatileGrid != NULL && bgBg->gridWidth == w && bgBg->gridHeight == h) {
+        memcpy(sCowTiles.visMap[1], bgBg->metatileGrid, mapCells * sizeof(u16));
     }
-    if (orig->map[0] != NULL) {
-        memcpy(sCowTiles.collMap[0], orig->map[0], mapCells * sizeof(MetatileIndexType));
+    if (orig->layerMaps[0] != NULL) {
+        memcpy(sCowTiles.collMap[0], orig->layerMaps[0], mapCells * sizeof(MetatileIndexType));
     }
-    if (orig->map[1] != NULL) {
-        memcpy(sCowTiles.collMap[1], orig->map[1], mapCells * sizeof(MetatileIndexType));
+    if (orig->layerMaps[1] != NULL) {
+        memcpy(sCowTiles.collMap[1], orig->layerMaps[1], mapCells * sizeof(MetatileIndexType));
     }
 
-    if (bgFg->layout != NULL) {
-        memcpy(sCowTiles.visMetatiles, bgFg->layout, (size_t)count * TILES_PER_CHUNK * sizeof(u16));
-    } else if (bgBg->layout != NULL) {
-        memcpy(sCowTiles.visMetatiles, bgBg->layout, (size_t)count * TILES_PER_CHUNK * sizeof(u16));
+    if (bgFg->mapSrc != NULL) {
+        memcpy(sCowTiles.visMetatiles, bgFg->mapSrc, (size_t)count * TILES_PER_CHUNK * sizeof(u16));
+    } else if (bgBg->mapSrc != NULL) {
+        memcpy(sCowTiles.visMetatiles, bgBg->mapSrc, (size_t)count * TILES_PER_CHUNK * sizeof(u16));
     }
-    if (orig->metatiles != NULL) {
-        memcpy(sCowTiles.collMetatiles, orig->metatiles, (size_t)count * TILES_PER_CHUNK * sizeof(u16));
+    if (orig->blockDefs != NULL) {
+        memcpy(sCowTiles.collMetatiles, orig->blockDefs, (size_t)count * TILES_PER_CHUNK * sizeof(u16));
     }
 
     sCowTiles.origColl = orig;
     sCowTiles.mutColl = *orig;
-    sCowTiles.mutColl.map[0] = sCowTiles.collMap[0];
-    sCowTiles.mutColl.map[1] = sCowTiles.collMap[1];
-    sCowTiles.mutColl.metatiles = sCowTiles.collMetatiles;
+    sCowTiles.mutColl.layerMaps[0] = sCowTiles.collMap[0];
+    sCowTiles.mutColl.layerMaps[1] = sCowTiles.collMap[1];
+    sCowTiles.mutColl.blockDefs = sCowTiles.collMetatiles;
     sCowTiles.mapW = w;
     sCowTiles.mapH = h;
     sCowTiles.chunkCount = count;
     sCowTiles.chunkCap = cap;
     sCowTiles.active = TRUE;
 
-    gRefCollision = &sCowTiles.mutColl;
-    bgFg->metatileMap = sCowTiles.visMap[0];
-    bgBg->metatileMap = sCowTiles.visMap[1];
-    bgFg->layout = sCowTiles.visMetatiles;
-    bgBg->layout = sCowTiles.visMetatiles;
+    gTerrainActiveCollision = &sCowTiles.mutColl;
+    bgFg->metatileGrid = sCowTiles.visMap[0];
+    bgBg->metatileGrid = sCowTiles.visMap[1];
+    bgFg->mapSrc = sCowTiles.visMetatiles;
+    bgBg->mapSrc = sCowTiles.visMetatiles;
     return TRUE;
 }
 
@@ -639,9 +663,9 @@ static bool32 GrowCowChunks(lua_State *L, u16 needed)
     sCowTiles.visMetatiles = newVis;
     sCowTiles.collMetatiles = newColl;
     sCowTiles.chunkCap = (u16)newCap;
-    sCowTiles.mutColl.metatiles = sCowTiles.collMetatiles;
-    gStageBackgroundsRam[BGID_STAGE_HI].layout = sCowTiles.visMetatiles;
-    gStageBackgroundsRam[BGID_STAGE_LO].layout = sCowTiles.visMetatiles;
+    sCowTiles.mutColl.blockDefs = sCowTiles.collMetatiles;
+    gStageBgLayers[STAGE_BG_SLOT_MAP_HI].mapSrc = sCowTiles.visMetatiles;
+    gStageBgLayers[STAGE_BG_SLOT_MAP_LO].mapSrc = sCowTiles.visMetatiles;
     return TRUE;
 }
 
@@ -661,14 +685,14 @@ static int CheckTileLayer(lua_State *L, int idx)
 static void ParseTileSpec(lua_State *L, int idx, u16 *outVis, u16 *outColl)
 {
     if (lua_isinteger(L, idx)) {
-        u16 t = (u16)(lua_tointeger(L, idx) & TILE_MASK_INDEX);
+        u16 t = (u16)(lua_tointeger(L, idx) & TILEENTRY_INDEX_MASK);
         *outVis = t;
         *outColl = t;
         return;
     }
     luaL_checktype(L, idx, LUA_TTABLE);
     lua_getfield(L, idx, "tile");
-    u16 tile = (u16)(luaL_optinteger(L, -1, 0) & TILE_MASK_INDEX);
+    u16 tile = (u16)(luaL_optinteger(L, -1, 0) & TILEENTRY_INDEX_MASK);
     lua_pop(L, 1);
 
     lua_getfield(L, idx, "flip_x");
@@ -687,37 +711,37 @@ static void ParseTileSpec(lua_State *L, int idx, u16 *outVis, u16 *outColl)
     u16 coll = lua_isnil(L, -1) ? tile : (u16)(luaL_checkinteger(L, -1) & 0xFFFF);
     lua_pop(L, 1);
 
-    *outVis = (u16)(tile | (fx ? TILE_MASK_X_FLIP : 0) | (fy ? TILE_MASK_Y_FLIP : 0) | (pal << 12));
+    *outVis = (u16)(tile | (fx ? TILEENTRY_HFLIP_MASK : 0) | (fy ? TILEENTRY_VFLIP_MASK : 0) | (pal << 12));
     *outColl = coll;
 }
 
 static int Tiles_MapSize(lua_State *L)
 {
-    if (!gInGameplayStage || gRefCollision == NULL) {
+    if (!gInGameplayStage || gTerrainActiveCollision == NULL) {
         lua_pushinteger(L, 0);
         lua_pushinteger(L, 0);
         lua_pushinteger(L, TILE_WIDTH);
-        lua_pushinteger(L, TILES_PER_METATILE_AXIS);
+        lua_pushinteger(L, METATILE_EDGE_TILES);
         return 4;
     }
-    lua_pushinteger(L, gRefCollision->levelX);
-    lua_pushinteger(L, gRefCollision->levelY);
+    lua_pushinteger(L, gTerrainActiveCollision->mapColumns);
+    lua_pushinteger(L, gTerrainActiveCollision->mapRows);
     lua_pushinteger(L, TILE_WIDTH);
-    lua_pushinteger(L, TILES_PER_METATILE_AXIS);
+    lua_pushinteger(L, METATILE_EDGE_TILES);
     return 4;
 }
 
 static int Tiles_ChunkCount(lua_State *L)
 {
-    if (!gInGameplayStage || gRefCollision == NULL) {
+    if (!gInGameplayStage || gTerrainActiveCollision == NULL) {
         lua_pushinteger(L, 0);
         return 1;
     }
     if (sCowTiles.active) {
         lua_pushinteger(L, sCowTiles.chunkCount);
     } else {
-        lua_pushinteger(L, DetectStageChunkCount(gRefCollision, &gStageBackgroundsRam[BGID_STAGE_HI],
-                                                 &gStageBackgroundsRam[BGID_STAGE_LO]));
+        lua_pushinteger(L, DetectStageChunkCount(gTerrainActiveCollision, &gStageBgLayers[STAGE_BG_SLOT_MAP_HI],
+                                                 &gStageBgLayers[STAGE_BG_SLOT_MAP_LO]));
     }
     return 1;
 }
@@ -727,20 +751,20 @@ static int Tiles_GetChunk(lua_State *L)
     int layer = CheckTileLayer(L, 1);
     lua_Integer cx = luaL_checkinteger(L, 2);
     lua_Integer cy = luaL_checkinteger(L, 3);
-    if (!gInGameplayStage || gRefCollision == NULL) {
+    if (!gInGameplayStage || gTerrainActiveCollision == NULL) {
         lua_pushnil(L);
         return 1;
     }
-    if (cx < 0 || cy < 0 || cx >= gRefCollision->levelX || cy >= gRefCollision->levelY) {
+    if (cx < 0 || cy < 0 || cx >= gTerrainActiveCollision->mapColumns || cy >= gTerrainActiveCollision->mapRows) {
         lua_pushnil(L);
         return 1;
     }
-    u32 cell = (u32)cy * (u32)gRefCollision->levelX + (u32)cx;
-    Background *bg = &gStageBackgroundsRam[layer == 0 ? BGID_STAGE_HI : BGID_STAGE_LO];
-    if (bg->metatileMap != NULL) {
-        lua_pushinteger(L, bg->metatileMap[cell]);
-    } else if (gRefCollision->map[layer] != NULL) {
-        lua_pushinteger(L, gRefCollision->map[layer][cell]);
+    u32 cell = (u32)cy * (u32)gTerrainActiveCollision->mapColumns + (u32)cx;
+    BgLayerState *bg = &gStageBgLayers[layer == 0 ? STAGE_BG_SLOT_MAP_HI : STAGE_BG_SLOT_MAP_LO];
+    if (bg->metatileGrid != NULL) {
+        lua_pushinteger(L, bg->metatileGrid[cell]);
+    } else if (gTerrainActiveCollision->layerMaps[layer] != NULL) {
+        lua_pushinteger(L, gTerrainActiveCollision->layerMaps[layer][cell]);
     } else {
         lua_pushnil(L);
     }
@@ -771,46 +795,46 @@ static int Tiles_GetTile(lua_State *L)
     int layer = CheckTileLayer(L, 1);
     lua_Integer tx = luaL_checkinteger(L, 2);
     lua_Integer ty = luaL_checkinteger(L, 3);
-    if (!gInGameplayStage || gRefCollision == NULL) {
+    if (!gInGameplayStage || gTerrainActiveCollision == NULL) {
         lua_pushnil(L);
         return 1;
     }
-    lua_Integer maxTx = (lua_Integer)gRefCollision->levelX * TILES_PER_METATILE_AXIS;
-    lua_Integer maxTy = (lua_Integer)gRefCollision->levelY * TILES_PER_METATILE_AXIS;
+    lua_Integer maxTx = (lua_Integer)gTerrainActiveCollision->mapColumns * METATILE_EDGE_TILES;
+    lua_Integer maxTy = (lua_Integer)gTerrainActiveCollision->mapRows * METATILE_EDGE_TILES;
     if (tx < 0 || ty < 0 || tx >= maxTx || ty >= maxTy) {
         lua_pushnil(L);
         return 1;
     }
 
-    u32 cx = (u32)(tx / TILES_PER_METATILE_AXIS);
-    u32 cy = (u32)(ty / TILES_PER_METATILE_AXIS);
-    u32 lx = (u32)(tx % TILES_PER_METATILE_AXIS);
-    u32 ly = (u32)(ty % TILES_PER_METATILE_AXIS);
-    u32 cell = cy * (u32)gRefCollision->levelX + cx;
-    u32 sub = ly * TILES_PER_METATILE_AXIS + lx;
+    u32 cx = (u32)(tx / METATILE_EDGE_TILES);
+    u32 cy = (u32)(ty / METATILE_EDGE_TILES);
+    u32 lx = (u32)(tx % METATILE_EDGE_TILES);
+    u32 ly = (u32)(ty % METATILE_EDGE_TILES);
+    u32 cell = cy * (u32)gTerrainActiveCollision->mapColumns + cx;
+    u32 sub = ly * METATILE_EDGE_TILES + lx;
 
-    Background *bg = &gStageBackgroundsRam[layer == 0 ? BGID_STAGE_HI : BGID_STAGE_LO];
-    u16 chunkId = (bg->metatileMap != NULL) ? bg->metatileMap[cell]
-                  : (gRefCollision->map[layer] != NULL ? gRefCollision->map[layer][cell] : 0);
-    u16 visRaw = (bg->layout != NULL) ? bg->layout[(size_t)chunkId * TILES_PER_CHUNK + sub] : 0;
-    u16 collTile = (gRefCollision->metatiles != NULL)
-                       ? gRefCollision->metatiles[(size_t)chunkId * TILES_PER_CHUNK + sub]
+    BgLayerState *bg = &gStageBgLayers[layer == 0 ? STAGE_BG_SLOT_MAP_HI : STAGE_BG_SLOT_MAP_LO];
+    u16 chunkId = (bg->metatileGrid != NULL) ? bg->metatileGrid[cell]
+                  : (gTerrainActiveCollision->layerMaps[layer] != NULL ? gTerrainActiveCollision->layerMaps[layer][cell] : 0);
+    u16 visRaw = (bg->mapSrc != NULL) ? bg->mapSrc[(size_t)chunkId * TILES_PER_CHUNK + sub] : 0;
+    u16 collTile = (gTerrainActiveCollision->blockDefs != NULL)
+                       ? gTerrainActiveCollision->blockDefs[(size_t)chunkId * TILES_PER_CHUNK + sub]
                        : 0;
 
     lua_createtable(L, 0, 8);
-    lua_pushinteger(L, visRaw & TILE_MASK_INDEX);
+    lua_pushinteger(L, visRaw & TILEENTRY_INDEX_MASK);
     lua_setfield(L, -2, "tile");
-    lua_pushboolean(L, (visRaw & TILE_MASK_X_FLIP) != 0);
+    lua_pushboolean(L, (visRaw & TILEENTRY_HFLIP_MASK) != 0);
     lua_setfield(L, -2, "flip_x");
-    lua_pushboolean(L, (visRaw & TILE_MASK_Y_FLIP) != 0);
+    lua_pushboolean(L, (visRaw & TILEENTRY_VFLIP_MASK) != 0);
     lua_setfield(L, -2, "flip_y");
-    lua_pushinteger(L, (visRaw & TILE_MASK_PALETTE) >> 12);
+    lua_pushinteger(L, (visRaw & TILEENTRY_PALBANK_MASK) >> 12);
     lua_setfield(L, -2, "palette");
     lua_pushinteger(L, collTile);
     lua_setfield(L, -2, "coll_tile");
-    lua_pushinteger(L, (gRefCollision->flags != NULL) ? gRefCollision->flags[collTile] : 0);
+    lua_pushinteger(L, (gTerrainActiveCollision->flags != NULL) ? gTerrainActiveCollision->flags[collTile] : 0);
     lua_setfield(L, -2, "flags");
-    lua_pushinteger(L, (gRefCollision->tile_rotation != NULL) ? gRefCollision->tile_rotation[collTile] : 0);
+    lua_pushinteger(L, (gTerrainActiveCollision->tileAngles != NULL) ? gTerrainActiveCollision->tileAngles[collTile] : 0);
     lua_setfield(L, -2, "angle");
     lua_pushinteger(L, chunkId);
     lua_setfield(L, -2, "chunk_id");
@@ -825,20 +849,20 @@ static int Tiles_SetTile(lua_State *L)
     lua_Integer ty = luaL_checkinteger(L, 3);
     EnsureCowTiles(L);
 
-    lua_Integer maxTx = (lua_Integer)sCowTiles.mapW * TILES_PER_METATILE_AXIS;
-    lua_Integer maxTy = (lua_Integer)sCowTiles.mapH * TILES_PER_METATILE_AXIS;
+    lua_Integer maxTx = (lua_Integer)sCowTiles.mapW * METATILE_EDGE_TILES;
+    lua_Integer maxTy = (lua_Integer)sCowTiles.mapH * METATILE_EDGE_TILES;
     luaL_argcheck(L, tx >= 0 && tx < maxTx, 2, "tile x out of range");
     luaL_argcheck(L, ty >= 0 && ty < maxTy, 3, "tile y out of range");
 
     u16 visVal = 0, collVal = 0;
     ParseTileSpec(L, 4, &visVal, &collVal);
 
-    u32 cx = (u32)(tx / TILES_PER_METATILE_AXIS);
-    u32 cy = (u32)(ty / TILES_PER_METATILE_AXIS);
-    u32 lx = (u32)(tx % TILES_PER_METATILE_AXIS);
-    u32 ly = (u32)(ty % TILES_PER_METATILE_AXIS);
+    u32 cx = (u32)(tx / METATILE_EDGE_TILES);
+    u32 cy = (u32)(ty / METATILE_EDGE_TILES);
+    u32 lx = (u32)(tx % METATILE_EDGE_TILES);
+    u32 ly = (u32)(ty % METATILE_EDGE_TILES);
     u32 cell = cy * (u32)sCowTiles.mapW + cx;
-    u32 sub = ly * TILES_PER_METATILE_AXIS + lx;
+    u32 sub = ly * METATILE_EDGE_TILES + lx;
 
     u16 chunkId = sCowTiles.visMap[layer][cell];
 
@@ -846,7 +870,7 @@ static int Tiles_SetTile(lua_State *L)
      * so editing one tile never mutates unrelated parts of the stage. */
     u32 refs = 0;
     u32 totalCells = (u32)sCowTiles.mapW * (u32)sCowTiles.mapH;
-    for (int l = 0; l < MAP_LAYER_COUNT && refs < 2; l++) {
+    for (int l = 0; l < TERRAIN_MAP_LAYERS && refs < 2; l++) {
         for (u32 i = 0; i < totalCells && refs < 2; i++) {
             if (sCowTiles.visMap[l][i] == chunkId) {
                 refs++;
@@ -876,30 +900,30 @@ static int Tiles_SetTile(lua_State *L)
 static int Tiles_GetChunkTiles(lua_State *L)
 {
     lua_Integer chunkId = luaL_checkinteger(L, 1);
-    if (!gInGameplayStage || gRefCollision == NULL) {
+    if (!gInGameplayStage || gTerrainActiveCollision == NULL) {
         lua_pushnil(L);
         return 1;
     }
-    Background *bg = &gStageBackgroundsRam[BGID_STAGE_HI];
+    BgLayerState *bg = &gStageBgLayers[STAGE_BG_SLOT_MAP_HI];
     u16 count = sCowTiles.active
                     ? sCowTiles.chunkCount
-                    : DetectStageChunkCount(gRefCollision, bg, &gStageBackgroundsRam[BGID_STAGE_LO]);
+                    : DetectStageChunkCount(gTerrainActiveCollision, bg, &gStageBgLayers[STAGE_BG_SLOT_MAP_LO]);
     luaL_argcheck(L, chunkId >= 0 && chunkId < count, 1, "chunk_id out of range");
 
     lua_createtable(L, TILES_PER_CHUNK, 0);
     for (int i = 0; i < TILES_PER_CHUNK; i++) {
-        u16 visRaw = (bg->layout != NULL) ? bg->layout[(size_t)chunkId * TILES_PER_CHUNK + i] : 0;
-        u16 collTile = (gRefCollision->metatiles != NULL)
-                           ? gRefCollision->metatiles[(size_t)chunkId * TILES_PER_CHUNK + i]
+        u16 visRaw = (bg->mapSrc != NULL) ? bg->mapSrc[(size_t)chunkId * TILES_PER_CHUNK + i] : 0;
+        u16 collTile = (gTerrainActiveCollision->blockDefs != NULL)
+                           ? gTerrainActiveCollision->blockDefs[(size_t)chunkId * TILES_PER_CHUNK + i]
                            : 0;
         lua_createtable(L, 0, 5);
-        lua_pushinteger(L, visRaw & TILE_MASK_INDEX);
+        lua_pushinteger(L, visRaw & TILEENTRY_INDEX_MASK);
         lua_setfield(L, -2, "tile");
-        lua_pushboolean(L, (visRaw & TILE_MASK_X_FLIP) != 0);
+        lua_pushboolean(L, (visRaw & TILEENTRY_HFLIP_MASK) != 0);
         lua_setfield(L, -2, "flip_x");
-        lua_pushboolean(L, (visRaw & TILE_MASK_Y_FLIP) != 0);
+        lua_pushboolean(L, (visRaw & TILEENTRY_VFLIP_MASK) != 0);
         lua_setfield(L, -2, "flip_y");
-        lua_pushinteger(L, (visRaw & TILE_MASK_PALETTE) >> 12);
+        lua_pushinteger(L, (visRaw & TILEENTRY_PALBANK_MASK) >> 12);
         lua_setfield(L, -2, "palette");
         lua_pushinteger(L, collTile);
         lua_setfield(L, -2, "coll_tile");
@@ -950,21 +974,21 @@ static int Tiles_GetTileCollision(lua_State *L)
 {
     lua_Integer collTile = luaL_checkinteger(L, 1);
     luaL_argcheck(L, collTile >= 0 && collTile <= 0xFFFF, 1, "coll_tile out of range");
-    if (!gInGameplayStage || gRefCollision == NULL) {
+    if (!gInGameplayStage || gTerrainActiveCollision == NULL) {
         lua_pushnil(L);
         return 1;
     }
     lua_createtable(L, 0, 3);
     lua_createtable(L, 8, 0);
     for (int i = 0; i < 8; i++) {
-        s8 h = (gRefCollision->height_map != NULL) ? gRefCollision->height_map[(size_t)collTile * 8 + i] : 0;
+        s8 h = (gTerrainActiveCollision->heightProfiles != NULL) ? gTerrainActiveCollision->heightProfiles[(size_t)collTile * 8 + i] : 0;
         lua_pushinteger(L, h);
         lua_rawseti(L, -2, i + 1);
     }
     lua_setfield(L, -2, "heights");
-    lua_pushinteger(L, (gRefCollision->tile_rotation != NULL) ? gRefCollision->tile_rotation[collTile] : 0);
+    lua_pushinteger(L, (gTerrainActiveCollision->tileAngles != NULL) ? gTerrainActiveCollision->tileAngles[collTile] : 0);
     lua_setfield(L, -2, "angle");
-    lua_pushinteger(L, (gRefCollision->flags != NULL) ? gRefCollision->flags[collTile] : 0);
+    lua_pushinteger(L, (gTerrainActiveCollision->flags != NULL) ? gTerrainActiveCollision->flags[collTile] : 0);
     lua_setfield(L, -2, "flags");
     return 1;
 }
@@ -1024,16 +1048,16 @@ static int StageFx_SetBgScroll(lua_State *L)
     int bg = CheckBgId(L, 1);
     s16 x = (s16)luaL_checkinteger(L, 2);
     s16 y = (s16)luaL_checkinteger(L, 3);
-    gBgScrollRegs[bg][0] = x;
-    gBgScrollRegs[bg][1] = y;
+    gBgScrollShadow[bg][0] = x;
+    gBgScrollShadow[bg][1] = y;
     return 0;
 }
 
 static int StageFx_GetBgScroll(lua_State *L)
 {
     int bg = CheckBgId(L, 1);
-    lua_pushinteger(L, gBgScrollRegs[bg][0]);
-    lua_pushinteger(L, gBgScrollRegs[bg][1]);
+    lua_pushinteger(L, gBgScrollShadow[bg][0]);
+    lua_pushinteger(L, gBgScrollShadow[bg][1]);
     return 2;
 }
 
@@ -1042,13 +1066,13 @@ static int StageFx_SetBgRegs(lua_State *L)
     ModLua_DenyInAudioScope(L, "sa3.stage_fx.set_bg_regs");
     int bg = CheckBgId(L, 1);
     luaL_checktype(L, 2, LUA_TTABLE);
-    Background *b = &gStageBackgroundsRam[bg];
+    BgLayerState *b = &gStageBgLayers[bg];
 
     lua_getfield(L, 2, "charbase");
     if (!lua_isnil(L, -1)) {
         int cb = (int)luaL_checkinteger(L, -1);
         luaL_argcheck(L, cb >= 0 && cb <= 3, 2, "charbase must be 0..3");
-        b->graphics.dest = (void *)BG_CHAR_ADDR(cb);
+        b->tileGfx.dstAddr = (void *)BG_CHAR_ADDR(cb);
     }
     lua_pop(L, 1);
 
@@ -1056,25 +1080,25 @@ static int StageFx_SetBgRegs(lua_State *L)
     if (!lua_isnil(L, -1)) {
         int sb = (int)luaL_checkinteger(L, -1);
         luaL_argcheck(L, sb >= 0 && sb <= 31, 2, "screenbase must be 0..31");
-        b->layoutVram = (void *)BG_SCREEN_ADDR(sb);
+        b->vramMap = (void *)BG_SCREEN_ADDR(sb);
     }
     lua_pop(L, 1);
 
     lua_getfield(L, 2, "clear_screenbase");
-    if (lua_toboolean(L, -1) && b->layoutVram != NULL) {
-        memset(b->layoutVram, 0, 0x800);
+    if (lua_toboolean(L, -1) && b->vramMap != NULL) {
+        memset(b->vramMap, 0, 0x800);
     }
     lua_pop(L, 1);
 
     lua_getfield(L, 2, "target_tiles_x");
     if (!lua_isnil(L, -1)) {
-        b->targetTilesX = (u16)luaL_checkinteger(L, -1);
+        b->viewTilesX = (u16)luaL_checkinteger(L, -1);
     }
     lua_pop(L, 1);
 
     lua_getfield(L, 2, "target_tiles_y");
     if (!lua_isnil(L, -1)) {
-        b->targetTilesY = (u16)luaL_checkinteger(L, -1);
+        b->viewTilesY = (u16)luaL_checkinteger(L, -1);
     }
     lua_pop(L, 1);
 
@@ -1086,19 +1110,19 @@ static int StageFx_SetBgRegs(lua_State *L)
 
     lua_getfield(L, 2, "bgcnt");
     if (!lua_isnil(L, -1)) {
-        gBgCntRegs[bg] = (u16)luaL_checkinteger(L, -1);
+        gBgControlRegs[bg] = (u16)luaL_checkinteger(L, -1);
     }
     lua_pop(L, 1);
 
     lua_getfield(L, 2, "tilemap_id");
     if (!lua_isnil(L, -1)) {
-        b->tilemapId = (u16)luaL_checkinteger(L, -1);
+        b->mapAssetId = (u16)luaL_checkinteger(L, -1);
     }
     lua_pop(L, 1);
 
     lua_getfield(L, 2, "draw");
     if (lua_toboolean(L, -1)) {
-        DrawBackground(b);
+        BgLayer_RenderTilemap(b);
     }
     lua_pop(L, 1);
 
@@ -1109,7 +1133,7 @@ static int StageFx_UpdateBgAnimTiles(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage_fx.update_bg_anim_tiles");
     int bg = CheckBgId(L, 1);
-    UpdateBgAnimationTiles(&gStageBackgroundsRam[bg]);
+    BgLayer_StreamAnimFrames(&gStageBgLayers[bg]);
     return 0;
 }
 
@@ -1163,9 +1187,9 @@ static int StageFx_SetDispCntMask(lua_State *L)
     u16 bits = (u16)luaL_checkinteger(L, 1);
     bool32 replace = lua_toboolean(L, 2);
     if (replace) {
-        gStageData.unk10 = bits;
+        gStageData.mapLayerDispCnt = bits;
     } else {
-        gStageData.unk10 |= bits;
+        gStageData.mapLayerDispCnt |= bits;
     }
     return 0;
 }
@@ -1176,10 +1200,10 @@ static int StageFx_SetDispCntBits(lua_State *L)
     u16 setMask = (u16)(u32)luaL_optinteger(L, 1, 0);
     u16 clearMask = (u16)(u32)luaL_optinteger(L, 2, 0);
     if (clearMask != 0) {
-        gDispCnt &= (u16)~clearMask;
+        gDisplayControl &= (u16)~clearMask;
     }
     if (setMask != 0) {
-        gDispCnt |= setMask;
+        gDisplayControl |= setMask;
         if ((setMask & (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON)) != 0) {
             sStageFxUsedWinBlend = TRUE;
         }
@@ -1189,7 +1213,7 @@ static int StageFx_SetDispCntBits(lua_State *L)
 
 static int StageFx_GetDispCnt(lua_State *L)
 {
-    lua_pushinteger(L, gDispCnt);
+    lua_pushinteger(L, gDisplayControl);
     return 1;
 }
 
@@ -1204,17 +1228,17 @@ static int StageFx_SetWin(lua_State *L)
     u16 y0 = ClampWinCoord(L, 4);
     u16 y1 = ClampWinCoord(L, 5);
     if (winIdx == 0) {
-        gWinRegs[WINREG_WIN0H] = WIN_RANGE(x0, x1);
-        gWinRegs[WINREG_WIN0V] = WIN_RANGE(y0, y1);
+        gWindowRegs[WINREG_WIN0H] = WIN_RANGE(x0, x1);
+        gWindowRegs[WINREG_WIN0V] = WIN_RANGE(y0, y1);
     } else {
-        gWinRegs[WINREG_WIN1H] = WIN_RANGE(x0, x1);
-        gWinRegs[WINREG_WIN1V] = WIN_RANGE(y0, y1);
+        gWindowRegs[WINREG_WIN1H] = WIN_RANGE(x0, x1);
+        gWindowRegs[WINREG_WIN1V] = WIN_RANGE(y0, y1);
     }
     if (!lua_isnoneornil(L, 6)) {
-        gWinRegs[WINREG_WININ] = (winreg_t)(u32)luaL_checkinteger(L, 6);
+        gWindowRegs[WINREG_WININ] = (winreg_t)(u32)luaL_checkinteger(L, 6);
     }
     if (!lua_isnoneornil(L, 7)) {
-        gWinRegs[WINREG_WINOUT] = (winreg_t)(u32)luaL_checkinteger(L, 7);
+        gWindowRegs[WINREG_WINOUT] = (winreg_t)(u32)luaL_checkinteger(L, 7);
     }
     return 0;
 }
@@ -1222,19 +1246,30 @@ static int StageFx_SetWin(lua_State *L)
 static int StageFx_ClearWin(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage_fx.clear_win");
-    if (lua_isnoneornil(L, 1)) {
-        gDispCnt &= (u16)~(DISPCNT_WIN0_ON | DISPCNT_WIN1_ON);
-    } else if (lua_isboolean(L, 1)) {
-        if (lua_toboolean(L, 1)) {
-            gDispCnt &= (u16)~(DISPCNT_WIN0_ON | DISPCNT_WIN1_ON);
-        }
-    } else {
-        u16 clearMask = (u16)(u32)luaL_checkinteger(L, 1);
-        if (clearMask != 0) {
-            gDispCnt &= (u16)~clearMask;
+    u16 clearMask = (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON);
+    if (!lua_isnoneornil(L, 1)) {
+        if (lua_isboolean(L, 1)) {
+            clearMask = lua_toboolean(L, 1) ? (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON) : 0;
+        } else {
+            clearMask = (u16)((u32)luaL_checkinteger(L, 1) & (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON | DISPCNT_OBJWIN_ON));
         }
     }
-    memset(gWinRegs, 0, sizeof(gWinRegs));
+    if (clearMask != 0) {
+        gDisplayControl &= (u16)~clearMask;
+    }
+    if (clearMask & DISPCNT_WIN0_ON) {
+        gWindowRegs[WINREG_WIN0H] = 0;
+        gWindowRegs[WINREG_WIN0V] = 0;
+        gWindowRegs[WINREG_WININ] &= (winreg_t)~0x00FFu;
+    }
+    if (clearMask & DISPCNT_WIN1_ON) {
+        gWindowRegs[WINREG_WIN1H] = 0;
+        gWindowRegs[WINREG_WIN1V] = 0;
+        gWindowRegs[WINREG_WININ] &= (winreg_t)~0xFF00u;
+    }
+    if ((gDisplayControl & (DISPCNT_WIN0_ON | DISPCNT_WIN1_ON | DISPCNT_OBJWIN_ON)) == 0) {
+        memset(gWindowRegs, 0, sizeof(gWindowRegs));
+    }
     return 0;
 }
 
@@ -1242,21 +1277,21 @@ static int StageFx_SetBlend(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage_fx.set_blend");
     sStageFxUsedWinBlend = TRUE;
-    gBldRegs.bldCnt = (u16)(u32)luaL_checkinteger(L, 1);
+    gBlendRegs.ctrlBits = (u16)(u32)luaL_checkinteger(L, 1);
     if (!lua_isnoneornil(L, 2)) {
-        gBldRegs.bldAlpha = (u16)(u32)luaL_checkinteger(L, 2);
+        gBlendRegs.alphaWeights = (u16)(u32)luaL_checkinteger(L, 2);
     }
     if (!lua_isnoneornil(L, 3)) {
-        gBldRegs.bldY = (u16)(u32)luaL_checkinteger(L, 3);
+        gBlendRegs.fadeAmount = (u16)(u32)luaL_checkinteger(L, 3);
     }
     return 0;
 }
 
 static int StageFx_GetBlend(lua_State *L)
 {
-    lua_pushinteger(L, gBldRegs.bldCnt);
-    lua_pushinteger(L, gBldRegs.bldAlpha);
-    lua_pushinteger(L, gBldRegs.bldY);
+    lua_pushinteger(L, gBlendRegs.ctrlBits);
+    lua_pushinteger(L, gBlendRegs.alphaWeights);
+    lua_pushinteger(L, gBlendRegs.fadeAmount);
     return 3;
 }
 
@@ -1264,9 +1299,9 @@ static int StageFx_ClearBlend(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage_fx.clear_blend");
     (void)L;
-    gBldRegs.bldCnt = 0;
-    gBldRegs.bldAlpha = 0;
-    gBldRegs.bldY = 0;
+    gBlendRegs.ctrlBits = 0;
+    gBlendRegs.alphaWeights = 0;
+    gBlendRegs.fadeAmount = 0;
     return 0;
 }
 
@@ -1292,7 +1327,7 @@ static int StageFx_SetHBlank(lua_State *L)
         return luaL_argerror(L, 1, "target must be \"bg0_x\"..\"bg3_y\", \"win0_h\", or \"win1_h\"");
     }
 
-    if (gBgOffsetsHBlankPrimary == NULL) {
+    if (gHBlankScrollFront == NULL) {
         return 0;
     }
 
@@ -1303,7 +1338,7 @@ static int StageFx_SetHBlank(lua_State *L)
         if (limit > MAX_HBLANK_LINES) {
             limit = MAX_HBLANK_LINES;
         }
-        winreg_t *dst = (winreg_t *)gBgOffsetsHBlankPrimary;
+        winreg_t *dst = (winreg_t *)gHBlankScrollFront;
         for (int i = 0; i < MAX_HBLANK_LINES; i++) {
             dst[i] = 0;
         }
@@ -1314,9 +1349,9 @@ static int StageFx_SetHBlank(lua_State *L)
             }
             lua_pop(L, 1);
         }
-        gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-        gHBlankCopyTarget = reg;
-        gHBlankCopySize = (u16)sizeof(winreg_t);
+        gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+        gHBlankDmaDest = reg;
+        gHBlankDmaBytes = (u16)sizeof(winreg_t);
         return 0;
     }
 
@@ -1324,16 +1359,19 @@ static int StageFx_SetHBlank(lua_State *L)
     if (n > MAX_HBLANK_LINES) {
         n = MAX_HBLANK_LINES;
     }
-    u16 *dst = (u16 *)gBgOffsetsHBlankPrimary;
+    u16 *dst = (u16 *)gHBlankScrollFront;
     for (lua_Integer i = 0; i < n; i++) {
         lua_rawgeti(L, 2, i + 1);
         dst[i] = (u16)(lua_tointeger(L, -1) & 0xFFFF);
         lua_pop(L, 1);
     }
+    for (lua_Integer i = n; i < MAX_HBLANK_LINES; i++) {
+        dst[i] = 0;
+    }
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = reg;
-    gHBlankCopySize = 2;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+    gHBlankDmaDest = reg;
+    gHBlankDmaBytes = 2;
     return 0;
 }
 
@@ -1349,7 +1387,7 @@ static int StageFx_ClearHBlank(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage_fx.clear_hblank");
     (void)L;
-    gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
     return 0;
 }
 
@@ -1359,11 +1397,11 @@ static int StageFx_SetBgColor(lua_State *L)
     lua_Integer idx = luaL_checkinteger(L, 1);
     luaL_argcheck(L, idx >= 0 && idx < 256, 1, "palette index must be 0..255");
     u16 c555 = ParseColor555(L, 2);
-    if (FLAGS_10000 & gFlags) {
-        CopyBgPaletteMasked(&c555, (u8)idx, 1);
+    if (FLAGS_PALETTE_FILTER_BG & gCoreFlags) {
+        PaletteFilter_UploadBgThroughMap(&c555, (u8)idx, 1);
     } else {
-        gBgPalette[idx] = c555;
-        gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+        gBgPaletteShadow[idx] = c555;
+        gCoreFlags |= SYS_FLAG_BG_PAL_DIRTY;
     }
     return 0;
 }
@@ -1372,7 +1410,7 @@ static int StageFx_GetBgColor(lua_State *L)
 {
     lua_Integer idx = luaL_checkinteger(L, 1);
     luaL_argcheck(L, idx >= 0 && idx < 256, 1, "palette index must be 0..255");
-    lua_pushinteger(L, gBgPalette[idx]);
+    lua_pushinteger(L, gBgPaletteShadow[idx]);
     return 1;
 }
 
@@ -1397,11 +1435,11 @@ static int StageFx_CopyBgPalette(lua_State *L)
         buf[i] = ParseColor555(L, -1);
         lua_pop(L, 1);
     }
-    if (forceMasked || (FLAGS_10000 & gFlags)) {
-        CopyBgPaletteMasked(buf, (u8)offset, (u16)count);
+    if (forceMasked || (FLAGS_PALETTE_FILTER_BG & gCoreFlags)) {
+        PaletteFilter_UploadBgThroughMap(buf, (u8)offset, (u16)count);
     } else {
-        memcpy(&gBgPalette[offset], buf, (size_t)count * sizeof(u16));
-        gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+        memcpy(&gBgPaletteShadow[offset], buf, (size_t)count * sizeof(u16));
+        gCoreFlags |= SYS_FLAG_BG_PAL_DIRTY;
     }
     return 0;
 }
@@ -1424,11 +1462,11 @@ static int StageFx_ApplyBgColorList(lua_State *L)
     if (offset + count > 256) {
         count = (u16)(256 - offset);
     }
-    if (FLAGS_10000 & gFlags) {
-        CopyBgPaletteMasked(cl->c555, (u8)offset, count);
+    if (FLAGS_PALETTE_FILTER_BG & gCoreFlags) {
+        PaletteFilter_UploadBgThroughMap(cl->c555, (u8)offset, count);
     } else {
-        memcpy(&gBgPalette[offset], cl->c555, (size_t)count * sizeof(u16));
-        gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+        memcpy(&gBgPaletteShadow[offset], cl->c555, (size_t)count * sizeof(u16));
+        gCoreFlags |= SYS_FLAG_BG_PAL_DIRTY;
     }
     return 0;
 }
@@ -1440,8 +1478,8 @@ static int StageFx_GetPalAnimData(lua_State *L)
         lua_newtable(L);
         return 1;
     }
-    u16 entryCount = gUnknown_080D5248[slot];
-    const StagePalAnimEntry *entries = gUnknown_08E2EC98[slot];
+    u16 entryCount = kBgPaletteAnimDefCounts[slot];
+    const StagePalAnimEntry *entries = kBgPaletteAnimSets[slot];
     lua_createtable(L, entryCount, 0);
     if (entries == NULL || entryCount == 0) {
         return 1;
@@ -1480,12 +1518,12 @@ static int StageFx_GetPalAnimData(lua_State *L)
 static int StageFx_SetPlayerColors(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage_fx.set_player_colors");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    if (p->spriteInfoBody == NULL) {
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    if (p->bodyDraw == NULL) {
         return 0;
     }
     if (lua_isnoneornil(L, 2)) {
-        p->spriteInfoBody->s.colors = COLORS_NONE;
+        p->bodyDraw->s.colors = COLORS_NONE;
         return 0;
     }
     const char *name = luaL_checkstring(L, 2);
@@ -1493,19 +1531,19 @@ static int StageFx_SetPlayerColors(lua_State *L)
     if (id == COLORS_NONE) {
         return luaL_error(L, "sa3.stage_fx.set_player_colors: unknown color list '%s'", name);
     }
-    p->spriteInfoBody->s.colors = id;
+    p->bodyDraw->s.colors = id;
     return 0;
 }
 
 static int StageFx_SetPlayerLook(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage_fx.set_player_look");
-    Player *p = ModLuaApi_CheckPlayer(L, 1);
-    if (p->spriteInfoBody == NULL) {
+    PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
+    if (p->bodyDraw == NULL) {
         return 0;
     }
     if (lua_isnoneornil(L, 2)) {
-        p->spriteInfoBody->s.look = LOOK_NONE;
+        p->bodyDraw->s.look = LOOK_NONE;
         return 0;
     }
     const char *name = luaL_checkstring(L, 2);
@@ -1513,7 +1551,7 @@ static int StageFx_SetPlayerLook(lua_State *L)
     if (id == LOOK_NONE) {
         return luaL_error(L, "sa3.stage_fx.set_player_look: unknown look '%s'", name);
     }
-    p->spriteInfoBody->s.look = id;
+    p->bodyDraw->s.look = id;
     return 0;
 }
 
@@ -1522,8 +1560,8 @@ static void ClearDynamicWater(void)
     free(sDynamicWaterRanges);
     sDynamicWaterRanges = NULL;
     sDynamicWaterCount = 0;
-    gStageData.waterRanges = NULL;
-    gStageData.waterRangesCount = 0;
+    gStageData.waterBoxes = NULL;
+    gStageData.waterBoxCount = 0;
 }
 
 static int StageFx_SetWaterRanges(lua_State *L)
@@ -1542,7 +1580,7 @@ static int StageFx_SetWaterRanges(lua_State *L)
         n = 255;
     }
 
-    WaterRange *arr = (WaterRange *)calloc((size_t)n, sizeof(WaterRange));
+    WaterBox *arr = (WaterBox *)calloc((size_t)n, sizeof(WaterBox));
     if (arr == NULL) {
         return luaL_error(L, "sa3.stage_fx.set_water_ranges: out of memory");
     }
@@ -1553,25 +1591,25 @@ static int StageFx_SetWaterRanges(lua_State *L)
             free(arr);
             return luaL_error(L, "sa3.stage_fx.set_water_ranges: entry %d must be a table", (int)(i + 1));
         }
-        lua_getfield(L, -1, "min_x"); arr[i].minX = (u16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
-        lua_getfield(L, -1, "min_y"); arr[i].minY = (u16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
+        lua_getfield(L, -1, "min_x"); arr[i].leftEdge = (u16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
+        lua_getfield(L, -1, "min_y"); arr[i].topEdge = (u16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
         lua_getfield(L, -1, "max_x"); arr[i].maxX = (u16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
-        lua_getfield(L, -1, "max_y"); arr[i].maxY = (u16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
+        lua_getfield(L, -1, "max_y"); arr[i].bottomEdge = (u16)luaL_optinteger(L, -1, 0); lua_pop(L, 1);
         lua_pop(L, 1);
     }
 
     free(sDynamicWaterRanges);
     sDynamicWaterRanges = arr;
     sDynamicWaterCount = (u16)n;
-    gStageData.waterRanges = sDynamicWaterRanges;
-    gStageData.waterRangesCount = (u8)sDynamicWaterCount;
+    gStageData.waterBoxes = sDynamicWaterRanges;
+    gStageData.waterBoxCount = (u8)sDynamicWaterCount;
 
     s32 blendPacked = (s32)(((u32)blend << 16) | (u32)blend);
-    if (gCamera.task54 == NULL) {
-        CreateStageWaterTask(blendPacked, flags);
+    if (gCameraState.waterTask == NULL) {
+        Water_StartStageTask(blendPacked, flags);
     } else {
-        Water *w = (Water *)TASK_DATA(gCamera.task54);
-        w->blendColors = (u32)blendPacked;
+        WaterEffectState *w = (WaterEffectState *)TASK_PAYLOAD(gCameraState.waterTask);
+        w->tintPair = (u32)blendPacked;
         w->flags = flags & 0x100;
     }
     return 0;
@@ -1582,23 +1620,23 @@ static int StageFx_ClearWater(lua_State *L)
     ModLua_DenyInAudioScope(L, "sa3.stage_fx.clear_water");
     (void)L;
     ClearDynamicWater();
-    if (gCamera.task54 != NULL) {
-        TaskDestroy(gCamera.task54);
-        gCamera.task54 = NULL;
+    if (gCameraState.waterTask != NULL) {
+        Tasks_Kill(gCameraState.waterTask);
+        gCameraState.waterTask = NULL;
     }
     return 0;
 }
 
 static int GetCurrentWaterY(void)
 {
-    if (gCamera.task54 != NULL) {
-        const Water *w = (const Water *)TASK_DATA(gCamera.task54);
-        if (w->currentWaterLevel >= 0) {
-            return w->currentWaterLevel;
+    if (gCameraState.waterTask != NULL) {
+        const WaterEffectState *w = (const WaterEffectState *)TASK_PAYLOAD(gCameraState.waterTask);
+        if (w->surfaceY >= 0) {
+            return w->surfaceY;
         }
     }
-    if (gStageData.waterRangesCount > 0 && gStageData.waterRanges != NULL) {
-        return gStageData.waterRanges[0].minY;
+    if (gStageData.waterBoxCount > 0 && gStageData.waterBoxes != NULL) {
+        return gStageData.waterBoxes[0].topEdge;
     }
     return -1;
 }
@@ -1607,9 +1645,9 @@ static void SetCurrentWaterY(lua_State *L, int y)
 {
     if (y < 0) {
         ClearDynamicWater();
-        if (gCamera.task54 != NULL) {
-            TaskDestroy(gCamera.task54);
-            gCamera.task54 = NULL;
+        if (gCameraState.waterTask != NULL) {
+            Tasks_Kill(gCameraState.waterTask);
+            gCameraState.waterTask = NULL;
         }
         return;
     }
@@ -1618,36 +1656,36 @@ static void SetCurrentWaterY(lua_State *L, int y)
     }
     if (sDynamicWaterRanges == NULL) {
         /* Copy existing stage water ranges or create a full-stage water rect. */
-        u16 count = (gStageData.waterRangesCount > 0 && gStageData.waterRanges != NULL)
-                        ? gStageData.waterRangesCount
+        u16 count = (gStageData.waterBoxCount > 0 && gStageData.waterBoxes != NULL)
+                        ? gStageData.waterBoxCount
                         : 1;
-        sDynamicWaterRanges = (WaterRange *)calloc(count, sizeof(WaterRange));
+        sDynamicWaterRanges = (WaterBox *)calloc(count, sizeof(WaterBox));
         if (sDynamicWaterRanges == NULL) {
             luaL_error(L, "water_y: out of memory");
             return;
         }
         sDynamicWaterCount = count;
-        if (gStageData.waterRangesCount > 0 && gStageData.waterRanges != NULL) {
-            memcpy(sDynamicWaterRanges, gStageData.waterRanges, count * sizeof(WaterRange));
+        if (gStageData.waterBoxCount > 0 && gStageData.waterBoxes != NULL) {
+            memcpy(sDynamicWaterRanges, gStageData.waterBoxes, count * sizeof(WaterBox));
         } else {
-            sDynamicWaterRanges[0].minX = 0;
-            sDynamicWaterRanges[0].minY = (u16)y;
-            sDynamicWaterRanges[0].maxX = (u16)(gCamera.maxX > 0 ? gCamera.maxX : 0xFFFF);
-            sDynamicWaterRanges[0].maxY = (u16)(gCamera.maxY > 0 ? gCamera.maxY : 0xFFFF);
+            sDynamicWaterRanges[0].leftEdge = 0;
+            sDynamicWaterRanges[0].topEdge = (u16)y;
+            sDynamicWaterRanges[0].maxX = (u16)(gCameraState.maxX > 0 ? gCameraState.maxX : 0xFFFF);
+            sDynamicWaterRanges[0].bottomEdge = (u16)(gCameraState.limitBottom > 0 ? gCameraState.limitBottom : 0xFFFF);
         }
-        gStageData.waterRanges = sDynamicWaterRanges;
-        gStageData.waterRangesCount = (u8)sDynamicWaterCount;
+        gStageData.waterBoxes = sDynamicWaterRanges;
+        gStageData.waterBoxCount = (u8)sDynamicWaterCount;
     }
     for (u16 i = 0; i < sDynamicWaterCount; i++) {
-        sDynamicWaterRanges[i].minY = (u16)y;
+        sDynamicWaterRanges[i].topEdge = (u16)y;
     }
-    if (gCamera.task54 == NULL) {
-        CreateStageWaterTask((0x7FC2 << 16) | 0x7FC2, 0);
+    if (gCameraState.waterTask == NULL) {
+        Water_StartStageTask((0x7FC2 << 16) | 0x7FC2, 0);
     }
-    if (gCamera.task54 != NULL) {
-        Water *w = (Water *)TASK_DATA(gCamera.task54);
-        w->currentWaterLevel = (s16)y;
-        w->targetWaterLevel = (s16)y;
+    if (gCameraState.waterTask != NULL) {
+        WaterEffectState *w = (WaterEffectState *)TASK_PAYLOAD(gCameraState.waterTask);
+        w->surfaceY = (s16)y;
+        w->goalSurfaceY = (s16)y;
     }
 }
 
@@ -1676,8 +1714,8 @@ static int StageFx_SetWaterY(lua_State *L)
 static int StageFx_IsWaterActive(lua_State *L)
 {
     bool32 active = FALSE;
-    if (gCamera.task54 != NULL) {
-        const Water *w = (const Water *)TASK_DATA(gCamera.task54);
+    if (gCameraState.waterTask != NULL) {
+        const WaterEffectState *w = (const WaterEffectState *)TASK_PAYLOAD(gCameraState.waterTask);
         active = w->isActive != 0;
     }
     lua_pushboolean(L, active);
@@ -1692,9 +1730,9 @@ static void ApplyStageGravity(int dir)
     }
     for (int i = 0; i < (int)ARRAY_COUNT(gPlayers); i++) {
         if (sStageGravity < 0) {
-            gPlayers[i].moveState |= MOVESTATE_GRAVITY_SWITCHED;
+            gPlayers[i].moveState |= MOVE_FLAG_GRAVITY_FLIPPED;
         } else {
-            gPlayers[i].moveState &= ~MOVESTATE_GRAVITY_SWITCHED;
+            gPlayers[i].moveState &= ~MOVE_FLAG_GRAVITY_FLIPPED;
         }
     }
 }
@@ -1743,7 +1781,7 @@ static int StageFx_ActiveStageId(lua_State *L)
     if (sActiveStageId[0] != '\0') {
         lua_pushstring(L, sActiveStageId);
     } else if (gInGameplayStage) {
-        lua_pushstring(L, ModStageFx_VanillaStageId(gStageData.currentLevel));
+        lua_pushstring(L, ModStageFx_VanillaStageId(gStageData.mapId));
     } else {
         lua_pushnil(L);
     }
@@ -2005,10 +2043,10 @@ void ModStageFx_OnStageUnload(void)
     FreeCowTiles();
     ClearDynamicWater();
     if (sStageFxUsedWinBlend) {
-        gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
-        gDispCnt &= (u16)~(DISPCNT_WIN0_ON | DISPCNT_WIN1_ON);
-        memset(gWinRegs, 0, sizeof(gWinRegs));
-        memset(&gBldRegs, 0, sizeof(gBldRegs));
+        gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
+        gDisplayControl &= (u16)~(DISPCNT_WIN0_ON | DISPCNT_WIN1_ON);
+        memset(gWindowRegs, 0, sizeof(gWindowRegs));
+        memset(&gBlendRegs, 0, sizeof(gBlendRegs));
         sStageFxUsedWinBlend = FALSE;
     }
     sActiveStageFxIdx = -1;
@@ -2123,6 +2161,24 @@ static CameraBehaviorDef *ActiveCameraDef(void)
     return NULL;
 }
 
+void ModStageFx_ApplyCameraDefaults(void)
+{
+    CameraBehaviorDef *c = NULL;
+    if (ACTIVE_PLAY_MODE == PLAY_MODE_MP_ONE_CART) {
+        int mpIdx = FindCamBehavior("multiplayer");
+        if (mpIdx >= 0 && !CAM_AT(mpIdx)->disabled) {
+            c = CAM_AT(mpIdx);
+        }
+    }
+    if (c == NULL) {
+        c = ActiveCameraDef();
+    }
+    if (c != NULL) {
+        if (c->hasDeadzoneX) gCameraState.deadZoneX = c->deadzoneX;
+        if (c->hasSpeedY) gCameraState.maxScrollSpeedY = c->speedY;
+    }
+}
+
 bool32 ModStageFx_UpdateCamera(s16 arg0)
 {
     lua_State *L = ModLua_State();
@@ -2198,9 +2254,9 @@ bool32 ModStageFx_StageGet(lua_State *L, const char *k)
         return TRUE;
     }
     if (strcmp(k, "water_target_y") == 0) {
-        if (gCamera.task54 != NULL) {
-            const Water *w = (const Water *)TASK_DATA(gCamera.task54);
-            lua_pushinteger(L, w->targetWaterLevel);
+        if (gCameraState.waterTask != NULL) {
+            const WaterEffectState *w = (const WaterEffectState *)TASK_PAYLOAD(gCameraState.waterTask);
+            lua_pushinteger(L, w->goalSurfaceY);
         } else {
             lua_pushnil(L);
         }
@@ -2208,8 +2264,8 @@ bool32 ModStageFx_StageGet(lua_State *L, const char *k)
     }
     if (strcmp(k, "water_active") == 0) {
         bool32 active = FALSE;
-        if (gCamera.task54 != NULL) {
-            active = ((const Water *)TASK_DATA(gCamera.task54))->isActive != 0;
+        if (gCameraState.waterTask != NULL) {
+            active = ((const WaterEffectState *)TASK_PAYLOAD(gCameraState.waterTask))->isActive != 0;
         }
         lua_pushboolean(L, active);
         return TRUE;
@@ -2220,8 +2276,28 @@ bool32 ModStageFx_StageGet(lua_State *L, const char *k)
     }
     if (strcmp(k, "stage_id") == 0) {
         if (sActiveStageId[0] != '\0') lua_pushstring(L, sActiveStageId);
-        else if (gInGameplayStage) lua_pushstring(L, ModStageFx_VanillaStageId(gStageData.currentLevel));
+        else if (gInGameplayStage) lua_pushstring(L, ModStageFx_VanillaStageId(gStageData.mapId));
         else lua_pushnil(L);
+        return TRUE;
+    }
+    if (strcmp(k, "team_size") == 0) {
+        if (!gInGameplayStage) {
+            lua_pushnil(L);
+            return TRUE;
+        }
+        int level = gStageData.mapId;
+        const char *stageId = (sActiveStageId[0] != '\0') ? sActiveStageId : ModStageFx_VanillaStageId(level);
+        const ModStageMeta *meta = ModStage_GetMeta(level);
+        if (meta != NULL && (meta->teamSize == 1 || meta->teamSize == 2)) {
+            lua_pushinteger(L, meta->teamSize);
+            return TRUE;
+        }
+        int ts = ModWorld_GetTeamSize(level, stageId, 0);
+        if (ts == 1 || ts == 2) {
+            lua_pushinteger(L, ts);
+        } else {
+            lua_pushnil(L);
+        }
         return TRUE;
     }
     return FALSE;
@@ -2237,9 +2313,9 @@ bool32 ModStageFx_StageSet(lua_State *L, const char *k)
     }
     if (strcmp(k, "water_target_y") == 0) {
         ModLua_DenyInAudioScope(L, "a write to sa3.stage.water_target_y");
-        if (gCamera.task54 != NULL) {
-            Water *w = (Water *)TASK_DATA(gCamera.task54);
-            w->targetWaterLevel = (s16)luaL_checkinteger(L, 3);
+        if (gCameraState.waterTask != NULL) {
+            WaterEffectState *w = (WaterEffectState *)TASK_PAYLOAD(gCameraState.waterTask);
+            w->goalSurfaceY = (s16)luaL_checkinteger(L, 3);
         }
         return TRUE;
     }
@@ -2260,6 +2336,10 @@ static int Camera_SetActive(lua_State *L)
         return luaL_error(L, "sa3.camera.set_active: unknown or disabled camera behavior '%s'", id);
     }
     sActiveCamBehaviorIdx = idx;
+    if (gInGameplayStage) {
+        if (CAM_AT(idx)->hasDeadzoneX) gCameraState.deadZoneX = CAM_AT(idx)->deadzoneX;
+        if (CAM_AT(idx)->hasSpeedY) gCameraState.maxScrollSpeedY = CAM_AT(idx)->speedY;
+    }
     return 0;
 }
 
@@ -2288,62 +2368,62 @@ bool32 ModStageFx_CameraGet(lua_State *L, const char *k)
     }
 
     /* Low-level camera state fields used by data/lua/camera.lua */
-    if (strcmp(k, "target_x") == 0) { lua_pushinteger(L, gCamera.SA2_LABEL(unk10)); return TRUE; }
-    if (strcmp(k, "target_y") == 0) { lua_pushinteger(L, gCamera.SA2_LABEL(unk14)); return TRUE; }
-    if (strcmp(k, "speed_x_q") == 0) { lua_pushinteger(L, gCamera.SA2_LABEL(qUnk8)); return TRUE; }
-    if (strcmp(k, "speed_y") == 0) { lua_pushinteger(L, gCamera.SA2_LABEL(unkC)); return TRUE; }
-    if (strcmp(k, "deadzone_x") == 0) { lua_pushinteger(L, gCamera.SA2_LABEL(unk44)); return TRUE; }
-    if (strcmp(k, "deadzone_y") == 0) { lua_pushinteger(L, gCamera.SA2_LABEL(unk48)); return TRUE; }
-    if (strcmp(k, "follow_delay") == 0) { lua_pushinteger(L, gCamera.SA2_LABEL(unk40)); return TRUE; }
-    if (strcmp(k, "look_offset_y") == 0) { lua_pushinteger(L, gCamera.unk40); return TRUE; }
-    if (strcmp(k, "vertical_offset") == 0) { lua_pushinteger(L, gCamera.SA2_LABEL(unk64)); return TRUE; }
-    if (strcmp(k, "shake2_x") == 0) { lua_pushinteger(L, gCamera.unk62); return TRUE; }
-    if (strcmp(k, "shake2_y") == 0) { lua_pushinteger(L, gCamera.unk64); return TRUE; }
-    if (strcmp(k, "wrap_offset") == 0) { lua_pushinteger(L, gCamera.unk6A); return TRUE; }
-    if (strcmp(k, "cam_x_vel_avg") == 0) { lua_pushinteger(L, gCamera.SA2_LABEL(unk56)); return TRUE; }
-    if (strcmp(k, "lock_flags") == 0) { lua_pushinteger(L, gCamera.SA2_LABEL(unk50)); return TRUE; }
+    if (strcmp(k, "target_x") == 0) { lua_pushinteger(L, gCameraState.targetX); return TRUE; }
+    if (strcmp(k, "target_y") == 0) { lua_pushinteger(L, gCameraState.targetY); return TRUE; }
+    if (strcmp(k, "speed_x_q") == 0) { lua_pushinteger(L, gCameraState.qMaxScrollSpeedX); return TRUE; }
+    if (strcmp(k, "speed_y") == 0) { lua_pushinteger(L, gCameraState.maxScrollSpeedY); return TRUE; }
+    if (strcmp(k, "deadzone_x") == 0) { lua_pushinteger(L, gCameraState.deadZoneX); return TRUE; }
+    if (strcmp(k, "deadzone_y") == 0) { lua_pushinteger(L, gCameraState.deadZoneY); return TRUE; }
+    if (strcmp(k, "follow_delay") == 0) { lua_pushinteger(L, gCameraState.followPauseFrames); return TRUE; }
+    if (strcmp(k, "look_offset_y") == 0) { lua_pushinteger(L, gCameraState.targetBiasY); return TRUE; }
+    if (strcmp(k, "vertical_offset") == 0) { lua_pushinteger(L, gCameraState.easedSpriteOffsetY); return TRUE; }
+    if (strcmp(k, "shake2_x") == 0) { lua_pushinteger(L, gCameraState.postClampOffsetX); return TRUE; }
+    if (strcmp(k, "shake2_y") == 0) { lua_pushinteger(L, gCameraState.postClampOffsetY); return TRUE; }
+    if (strcmp(k, "wrap_offset") == 0) { lua_pushinteger(L, gCameraState.wrapDeltaX); return TRUE; }
+    if (strcmp(k, "cam_x_vel_avg") == 0) { lua_pushinteger(L, gCameraState.qLookAheadSpeedX); return TRUE; }
+    if (strcmp(k, "lock_flags") == 0) { lua_pushinteger(L, gCameraState.targetLockFlags); return TRUE; }
     if (strcmp(k, "view_center_x") == 0) { lua_pushinteger(L, DISPLAY_CENTER_X); return TRUE; }
     if (strcmp(k, "view_center_y") == 0) { lua_pushinteger(L, DISPLAY_CENTER_Y); return TRUE; }
     if (strcmp(k, "max_level_x") == 0 || strcmp(k, "max_level_y") == 0) {
         u16 maxX = 0;
         u16 maxY = 0;
-        int level = gStageData.currentLevel;
+        int level = gStageData.mapId;
         ModLevel_ResolveCameraMax(level, &maxX, &maxY);
-        if (level >= 0 && level < NUM_LEVEL_IDS) {
+        if (level >= 0 && level < LEVEL_ID_COUNT) {
             const ModStageMeta *meta = ModStage_GetMeta(level);
-            const Collision *coll = StageContentStore_GetCollision(level);
+            const TerrainCollisionData *coll = StageContentStore_GetCollision(level);
             bool32 isVanillaDefault = (meta == NULL || !meta->isCustom)
-                && (coll != NULL && maxX == (u16)coll->pxWidth && maxY == (u16)coll->pxHeight);
+                && (coll != NULL && maxX == (u16)coll->widthPx && maxY == (u16)coll->heightPx);
             if (isVanillaDefault || (maxX == 0 && maxY == 0)) {
-                maxX = gCameraMaxCoords[level][0];
-                maxY = gCameraMaxCoords[level][1];
+                maxX = kCameraMapLimits[level][0];
+                maxY = kCameraMapLimits[level][1];
             }
         } else if (maxX == 0 && maxY == 0) {
-            maxX = (u16)gCamera.maxX;
-            maxY = (u16)gCamera.maxY;
+            maxX = (u16)gCameraState.maxX;
+            maxY = (u16)gCameraState.limitBottom;
         }
         lua_pushinteger(L, (strcmp(k, "max_level_x") == 0) ? (s32)maxX : (s32)maxY);
         return TRUE;
     }
     if (strcmp(k, "resolved_target") == 0) {
-        const Player *p = &gPlayers[gStageData.playerIndex];
+        const PlayerActor *p = &gPlayers[gStageData.playerIndex];
         const ModCharDef *cdef = ModChar_GetForPlayer(p);
         s32 tx = I(p->qWorldX);
         s32 ty = I(p->qWorldY);
         s16 sx = p->qSpeedAirX;
         bool32 isPoint = ModCamera_GetTarget(&tx, &ty, &sx);
-        bool32 isClimbing = (cdef != NULL && cdef->abilities.canClimb && p->charFlags.SA2_LABEL(unk61) == 9);
+        bool32 isClimbing = (cdef != NULL && cdef->abilities.canClimb && p->identityBits.airActionPhase == 9);
         lua_createtable(L, 0, 10);
         lua_pushinteger(L, tx); lua_setfield(L, -2, "x");
         lua_pushinteger(L, ty); lua_setfield(L, -2, "y");
         lua_pushinteger(L, sx); lua_setfield(L, -2, "speed_x_q");
         lua_pushboolean(L, isPoint); lua_setfield(L, -2, "is_point");
-        lua_pushinteger(L, p->qCamOffsetX >> 4); lua_setfield(L, -2, "shift_x");
-        lua_pushinteger(L, p->qCamOffsetY >> 4); lua_setfield(L, -2, "shift_y");
+        lua_pushinteger(L, p->qLookShiftX >> 4); lua_setfield(L, -2, "shift_x");
+        lua_pushinteger(L, p->qLookShiftY >> 4); lua_setfield(L, -2, "shift_y");
         lua_pushinteger(L, p->spriteOffsetY); lua_setfield(L, -2, "sprite_offset_y");
-        lua_pushboolean(L, (p->moveState & MOVESTATE_GRAVITY_SWITCHED) != 0); lua_setfield(L, -2, "gravity_flipped");
-        lua_pushboolean(L, (p->moveState & MOVESTATE_IN_AIR) != 0 && !isClimbing); lua_setfield(L, -2, "air_deadzone");
-        lua_pushboolean(L, CURRENT_GAME_MODE == GAME_MODE_MP_SINGLE_PACK); lua_setfield(L, -2, "is_single_pak");
+        lua_pushboolean(L, (p->moveState & MOVE_FLAG_GRAVITY_FLIPPED) != 0); lua_setfield(L, -2, "gravity_flipped");
+        lua_pushboolean(L, (p->moveState & MOVE_FLAG_IN_AIR) != 0 && !isClimbing); lua_setfield(L, -2, "air_deadzone");
+        lua_pushboolean(L, ACTIVE_PLAY_MODE == PLAY_MODE_MP_ONE_CART); lua_setfield(L, -2, "is_single_pak");
         return TRUE;
     }
     return FALSE;
@@ -2351,20 +2431,20 @@ bool32 ModStageFx_CameraGet(lua_State *L, const char *k)
 
 bool32 ModStageFx_CameraSet(lua_State *L, const char *k)
 {
-    if (strcmp(k, "dx") == 0) { gCamera.dx = (s32)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "dy") == 0) { gCamera.dy = (s32)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "target_x") == 0) { gCamera.SA2_LABEL(unk10) = (s32)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "target_y") == 0) { gCamera.SA2_LABEL(unk14) = (s32)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "speed_x_q") == 0) { gCamera.SA2_LABEL(qUnk8) = (s32)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "speed_y") == 0) { gCamera.SA2_LABEL(unkC) = (s32)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "deadzone_x") == 0) { gCamera.SA2_LABEL(unk44) = (s32)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "deadzone_y") == 0) { gCamera.SA2_LABEL(unk48) = (s32)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "follow_delay") == 0) { gCamera.SA2_LABEL(unk40) = (s16)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "look_offset_y") == 0) { gCamera.unk40 = (s32)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "vertical_offset") == 0) { gCamera.SA2_LABEL(unk64) = (s16)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "wrap_offset") == 0) { gCamera.unk6A = (s16)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "cam_x_vel_avg") == 0) { gCamera.SA2_LABEL(unk56) = (s16)luaL_checkinteger(L, 3); return TRUE; }
-    if (strcmp(k, "lock_flags") == 0) { gCamera.SA2_LABEL(unk50) = (u16)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "dx") == 0) { gCameraState.dx = (s32)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "dy") == 0) { gCameraState.dy = (s32)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "target_x") == 0) { gCameraState.targetX = (s32)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "target_y") == 0) { gCameraState.targetY = (s32)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "speed_x_q") == 0) { gCameraState.qMaxScrollSpeedX = (s32)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "speed_y") == 0) { gCameraState.maxScrollSpeedY = (s32)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "deadzone_x") == 0) { gCameraState.deadZoneX = (s32)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "deadzone_y") == 0) { gCameraState.deadZoneY = (s32)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "follow_delay") == 0) { gCameraState.followPauseFrames = (s16)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "look_offset_y") == 0) { gCameraState.targetBiasY = (s32)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "vertical_offset") == 0) { gCameraState.easedSpriteOffsetY = (s16)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "wrap_offset") == 0) { gCameraState.wrapDeltaX = (s16)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "cam_x_vel_avg") == 0) { gCameraState.qLookAheadSpeedX = (s16)luaL_checkinteger(L, 3); return TRUE; }
+    if (strcmp(k, "lock_flags") == 0) { gCameraState.targetLockFlags = (u16)luaL_checkinteger(L, 3); return TRUE; }
     return FALSE;
 }
 

@@ -1,9 +1,9 @@
 -- Zone 7: Chaos Angel, Hub & Boss background scroll + sky/indoor HBlank switch
--- (`camera.c` sub_8050E18 / sub_8050E78 / sub_8050EE4 / sub_8050FF0 / sub_8051250 / sub_8051418 / sub_8051558 / sub_80515A0 / sub_80515FC).
+-- (`camera.c` StageBg_InitZone7 / StageBg_TaskZone7Act3LowerHalf / StageBg_ScrollZone7LowerHalf / StageBg_ScrollZone7UpperHalf / StageBg_InitZone7Boss / StageBg_TaskZone7HubParallax / StageBg_TaskZone7Act1Regions / StageBg_TaskZone7Act2Regions / StageBg_TaskZone7BossParallax).
 
 local fx = sa3.stage_fx
 
--- Per-8px-band sky drift table (`gUnknown_080D098C` in camera.c)
+-- Per-8px-band sky drift table (`kStageBgZone7BandModes` in camera.c)
 local CHAOS_ANGEL_SKY_BANDS = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1, -1, -1, 1, 2, 3,
     3, 4, 4, 4, 4, 4, 4, 4, 4,  4,  4,  4,  4, 4, 4, 4,
@@ -14,7 +14,7 @@ local function chaos_angel_bg_init()
     fx.set_bg_regs(0, { charbase = 3, screenbase = 28, target_tiles_x = 32, target_tiles_y = 64, bgcnt = 0x9C0E })
 end
 
--- Outdoor sky HBlank bands (`sub_8050EE4`)
+-- Outdoor sky HBlank bands (`StageBg_ScrollZone7LowerHalf`)
 local function scroll_outdoor(cam_x, cam_y)
     local timer = (sa3.stage.timer or 0) & 0x7FF
     local old_y = ((cam_y // 1024) < 0x60) and (cam_y // 512) or 0x60
@@ -24,8 +24,9 @@ local function scroll_outdoor(cam_x, cam_y)
     fx.set_bg_scroll(3, (cam_x >> 4) & 0xFF, old_y + 256)
     fx.set_bg_scroll(0, (cam_x >> 3) & 0xFF, bg0_y + 256)
 
+    local lines = fx.get_hblank_lines(3)
     local buf = {}
-    for line = 0, 159 do
+    for line = 0, lines - 1 do
         local idx = (old_y + line) // 8
         if idx < 0 then idx = 0 elseif idx > 31 then idx = 31 end
         local val = CHAOS_ANGEL_SKY_BANDS[idx + 1]
@@ -40,7 +41,7 @@ local function scroll_outdoor(cam_x, cam_y)
     fx.set_hblank("bg3_x", buf)
 end
 
--- Indoor vertical-wrap HBlank split (`sub_8050FF0`)
+-- Indoor vertical-wrap HBlank split (`StageBg_ScrollZone7UpperHalf`)
 local function scroll_indoor(cam_x, cam_y)
     local bg3_y = ((cam_y // 1024) < 0x60) and (cam_y // 512) or 0x60
     local bg0_y = (cam_y >> 3) & 0xFF
@@ -60,10 +61,17 @@ local function scroll_indoor(cam_x, cam_y)
     fx.set_hblank("bg0_y", buf)
 end
 
+local function bg_switch_x(cam_x)
+    local vw = (sa3.camera and sa3.camera.view_width) or 240
+    if vw == 240 then return cam_x end
+    return cam_x + (vw // 2) - 120
+end
+
 local act1_def = {
     on_load = chaos_angel_bg_init,
     on_bg_scroll = function(cam_x, cam_y)
-        if cam_x > 0x527 and (cam_x <= 0x28FB or (cam_x > 0x301B and cam_x <= 0x3647)) then
+        local cx = bg_switch_x(cam_x)
+        if cx > 0x527 and (cx <= 0x28FB or (cx > 0x301B and cx <= 0x3647)) then
             scroll_indoor(cam_x, cam_y)
         else
             scroll_outdoor(cam_x, cam_y)
@@ -74,9 +82,10 @@ local act1_def = {
 local act2_def = {
     on_load = chaos_angel_bg_init,
     on_bg_scroll = function(cam_x, cam_y)
-        local indoor = (cam_x > 0x88F and cam_x <= 0x2237)
-            or (cam_x > 0x3493 and cam_x <= 0x3EBF)
-            or (cam_x > 0x439F and cam_x <= 0x505F)
+        local cx = bg_switch_x(cam_x)
+        local indoor = (cx > 0x88F and cx <= 0x2237)
+            or (cx > 0x3493 and cx <= 0x3EBF)
+            or (cx > 0x439F and cx <= 0x505F)
         if indoor then
             scroll_indoor(cam_x, cam_y)
         else
@@ -109,6 +118,20 @@ local boss_def = {
     on_bg_scroll = function(cam_x, cam_y)
         fx.set_bg_scroll(0, cam_x - 840, cam_y - 440)
         fx.set_bg_scroll(3, (cam_x >> 6) & 0xFF, cam_y // 512)
+        local vw = (sa3.camera and sa3.camera.view_width) or 240
+        local vh = (sa3.camera and sa3.camera.view_height) or 160
+        if sa3.stage and sa3.stage.set_bg_layer_opts then
+            if vw > 240 or vh > 160 then
+                sa3.stage.set_bg_layer_opts(0, {
+                    wrap_x = false,
+                    wrap_y = false,
+                    scroll_x = cam_x - 840,
+                    scroll_y = cam_y - 440,
+                })
+            else
+                sa3.stage.set_bg_layer_opts(0, nil)
+            end
+        end
     end,
 }
 

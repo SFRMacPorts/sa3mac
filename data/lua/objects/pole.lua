@@ -1,8 +1,8 @@
 -- Pole (Interactable 094, Sunset Hill / Toy Kingdom).
 -- 1:1 port of src/game/sa3/interactables/pole.c.
 
-local CHAR_ANIM_POLE_DANCE = 133
-local SE_290 = 0x122
+local CHAR_ANIM_POLE_SPIN = 133
+local SFX_POLE_SLIDE = 0x122
 
 local function sp_players()
     local p0 = sa3.player()
@@ -44,8 +44,8 @@ return {
 
         if not col.is_world_pt_active(wx, wy) then
             local p0 = sa3.player()
-            if p0 and p0.anim_state ~= CHAR_ANIM_POLE_DANCE then
-                objs.player_stop_song(p0, SE_290)
+            if p0 and p0.anim_state ~= CHAR_ANIM_POLE_SPIN then
+                objs.player_stop_song(p0, SFX_POLE_SLIDE)
             end
             self:despawn(true)
             return
@@ -57,21 +57,21 @@ return {
             local p = targets[i]
             if p and col.is_player_valid_role(p) then
                 if not col.is_player_active(p) then
-                    objs.player_stop_song(p, SE_290)
+                    objs.player_stop_song(p, SFX_POLE_SLIDE)
                 else
                     local px = I.i(p.x_q)
                     local py = I.i(p.y_q)
                     if px > left and px < right and py > top and py < bottom then
                         if self.is_exit then
-                            if p.anim_state == CHAR_ANIM_POLE_DANCE then
-                                objs.player_stop_song(p, SE_290)
+                            if p.anim_state == CHAR_ANIM_POLE_SPIN then
+                                objs.player_stop_song(p, SFX_POLE_SLIDE)
                                 p:set_state("spin_launch_rise_update")
                                 p:run_state()
                                 p.x_q = middle * 256
                                 self.side[i] = 0
                             end
                         elseif (middle - 4) <= px and (middle + 4) >= px then
-                            if p.anim_state ~= CHAR_ANIM_POLE_DANCE then
+                            if p.anim_state ~= CHAR_ANIM_POLE_SPIN then
                                 objs.player_reset_move_fx(p)
                                 p:set_state("pole_slide")
                                 p.x_q = middle * 256

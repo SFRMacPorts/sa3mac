@@ -1,9 +1,9 @@
 -- Vanilla Amy Rescue cutscene (cutscenes/unlock_amy.lua, id "unlock_amy").
--- 1:1 Lua port of Amy in-stage rescue sequence (sub_80AE174 -> sub_80ACC40(2) -> sub_80AE95C(2))
+-- 1:1 Lua port of Amy in-stage rescue sequence (NewGameOpeningArrivalC_Create -> NewGameOpeningDialog_Create(2) -> NewGameOpeningResult_Create(2))
 -- from new_game_opening.c, plus standalone fullscreen fallback when played directly.
 
-local MUS_DEMO       = 0x3B
-local MUS_VS_SUCCESS = 0x63
+local BGM_DEMO       = 0x3B
+local BGM_VS_SUCCESS = 0x63
 
 local TEXT_TOP    = { 0, 25, 0, 27, 0, 29, 0, 31, 255 }
 local EXPR_TOP    = { 2,  2, 2,  2, 2,  2, 2,  1,   1 }
@@ -64,35 +64,63 @@ local function draw_face_group(sprites, defs, x, y, oam_flags, frame_flags)
     end
 end
 
+local function get_rescue_anchor(y_adjust, fallback_wx, fallback_wy)
+    if sa3 and sa3.player then
+        local ok, p = pcall(sa3.player, 0)
+        if ok and p and p.x and p.y then
+            local col = p.collision
+            local half_h = (col and col.height) and (col.height // 2) or 14
+            local floor_wy = math.floor(p.y) + half_h
+            return math.floor(p.x) + 78, (floor_wy - 14) + y_adjust
+        end
+    end
+    local cam_x = (sa3 and sa3.camera and sa3.camera.x) or 0
+    local cam_y = (sa3 and sa3.camera and sa3.camera.y) or 0
+    return cam_x + fallback_wx, cam_y + fallback_wy
+end
+
 local function run_in_stage_rescue(cs)
     cs:skip_allowed(false)
     cs:unlock_character("amy")
 
-    -- Stage entrance: Amy runs in from left & brakes (Task_9C_80ADF10..Task_9C_80AE90C)
-    local qx, qy = -40 * 256, 121 * 256
+    -- Stage entrance: Amy runs in from left & brakes (NewGameOpeningArrivalC_TaskInit..NewGameOpeningArrivalC_TaskWaitThenTalk)
+    local target_wx, floor_wy = get_rescue_anchor(-1, 190, 121)
+    local cam_x0 = (sa3 and sa3.camera and sa3.camera.x) or (target_wx - 190)
+    -- Start off-screen left at any aspect ratio (and exactly cam.x - 40 = target_wx - 230 on 3:2 GBA).
+    local start_wx = math.min(cam_x0 - 40, target_wx - 230)
+    local qwx, qwy = start_wx * 256, floor_wy * 256
     local stage_state = 0
     local timer = 0
     local spr_run = cs:gba_sprite(660, 4, {
-        x = qx // 256, y = qy // 256, oam_flags = 0x480, frame_flags = 0x400,
+        x = -40, y = 121, oam_flags = 0x480, frame_flags = 0x400,
         colors_group = "new_game_opening", colors_row = 2, update = true,
     })
     local spr_dust = cs:gba_sprite(1328, 0, {
-        x = qx // 256, y = qy // 256, oam_flags = 0x440, frame_flags = 0x400,
+        x = -40, y = 121, oam_flags = 0x440, frame_flags = 0x400,
         colors_group = "new_game_opening", colors_row = 0, update = true,
     })
     local spr_idle = cs:gba_sprite(700, 0, {
-        x = qx // 256, y = qy // 256, oam_flags = 0x480, frame_flags = 0,
+        x = -40, y = 121, oam_flags = 0x480, frame_flags = 0,
         colors_group = "new_game_opening", colors_row = 2, update = true,
     })
 
     local function draw_stage_actor()
+        local anchor_wx, anchor_wy = get_rescue_anchor(-1, 190, 121)
+        if stage_state >= 5 then
+            qwx = anchor_wx * 256
+        end
+        qwy = anchor_wy * 256
+        local cam_x = (sa3 and sa3.camera and sa3.camera.x) or 0
+        local cam_y = (sa3 and sa3.camera and sa3.camera.y) or 0
+        local sx = (qwx // 256) - cam_x
+        local sy = (qwy // 256) - cam_y
         local main_spr = (stage_state <= 4) and spr_run or spr_idle
-        main_spr:set_pos(qx // 256, qy // 256)
+        main_spr:set_pos(sx, sy)
         main_spr:update()
         main_spr:display()
 
         if stage_state >= 1 and stage_state <= 4 then
-            spr_dust:set_pos(qx // 256, (qy // 256) + 0x10)
+            spr_dust:set_pos(sx, sy + 0x10)
             if spr_dust:update() == 0 then
                 spr_dust:reset_anim()
             end
@@ -106,22 +134,25 @@ local function run_in_stage_rescue(cs)
             spr_run:set_anim(669, 0, true)
             stage_state = 2
         end
+        local stop_wx = get_rescue_anchor(-1, 190, 121)
+        local stop_qwx = stop_wx * 256
         local arrived = false
-        if qx <= 0xBDFF then
-            qx = qx + ((AMY_RUN_SPEEDS[stage_state] or 0) << 8)
-            if qx >= 0x6400 and stage_state == 0 then
+        if qwx <= stop_qwx - 1 then
+            qwx = qwx + ((AMY_RUN_SPEEDS[stage_state] or 0) << 8)
+            -- GBA brake thresholds relative to stop_x=190 (0xBE00): 100 (-90), 130 (-60), 160 (-30).
+            if qwx >= stop_qwx - (90 * 256) and stage_state == 0 then
                 stage_state = 1
-            elseif qx >= 0x8200 and stage_state == 2 then
+            elseif qwx >= stop_qwx - (60 * 256) and stage_state == 2 then
                 stage_state = 3
-            elseif qx >= 0xA000 and stage_state == 3 then
+            elseif qwx >= stop_qwx - (30 * 256) and stage_state == 3 then
                 stage_state = 4
             end
-            if qx > 0xBDFF then
-                qx = 0xBE00
+            if qwx > stop_qwx - 1 then
+                qwx = stop_qwx
                 arrived = true
             end
         else
-            qx = 0xBE00
+            qwx = stop_qwx
             arrived = true
         end
         if arrived then
@@ -139,9 +170,9 @@ local function run_in_stage_rescue(cs)
         cs:wait(1)
     end
 
-    -- Dialogue sequence (sub_80ACC40(2))
+    -- Dialogue sequence (NewGameOpeningDialog_Create(2))
     cs:stop_all_audio()
-    cs:play_m4a(MUS_DEMO)
+    cs:play_m4a(BGM_DEMO)
 
     local spr_edge = cs:gba_sprite(1506, 1, {
         x = -0xD2, y = 0x1C, oam_flags = 0x140,
@@ -157,10 +188,24 @@ local function run_in_stage_rescue(cs)
         amy_sprs[i] = cs:gba_sprite(1505, i - 1, { oam_flags = 0x40, colors_group = "new_game_opening", colors_row = 0, update = true })
     end
 
+    local world_info = cs:get_stage_info()
+    local hud_pass = (sa3 and sa3.ui and sa3.ui.begin_hud_pass and sa3.ui.end_hud_pass) ~= nil
+    if hud_pass then sa3.ui.begin_hud_pass() end
+    local stage_info = cs:get_stage_info()
+    if hud_pass then sa3.ui.end_hud_pass() end
+    local world_dw = (world_info and world_info.display_width) or 240
+    local world_dh = (world_info and world_info.display_height) or 160
+    local dw = (stage_info and stage_info.display_width) or 240
+    local dh = (stage_info and stage_info.display_height) or 160
+    local bot_target_qx = dw * 256
+    local bot_text_x = math.max(8, dw - 192)
+    local bot_banner_y = math.max(56, dh - 62)
+    local bot_text_y = bot_banner_y + 12
+
     local top_qx, top_qy = -0xD200, 0x1C00
     local top_px, top_py = -0xD200, 0x4C00
-    local bot_qx, bot_qy = 0x1C200, 0x6200
-    local bot_px, bot_py = 0x1C200, 0x9200
+    local bot_qx, bot_qy = (dw + 0xD2) * 256, bot_banner_y * 256
+    local bot_px, bot_py = (dw + 0xD2) * 256, (bot_banner_y + 48) * 256
 
     local top_idx, bot_idx = 1, 1
     local top_expr, bot_expr = 0, 0
@@ -171,7 +216,13 @@ local function run_in_stage_rescue(cs)
     local fade_acc, fade_started = 0, false
 
     while true do
+        local cur_world = cs:get_stage_info()
+        if cur_world then
+            world_dw = cur_world.display_width or world_dw
+            world_dh = cur_world.display_height or world_dh
+        end
         draw_stage_actor()
+        if hud_pass then sa3.ui.begin_hud_pass() end
         draw_banner(spr_body, spr_edge, top_qx, top_qy, false)
         draw_face_group(sonic_sprs, SONIC_FACES[top_expr] or SONIC_FACES[0], top_px // 256, top_py // 256, 0, 0x400)
 
@@ -184,8 +235,8 @@ local function run_in_stage_rescue(cs)
         if not top_in then top_px = top_qx + 0x2000; top_py = top_qy + 0x2C00 end
 
         local bot_in = false
-        if bot_qx <= 0xF000 then bot_qx = 0xF000; bot_in = true
-        else bot_qx = bot_qx - 0x500; if bot_qx <= 0xEFFF then bot_qx = 0xF000; bot_in = true end end
+        if bot_qx <= bot_target_qx then bot_qx = bot_target_qx; bot_in = true
+        else bot_qx = bot_qx - 0x500; if bot_qx <= bot_target_qx then bot_qx = bot_target_qx; bot_in = true end end
         if not bot_in then bot_px = bot_qx - 32 * 256; bot_py = bot_qy + 44 * 256 end
 
         if top_in then
@@ -222,11 +273,10 @@ local function run_in_stage_rescue(cs)
             elseif top_state == "fade" then
                 turn = 1
                 cs:notif_draw(0)
-                local info = cs:get_stage_info()
                 if not fade_started then
                     cs:set_dispcnt(cs:get_dispcnt() | 0x2000)
-                    cs:set_win_reg(0, info.display_width)
-                    cs:set_win_reg(2, info.display_height)
+                    cs:set_win_reg(0, world_dw)
+                    cs:set_win_reg(2, world_dh)
                     cs:or_win_reg(4, 0x3F)
                     cs:or_win_reg(5, 0x1F)
                     cs:set_blend(0x3FFF, nil, nil)
@@ -238,6 +288,7 @@ local function run_in_stage_rescue(cs)
                     fade_acc = fade_acc + 0x100
                 else
                     cs:set_blend(nil, nil, 0x10)
+                    if hud_pass then sa3.ui.end_hud_pass() end
                     cs:teardown_stage_keep_cutscene()
                     break
                 end
@@ -251,7 +302,7 @@ local function run_in_stage_rescue(cs)
                     if bot_ready then
                         local tid = TEXT_BOT[bot_idx] or 255
                         if tid ~= 0 then
-                            cs:notif_begin(1, tid, 0x30, 0x6E, true)
+                            cs:notif_begin(1, tid, bot_text_x, bot_text_y, true)
                             bot_ready = false
                         else
                             turn = 0
@@ -282,11 +333,12 @@ local function run_in_stage_rescue(cs)
                 cs:notif_draw(1)
             end
         end
+        if hud_pass then sa3.ui.end_hud_pass() end
 
         cs:wait(1)
     end
 
-    -- Unlock celebration screen (sub_80AE95C(2))
+    -- Unlock celebration screen (NewGameOpeningResult_Create(2))
     local info = cs:get_stage_info()
     local lang = info.language
     if lang < 0 or lang > 5 then lang = 1 end
@@ -328,7 +380,7 @@ local function run_in_stage_rescue(cs)
     end
 
     cs:stop_all_audio()
-    cs:play_m4a(MUS_VS_SUCCESS)
+    cs:play_m4a(BGM_VS_SUCCESS)
 
     while true do
         step_bg1()
@@ -360,7 +412,10 @@ return {
         cs:unlock_character("amy")
         cs:fade_in(16, { 0, 0, 0 })
 
-        local actor = cs:spawn_actor("amy", 120, 104)
+        local st_info = cs:get_stage_info()
+        local fdw = (st_info and st_info.display_width) or 240
+        local fdh = (st_info and st_info.display_height) or 160
+        local actor = cs:spawn_actor("amy", fdw // 2, fdh - 56)
         if actor then
             actor:set_anim("stage_clear_neutral", "idle")
         end

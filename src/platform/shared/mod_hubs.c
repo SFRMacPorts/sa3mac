@@ -10,16 +10,20 @@
 #include "global.h"
 #include "core.h"
 #include "task.h"
-#include "code_0_1.h"
+#include "stage_entry.h"
+#include "constants/zones.h"
 #include "game/game_over.h"
 #include "game/save.h"
 #include "game/sa3/character_select.h"
 #include "game/sa3/stage/stage.h"
 #include "game/shared/stage/player.h"
 #include "platform/shared/grow_list.h"
+#include "platform/shared/mod_campaign.h"
 #include "platform/shared/mod_content.h"
 #include "platform/shared/mod_hubs.h"
 #include "platform/shared/mod_save.h"
+#include "platform/shared/mod_special_stage.h"
+#include "platform/shared/mod_worlds.h"
 
 #include "lua.h"
 #include "lauxlib.h"
@@ -517,7 +521,7 @@ bool32 ModHubs_IsPortalUnlocked(const ModHubDef *hub, const ModHubPortalDef *por
             if (lua_istable(L, -1)) {
                 lua_getfield(L, -1, "is_unlocked");
                 if (lua_isfunction(L, -1)) {
-                    ModSave_PushSaveHandle(L, LOADED_SAVE);
+                    ModSave_PushSaveHandle(L, ACTIVE_SAVE_PTR);
                     if (lua_pcall(L, 1, 1, 0) == LUA_OK) {
                         unlocked = lua_toboolean(L, -1) ? TRUE : FALSE;
                     }
@@ -532,29 +536,29 @@ bool32 ModHubs_IsPortalUnlocked(const ModHubDef *hub, const ModHubPortalDef *por
 
 void ModHubs_OpenCharacterSelect(const char *modeName)
 {
-    ECharSelectCreateIndex mode = CSCI_SONIC_FACTORY;
+    CharSelectEntryKind mode = CHARSEL_ENTRY_FACTORY;
     if (modeName != NULL) {
         if (strcmp(modeName, "story") == 0) {
-            mode = CSCI_STORY_SINGLE;
+            mode = CHARSEL_ENTRY_STORY_SOLO;
         } else if (strcmp(modeName, "time_attack") == 0) {
-            mode = CSCI_TIME_ATTACK_RESULTS;
+            mode = CHARSEL_ENTRY_TA_RESULTS;
         } else if (strcmp(modeName, "coop") == 0) {
-            mode = CSCI_STORY_COOP;
+            mode = CHARSEL_ENTRY_STORY_COOP;
         }
     }
-    if (CURRENT_GAME_MODE == GAME_MODE_MP_STORY_COOP) {
-        sub_8004D30();
+    if (ACTIVE_PLAY_MODE == GAME_MODE_MP_STORY_COOP) {
+        PlayerMp_RequestCharacterSelect();
         return;
     }
-    sub_8003D2C();
-    TasksDestroyAll();
-    PAUSE_BACKGROUNDS_QUEUE();
-    gBgSpritesCount = 0;
-    PAUSE_GRAPHICS_QUEUE();
-    CreateCharacterSelect(mode);
+    StageController_DestroyPlayersAndCamera();
+    TASKS_DESTROY_EVERY();
+    BG_UPDATE_QUEUE_STALL();
+    gBgSpriteListCount = 0;
+    VRAM_COPY_QUEUE_STALL();
+    CharSelect_Create(mode);
 }
 
-bool32 ModHubs_OnPortalEnter(const ModHubDef *hub, const ModHubPortalDef *portal, struct Player *p)
+bool32 ModHubs_OnPortalEnter(const ModHubDef *hub, const ModHubPortalDef *portal, struct PlayerActor *p)
 {
     lua_State *L = sHubsL;
     bool32 handled = FALSE;
@@ -607,6 +611,28 @@ bool32 ModHubs_OnPortalEnter(const ModHubDef *hub, const ModHubPortalDef *portal
         ModHubs_OpenCharacterSelect("sonic_factory");
         return TRUE;
     }
+    if (strcmp(portal->action, "special_stage") == 0) {
+        s16 zone = gStageData.zone;
+        const char *wid = (portal->worldId[0] != '\0') ? portal->worldId : hub->worldId;
+        if (wid[0] != '\0') {
+            int wIdx = ModWorld_Find(wid);
+            const ModWorldDef *w = (wIdx >= 0) ? ModWorld_Get(wIdx) : NULL;
+            if (w != NULL && w->zoneNumber >= 0) {
+                zone = (s16)w->zoneNumber;
+            }
+        } else if (hub->levelIndex >= 0 && hub->levelIndex < COURSE_ZONE_COUNT * ZONE_ACT_COUNT) {
+            zone = (s16)(hub->levelIndex / ZONE_ACT_COUNT);
+        }
+        s16 ch = (p != NULL) ? (s16)p->identityBits.character : (s16)gPlayers[gStageData.playerIndex].identityBits.character;
+        SaveGame_WriteIfChanged();
+        StageController_DestroyPlayersAndCamera();
+        TASKS_DESTROY_EVERY();
+        BG_UPDATE_QUEUE_STALL();
+        gBgSpriteListCount = 0;
+        VRAM_COPY_QUEUE_STALL();
+        gStageData.specialStageFromMenu = 0;
+        return ModSpecialStage_LaunchFromC(ch, zone, (u8)(ModCampaign_CollectibleMask(NULL) & 0xFFu));
+    }
     if (strcmp(portal->action, "warp") == 0 || strcmp(portal->action, "overworld") == 0
         || strcmp(portal->action, "previous_hub") == 0) {
         s32 destLevel = portal->levelIndex;
@@ -616,13 +642,19 @@ bool32 ModHubs_OnPortalEnter(const ModHubDef *hub, const ModHubPortalDef *portal
             destLevel = portal->targets[sel].levelIndex;
             destWarp = portal->targets[sel].warpId;
         }
+        if (destLevel < 0 && strcmp(portal->action, "previous_hub") == 0) {
+            s32 zone = (gStageData.zone < COURSE_ZONE_COUNT)
+                ? (s32)gStageData.zone
+                : (s32)((ACTIVE_SAVE_PTR->resumeZone < COURSE_ZONE_COUNT) ? ACTIVE_SAVE_PTR->resumeZone : 0);
+            destLevel = LEVEL_ID_OF(zone, ACT_SLOT_HUB_AREA);
+        }
         if (destLevel >= 0) {
-            sub_8003D2C();
-            TasksDestroyAll();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
-            WarpToMap((u8)destLevel, destWarp);
+            StageController_DestroyPlayersAndCamera();
+            TASKS_DESTROY_EVERY();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
+            StageEntry_WarpToLevel((u8)destLevel, destWarp);
             return TRUE;
         }
     }
@@ -693,7 +725,7 @@ static int L_Hubs_ForStage(lua_State *L)
 
 static int L_Hubs_Active(lua_State *L)
 {
-    const ModHubDef *h = ModHubs_ForLevel((s32)gStageData.currentLevel);
+    const ModHubDef *h = ModHubs_ForLevel((s32)gStageData.mapId);
     if (h != NULL) {
         lua_pushstring(L, h->id);
         return 1;
@@ -740,7 +772,7 @@ static int L_Hubs_EnterPortal(lua_State *L)
     int playerIdx = (int)luaL_optinteger(L, 3, gStageData.playerIndex);
     const ModHubDef *h = ModHubs_Find(hubId);
     const ModHubPortalDef *p = ModHubs_FindPortal(h, portalId);
-    Player *pl = (playerIdx >= 0 && playerIdx < NUM_MULTI_PLAYER_CHARS) ? &gPlayers[playerIdx] : NULL;
+    PlayerActor *pl = (playerIdx >= 0 && playerIdx < MULTI_ROSTER_SIZE) ? &gPlayers[playerIdx] : NULL;
     lua_pushboolean(L, ModHubs_OnPortalEnter(h, p, pl) ? 1 : 0);
     return 1;
 }

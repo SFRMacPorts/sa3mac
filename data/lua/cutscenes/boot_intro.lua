@@ -3,7 +3,7 @@
 -- Runs unconditionally for vanilla and mods alike; showcases enabled playable
 -- characters dynamically via cs:opening_roster().
 
-local MUS_INTRO = 0
+local BGM_INTRO = 0
 
 local TM_EGGMAN_FRAME  = 299
 local TM_EGGMAN_BG     = 300
@@ -138,7 +138,7 @@ local function run_road_scene(cs, state, roster)
 
     if state == 1 then
         cs:stop_all_audio()
-        cs:play_m4a(MUS_INTRO)
+        cs:play_m4a(BGM_INTRO)
         unk13C = 10
     elseif state == 2 then
         unk13C = 10
@@ -151,7 +151,7 @@ local function run_road_scene(cs, state, roster)
     cs:wait(1)
 
     if state == 3 or state == 5 then
-        -- Task_170_80A2700
+        -- OpeningRun_TaskWaitStart
         while true do
             cs:set_dispcnt(0x1641)
             update_horizon_runners(unk13E)
@@ -168,7 +168,7 @@ local function run_road_scene(cs, state, roster)
             end
         end
 
-        -- Task_170_80A2774
+        -- OpeningRun_TaskPaletteRamp
         while true do
             update_horizon_runners(unk13E // 2)
             cs:apply_road_palette(unk13C // 8)
@@ -188,7 +188,7 @@ local function run_road_scene(cs, state, roster)
             end
         end
 
-        -- Task_170_80A27EC
+        -- OpeningRun_TaskRunAndFadeOut
         while true do
             unk14C = (unk14C + 1) & 0xFF
             update_horizon_runners(unk13E // 2)
@@ -216,14 +216,14 @@ local function run_road_scene(cs, state, roster)
                 cs:skip_allowed(false)
                 cs:set_blend(0xBF, 0, 0x10)
                 cs:clear_hblank()
-                cs:wait(1) -- Task_170_80A2D34
+                cs:wait(1) -- OpeningRun_TaskExit
                 cs:set_native_viewport(false)
                 return
             end
             cs:wait(1)
         end
     else
-        -- Task_170_80A2A9C
+        -- OpeningRun_TaskWaitBeforeBlend
         while true do
             cs:set_dispcnt(0x1441)
             cs:set_blend(0, 0, 0)
@@ -242,7 +242,7 @@ local function run_road_scene(cs, state, roster)
             cs:wait(1)
         end
 
-        -- Task_170_80A2B54
+        -- OpeningRun_TaskCrossfade
         while true do
             unk13C = unk13C - 1
             if unk13C > 0x8D then
@@ -274,7 +274,7 @@ local function run_road_scene(cs, state, roster)
             cs:wait(1)
         end
 
-        -- Task_170_80A2C60
+        -- OpeningRun_TaskSpawnNextScene
         while true do
             unk13C = unk13C - 1
             if unk13C > 0 then
@@ -319,7 +319,7 @@ local function run_emerald_scroll(cs)
     local unk1  = 2
     local unk4  = 0
 
-    -- Task_A0_80A2FF4
+    -- OpeningPan_TaskInit
     cs:set_blend(0x3FFF, 0x1F, 0x10)
     cs:set_dispcnt(cs:get_dispcnt() | 0x6000)
     cs:set_win_reg(0, 0xFF)
@@ -330,7 +330,7 @@ local function run_emerald_scroll(cs)
     cs:set_win_reg(2, win0v_range(unk14, unkC))
     cs:wait(1)
 
-    -- Task_A0_80A3074
+    -- OpeningPan_TaskScroll
     while true do
         local done = false
         if unk4 > 4 then
@@ -394,7 +394,7 @@ local function run_character_showcase(cs, roster)
     cs:set_win_reg(2, win0v_range(unk14, unkC))
     cs:wait(1)
 
-    -- Task_94_B_80A40A0 (open letterbox curtain & spawn big portrait)
+    -- OpeningCast_TaskOpenWindow (open letterbox curtain & spawn big portrait)
     local started = false
     while true do
         local reached = 0
@@ -436,7 +436,7 @@ local function run_character_showcase(cs, roster)
 
     -- Showcase each playable character
     while true do
-        -- Task_94_B_80A41AC
+        -- OpeningCast_TaskEnter
         local unk4 = 0
         while true do
             name_spr:set_pos(unk20 // 256, unk24 // 256)
@@ -464,7 +464,7 @@ local function run_character_showcase(cs, roster)
             cs:wait(1)
         end
 
-        -- Task_94_B_80A4228
+        -- OpeningCast_TaskHold
         unk4 = 0
         while true do
             name_spr:set_pos(unk20 // 256, unk24 // 256)
@@ -514,7 +514,7 @@ local function run_character_showcase(cs, roster)
             cs:wait(1)
         end
 
-        -- Task_94_B_80A429C
+        -- OpeningCast_TaskNextCharacter
         unk18 = 0x13600
         unk1 = 0x1D
         pos = pos + 1
@@ -546,7 +546,7 @@ local function run_character_showcase(cs, roster)
         end
     end
 
-    -- Task_94_B_80A4384
+    -- OpeningCast_TaskFinish
     local unk4 = 0
     while true do
         cs:set_blend(0xA0, nil, 0x10)
@@ -598,7 +598,7 @@ local function run_eggman_scene(cs, init_arg0)
     local spr_nametag, hand_up, hand_dn
     local bld_y = 0x10
 
-    -- Task_OpEggman_80A3444
+    -- OpeningEggman_TaskOpenWindow
     local started = false
     while true do
         local reached = 0
@@ -673,7 +673,7 @@ local function run_eggman_scene(cs, init_arg0)
         cs:wait(1)
     end
 
-    -- Task_OpEggman_80A3564
+    -- OpeningEggman_TaskScrollBackdrop
     while true do
         if bg2_sy < 0 then
             bg2_sy = bg2_sy + (unk1 << 8)
@@ -702,7 +702,7 @@ local function run_eggman_scene(cs, init_arg0)
         cs:wait(1)
     end
 
-    -- Task_OpEggman_80A3664
+    -- OpeningEggman_TaskShowNameTag
     while true do
         if init_arg0 == 0 then
             spr_nametag:set_pos(unk24 // 256, unk28 // 256)
@@ -726,7 +726,7 @@ local function run_eggman_scene(cs, init_arg0)
         cs:wait(1)
     end
 
-    -- Task_OpEggman_80A3710
+    -- OpeningEggman_TaskFadeOut
     while true do
         if init_arg0 == 0 then
             spr_nametag:set_pos(unk24 // 256, unk28 // 256)
@@ -748,7 +748,7 @@ local function run_eggman_scene(cs, init_arg0)
         cs:wait(1)
     end
 
-    -- Task_OpEggman_80A37B8
+    -- OpeningEggman_TaskRaiseHand
     while true do
         local hx, hy = unk1C // 256, unk20 // 256
         hand_up[1]:set_pos(hx, hy); hand_up[1]:display()
@@ -775,7 +775,7 @@ local function run_eggman_scene(cs, init_arg0)
         cs:wait(1)
     end
 
-    -- Task_OpEggman_80A3844
+    -- OpeningEggman_TaskPressButton
     while true do
         local hx, hy = unk1C // 256, unk20 // 256
         hand_dn[1]:set_pos(hx, hy); hand_dn[1]:display()
@@ -810,7 +810,7 @@ local function run_chaos_flash(cs, param0)
     cs:set_bg_color(0, 0)
     cs:wait(1)
 
-    -- Task_94_A_80A39FC
+    -- OpeningBackdrop_TaskInit
     cs:set_blend(0x3FFF, 0x1F, 0x10)
     cs:set_dispcnt(cs:get_dispcnt() | 0x6000)
     cs:set_win_reg(0, 0xFF)
@@ -822,7 +822,7 @@ local function run_chaos_flash(cs, param0)
     cs:skip_allowed(skippable)
     cs:wait(1)
 
-    -- Task_94_A_80A3A7C
+    -- OpeningBackdrop_TaskReveal
     while true do
         cs:set_win_reg(2, win0v_range(unk10, unk8))
         unk2 = unk2 + 1
@@ -842,7 +842,7 @@ local function run_chaos_flash(cs, param0)
         cs:wait(1)
     end
 
-    -- Task_94_A_80A3B64
+    -- OpeningBackdrop_TaskFadeOut
     local unk4 = 0
     local bld_y = 0
     local started = false
@@ -889,7 +889,7 @@ local function run_whiteout_curtain(cs, param0)
     cs:set_bg_color(0, 0)
     cs:wait(1)
 
-    -- Task_54_80A3D3C
+    -- OpeningCard_TaskInit
     cs:set_blend(0x3FBF, nil, 0)
     cs:set_dispcnt(cs:get_dispcnt() | 0x6000)
     cs:set_win_reg(0, 0xFF)
@@ -901,7 +901,7 @@ local function run_whiteout_curtain(cs, param0)
     cs:skip_allowed(skippable)
     cs:wait(1)
 
-    -- Task_54_80A3DAC
+    -- OpeningCard_TaskFadeToRun
     local unk4 = 0
     local bld_y = 0
     while true do

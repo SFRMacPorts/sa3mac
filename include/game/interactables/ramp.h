@@ -1,8 +1,8 @@
-#ifndef GUARD_SA3_RAMP_H
-#define GUARD_SA3_RAMP_H
+#ifndef INC_GAME_INTERACTABLES_RAMP_H
+#define INC_GAME_INTERACTABLES_RAMP_H
 
 #include "global.h" // for u8 - TODO: replace with future, platform independent iteration of types.h ?
 
-u8 sub_8031BAC(Player *p);
+u8 Ramp_GetRideDirection(PlayerActor *p);
 
-#endif // GUARD_SA3_RAMP_H
+#endif // INC_GAME_INTERACTABLES_RAMP_H

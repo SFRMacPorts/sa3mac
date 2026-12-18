@@ -5,14 +5,13 @@ local I = sa3.int
 local OBJ = sa3.objects
 local COL = sa3.collision
 
-local MOVESTATE_2 = 0x00000002
-local MOVESTATE_IN_AIR = 0x00000004
-local MOVESTATE_4 = 0x00000004
-local MOVESTATE_JUMPING = 0x00000006
-local MOVESTATE_20 = 0x00000020
-local MOVESTATE_40 = 0x00000040
-local MOVESTATE_GRAVITY_SWITCHED = 0x00010000
-local MOVESTATE_TAG_ACTION_CHARGED = 0x00800000
+local MOVE_FLAG_SPINNING = 0x00000002
+local MOVE_FLAG_IN_AIR = 0x00000004
+local MOVE_FLAGS_JUMPING = 0x00000006
+local MOVE_FLAG_ON_ENTITY = 0x00000020
+local MOVE_FLAG_PUSHING = 0x00000040
+local MOVE_FLAG_GRAVITY_FLIPPED = 0x00010000
+local MOVE_FLAG_TAG_ACTION_CHARGED = 0x00800000
 local DPAD_RIGHT = 0x10
 local DPAD_LEFT = 0x20
 
@@ -44,7 +43,7 @@ local function player_shape_height(p, shape)
     return (shape == "curled") and 18 or 28
 end
 
--- Exact port of sub_8036E34.
+-- Exact port of Seesaw_TryLandPlayer.
 local function check_land_on_board(self, p)
     local wx = self.world_x
     local wy = self.world_y
@@ -61,7 +60,7 @@ local function check_land_on_board(self, p)
 
     local a = p.anim_state
     if a == 92 or a == 93 then
-        if (p.move_state & MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+        if (p.move_state & MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
             feet_y = feet_y - 32
         else
             feet_y = feet_y + 32
@@ -75,7 +74,7 @@ local function check_land_on_board(self, p)
     return false
 end
 
--- Exact port of sub_8037144.
+-- Exact port of Seesaw_PinPlayerToSurface.
 local function snap_player_to_board(self, p, max_dx)
     local spr = self.spr
     local dx = I.i(p.x_q) - self.world_x
@@ -87,11 +86,11 @@ local function snap_player_to_board(self, p, max_dx)
     local sv = I.sin(self.angle & 1023)
     local r1 = I.asr(dx * sv * 4, 16)
     local surf_y = self.world_y + r1
-    local shape = ((p.move_state & MOVESTATE_2) ~= 0) and "curled" or "standing"
+    local shape = ((p.move_state & MOVE_FLAG_SPINNING) ~= 0) and "curled" or "standing"
     local h = player_shape_height(p, shape)
     local target_y_q = (surf_y - ((h + 1) // 2 + 2)) * 256
 
-    local standing_on_ground = ((p.move_state & (MOVESTATE_20 | MOVESTATE_IN_AIR)) == MOVESTATE_20)
+    local standing_on_ground = ((p.move_state & (MOVE_FLAG_ON_ENTITY | MOVE_FLAG_IN_AIR)) == MOVE_FLAG_ON_ENTITY)
         and spr:is_player_standing(p)
 
     if p.y_q >= target_y_q or standing_on_ground then
@@ -100,14 +99,14 @@ local function snap_player_to_board(self, p, max_dx)
         if dist < 0 then
             p.y_q = p.y_q + dist * 256
         end
-        p.move_state = p.move_state & ~MOVESTATE_4
+        p.move_state = p.move_state & ~MOVE_FLAG_IN_AIR
         attach_player(spr, p, false)
         return 1
     end
     return 0
 end
 
--- Exact port of sub_8036BC4: counterweight ball physics.
+-- Exact port of Seesaw_UpdateBall: counterweight ball physics.
 local function update_ball(self, arg0, arg1)
     local wx = self.world_x
     local wy = self.world_y
@@ -162,7 +161,7 @@ local function update_ball(self, arg0, arg1)
     return trigger
 end
 
--- Exact port of sub_8036584: idle board collision check.
+-- Exact port of Seesaw_UpdateWaiting: idle board collision check.
 local function check_idle_board(self, arg0)
     local spr = self.spr
     local wx = self.world_x
@@ -188,7 +187,7 @@ local function check_idle_board(self, arg0)
                     if arg0 ~= 0 and (coll & 0x80000) ~= 0 then
                         if (p.keys & DPAD_RIGHT) ~= 0 then
                             p.x_q = p.x_q + 256
-                            p.move_state = p.move_state | MOVESTATE_40
+                            p.move_state = p.move_state | MOVE_FLAG_PUSHING
                         end
                         p.x_q = p.x_q + I.s16(coll & 0xFF00)
                         p.ground_speed_q = 0
@@ -196,7 +195,7 @@ local function check_idle_board(self, arg0)
                     elseif arg0 == 0 and (coll & 0x40000) ~= 0 then
                         if (p.keys & DPAD_LEFT) ~= 0 then
                             p.x_q = p.x_q - 256
-                            p.move_state = p.move_state | MOVESTATE_40
+                            p.move_state = p.move_state | MOVE_FLAG_PUSHING
                         end
                         p.x_q = p.x_q + I.s16(coll & 0xFF00)
                         p.ground_speed_q = 0
@@ -205,7 +204,7 @@ local function check_idle_board(self, arg0)
                         if check_land_on_board(self, p) then
                             self.on_board[i] = true
                             attach_player(spr, p, false)
-                            if (p.move_state & MOVESTATE_TAG_ACTION_CHARGED) ~= 0 then
+                            if (p.move_state & MOVE_FLAG_TAG_ACTION_CHARGED) ~= 0 then
                                 p:set_state("tag.hold_walk")
                             else
                                 p:set_state("shared.ground")
@@ -223,13 +222,13 @@ local function check_idle_board(self, arg0)
                         local saved_vy = p.speed_y_q
                         local saved_y = p.y_q
                         if (spr:collide_solid(p, 0, wx, wy) & 0x10000) ~= 0 then
-                            p.move_state = p.move_state | MOVESTATE_4
+                            p.move_state = p.move_state | MOVE_FLAG_IN_AIR
                             p.speed_y_q = saved_vy
                             p.y_q = saved_y
                             trigger = 1
                         end
                         if (spr:collide_player(p, 0, 0, wx, wy) and spr:is_player_standing(p))
-                            or ((p.move_state & MOVESTATE_4) ~= 0 and p.speed_y_q > 0) then
+                            or ((p.move_state & MOVE_FLAG_IN_AIR) ~= 0 and p.speed_y_q > 0) then
                             trigger = trigger | snap_player_to_board(self, p, 0x30)
                         else
                             spr:detach_player(p)
@@ -237,13 +236,13 @@ local function check_idle_board(self, arg0)
                     else
                         if snap_player_to_board(self, p, 0x30) == 0 then
                             local ms = p.move_state
-                            local keep_air = (((ms & MOVESTATE_JUMPING) ~= MOVESTATE_JUMPING) or p.speed_y_q <= 0)
-                                and (ms & MOVESTATE_IN_AIR) ~= 0
+                            local keep_air = (((ms & MOVE_FLAGS_JUMPING) ~= MOVE_FLAGS_JUMPING) or p.speed_y_q <= 0)
+                                and (ms & MOVE_FLAG_IN_AIR) ~= 0
                                 and (terrain_probe_simple_v(I.i(p.y_q), I.i(p.x_q), p.layer, 8) <= 4
-                                    or ((ms & MOVESTATE_IN_AIR) ~= 0 and p.speed_y_q < 0))
+                                    or ((ms & MOVE_FLAG_IN_AIR) ~= 0 and p.speed_y_q < 0))
                             spr:detach_player(p)
                             if not keep_air then
-                                p.move_state = p.move_state & ~MOVESTATE_IN_AIR
+                                p.move_state = p.move_state & ~MOVE_FLAG_IN_AIR
                             end
                         end
                     end
@@ -256,7 +255,7 @@ local function check_idle_board(self, arg0)
     return trigger
 end
 
--- Exact port of sub_80368E4: tilting board collision & launch.
+-- Exact port of Seesaw_UpdateSwinging: tilting board collision & launch.
 local function update_tilting_board(self, arg0)
     local spr = self.spr
     local wx = self.world_x
@@ -281,7 +280,7 @@ local function update_tilting_board(self, arg0)
                     if arg0 ~= 0 and (coll & 0x80000) ~= 0 then
                         if (p.keys & DPAD_RIGHT) ~= 0 then
                             p.x_q = p.x_q + 256
-                            p.move_state = p.move_state | MOVESTATE_40
+                            p.move_state = p.move_state | MOVE_FLAG_PUSHING
                         end
                         p.x_q = p.x_q + I.s16(coll & 0xFF00)
                         p.ground_speed_q = 0
@@ -289,7 +288,7 @@ local function update_tilting_board(self, arg0)
                     elseif arg0 == 0 and (coll & 0x40000) ~= 0 then
                         if (p.keys & DPAD_LEFT) ~= 0 then
                             p.x_q = p.x_q - 256
-                            p.move_state = p.move_state | MOVESTATE_40
+                            p.move_state = p.move_state | MOVE_FLAG_PUSHING
                         end
                         p.x_q = p.x_q + I.s16(coll & 0xFF00)
                         p.ground_speed_q = 0
@@ -298,7 +297,7 @@ local function update_tilting_board(self, arg0)
                         if check_land_on_board(self, p) then
                             self.on_board[i] = true
                             attach_player(spr, p, false)
-                            if (p.move_state & MOVESTATE_TAG_ACTION_CHARGED) ~= 0 then
+                            if (p.move_state & MOVE_FLAG_TAG_ACTION_CHARGED) ~= 0 then
                                 p:set_state("tag.hold_walk")
                             else
                                 p:set_state("shared.ground")
@@ -339,7 +338,7 @@ local function update_tilting_board(self, arg0)
     update_ball(self, arg0, 1)
 end
 
--- Exact port of sub_8036FBC: draw board + counterweight ball or cull.
+-- Exact port of Seesaw_Display: draw board + counterweight ball or cull.
 local function draw_or_destroy(self)
     local wx = self.world_x
     local wy = self.world_y

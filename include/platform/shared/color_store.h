@@ -147,10 +147,10 @@ const char *Colors_WaterZoneName(int zone);
 
 /*
  * The water line, as the renderer meets it: while gSpriteUnderwaterNow is set, sprite rows are drawn
- * with their underwater colours: the sprite's own (Sprite.underwaterColors and underwaterLook), else Colors_Underwater of its
+ * with their underwater colours: the sprite's own (SpriteInstance.underwaterColors and underwaterLook), else Colors_Underwater of its
  * list on zone gSpriteWaterZone, else the look gSpriteWaterLook (the zone's water tint). The stage's
  * water task sets it from its line interrupt (rows from the water line down) or for a whole frame
- * under water; the screen update clears it with the sprite colours (FLAGS_UPDATE_SPRITE_PALETTES).
+ * under water; the screen update clears it with the sprite colours (SYS_FLAG_OBJ_PAL_DIRTY).
  */
 extern bool8 gSpriteUnderwaterNow;
 extern u8 gSpriteWaterZone;
@@ -238,7 +238,7 @@ u32 Look_Apply(u16 id, u32 c);
  * underwater tint is the only look that does): lets the renderer keep the game's exact colours. */
 bool32 Look_Apply555(u16 id, u16 c, u16 *out);
 
-/* The game's underwater tint of a 15-bit colour toward `mask` (MaskPaletteWithUnderwaterColor). */
+/* The game's underwater tint of a 15-bit colour toward `mask` (Water_BlendPaletteToTint). */
 static inline u16 Color_Water555(u16 in, u16 mask)
 {
     u32 t = (in & 0x7BDE) + (((in & 0x739C) + (mask & 0x739C)) >> 1);

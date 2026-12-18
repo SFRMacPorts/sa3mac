@@ -1,77 +1,77 @@
-#ifndef GUARD_MATH_H
-#define GUARD_MATH_H
+#ifndef INC_GAME_MATH_H
+#define INC_GAME_MATH_H
 
 #include "global.h"
 
 /* NOTE: Module imported from SA2 */
 
 // Might be equivalent to UNK_8085D14?
-struct UNK_8085F1C_1 {
-    s16 unk0;
-    s16 unk2[9];
-    s32 unk14;
-    s32 unk18;
-    s32 unk1C;
+struct MathGeomMatrix {
+    s16 reserved00;
+    s16 qBasis[9];
+    s32 translateX;
+    s32 translateY;
+    s32 translateZ;
 };
 
-struct UNK_8085F1C {
-    struct UNK_8085F1C *unk0;
-    u8 unk4[8];
-    u32 unkC;
-    s32 unk10;
-    struct UNK_8085F1C_1 unk14;
-    struct UNK_8085F1C_1 unk34;
+struct MathGeomNode {
+    struct MathGeomNode *parent;
+    u8 treeLinks[8];
+    u32 flags;
+    s32 localMatrixMode;
+    struct MathGeomMatrix worldMatrix;
+    struct MathGeomMatrix localMatrix;
 
-    s16 unk54;
-    s16 unk56;
-    s16 unk58;
-    u8 unk59[2];
+    s16 angleY;
+    s16 angleX;
+    s16 angleZ;
+    u8 pad5A[2];
 
-    s16 unk5C;
-    s16 unk5E;
-    s16 unk60;
-    u8 unk62[2];
+    s16 qScaleX;
+    s16 qScaleY;
+    s16 qScaleZ;
+    u8 pad62[2];
 
-    s32 unk64;
-    s32 unk68;
-    s32 unk6C;
+    s32 posX;
+    s32 posY;
+    s32 posZ;
 
-    u8 unk70[4];
+    u8 pad70[4];
 };
 
 // Returns a 16-bit pseudorandom number
-u16 Random(void);
+u16 Rng_NextValue(void);
 
 // Returns a 32-bit pseudorandom number
-#define Random32() ((Random() << 16) | Random())
+#define RANDOM_U32() ((Rng_NextValue() << 16) | Rng_NextValue())
 
-#define ShuffleRngSeed()                                                                                                                   \
+#define RNG_RESEED_SHUFFLE()                                                                                                                   \
     ({                                                                                                                                     \
         u32 rand1, rand2, rand3;                                                                                                           \
-        rand1 ^= (Random() << 16);                                                                                                         \
-        rand1 ^= Random();                                                                                                                 \
+        rand1 ^= (Rng_NextValue() << 16);                                                                                                         \
+        rand1 ^= Rng_NextValue();                                                                                                                 \
         rand3 ^= rand1;                                                                                                                    \
-        SeedRng(rand2, rand3);                                                                                                             \
-        rand1 ^= (Random() << 16);                                                                                                         \
-        rand1 ^= Random();                                                                                                                 \
+        Rng_SetSeed(rand2, rand3);                                                                                                             \
+        rand1 ^= (Rng_NextValue() << 16);                                                                                                         \
+        rand1 ^= Rng_NextValue();                                                                                                                 \
         rand2 ^= rand1;                                                                                                                    \
-        SeedRng(rand2, rand3);                                                                                                             \
+        Rng_SetSeed(rand2, rand3);                                                                                                             \
     })
 
 // Sets the initial seed values of the pseudorandom number generator
-void SeedRng(u32 a, u32 b);
+void Rng_SetSeed(u32 a, u32 b);
 
-struct UNK_8085F1C_1 *sa2__sub_80853F8(struct UNK_8085F1C *p1);
+struct MathGeomMatrix *MathGeom_UpdateNodeLocalMatrix(struct MathGeomNode *node);
 
-u32 AbsMax(s32 a, s32 b);
+u32 MathGeom_LargerMagnitude(s32 a, s32 b);
 // AbsSumMul
-u32 sa2__sub_8085530(s32 a, s32 b);
-s16 sa2__sub_808558C(u16 a, u16 b, u8 c);
-u32 sa2__sub_80855C0(s32 a, s32 b, s32 c, u8 d);
-s32 sa2__sub_8085698(s32 a, s32 b, s32 c, u8 d, u8 e);
-s32 sa2__sub_8085654(s32, s32, s32, u8, u8);
+u32 MathGeom_EstimateLength2d(s32 dx, s32 dy);
+s16 MathInterp_GetShortestAngleDelta(u16 a, u16 b, u8 c);
+u32 MathInterp_LerpValue(s32 from, s32 to, s32 factor, u8 fracBits);
+s32 MathInterp_LerpByPoweredFactor(s32 base, s32 value, s32 factor, u8 fracBits, u8 extraSteps);
+s32 MathInterp_LerpValueRepeated(s32, s32, s32, u8, u8);
 
 // used by boss 7
-u16 sa2__sub_80859F4(s16 *, u16);
+u16 MathInterp_SampleBSplineWrap10(s16 *, u16);
 
-#endif // GUARD_MATH_H
+#endif // INC_GAME_MATH_H

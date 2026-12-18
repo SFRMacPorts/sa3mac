@@ -752,7 +752,8 @@ bool32 ModLua_HasHooks(const char *event)
         return FALSE;
     }
     for (u32 i = 0; i < ev->hooks.count; i++) {
-        if (!HOOK(ev, i)->disabled && LMOD(HOOK(ev, i)->mod).active) {
+        int hMod = HOOK(ev, i)->mod;
+        if (!HOOK(ev, i)->disabled && hMod >= 0 && hMod < sLuaModCount && LMOD(hMod).active) {
             return TRUE;
         }
     }
@@ -784,7 +785,7 @@ bool32 ModLua_Fire(const char *event, const char *sig, ...)
          * the hook are found again by index after each call */
         LuaHook hook = *HOOK(EVENT(evIdx), i);
         const LuaHook *h = &hook;
-        if (h->disabled || !LMOD(h->mod).active) {
+        if (h->disabled || h->mod < 0 || h->mod >= sLuaModCount || !LMOD(h->mod).active) {
             continue;
         }
         int base = lua_gettop(L);
@@ -816,7 +817,7 @@ bool32 ModLua_Fire(const char *event, const char *sig, ...)
                     ModLuaApi_PushPlayer(L, va_arg(ap, void *));
                     break;
                 case 'S':
-                    ModSave_PushSaveHandle(L, (SaveGame *)va_arg(ap, void *));
+                    ModSave_PushSaveHandle(L, (SaveProfile *)va_arg(ap, void *));
                     break;
                 case 'R':
                     lua_rawgeti(L, LUA_REGISTRYINDEX, va_arg(ap, int));

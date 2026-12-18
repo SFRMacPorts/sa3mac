@@ -11,7 +11,7 @@
  * The sprite store: the game's sprite animations and their pictures (LUA_MOD_PLAN.md Section 0.0
  * rule 11, Section 3.2, Phase 3T Step T2R). None of it is compiled in. SpriteStore_Init reads these
  * files of the game (asset_files.h says where they are) and builds the animation tables the engine
- * uses (gRefSpriteTables); the pictures go to the picture store and the colour lists to the colour
+ * uses (gSpriteTableBase); the pictures go to the picture store and the colour lists to the colour
  * store (color_store.h).
  *
  *   sprites/index.json        the engine's list of the game's 1524 animation numbers: the path of
@@ -84,12 +84,12 @@
  * naming the file and what is wrong; a mod's is reported in the mod console and the game's kept.
  */
 
-#define SPRITE_STORE_ANIMATIONS 1524 /* NUM_SPRITE_ANIMATIONS */
+#define SPRITE_STORE_ANIMATIONS 1524 /* ANIM_TABLE_COUNT */
 #define SPRITE_NAME_MAX         256  /* an id or path: at most 255 characters (LIMITS_PLAN.md Kind E) */
 
 /* Reads every file and builds the tables. FALSE, with a message, when a file is missing or broken. */
 bool32 SpriteStore_Init(void);
-const SpriteTables *SpriteStore_Tables(void);
+const SpriteAssetSet *SpriteStore_Tables(void);
 /*
  * The animation numbers in use are 0 .. SpriteStore_Count() - 1: the game's 1,524, then the ones
  * content adds. The list grows with the content up to 32,767 numbers in all (animation numbers are
@@ -164,7 +164,7 @@ bool32 SpriteStore_ReplacePose(const char *posePath, const char *pngPath, const 
 typedef struct {
     u16 variantCount;
     u16 frameCount;
-    const ACmd *const *variants;
+    const AnimOpRecord *const *variants;
     const SpriteFrame *frames;
     u16 colors;
     const char *const *frameFiles; /* the file name each frame's picture came from */
@@ -210,12 +210,12 @@ bool32 SpriteStore_AnimMadeForBox(u16 anim, u16 *w, u16 *h);
  * written. A mod's pose with no origin stands with its bottom centre on the bottom of the box in
  * force. The five vanilla characters show their own animations, so nothing changes for them.
  */
-struct Player;
-void SpriteStore_FollowCollision(struct Player *p);
+struct PlayerActor;
+void SpriteStore_FollowCollision(struct PlayerActor *p);
 /* For sprite.c: animation step `slot` set a box of sprite `s` (it is taken as written, then scaled). */
-void SpriteStore_BoxWritten(const Sprite *s, int slot);
+void SpriteStore_BoxWritten(const SpriteInstance *s, int slot);
 /* For SpriteGetFrame: frame `f` as sprite `s` draws it (moved for a borrowed pose; `f` itself mostly). */
-const SpriteFrame *SpriteStore_SpriteFrame(const Sprite *s, const SpriteFrame *f);
+const SpriteFrame *SpriteStore_SpriteFrame(const SpriteInstance *s, const SpriteFrame *f);
 
 /* The words a command takes in a variant (a "show" takes 2). */
 int SpriteStore_CmdWords(s32 cmdId);

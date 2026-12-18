@@ -1,36 +1,36 @@
-#ifndef GUARD_COLOR_H
-#define GUARD_COLOR_H
+#ifndef INC_COLOR_H
+#define INC_COLOR_H
 
-#define USING_ABGR_1555_COLORS (RENDERER == RENDERER_SOFTWARE)
+#define COLOR_IS_RGB555_FORMAT (RENDERER == RENDERER_SOFTWARE)
 
-#if USING_ABGR_1555_COLORS
+#if COLOR_IS_RGB555_FORMAT
 // ABGR_1555
-typedef uint16_t ColorRaw;
-typedef int16_t ColorRawSigned;
-typedef union Color {
+typedef uint16_t ColorBits;
+typedef int16_t ColorBitsSigned;
+typedef union PaletteColor {
     struct {
-        uint16_t r : 5;
-        uint16_t g : 5;
-        uint16_t b : 5;
-        uint16_t a : 1;
-    } split;
+        uint16_t red : 5;
+        uint16_t green : 5;
+        uint16_t blue : 5;
+        uint16_t alpha : 1;
+    } channels;
 
-    ColorRaw raw;
-} Color;
+    ColorBits packed;
+} PaletteColor;
 
-#define COLOR_RAW_SIZE 2
+#define COLOR_BITS_BYTES 2
 
-#define R_SHIFT    0
-#define G_SHIFT    5
-#define B_SHIFT    10
-#define A_SHIFT    15
-#define COLOR_MASK 0x1F
-#define ALPHA_MASK 0x1
+#define COLOR_RED_SHIFT          0
+#define COLOR_GREEN_SHIFT        5
+#define COLOR_BLUE_SHIFT         10
+#define COLOR_ALPHA_SHIFT        15
+#define CHANNEL_VALUE_MASK       0x1F
+#define CHANNEL_ALPHA_VALUE_MASK 0x1
 #else
 // RGBA_8888
-typedef uint32_t ColorRaw;
-typedef int32_t ColorRawSigned;
-typedef union Color {
+typedef uint32_t ColorBits;
+typedef int32_t ColorBitsSigned;
+typedef union PaletteColor {
     struct {
         uint8_t r;
         uint8_t g;
@@ -38,41 +38,41 @@ typedef union Color {
         uint8_t a;
     } split;
 
-    ColorRaw raw;
-} Color;
+    ColorBits raw;
+} PaletteColor;
 
-#define COLOR_RAW_SIZE 4
+#define COLOR_BITS_BYTES 4
 
 // TODO: This should be correct on little endian platforms
-#define R_SHIFT        24
-#define G_SHIFT        16
-#define B_SHIFT        8
-#define A_SHIFT        0
-#define COLOR_MASK     0xFF
-#define ALPHA_MASK     0xFF
+#define COLOR_RED_SHIFT          24
+#define COLOR_GREEN_SHIFT        16
+#define COLOR_BLUE_SHIFT         8
+#define COLOR_ALPHA_SHIFT        0
+#define CHANNEL_VALUE_MASK       0xFF
+#define CHANNEL_ALPHA_VALUE_MASK 0xFF
 #endif
 
-#define R_MASK (COLOR_MASK << R_SHIFT)
-#define G_MASK (COLOR_MASK << G_SHIFT)
-#define B_MASK (COLOR_MASK << B_SHIFT)
-#define A_MASK (ALPHA_MASK << A_SHIFT)
+#define COLOR_RED_FIELD (CHANNEL_VALUE_MASK << COLOR_RED_SHIFT)
+#define COLOR_GREEN_FIELD (CHANNEL_VALUE_MASK << COLOR_GREEN_SHIFT)
+#define COLOR_BLUE_FIELD (CHANNEL_VALUE_MASK << COLOR_BLUE_SHIFT)
+#define COLOR_ALPHA_FIELD (CHANNEL_ALPHA_VALUE_MASK << COLOR_ALPHA_SHIFT)
 
-#define R_GET(color) ((R_MASK & (color)) >> R_SHIFT)
-#define G_GET(color) ((G_MASK & (color)) >> G_SHIFT)
-#define B_GET(color) ((B_MASK & (color)) >> B_SHIFT)
-#define A_GET(color) ((A_MASK & (color)) >> A_SHIFT)
+#define COLOR_EXTRACT_RED(color) ((COLOR_RED_FIELD & (color)) >> COLOR_RED_SHIFT)
+#define COLOR_EXTRACT_GREEN(color) ((COLOR_GREEN_FIELD & (color)) >> COLOR_GREEN_SHIFT)
+#define COLOR_EXTRACT_BLUE(color) ((COLOR_BLUE_FIELD & (color)) >> COLOR_BLUE_SHIFT)
+#define COLOR_EXTRACT_ALPHA(color) ((COLOR_ALPHA_FIELD & (color)) >> COLOR_ALPHA_SHIFT)
 
 // NOTE: Variants required to match in some places
-#define R_GET_2(color) (((color) >> R_SHIFT) & COLOR_MASK)
-#define G_GET_2(color) (((color) >> G_SHIFT) & COLOR_MASK)
-#define B_GET_2(color) (((color) >> B_SHIFT) & COLOR_MASK)
-#define A_GET_2(color) (((color) >> A_SHIFT) & COLOR_MASK)
+#define COLOR_UNPACK_RED_SHIFT_FIRST(color) (((color) >> COLOR_RED_SHIFT) & CHANNEL_VALUE_MASK)
+#define COLOR_UNPACK_GREEN_SHIFT_FIRST(color) (((color) >> COLOR_GREEN_SHIFT) & CHANNEL_VALUE_MASK)
+#define COLOR_UNPACK_BLUE_SHIFT_FIRST(color) (((color) >> COLOR_BLUE_SHIFT) & CHANNEL_VALUE_MASK)
+#define COLOR_UNPACK_ALPHA_SHIFT_FIRST(color) (((color) >> COLOR_ALPHA_SHIFT) & CHANNEL_VALUE_MASK)
 
-#define R_CHANNEL          0
-#define G_CHANNEL          1
-#define B_CHANNEL          2
-#define A_CHANNEL          3
-#define RGB_CHANNEL_COUNT  3
-#define RGBA_CHANNEL_COUNT (RGB_CHANNEL_COUNT + 1)
+#define CHANNEL_INDEX_RED   0
+#define CHANNEL_INDEX_GREEN 1
+#define CHANNEL_INDEX_BLUE  2
+#define CHANNEL_INDEX_ALPHA 3
+#define COLOR_CHANNELS_RGB  3
+#define COLOR_CHANNELS_RGBA (COLOR_CHANNELS_RGB + 1)
 
-#endif // GUARD_COLOR_H
+#endif // INC_COLOR_H

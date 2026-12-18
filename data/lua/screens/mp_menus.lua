@@ -14,7 +14,7 @@ local TM_MM_BG0    = 343
 local TM_MM_BG1    = 344
 local TM_MM_MP_BG2 = 346 -- Multi-Play affine backdrop
 
--- Main menu / multiplayer button anims by language (gUnknown_080D6354..080D6474)
+-- Main menu / multiplayer button anims by language (kMainMenuSpecialButtonAnims..080D6474)
 local MM_ANIM_BY_LANG = {
     [0] = 1014, -- JP
     [1] = 1018, -- EN
@@ -24,7 +24,7 @@ local MM_ANIM_BY_LANG = {
     [5] = 1022, -- IT
 }
 
-local ANIM_CHAO_EMBLEM = 1015
+local ANIMATION_CHAO_EMBLEM = 1015
 
 local MODE_VARIANTS = {
     coop       = 12,
@@ -197,7 +197,7 @@ return {
 
         -- Submenu header banner
         ctx:draw_gba_sprite(anim, 25, DISPLAY_CENTER_X, 14, { oam_flags = 0x40, key = "mp_hdr" })
-        ctx:draw_gba_sprite(ANIM_CHAO_EMBLEM, 2, 48, 86, { oam_flags = 0x100, key = "mp_emblem" })
+        ctx:draw_gba_sprite(ANIMATION_CHAO_EMBLEM, 2, 48, 86, { oam_flags = 0x100, key = "mp_emblem" })
 
         for i, item in ipairs(st.modes) do
             local sel = (i == st.cursor)

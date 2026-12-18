@@ -1,7 +1,7 @@
 -- Toy Balloon (Interactables 129 & 130, Toy Kingdom).
 -- 1:1 port of src/game/sa3/interactables/toy_balloon.c.
 
-local SE_MINECART_DESTROYED = 0x258
+local SFX_MINECART_DESTROYED = 0x258
 
 local function sp_players()
     local p0 = sa3.player()
@@ -59,7 +59,7 @@ return {
                     spr.variant = self.color_variant
                     self.popped = true
                     self.destruct_delay = -10
-                    objs.play_se(SE_MINECART_DESTROYED)
+                    objs.play_se(SFX_MINECART_DESTROYED)
                 end
             end
         end

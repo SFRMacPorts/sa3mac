@@ -171,6 +171,71 @@ function M.stage_id_for(zone_or_world, act_index)
     return wid .. "." .. suf
 end
 
+local STAGE_SUFFIX_ALIASES = {
+    ["1"] = "act_1",
+    ["2"] = "act_2",
+    ["3"] = "act_3",
+    act_1 = "act_1",
+    act_2 = "act_2",
+    act_3 = "act_3",
+    boss = "boss",
+    bonus_capsule = "bonus_capsule",
+    bonus_enemy = "bonus_enemies",
+    bonus_enemies = "bonus_enemies",
+    special = "special",
+    extra = "extra",
+}
+
+local DIRECT_STAGE_ALIASES = {
+    altar_emerald = "altar_emerald.boss",
+    nonaggression = "nonaggression.boss",
+}
+
+function M.canonical_stage_id(stage_id)
+    if type(stage_id) ~= "string" or stage_id == "" then
+        return nil
+    end
+    local direct = DIRECT_STAGE_ALIASES[stage_id]
+    if direct ~= nil then
+        return direct
+    end
+    local hz = stage_id:match("^zone_([1-7])_act_hub$") or stage_id:match("^zone_([1-7])_hub$")
+    if hz ~= nil then
+        return "zone_" .. hz .. "_hub"
+    end
+    local wid_hub = stage_id:match("^([^%.]+)%.hub$")
+    if wid_hub ~= nil then
+        local z = M.WORLD_TO_VANILLA_ZONE[wid_hub]
+        if z ~= nil and z >= 0 and z <= 6 then
+            return "zone_" .. tostring(z + 1) .. "_hub"
+        end
+    end
+    local z_str, suf = stage_id:match("^zone_([1-7])_act_([%w_]+)$")
+    if z_str ~= nil and suf ~= nil then
+        local wid = M.VANILLA_WORLDS[tonumber(z_str) - 1]
+        local mapped = STAGE_SUFFIX_ALIASES[suf]
+        if wid ~= nil and mapped ~= nil then
+            return wid .. "." .. mapped
+        end
+    end
+    local sz = stage_id:match("^zone_([1-7])_special$")
+    if sz ~= nil then
+        local wid = M.VANILLA_WORLDS[tonumber(sz) - 1]
+        if wid ~= nil then
+            return wid .. ".special"
+        end
+    end
+    local wid_dot, act_dot = stage_id:match("^([^%.]+)%.([%w_]+)$")
+    if wid_dot ~= nil and act_dot ~= nil then
+        local cwid = M.canonical_world_id(wid_dot)
+        local mapped = STAGE_SUFFIX_ALIASES[act_dot]
+        if cwid ~= nil and mapped ~= nil and M.WORLD_TO_VANILLA_ZONE[cwid] ~= nil then
+            return cwid .. "." .. mapped
+        end
+    end
+    return stage_id
+end
+
 function M.list_contains(list, val)
     if type(list) ~= "table" then
         return false
@@ -506,7 +571,11 @@ function M.validate(data, campaign_id, slot)
     if type(data.bookmark.world) ~= "string" or data.bookmark.world == "" then
         data.bookmark.world = "route_99"
     end
-    if type(data.bookmark.hub) ~= "string" then data.bookmark.hub = "zone_1_hub" end
+    if type(data.bookmark.hub) ~= "string" then
+        data.bookmark.hub = "zone_1_hub"
+    else
+        data.bookmark.hub = M.canonical_stage_id(data.bookmark.hub) or data.bookmark.hub
+    end
     if type(data.bookmark.leader) ~= "string" then data.bookmark.leader = "" end
     if type(data.bookmark.partner) ~= "string" then data.bookmark.partner = "" end
 
@@ -584,6 +653,7 @@ function M.validate(data, campaign_id, slot)
     if type(data.stages) ~= "table" then
         data.stages = {}
     end
+    local stage_renames = {}
     for sid, entry in pairs(data.stages) do
         if type(entry) == "table" then
             entry.cleared = (entry.cleared == true)
@@ -597,6 +667,26 @@ function M.validate(data, campaign_id, slot)
                 silver = false,
                 gold = false,
             }
+        end
+        if type(sid) == "string" then
+            local canon = M.canonical_stage_id(sid)
+            if canon ~= nil and canon ~= sid then
+                stage_renames[#stage_renames + 1] = { raw = sid, canon = canon, entry = data.stages[sid] }
+            end
+        end
+    end
+    for i = 1, #stage_renames do
+        local item = stage_renames[i]
+        data.stages[item.raw] = nil
+        if type(item.entry) == "table" then
+            local cur = data.stages[item.canon]
+            if type(cur) == "table" then
+                cur.cleared = (cur.cleared == true) or (item.entry.cleared == true)
+                local merged_bits = M.stage_medals_to_bits(cur) | M.stage_medals_to_bits(item.entry)
+                M.apply_stage_medal_bits(cur, merged_bits)
+            else
+                data.stages[item.canon] = item.entry
+            end
         end
     end
 
@@ -697,6 +787,7 @@ function M.validate(data, campaign_id, slot)
     if type(data.time_records) ~= "table" then
         data.time_records = {}
     end
+    local tr_renames = {}
     for sid, list in pairs(data.time_records) do
         if type(list) == "table" then
             for i = 1, #list do
@@ -709,6 +800,26 @@ function M.validate(data, campaign_id, slot)
                     if type(rec.partner) ~= "string" then
                         rec.partner = type(rec.character2) == "string" and rec.character2 or ""
                     end
+                end
+            end
+            if type(sid) == "string" then
+                local canon = M.canonical_stage_id(sid)
+                if canon ~= nil and canon ~= sid then
+                    tr_renames[#tr_renames + 1] = { raw = sid, canon = canon, list = list }
+                end
+            end
+        end
+    end
+    for i = 1, #tr_renames do
+        local item = tr_renames[i]
+        data.time_records[item.raw] = nil
+        if data.time_records[item.canon] == nil then
+            data.time_records[item.canon] = item.list
+        else
+            for j = 1, #item.list do
+                local rec = item.list[j]
+                if type(rec) == "table" and rec.time ~= nil then
+                    M.insert_time_record(data, item.canon, rec.time, rec.leader or "", rec.partner or "")
                 end
             end
         end

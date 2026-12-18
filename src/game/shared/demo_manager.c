@@ -1,76 +1,76 @@
 #include "global.h"
 #include "core.h"
 #include "lib/m4a/m4a.h"
-#include "code_0_1.h" // WarpToMap, sub_800214C
+#include "stage_entry.h" // StageEntry_WarpToLevel, StageEntry_InitSessionState
 #include "game/game.h"
 #include "game/game_over.h"
 #include "game/shared/stage/player.h"
-#include "game/save.h" // NUM_LANGUAGES
+#include "game/save.h" // LANG_COUNT
 #include "game/screen_fade.h"
 #include "game/sa3/stage/stage.h"
 #include "constants/animations.h"
 #include "constants/zones.h"
 #include "platform/shared/mod_characters.h"
 
-#define TXT_POS_DEMO_PLAY_X DISPLAY_CENTER_X
-#define TXT_POS_DEMO_PLAY_Y (DISPLAY_CENTER_Y + 16)
+#define DEMO_LABEL_POS_X DISPLAY_CENTER_X
+#define DEMO_LABEL_POS_Y (DISPLAY_CENTER_Y + 16)
 
-#define TXT_POS_PRESS_START_X DISPLAY_CENTER_X
-#define TXT_POS_PRESS_START_Y (DISPLAY_CENTER_Y + 40)
+#define DEMO_PROMPT_POS_X DISPLAY_CENTER_X
+#define DEMO_PROMPT_POS_Y (DISPLAY_CENTER_Y + 40)
 
-#define DEMO_DURATION                    TIME(0, 30)
-#define DEMO_FADE_OUT_START              TIME(0, 1.2)
-#define PRESS_START_BLINK_DURATION_OFF   TIME(0, 0.5)
-#define PRESS_START_BLINK_DURATION_ON    TIME(0, 1.0)
-#define PRESS_START_BLINK_CYCLE_DURATION (PRESS_START_BLINK_DURATION_OFF + PRESS_START_BLINK_DURATION_ON)
+#define DEMO_TOTAL_FRAMES         DURATION_FRAMES(0, 30)
+#define DEMO_FADE_BEGIN_FRAMES    DURATION_FRAMES(0, 1.2)
+#define DEMO_PROMPT_HIDDEN_FRAMES DURATION_FRAMES(0, 0.5)
+#define DEMO_PROMPT_SHOWN_FRAMES  DURATION_FRAMES(0, 1.0)
+#define DEMO_PROMPT_CYCLE_FRAMES  (DEMO_PROMPT_HIDDEN_FRAMES + DEMO_PROMPT_SHOWN_FRAMES)
 
-typedef struct DemoPlay {
-    /* 0x00 */ s16 tCountdown;
-    /* 0x02 */ s16 tBlink;
-    /* 0x04 */ Sprite sprPressStart;
-    /* 0x2C */ Sprite sprDemoPlay;
-    /* 0x54 */ ScreenFade fade;
-    /* 0x60 */ s16 unk60;
-    /* 0x62 */ s16 unk62;
-} DemoPlay;
+typedef struct DemoPlayOverlay {
+    /* 0x00 */ s16 framesLeft;
+    /* 0x02 */ s16 blinkFrame;
+    /* 0x04 */ SpriteInstance sprPressStart;
+    /* 0x2C */ SpriteInstance labelSprite;
+    /* 0x54 */ ScreenFadeState fadeCtl;
+    /* 0x60 */ s16 reserved60;
+    /* 0x62 */ s16 reserved62;
+} DemoPlayOverlay;
 
-typedef struct DemoPlayFadeout {
-    /* 0x00 */ s16 unk0;
-    /* 0x04 */ ScreenFade fade;
-} DemoPlayFadeout;
+typedef struct DemoPlayCreditsFade {
+    /* 0x00 */ s16 tFadeDelay;
+    /* 0x04 */ ScreenFadeState fadeCtl;
+} DemoPlayCreditsFade;
 
-typedef struct TileInfo_Demo {
-    AnimId anim;
+typedef struct DemoPlayPromptSpec {
+    AnimIndex animId;
     u8 variant;
-    u8 numTiles;
-} TileInfo_Demo;
+    u8 tileCount;
+} DemoPlayPromptSpec;
 
-const TileInfo_Demo sTileInfoPressStart[NUM_LANGUAGES] = {
-    [JAPANESE] = { ANIM_TITLE_PRESS_START_JP, 0, 46 }, //
-    [ENGLISH] = { ANIM_TITLE_PRESS_START_EN, 0, 30 }, //
-    [GERMAN] = { ANIM_TITLE_PRESS_START_DE, 0, 34 }, //
-    [FRENCH] = { ANIM_TITLE_PRESS_START_FR, 0, 46 }, //
-    [SPANISH] = { ANIM_TITLE_PRESS_START_ES, 0, 30 }, //
-    [ITALIAN] = { ANIM_TITLE_PRESS_START_IT, 0, 30 }, //
+const DemoPlayPromptSpec kDemoPlayPromptAnims[LANG_COUNT] = {
+    [LANG_JA] = { ANIMATION_TITLE_PRESS_START_JP, 0, 46 }, //
+    [LANG_EN] = { ANIMATION_TITLE_PRESS_START_EN, 0, 30 }, //
+    [LANG_DE] = { ANIMATION_TITLE_PRESS_START_DE, 0, 34 }, //
+    [LANG_FR] = { ANIMATION_TITLE_PRESS_START_FR, 0, 46 }, //
+    [LANG_ES] = { ANIMATION_TITLE_PRESS_START_ES, 0, 30 }, //
+    [LANG_IT] = { ANIMATION_TITLE_PRESS_START_IT, 0, 30 }, //
 };
 
-void Task_DemoPlaySplashTexts(void);
-void TaskDestructor_DemoPlaySplashText(struct Task *t);
-void Task_8053094(void);
+void DemoPlay_TaskSplashTexts(void);
+void DemoPlay_OnDestroy(struct TaskNode *t);
+void DemoPlay_TaskCreditsFadeout(void);
 
-extern void LaunchGameIntro(void);
-extern void LaunchTitleScreen(void);
-extern void DemoPlayFree(Player *p);
-extern void CreateCredRelatedStrc90(u8);
+extern void Game_StartOpening(void);
+extern void Game_StartTitle(void);
+extern void DemoPlay_ReleaseInputTape(PlayerActor *p);
+extern void CreditsScrollBg_Create(u8);
 
-void DemoPlay_Init(void)
+void DemoPlay_BeginAttractSession(void)
 {
-    gStageData.playerIndex = PLAYER_1;
-    CURRENT_GAME_MODE = GAME_MODE_DEMO;
-    gStageData.zone = ZONE_1;
-    gStageData.act = ACT_1;
-    CURRENT_LEVEL = LEVEL_INDEX(ZONE_1, ACT_1);
-    sub_800214C();
+    gStageData.playerIndex = PLAYER_SLOT_A;
+    ACTIVE_PLAY_MODE = PLAY_MODE_ATTRACT_DEMO;
+    gStageData.zone = ZONE_INDEX_0;
+    gStageData.act = ACT_SLOT_STAGE_1;
+    ACTIVE_LEVEL_ID = LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_STAGE_1);
+    StageEntry_InitSessionState();
 
     {
         int demoLeader = ModChar_Find("sonic");
@@ -91,148 +91,148 @@ void DemoPlay_Init(void)
             }
         }
         ModChar_ClearPlayerChars();
-        gPlayers[PLAYER_1].charFlags.partnerIndex = PLAYER_2;
-        gPlayers[PLAYER_1].charFlags.character = (u16)demoLeader;
-        gPlayers[PLAYER_1].charFlags.someIndex = 4;
-        gPlayers[PLAYER_2].charFlags.partnerIndex = PLAYER_1;
-        gPlayers[PLAYER_2].charFlags.character = (u16)demoPartner;
-        gPlayers[PLAYER_2].charFlags.someIndex = 2;
-        gPlayers[PLAYER_3].charFlags.someIndex = 0;
-        gPlayers[PLAYER_4].charFlags.someIndex = 0;
+        gPlayers[PLAYER_SLOT_A].identityBits.partnerIndex = PLAYER_SLOT_B;
+        gPlayers[PLAYER_SLOT_A].identityBits.character = (u16)demoLeader;
+        gPlayers[PLAYER_SLOT_A].identityBits.inputSource = 4;
+        gPlayers[PLAYER_SLOT_B].identityBits.partnerIndex = PLAYER_SLOT_A;
+        gPlayers[PLAYER_SLOT_B].identityBits.character = (u16)demoPartner;
+        gPlayers[PLAYER_SLOT_B].identityBits.inputSource = 2;
+        gPlayers[PLAYER_SLOT_C].identityBits.inputSource = 0;
+        gPlayers[PLAYER_SLOT_D].identityBits.inputSource = 0;
     }
 
-    WarpToMap(CURRENT_LEVEL, 0);
+    StageEntry_WarpToLevel(ACTIVE_LEVEL_ID, 0);
 }
 
-void DemoPlay_InitSprites(void)
+void DemoPlay_SpawnOverlayTask(void)
 {
-    DemoPlay *demo;
-    Sprite *s;
-    ScreenFade *fade;
+    DemoPlayOverlay *demo;
+    SpriteInstance *s;
+    ScreenFadeState *fade;
 
-    demo = TASK_DATA(TaskCreate(Task_DemoPlaySplashTexts, sizeof(DemoPlay), 0x1000U, 0U, TaskDestructor_DemoPlaySplashText));
-    demo->tCountdown = DEMO_DURATION;
-    demo->unk62 = 0;
-    demo->unk60 = 0;
-    demo->tBlink = 0;
+    demo = TASK_PAYLOAD(Tasks_Spawn(DemoPlay_TaskSplashTexts, sizeof(DemoPlayOverlay), 0x1000U, 0U, DemoPlay_OnDestroy));
+    demo->framesLeft = DEMO_TOTAL_FRAMES;
+    demo->reserved62 = 0;
+    demo->reserved60 = 0;
+    demo->blinkFrame = 0;
 
     s = &demo->sprPressStart;
-    s->anim = sTileInfoPressStart[gStageData.language].anim;
-    s->x = TXT_POS_PRESS_START_X;
-    s->y = TXT_POS_PRESS_START_Y;
-    s->oamFlags = 0;
-    s->qAnimDelay = 0;
-    s->prevAnim = -1;
-    s->variant = sTileInfoPressStart[gStageData.language].variant;
-    s->prevVariant = -1;
-    s->animSpeed = SPRITE_ANIM_SPEED(1.0);
+    s->animId = kDemoPlayPromptAnims[gStageData.language].animId;
+    s->x = DEMO_PROMPT_POS_X;
+    s->y = DEMO_PROMPT_POS_Y;
+    s->oamOrderBits = 0;
+    s->qFrameTimer = 0;
+    s->lastAnimId = -1;
+    s->variant = kDemoPlayPromptAnims[gStageData.language].variant;
+    s->lastVariantId = -1;
+    s->playbackRate = SPRITE_PLAYBACK_RATE(1.0);
     s->frameFlags = 0;
-    s->hitboxes[0].index = -1;
-    UpdateSpriteAnimation(s);
+    s->hitboxSlots[0].index = -1;
+    SpriteAnim_Step(s);
 
-    s = &demo->sprDemoPlay;
-    s->anim = ANIM_DEMO_PLAY;
-    s->x = TXT_POS_DEMO_PLAY_X;
-    s->y = TXT_POS_DEMO_PLAY_Y;
-    s->oamFlags = 0;
-    s->qAnimDelay = 0;
-    s->prevAnim = -1;
+    s = &demo->labelSprite;
+    s->animId = ANIMATION_DEMO_PLAY;
+    s->x = DEMO_LABEL_POS_X;
+    s->y = DEMO_LABEL_POS_Y;
+    s->oamOrderBits = 0;
+    s->qFrameTimer = 0;
+    s->lastAnimId = -1;
     s->variant = 0;
-    s->prevVariant = -1;
-    s->animSpeed = SPRITE_ANIM_SPEED(1.0);
+    s->lastVariantId = -1;
+    s->playbackRate = SPRITE_PLAYBACK_RATE(1.0);
     s->frameFlags = 0;
-    s->hitboxes[0].index = HITBOX_STATE_INACTIVE;
-    UpdateSpriteAnimation(s);
+    s->hitboxSlots[0].index = HITBOX_SLOT_EMPTY;
+    SpriteAnim_Step(s);
 
-    fade = &demo->fade;
-    fade->window = 0;
+    fade = &demo->fadeCtl;
+    fade->windowId = 0;
     fade->flags = 1;
-    fade->brightness = 0;
+    fade->level = 0;
     fade->speed = Q(0.5);
-    fade->bldCnt = 0xBF;
-    fade->bldAlpha = 0;
+    fade->blendCtrlValue = 0xBF;
+    fade->blendAlphaValue = 0;
 }
 
-void Task_DemoPlaySplashTexts(void)
+void DemoPlay_TaskSplashTexts(void)
 {
-    DemoPlay *demo = TASK_DATA(gCurTask);
-    Sprite *s;
+    DemoPlayOverlay *demo = TASK_PAYLOAD(gRunningTask);
+    SpriteInstance *s;
 
-    if (demo->tCountdown < DEMO_FADE_OUT_START) {
-        UpdateScreenFade(&demo->fade);
+    if (demo->framesLeft < DEMO_FADE_BEGIN_FRAMES) {
+        ScreenFade_Advance(&demo->fadeCtl);
     }
 
-    if (demo->tCountdown <= 0) {
-        TasksDestroyAll();
-        PAUSE_BACKGROUNDS_QUEUE();
-        gBgSpritesCount = 0;
-        PAUSE_GRAPHICS_QUEUE();
+    if (demo->framesLeft <= 0) {
+        TASKS_DESTROY_EVERY();
+        BG_UPDATE_QUEUE_STALL();
+        gBgSpriteListCount = 0;
+        VRAM_COPY_QUEUE_STALL();
         m4aMPlayAllStop();
-        LaunchGameIntro();
-    } else if (START_BUTTON & gPressedKeys) {
-        sub_8003D2C();
+        Game_StartOpening();
+    } else if (START_BUTTON & gKeysDown) {
+        StageController_DestroyPlayersAndCamera();
         m4aMPlayAllStop();
-        LaunchTitleScreen();
+        Game_StartTitle();
     } else {
-        if (gStageData.unk4 == 3) {
-            if (demo->tBlink > PRESS_START_BLINK_CYCLE_DURATION) {
-                demo->tBlink = 0;
+        if (gStageData.stageState == STAGE_STATE_PLAYING) {
+            if (demo->blinkFrame > DEMO_PROMPT_CYCLE_FRAMES) {
+                demo->blinkFrame = 0;
             }
 
-            if (demo->tBlink >= PRESS_START_BLINK_DURATION_OFF) {
+            if (demo->blinkFrame >= DEMO_PROMPT_HIDDEN_FRAMES) {
                 s = &demo->sprPressStart;
-                UpdateSpriteAnimation(s);
-                DisplaySprite(s);
+                SpriteAnim_Step(s);
+                SpriteDraw_Emit(s);
             }
 
-            s = &demo->sprDemoPlay;
-            UpdateSpriteAnimation(s);
-            DisplaySprite(s);
+            s = &demo->labelSprite;
+            SpriteAnim_Step(s);
+            SpriteDraw_Emit(s);
         }
 
-        demo->tCountdown--;
-        demo->tBlink++;
+        demo->framesLeft--;
+        demo->blinkFrame++;
     }
 }
 
-void sub_8053030(void)
+void DemoPlay_InitCreditsFadeout(void)
 {
-    DemoPlayFadeout *strc;
-    ScreenFade *fade;
+    DemoPlayCreditsFade *fadeout;
+    ScreenFadeState *fade;
 
-    strc = TASK_DATA(TaskCreate(Task_8053094, sizeof(DemoPlayFadeout), 0x1000U, 0U, NULL));
-    strc->unk0 = TIME(0, 10);
-    fade = &strc->fade;
-    fade->window = 0;
+    fadeout = TASK_PAYLOAD(Tasks_Spawn(DemoPlay_TaskCreditsFadeout, sizeof(DemoPlayCreditsFade), 0x1000U, 0U, NULL));
+    fadeout->tFadeDelay = DURATION_FRAMES(0, 10);
+    fade = &fadeout->fadeCtl;
+    fade->windowId = 0;
     fade->flags = 1;
-    fade->brightness = 0;
+    fade->level = 0;
     fade->speed = Q(0.5);
-    fade->bldCnt = 0xFF;
-    fade->bldAlpha = 0;
-    ScreenFadeUpdateValues(fade);
+    fade->blendCtrlValue = 0xFF;
+    fade->blendAlphaValue = 0;
+    ScreenFade_ApplyRegisters(fade);
 }
 
-void TaskDestructor_DemoPlaySplashText(struct Task *t)
+void DemoPlay_OnDestroy(struct TaskNode *t)
 {
-    DemoPlay *demo = TASK_DATA(t);
+    DemoPlayOverlay *demo = TASK_PAYLOAD(t);
 }
 
-void Task_8053094(void)
+void DemoPlay_TaskCreditsFadeout(void)
 {
-    DemoPlayFadeout *strc = TASK_DATA(gCurTask);
+    DemoPlayCreditsFade *fadeout = TASK_PAYLOAD(gRunningTask);
 
-    if (strc->unk0 != 0) {
-        strc->unk0--;
-    } else if (UpdateScreenFade(&strc->fade) != SCREEN_FADE_RUNNING) {
-        // BUG: It seems like DemoPlayFree() is never called, because
-        //      Task_DemoPlaySplashTexts() seems to always end before Task_8053094().
-        //      And since it calls TasksDestroyAll(), that includes this task.
-        DemoPlayFree(&gPlayers[PLAYER_1]);
-        sub_8003D2C();
-        TasksDestroyAll();
-        PAUSE_BACKGROUNDS_QUEUE();
-        gBgSpritesCount = 0;
-        PAUSE_GRAPHICS_QUEUE();
-        CreateCredRelatedStrc90(ZONE_FINAL - gStageData.zone);
+    if (fadeout->tFadeDelay != 0) {
+        fadeout->tFadeDelay--;
+    } else if (ScreenFade_Advance(&fadeout->fadeCtl) != FADE_STATE_ACTIVE) {
+        // BUG: It seems like DemoPlay_ReleaseInputTape() is never called, because
+        //      DemoPlay_TaskSplashTexts() seems to always end before DemoPlay_TaskCreditsFadeout().
+        //      And since it calls TASKS_DESTROY_EVERY(), that includes this task.
+        DemoPlay_ReleaseInputTape(&gPlayers[PLAYER_SLOT_A]);
+        StageController_DestroyPlayersAndCamera();
+        TASKS_DESTROY_EVERY();
+        BG_UPDATE_QUEUE_STALL();
+        gBgSpriteListCount = 0;
+        VRAM_COPY_QUEUE_STALL();
+        CreditsScrollBg_Create(ZONE_INDEX_FINALE - gStageData.zone);
     }
 }

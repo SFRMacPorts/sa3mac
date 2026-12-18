@@ -30,7 +30,7 @@
 #include "platform/shared/stage_entity_names.h"
 #include "platform/shared/tilemap_store.h"
 
-extern void WarpToMap(s16 level, s16 warpId);
+extern void StageEntry_WarpToLevel(s16 level, s16 warpId);
 
 /* Tiled GID flip flag bits (high 3 bits of 32-bit GID). */
 #define TILED_FLIP_H 0x80000000u
@@ -89,15 +89,15 @@ typedef struct {
     size_t metatileCount;
     u16 *fg0Map;
     u16 *fg1Map;
-    struct MapHeader fg0;
-    struct MapHeader fg1;
+    struct StageMapHeader fg0;
+    struct StageMapHeader fg1;
     bool8 hasCustomMaps;
 
     /* Runtime collision (owned when non-NULL) */
     s8 *heightmaps;
     u8 *rotations;
     u16 *flags;
-    Collision coll;
+    TerrainCollisionData coll;
     bool8 hasCustomColl;
 
     /* Optional background whole pictures (Rule 11) */
@@ -118,7 +118,7 @@ typedef struct {
     bool8 hasCustomEntities;
 
     /* Respawn points & water ranges (owned when non-NULL) */
-    Vec2_u16 *respawn;
+    PointU16 *respawn;
     int respawnCount;
     bool8 hasCustomRespawn;
 
@@ -163,7 +163,7 @@ static void EnsureStages(void)
 
 /* ======================== Canonical Vanilla Stage IDs ======================== */
 
-static const char *const kZonePrefixes[NUM_COURSE_ZONES] = {
+static const char *const kZonePrefixes[COURSE_ZONE_COUNT] = {
     "route_99",
     "sunset_hill",
     "ocean_base",
@@ -173,7 +173,7 @@ static const char *const kZonePrefixes[NUM_COURSE_ZONES] = {
     "chaos_angel",
 };
 
-static const char *const kActSuffixes[ACTS_PER_ZONE] = {
+static const char *const kActSuffixes[ZONE_ACT_COUNT] = {
     "dummy",
     "special",
     "hub",
@@ -194,13 +194,13 @@ static void FormatVanillaStageId(int levelId, char *out, size_t outSize)
         snprintf(out, outSize, "chao_playground");
     } else if (levelId == 70) {
         snprintf(out, outSize, "final.dummy");
-    } else if (levelId == STAGE_ALTAR_EMERALD) {
+    } else if (levelId == LEVEL_ID_ALTAR_EMERALD) {
         snprintf(out, outSize, "altar_emerald");
-    } else if (levelId == STAGE_NONAGGRESSION) {
+    } else if (levelId == LEVEL_ID_EXTRA_STAGE) {
         snprintf(out, outSize, "nonaggression");
-    } else if (levelId >= 0 && levelId < NUM_COURSE_ZONES * ACTS_PER_ZONE) {
-        int z = levelId / ACTS_PER_ZONE;
-        int a = levelId % ACTS_PER_ZONE;
+    } else if (levelId >= 0 && levelId < COURSE_ZONE_COUNT * ZONE_ACT_COUNT) {
+        int z = levelId / ZONE_ACT_COUNT;
+        int a = levelId % ZONE_ACT_COUNT;
         snprintf(out, outSize, "%s.%s", kZonePrefixes[z], kActSuffixes[a]);
     } else {
         snprintf(out, outSize, "stage_%d", levelId);
@@ -553,12 +553,12 @@ static u16 DecodeTiledGidToGbaTile(u32 rawGid, u32 firstGid)
     if (gid == 0 || gid < firstGid) {
         return 0;
     }
-    tile = (u16)((gid - firstGid) & TILE_MASK_INDEX);
+    tile = (u16)((gid - firstGid) & TILEENTRY_INDEX_MASK);
     if (rawGid & TILED_FLIP_H) {
-        tile |= TILE_MASK_X_FLIP;
+        tile |= TILEENTRY_HFLIP_MASK;
     }
     if (rawGid & TILED_FLIP_V) {
-        tile |= TILE_MASK_Y_FLIP;
+        tile |= TILEENTRY_VFLIP_MASK;
     }
     return tile;
 }
@@ -933,16 +933,16 @@ static bool32 LoadStageFromTmj(int modIdx, const char *tmjRelPath, const char *t
             if (flg != NULL && flg->type == JSON_ARRAY) {
                 for (size_t i = 0; i < flg->count; i++) e->flags[i] = (u16)(int)flg->items[i]->numVal;
             }
-            e->coll.height_map = e->heightmaps;
-            e->coll.tile_rotation = e->rotations;
-            e->coll.metatiles = e->metatiles;
-            e->coll.map[0] = e->fg0Map;
-            e->coll.map[1] = e->fg1Map;
+            e->coll.heightProfiles = e->heightmaps;
+            e->coll.tileAngles = e->rotations;
+            e->coll.blockDefs = e->metatiles;
+            e->coll.layerMaps[0] = e->fg0Map;
+            e->coll.layerMaps[1] = e->fg1Map;
             e->coll.flags = e->flags;
-            e->coll.levelX = (u16)Json_GetInt(collObj, "levelX", mapW);
-            e->coll.levelY = (u16)Json_GetInt(collObj, "levelY", mapH);
-            e->coll.pxWidth = (u32)Json_GetInt(collObj, "pxWidth", (int)(mapW * METATILE_PX));
-            e->coll.pxHeight = (u32)Json_GetInt(collObj, "pxHeight", (int)(mapH * METATILE_PX));
+            e->coll.mapColumns = (u16)Json_GetInt(collObj, "levelX", mapW);
+            e->coll.mapRows = (u16)Json_GetInt(collObj, "levelY", mapH);
+            e->coll.widthPx = (u32)Json_GetInt(collObj, "pxWidth", (int)(mapW * METATILE_PX));
+            e->coll.heightPx = (u32)Json_GetInt(collObj, "pxHeight", (int)(mapH * METATILE_PX));
             e->hasCustomColl = TRUE;
         }
     } else {
@@ -1056,7 +1056,7 @@ static bool32 LoadStageFromTmj(int modIdx, const char *tmjRelPath, const char *t
                 u32 rawGid = (u32)collData->items[i]->numVal;
                 u32 gid = rawGid & TILED_GID_MASK;
                 if (gid >= firstGid) {
-                    u32 tid = (gid - firstGid) & TILE_MASK_INDEX;
+                    u32 tid = (gid - firstGid) & TILEENTRY_INDEX_MASK;
                     if (tid > 0 && tid < 1024u) {
                         for (int k = 0; k < 8; k++) {
                             /* High nibble = vertical height (8 -> -8 signed = 0x80), low nibble = horiz width (8 -> 0x08) */
@@ -1069,7 +1069,7 @@ static bool32 LoadStageFromTmj(int modIdx, const char *tmjRelPath, const char *t
             /* No explicit collision layer: mark all non-zero tiles used in fg as solid 8x8 unless
              * per-tile properties below specify otherwise. */
             for (size_t i = 0; i < e->metatileCount * METATILE_TILES; i++) {
-                u32 tid = e->metatiles[i] & TILE_MASK_INDEX;
+                u32 tid = e->metatiles[i] & TILEENTRY_INDEX_MASK;
                 if (tid > 0 && tid < 1024u) {
                     for (int k = 0; k < 8; k++) {
                         e->heightmaps[tid * 8u + (u32)k] = (s8)0x88;
@@ -1128,46 +1128,46 @@ static bool32 LoadStageFromTmj(int modIdx, const char *tmjRelPath, const char *t
             }
         }
 
-        e->coll.height_map = e->heightmaps;
-        e->coll.tile_rotation = e->rotations;
-        e->coll.metatiles = e->metatiles;
-        e->coll.map[0] = e->fg0Map;
-        e->coll.map[1] = e->fg1Map;
+        e->coll.heightProfiles = e->heightmaps;
+        e->coll.tileAngles = e->rotations;
+        e->coll.blockDefs = e->metatiles;
+        e->coll.layerMaps[0] = e->fg0Map;
+        e->coll.layerMaps[1] = e->fg1Map;
         e->coll.flags = e->flags;
-        e->coll.levelX = mapW;
-        e->coll.levelY = mapH;
-        e->coll.pxWidth = (u32)mapW * METATILE_PX;
-        e->coll.pxHeight = (u32)mapH * METATILE_PX;
+        e->coll.mapColumns = mapW;
+        e->coll.mapRows = mapH;
+        e->coll.widthPx = (u32)mapW * METATILE_PX;
+        e->coll.heightPx = (u32)mapH * METATILE_PX;
         e->hasCustomColl = TRUE;
     }
 
-    /* 3. Wire MapHeader fg0 & fg1 structs */
+    /* 3. Wire StageMapHeader fg0 & fg1 structs */
     memset(&e->fg0, 0, sizeof(e->fg0));
-    e->fg0.tileset.xTiles = METATILE_AXIS;
-    e->fg0.tileset.yTiles = METATILE_AXIS;
-    e->fg0.tileset.tiles = e->tiles;
-    e->fg0.tileset.tilesSize = e->tilesSize;
-    e->fg0.tileset.palette = e->palette;
-    e->fg0.tileset.palOffset = 0;
-    e->fg0.tileset.palLength = 256;
-    e->fg0.tileset.map = e->metatiles;
-    e->fg0.metatileMap = e->fg0Map;
-    e->fg0.mapWidth = e->meta.mapWidth;
-    e->fg0.mapHeight = e->meta.mapHeight;
+    e->fg0.baseTilemap.widthTiles = METATILE_AXIS;
+    e->fg0.baseTilemap.heightTiles = METATILE_AXIS;
+    e->fg0.baseTilemap.tiles = e->tiles;
+    e->fg0.baseTilemap.tileBytes = e->tilesSize;
+    e->fg0.baseTilemap.paletteSrc = e->palette;
+    e->fg0.baseTilemap.paletteStart = 0;
+    e->fg0.baseTilemap.paletteCount = 256;
+    e->fg0.baseTilemap.mapEntries = e->metatiles;
+    e->fg0.metatileGrid = e->fg0Map;
+    e->fg0.widthMetatiles = e->meta.mapWidth;
+    e->fg0.heightMetatiles = e->meta.mapHeight;
 
     e->fg1 = e->fg0;
-    e->fg1.metatileMap = e->fg1Map;
+    e->fg1.metatileGrid = e->fg1Map;
     e->hasCustomMaps = TRUE;
 
     if (!e->hasCustomCameraMax) {
-        e->meta.cameraMaxX = (u16)e->coll.pxWidth;
-        e->meta.cameraMaxY = (u16)e->coll.pxHeight;
+        e->meta.cameraMaxX = (u16)e->coll.widthPx;
+        e->meta.cameraMaxY = (u16)e->coll.heightPx;
     }
 
     /* 4. Parse objectgroup layers from map .tmj or separate entities .tmj */
     {
-        u16 regionsX = (u16)((e->coll.pxWidth + 255u) / 256u);
-        u16 regionsY = (u16)((e->coll.pxHeight + 255u) / 256u);
+        u16 regionsX = (u16)((e->coll.widthPx + 255u) / 256u);
+        u16 regionsY = (u16)((e->coll.heightPx + 255u) / 256u);
         if (entitiesTmjRelPath != NULL && entitiesTmjRelPath[0] != '\0') {
             char entFullPath[1400];
             size_t entSz = 0;
@@ -1231,7 +1231,7 @@ void ModLevels_RegisterVanilla(void)
         char id[MOD_STAGE_ID_MAX];
         char why[128];
         ModStageEntry *e;
-        const Collision *coll;
+        const TerrainCollisionData *coll;
 
         FormatVanillaStageId(lvl, id, sizeof(id));
         if (NameIndex_Get(&sStageIndex, id, StageIdOf, NULL) >= 0) {
@@ -1251,7 +1251,7 @@ void ModLevels_RegisterVanilla(void)
         e->replacedBy = -1;
         e->disabledBy = -1;
 
-        /* Populate zone / act / hub / time-limit metadata matching vanilla WarpToMap */
+        /* Populate zone / act / hub / time-limit metadata matching vanilla StageEntry_WarpToLevel */
         if (lvl == 0) {
             e->meta.zone = 0;
             e->meta.act = 0;
@@ -1267,17 +1267,17 @@ void ModLevels_RegisterVanilla(void)
             e->meta.isHub = TRUE;
             e->meta.disableTimeLimit = TRUE;
             e->keepZoneOnWarp = TRUE;
-        } else if (lvl == STAGE_ALTAR_EMERALD || lvl == STAGE_NONAGGRESSION) {
+        } else if (lvl == LEVEL_ID_ALTAR_EMERALD || lvl == LEVEL_ID_EXTRA_STAGE) {
             e->meta.zone = (s16)(lvl - 64);
             e->meta.act = 1;
             e->meta.disableTimeLimit = FALSE;
-        } else if (lvl < STAGE_ALTAR_EMERALD) {
-            s16 z = (s16)((lvl - 1) / ACTS_PER_ZONE);
-            u8 a = (u8)((lvl - (z * ACTS_PER_ZONE + 1)) + 1);
+        } else if (lvl < LEVEL_ID_ALTAR_EMERALD) {
+            s16 z = (s16)((lvl - 1) / ZONE_ACT_COUNT);
+            u8 a = (u8)((lvl - (z * ZONE_ACT_COUNT + 1)) + 1);
             e->meta.zone = z;
             e->meta.act = a;
-            e->meta.isHub = (a == ACT_HUB) ? TRUE : FALSE;
-            e->meta.disableTimeLimit = (z < NUM_COURSE_ZONES && (a == 1 || a == 2 || a == 8 || a == 9)) ? TRUE : FALSE;
+            e->meta.isHub = (a == ACT_SLOT_HUB_AREA) ? TRUE : FALSE;
+            e->meta.disableTimeLimit = (z < COURSE_ZONE_COUNT && (a == 1 || a == 2 || a == 8 || a == 9)) ? TRUE : FALSE;
         } else {
             e->meta.zone = -1;
             e->meta.act = 0;
@@ -1286,10 +1286,10 @@ void ModLevels_RegisterVanilla(void)
         e->meta.hasRings = StageContentStore_HasRings(lvl) ? TRUE : FALSE;
         coll = StageContentStore_GetCollision(lvl);
         if (coll != NULL) {
-            e->meta.mapWidth = coll->levelX;
-            e->meta.mapHeight = coll->levelY;
-            e->meta.cameraMaxX = (u16)coll->pxWidth;
-            e->meta.cameraMaxY = (u16)coll->pxHeight;
+            e->meta.mapWidth = coll->mapColumns;
+            e->meta.mapHeight = coll->mapRows;
+            e->meta.cameraMaxX = (u16)coll->widthPx;
+            e->meta.cameraMaxY = (u16)coll->heightPx;
         }
         {
             const u16 *gp = (const u16 *)StageContentStore_GetGoalProgress(lvl);
@@ -1404,7 +1404,7 @@ static void DeepMergeTable(lua_State *L, int dstIdx, int srcIdx, const char *pre
 static void PushVanillaStageDef(lua_State *L, const ModStageEntry *e)
 {
     int respCount = 0;
-    const Vec2_u16 *resp = ModLevel_ResolveRespawn(e->meta.levelId, &respCount);
+    const PointU16 *resp = ModLevel_ResolveRespawn(e->meta.levelId, &respCount);
 
     lua_newtable(L);
     lua_pushstring(L, e->meta.id);
@@ -1415,6 +1415,10 @@ static void PushVanillaStageDef(lua_State *L, const ModStageEntry *e)
     lua_setfield(L, -2, "act");
     lua_pushboolean(L, e->meta.isHub ? 1 : 0);
     lua_setfield(L, -2, "is_hub");
+    if (e->meta.teamSize == 1 || e->meta.teamSize == 2) {
+        lua_pushinteger(L, e->meta.teamSize);
+        lua_setfield(L, -2, "team_size");
+    }
     lua_pushboolean(L, e->meta.disableTimeLimit ? 1 : 0);
     lua_setfield(L, -2, "disable_time_limit");
     lua_pushboolean(L, e->meta.hasRings ? 1 : 0);
@@ -1524,6 +1528,24 @@ static bool32 ParseStageDefFromTable(lua_State *L, int defIdx, int modIdx, bool3
     if (lua_isboolean(L, -1)) e->meta.isHub = lua_toboolean(L, -1) ? TRUE : FALSE;
     lua_pop(L, 1);
 
+    lua_getfield(L, defIdx, "team_size");
+    if (lua_isinteger(L, -1)) {
+        lua_Integer ts = lua_tointeger(L, -1);
+        if (ts != 1 && ts != 2) {
+            lua_pop(L, 1);
+            snprintf(err, errSize, "team_size: must be 1, 2, or omitted");
+            return FALSE;
+        }
+        e->meta.teamSize = (s8)ts;
+    } else if (lua_isnil(L, -1)) {
+        e->meta.teamSize = 0;
+    } else {
+        lua_pop(L, 1);
+        snprintf(err, errSize, "team_size: must be 1, 2, or omitted");
+        return FALSE;
+    }
+    lua_pop(L, 1);
+
     lua_getfield(L, defIdx, "disable_time_limit");
     if (lua_isboolean(L, -1)) e->meta.disableTimeLimit = lua_toboolean(L, -1) ? TRUE : FALSE;
     lua_pop(L, 1);
@@ -1540,7 +1562,7 @@ static bool32 ParseStageDefFromTable(lua_State *L, int defIdx, int modIdx, bool3
     if (lua_istable(L, -1)) {
         int n = (int)luaL_len(L, -1);
         if (n > 0) {
-            e->respawn = (Vec2_u16 *)calloc((size_t)n, sizeof(Vec2_u16));
+            e->respawn = (PointU16 *)calloc((size_t)n, sizeof(PointU16));
             if (e->respawn == NULL) {
                 lua_pop(L, 1);
                 snprintf(err, errSize, "out of memory allocating respawn points");
@@ -1972,6 +1994,10 @@ static int Stages_InfoL(lua_State *L)
     lua_setfield(L, -2, "map_height");
     lua_pushboolean(L, e->meta.isHub ? 1 : 0);
     lua_setfield(L, -2, "is_hub");
+    if (e->meta.teamSize == 1 || e->meta.teamSize == 2) {
+        lua_pushinteger(L, e->meta.teamSize);
+        lua_setfield(L, -2, "team_size");
+    }
     lua_pushboolean(L, e->meta.hasRings ? 1 : 0);
     lua_setfield(L, -2, "has_rings");
     if (e->meta.musicCue[0] != '\0') {
@@ -2097,7 +2123,7 @@ const ModStageMeta *ModStage_GetMeta(int levelId)
     return (e != NULL) ? &e->meta : NULL;
 }
 
-const Collision *ModLevel_ResolveCollision(int levelId)
+const TerrainCollisionData *ModLevel_ResolveCollision(int levelId)
 {
     const ModStageEntry *e = EntryForLevel(levelId);
     if (e == NULL || e->meta.disabled) {
@@ -2109,7 +2135,7 @@ const Collision *ModLevel_ResolveCollision(int levelId)
     return StageContentStore_GetCollision(levelId);
 }
 
-const struct MapHeader *ModLevel_ResolveFg0(int levelId)
+const struct StageMapHeader *ModLevel_ResolveFg0(int levelId)
 {
     const ModStageEntry *e = EntryForLevel(levelId);
     if (e == NULL || e->meta.disabled) {
@@ -2118,7 +2144,7 @@ const struct MapHeader *ModLevel_ResolveFg0(int levelId)
     return e->hasCustomMaps ? &e->fg0 : NULL;
 }
 
-const struct MapHeader *ModLevel_ResolveFg1(int levelId)
+const struct StageMapHeader *ModLevel_ResolveFg1(int levelId)
 {
     const ModStageEntry *e = EntryForLevel(levelId);
     if (e == NULL || e->meta.disabled) {
@@ -2127,13 +2153,13 @@ const struct MapHeader *ModLevel_ResolveFg1(int levelId)
     return e->hasCustomMaps ? &e->fg1 : NULL;
 }
 
-const Tilemap *ModLevel_ResolveBg0(int levelId)
+const TilemapAsset *ModLevel_ResolveBg0(int levelId)
 {
     (void)levelId;
     return NULL;
 }
 
-const Tilemap *ModLevel_ResolveBg1(int levelId)
+const TilemapAsset *ModLevel_ResolveBg1(int levelId)
 {
     (void)levelId;
     return NULL;
@@ -2166,10 +2192,10 @@ void ModLevel_ResolveCameraMax(int levelId, u16 *outMaxX, u16 *outMaxY)
             mx = e->meta.cameraMaxX;
             my = e->meta.cameraMaxY;
         } else {
-            const Collision *coll = StageContentStore_GetCollision(levelId);
+            const TerrainCollisionData *coll = StageContentStore_GetCollision(levelId);
             if (coll != NULL) {
-                mx = (u16)coll->pxWidth;
-                my = (u16)coll->pxHeight;
+                mx = (u16)coll->widthPx;
+                my = (u16)coll->heightPx;
             }
         }
     }
@@ -2225,7 +2251,7 @@ const u8 *ModLevel_ResolveRings(int levelId)
     return StageContentStore_GetRings(levelId);
 }
 
-const Vec2_u16 *ModLevel_ResolveRespawn(int levelId, int *outCount)
+const PointU16 *ModLevel_ResolveRespawn(int levelId, int *outCount)
 {
     const ModStageEntry *e = EntryForLevel(levelId);
     if (e == NULL || e->meta.disabled) {
@@ -2313,11 +2339,11 @@ bool32 ModLevels_WarpById(const char *stageId, s16 warpId)
     if (levelId < 0 || ModLevels_IsDisabled(levelId)) {
         return FALSE;
     }
-    WarpToMap((s16)levelId, warpId);
+    StageEntry_WarpToLevel((s16)levelId, warpId);
     return TRUE;
 }
 
 const char *ModLevels_CurrentStageId(void)
 {
-    return ModLevels_GetId((int)gStageData.currentLevel);
+    return ModLevels_GetId((int)gStageData.mapId);
 }

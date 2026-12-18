@@ -17,8 +17,9 @@ local function player_in_front(self)
 end
 
 local function spawn_takkon_proj(self)
+    local proj_anim = self.def.projectile_anim or "takkon_proj"
     local p = sa3.projectiles.spawn({
-        anim = self.def.projectile_anim or "takkon_proj",
+        anim = proj_anim,
         qx = self.qx,
         qy = self.qy + 5 * 256,
         vx = 0,
@@ -43,7 +44,7 @@ local function spawn_takkon_proj(self)
             end
             local res = proj:probe_floor(0, 0, 1)
             if proj.hit_player or res < 0 then
-                proj:set_anim(self.def.projectile_anim or "takkon_proj", 1, false)
+                proj:set_anim(proj_anim, 1, false)
                 proj.priority = 0
                 proj.qvx = 0
                 proj.qvy = 0

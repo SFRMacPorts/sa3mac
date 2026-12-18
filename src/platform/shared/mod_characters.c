@@ -551,13 +551,13 @@ int ModChar_Register(ModCharDef *init, int slot, int ownerMod, char *err, size_t
         return -1;
     }
     if (slot >= 0) {
-        if (slot >= NUM_CHARACTERS || (slot < sRosterCount && ROSTER(slot)->used)) {
+        if (slot >= PLAYABLE_COUNT || (slot < sRosterCount && ROSTER(slot)->used)) {
             Fail(err, errSize, "number: the engine's character slots are 0..4 and each holds one character (%s)", init->id);
             return -1;
         }
         rosterId = slot;
     } else {
-        rosterId = (sRosterCount < NUM_CHARACTERS) ? NUM_CHARACTERS : sRosterCount;
+        rosterId = (sRosterCount < PLAYABLE_COUNT) ? PLAYABLE_COUNT : sRosterCount;
     }
     /* the list grows to hold the entry (the game's five keep 0..4; an entry not taken stays unused) */
     while (sRosterCount <= rosterId) {
@@ -734,13 +734,13 @@ void ModChar_SanitizeActivePlayers(void)
 {
     /* a player whose character is gone or disabled takes the starting team's (Step 3C3 item 8):
      * the second player its partner, the others its leader */
-    int leader = SONIC, partner = SONIC;
+    int leader = CHARACTER_SONIC, partner = CHARACTER_SONIC;
     ModChar_StartingTeam(&leader, &partner);
-    for (int i = 0; i < NUM_MULTI_PLAYER_CHARS; i++) {
-        u16 c = gPlayers[i].charFlags.character;
+    for (int i = 0; i < MULTI_ROSTER_SIZE; i++) {
+        u16 c = gPlayers[i].identityBits.character;
         if (c >= (u32)sRosterCount || !ROSTER(c)->used || ROSTER(c)->disabled) {
-            gPlayers[i].charFlags.character = (u16)((i == PLAYER_2) ? partner : leader);
-            gPlayers[i].charFlags.someFlag1 = 1;
+            gPlayers[i].identityBits.character = (u16)((i == PLAYER_SLOT_B) ? partner : leader);
+            gPlayers[i].identityBits.forceAnimRestart = 1;
             ModCharInternal_ClearPlayerInitDone(i);
         }
     }
@@ -782,39 +782,39 @@ bool32 ModChar_Unlock(const char *id)
 
 void ModChar_SetPlayerChar(int playerIndex, int rosterId)
 {
-    if (playerIndex < 0 || playerIndex >= NUM_MULTI_PLAYER_CHARS) {
+    if (playerIndex < 0 || playerIndex >= MULTI_ROSTER_SIZE) {
         return;
     }
     if (rosterId < 0 || rosterId >= sRosterCount || !(*ROSTER(rosterId)).used) {
-        gPlayers[playerIndex].charFlags.character = SONIC;
+        gPlayers[playerIndex].identityBits.character = CHARACTER_SONIC;
     } else {
-        gPlayers[playerIndex].charFlags.character = (u16)rosterId;
+        gPlayers[playerIndex].identityBits.character = (u16)rosterId;
     }
-    gPlayers[playerIndex].charFlags.someFlag1 = 1;
+    gPlayers[playerIndex].identityBits.forceAnimRestart = 1;
     ModCharInternal_ClearPlayerInitDone(playerIndex);
     ModChar_RefreshPlayerInit(playerIndex);
 }
 
 void ModChar_ClearPlayerChars(void) { ModCharInternal_ResetPlayerInitDone(); }
 
-int ModCharInternal_PlayerIndex(const Player *p)
+int ModCharInternal_PlayerIndex(const PlayerActor *p)
 {
-    if (p == NULL || p < &gPlayers[0] || p >= &gPlayers[NUM_MULTI_PLAYER_CHARS]) {
+    if (p == NULL || p < &gPlayers[0] || p >= &gPlayers[MULTI_ROSTER_SIZE]) {
         return -1;
     }
     return (int)(p - &gPlayers[0]);
 }
 
-int ModChar_GetPlayerChar(const Player *p)
+int ModChar_GetPlayerChar(const PlayerActor *p)
 {
     if (p == NULL) {
         return -1;
     }
-    int c = (int)p->charFlags.character;
+    int c = (int)p->identityBits.character;
     if (c < 0 || c >= sRosterCount || !(*ROSTER(c)).used) {
         return -1;
     }
     return c;
 }
 
-const ModCharDef *ModChar_GetForPlayer(const Player *p) { return ModChar_Get(ModChar_GetPlayerChar(p)); }
+const ModCharDef *ModChar_GetForPlayer(const PlayerActor *p) { return ModChar_Get(ModChar_GetPlayerChar(p)); }

@@ -92,7 +92,7 @@ return {
             end
         end
 
-        -- sub_8042F10: draw each active sprite (normal + X_FLIP) and cull if origin & all 4 sprites inactive
+        -- PlatformTread_DisplayOrDestroy: draw each active sprite (normal + X_FLIP) and cull if origin & all 4 sprites inactive
         local should_cull = not COL.is_world_pt_active(world_x, world_y)
         local cam_x = sa3.camera.x
         local cam_y = sa3.camera.y

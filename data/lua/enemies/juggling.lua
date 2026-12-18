@@ -38,7 +38,9 @@ local function spawn_juggling_pin(self, hand_idx)
         on_update = function(proj)
             if proj.exploding then
                 if proj.anim_ended then
-                    self.thrown[hand_idx] = false
+                    if self.alive then
+                        self.thrown[hand_idx] = false
+                    end
                     proj:destroy()
                 end
                 return
@@ -46,7 +48,9 @@ local function spawn_juggling_pin(self, hand_idx)
 
             proj.phase = (proj.phase or 0) + 0x20
             if proj.phase > 0x800 then
-                self.thrown[hand_idx] = false
+                if self.alive then
+                    self.thrown[hand_idx] = false
+                end
                 proj:destroy()
                 return
             end

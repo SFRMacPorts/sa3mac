@@ -81,7 +81,7 @@ return {
             slot = 0,
             world_id = "twinkle_snow",
             stage_id = "twinkle_snow.special",
-            level_index = 41,
+            level_index = -1,
             warp_id = 0,
             action = "special_stage",
             is_unlocked = function(save)

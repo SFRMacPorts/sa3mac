@@ -1,5 +1,5 @@
-#ifndef GUARD_SIO32_MULTI_LOAD_H
-#define GUARD_SIO32_MULTI_LOAD_H
+#ifndef INC_SIO32_MULTI_LOAD_H
+#define INC_SIO32_MULTI_LOAD_H
 
 #include "multi_sio.h"
 
@@ -68,14 +68,14 @@ struct Sio32MultiLoadArea {
     s32 checkSumCounter; // Checksum Counter
 };
 
-extern struct Sio32MultiLoadArea gSio32MultiLoadArea; // 32bit Serial Communication
+extern struct Sio32MultiLoadArea gSio32LoadState; // 32bit Serial Communication
                                                       // Multi-load Work Area
 
 /*------------------------------------------------------------------*/
 /*         32bit Serial Communication Multi-load Intialization      */
 /*------------------------------------------------------------------*/
 
-extern void Sio32MultiLoadInit(u32 type, void *datap);
+extern void Sio32Load_Configure(u32 type, void *datap);
 
 //* Initialize register and buffer.
 //* To avoid problem with shift clock synchronization set master to
@@ -101,7 +101,7 @@ extern void Sio32MultiLoadInit(u32 type, void *datap);
 /*                  32bit Serial Communication Multi-load Main      */
 /*------------------------------------------------------------------*/
 
-extern u32 Sio32MultiLoadMain(u32 *progressCounterp);
+extern u32 Sio32Load_Poll(u32 *progressCounterp);
 
 //* After 1 frame wait, set the slave to 256Kbps 32bit serial
 // communication
@@ -126,7 +126,7 @@ extern u32 Sio32MultiLoadMain(u32 *progressCounterp);
 /* 32bit Serial Communication Multi-load Interrupt Routine          */
 /*------------------------------------------------------------------*/
 
-extern void Sio32MultiLoadIntr(void);
+extern void Sio32Load_HandleSerialIrq(void);
 
 //* Master does only send and slave only receive.
 //* Master resets timer during send.
@@ -148,4 +148,4 @@ extern void Sio32MultiLoadIntr(void);
 //          3 -> 2 -> 1 -> 0
 //          4 -> 3 -> 2 -> 1
 
-#endif // GUARD_SIO32_MULTI_LOAD_H
+#endif // INC_SIO32_MULTI_LOAD_H

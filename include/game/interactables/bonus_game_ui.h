@@ -1,8 +1,8 @@
-#ifndef GUARD_SA3_BONUS_GAME_UI_H
-#define GUARD_SA3_BONUS_GAME_UI_H
+#ifndef INC_GAME_INTERACTABLES_BONUS_GAME_UI_H
+#define INC_GAME_INTERACTABLES_BONUS_GAME_UI_H
 
 // TODO: Is this s8 ?
 // sNumDefeatedEnemies?
-extern u8 gUnknown_03001D00;
+extern u8 gBonusGameDefeatedCount;
 
-#endif // GUARD_SA3_BONUS_GAME_UI_H
+#endif // INC_GAME_INTERACTABLES_BONUS_GAME_UI_H

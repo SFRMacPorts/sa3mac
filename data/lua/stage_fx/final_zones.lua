@@ -1,13 +1,13 @@
 -- Final zones (Altar Emerald, Nonaggression), Bonus Games & Single-Pak MP
--- background setup and scroll (`camera.c` sub_8050570 / sub_80505CC / sub_8051094 /
--- sub_80510F8 / sub_805129C / sub_80512AC / sub_8051634 / Task_8051668).
+-- background setup and scroll (`camera.c` StageBg_InitBonusCapsule / StageBg_InitBonusEnemies / StageBg_InitNonaggression /
+-- StageBg_InitSinglePak / StageBg_TaskBonusCapsuleStatic / StageBg_TaskBonusEnemiesParallax / StageBg_InitAltarEmerald / StageBg_TaskSinglePakParallax).
 
 local fx = sa3.stage_fx
 
 local altar_emerald_def = {
     on_load = function()
         fx.set_bg_regs(3, { charbase = 2, screenbase = 29, bgcnt = 0x9D0A })
-        -- GBA sub_8051634/sub_8051660 never reset BG3 scroll, so entering Altar Emerald
+        -- GBA StageBg_InitAltarEmerald/StageBg_TaskAltarEmeraldStatic never reset BG3 scroll, so entering Altar Emerald
         -- from Zone 7 Hub's Final Zone Ring (x=432, cam_x~320) preserves BG3HOFS=5, BG3VOFS=0.
         local sx, sy = fx.get_bg_scroll(3)
         if sx == 0 and sy == 0 then

@@ -6,18 +6,18 @@
 #include "flags.h"
 #include "platform/shared/dma.h"
 
-#define EWRAM_HEAP_SIZE 0x20080
-u8 gEwramHeap[EWRAM_HEAP_SIZE] = { 0 };
+#define EWRAM_ARENA_BYTES 0x20080
+u8 gEwramHeapArena[EWRAM_ARENA_BYTES] = { 0 };
 
 /* At the very beginning, there's only one node. */
-void EwramInitHeap(void)
+void EwramHeap_Setup(void)
 {
-    struct EwramNode *root = (struct EwramNode *)&gEwramHeap[0];
-    root->next = NULL;
-    root->state = sizeof(gEwramHeap);
+    struct EwramBlockHeader *root = (struct EwramBlockHeader *)&gEwramHeapArena[0];
+    root->nextBlock = NULL;
+    root->state = sizeof(gEwramHeapArena);
 }
 
-void *EwramMalloc(u32 req)
+void *EwramHeap_Acquire(u32 req)
 {
     if (req == 0) {
         return NULL;
@@ -35,22 +35,22 @@ static void DetachHBlankCopyFrom(const u8 *start, size_t size)
 {
     const u8 *end = start + size;
     const u8 *dmaSrc = DMAList[0].src;
-    const u8 *primary = gBgOffsetsHBlankPrimary;
+    const u8 *primary = gHBlankScrollFront;
     bool32 dmaReadsBlock = (DMAList[0].control & DMA_ENABLE) && dmaSrc >= start && dmaSrc < end;
     bool32 primaryInBlock = primary >= start && primary < end;
 
     if (dmaReadsBlock || primaryInBlock) {
         DmaStop(0);
         DMAList[0].control &= ~DMA_ENABLE;
-        gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
-        gFlagsPreVBlank &= ~FLAGS_EXECUTE_HBLANK_COPY;
+        gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
+        gCoreFlagsLatched &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
     }
     if (primaryInBlock) {
-        gBgOffsetsHBlankPrimary = gBgOffsetsBuffer[0];
+        gHBlankScrollFront = gHBlankScrollBuffers[0];
     }
 }
 
-void EwramFree(void *p)
+void EwramHeap_Release(void *p)
 {
     if (p != NULL) {
         DetachHBlankCopyFrom(p, malloc_size(p));

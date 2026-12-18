@@ -1,8 +1,8 @@
 -- Minecart (Interactable 114, Sunset Hill / Cyber Track).
 -- 1:1 port of src/game/sa3/interactables/minecart.c.
 
-local SE_MINECART_DESTROYED = 0x258
-local SE_MINECART_ROLL = 0x25E
+local SFX_MINECART_DESTROYED = 0x258
+local SFX_MINECART_ROLL = 0x25E
 
 local function sp_players()
     local p0 = sa3.player()
@@ -79,7 +79,7 @@ local function check_front_wall(self)
         local p = self.rider
         if p then
             p.speed_x_q = I.s16(self.q_vy)
-            p.move_state = p.move_state & (~0x20) -- clear MOVESTATE_COLLIDING_ENT
+            p.move_state = p.move_state & (~0x20) -- clear MOVE_FLAG_ON_ENTITY
             self.rider = nil
         end
         return true
@@ -262,7 +262,7 @@ return {
             end
         end
 
-        -- State update (sub_8047D60)
+        -- State update (Minecart_UpdateState)
         local update_rider = true
         if self.state == 0 then
             update_rider = false
@@ -275,7 +275,7 @@ return {
                 self.debris_vy1 = -20
                 self.debris_vy2 = -16
                 init_debris_sprites(self)
-                objs.play_se(SE_MINECART_DESTROYED)
+                objs.play_se(SFX_MINECART_DESTROYED)
                 update_rider = false
             else
                 update_ground_terrain(self)
@@ -290,7 +290,7 @@ return {
             self.q_vy = self.q_vy + 32
         elseif self.state == 3 then
             if self.debris_timer == 0 then
-                objs.play_se(SE_MINECART_DESTROYED)
+                objs.play_se(SFX_MINECART_DESTROYED)
             end
             self.debris_timer = self.debris_timer + 1
             if self.debris_timer > 30 then
@@ -307,10 +307,10 @@ return {
             local unk4 = objs.get_stage_field("unk4")
             local is_coop = (sa3.mp and sa3.mp.mode() == "coop")
             if objs.player_is_state(p, "mp_warp_item_wait") or objs.player_is_state(p, "mp_teleport_wait") then
-                objs.player_stop_song(p, SE_MINECART_ROLL)
+                objs.player_stop_song(p, SFX_MINECART_ROLL)
                 self.rider = nil
             elseif (unk4 == 5 or unk4 == 6) and is_coop then
-                objs.player_stop_song(p, SE_MINECART_ROLL)
+                objs.player_stop_song(p, SFX_MINECART_ROLL)
                 self.rider = nil
             elseif spr:is_player_standing(p) then
                 p.x_q = self.qx
@@ -321,7 +321,7 @@ return {
             end
         end
 
-        -- Render & cull (sub_8048420)
+        -- Render & cull (Minecart_UpdateDisplay)
         if self.state == 4 then
             self:despawn(true)
             return
@@ -330,7 +330,7 @@ return {
         wx = I.i(self.qx)
         wy = I.i(self.qy)
         if not col.is_world_pt_active(wx, wy) then
-            objs.stop_se(SE_MINECART_ROLL)
+            objs.stop_se(SFX_MINECART_ROLL)
             if self.rider then
                 local p = self.rider
                 p.move_state = p.move_state & (~0x20)

@@ -15,7 +15,7 @@
  *       on_load, on_update, on_bg_scroll, on_draw_bg, on_draw_fg, on_unload.
  *   - `sa3.tiles`: Runtime Tiles-from-Lua API with copy-on-write (COW) stage map
  *     and metatile (12x12 chunk) buffers so reading/placing tiles and building new
- *     chunks updates both visuals and `gRefCollision` safely without mutating shared
+ *     chunks updates both visuals and `gTerrainActiveCollision` safely without mutating shared
  *     vanilla store data.
  *   - `sa3.camera`: Rule 13 content registry for camera behavior (`data/lua/camera.lua`)
  *     + low-level camera state accessors for Lua camera scripts. Zoom, view_width,
@@ -65,20 +65,20 @@ void ModStageFx_OnDrawFg(u16 *fb, int w, int h);
 /* Fires `on_unload(stage)` and releases COW tile buffers and dynamic water ranges. */
 void ModStageFx_OnStageUnload(void);
 
-/* ---- Background palette cycling (called by some_stage_manager.c) ---- */
+/* ---- Background palette cycling (called by bg_palette_anim.c) ---- */
 
 /* Initializes / updates background palette cycling for `slot` via Lua `stage_fx`.
  * Returns TRUE if handled by Lua. */
 bool32 ModStageFx_OnPaletteInit(u8 slot);
 bool32 ModStageFx_OnPaletteUpdate(u8 slot);
 
-/* ---- Water initialization (called by game_over.c:sub_8002838) ---- */
+/* ---- Water initialization (called by game_over.c:StageController_CreateWaterTask) ---- */
 
 /* Initializes water ranges and the stage water task from Lua `stage_fx`.
  * Returns TRUE if handled by Lua. */
 bool32 ModStageFx_InitWater(int level, const char *stageId);
 
-/* ---- Camera behavior dispatch (called by camera.c:UpdateCamera*) ---- */
+/* ---- Camera behavior dispatch (called by camera.c:Camera_FollowLocalPlayer*) ---- */
 
 /* Runs the active Lua camera behavior (`data/lua/camera.lua`).
  * Returns TRUE if handled by Lua, FALSE if no Lua camera behavior is loaded. */

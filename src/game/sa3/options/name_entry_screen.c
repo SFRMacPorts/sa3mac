@@ -11,10 +11,10 @@
 #include "platform/shared/mod_lua_screens.h"
 #include "platform/shared/video_config.h"
 
-void CreateNameEntryScreen(u8 arg0)
+void NameEntry_Create(u8 entryMode)
 {
     ModEvent_Screen("name_entry");
     VideoConfig_SetInGameplayStage(FALSE);
     DmaFill32(3, 0, BG_CHAR_ADDR_FROM_BGCNT(2), 0x40);
-    ModLuaScreens_OpenSimple("name_entry", (arg0 == 1) ? "options" : "boot", (int)arg0, 0x101U, NULL);
+    ModLuaScreens_OpenSimple("name_entry", (entryMode == 1) ? "options" : "boot", (int)entryMode, 0x101U, NULL);
 }

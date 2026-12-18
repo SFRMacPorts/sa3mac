@@ -25,7 +25,7 @@ typedef struct {
 } StandalonePalSpec;
 
 static const StandalonePalSpec kStandalonePalettes[] = {
-    /* sCharacterPalettes[4][16] (extract_stage_ui_singlepak_palettes) */
+    /* kStageUiSinglePakRivalPalettes[4][16] (extract_stage_ui_singlepak_palettes) */
     { "stage_ui_singlepak_palettes/char_0.pal", 0x000CEE40U, 16U, FALSE },
     { "stage_ui_singlepak_palettes/char_1.pal", 0x000CEE60U, 16U, FALSE },
     { "stage_ui_singlepak_palettes/char_2.pal", 0x000CEE80U, 16U, FALSE },

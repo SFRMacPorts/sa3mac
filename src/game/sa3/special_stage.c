@@ -12,10 +12,10 @@
  * mods: `special_stages/<id>.lua` or `sa3.special_stage.add/replace/overwrite`).
  */
 
-/* Referenced by gUnknown_08E2EF64 in data_portable.c (new_game_opening). */
-const ColorRaw gUnknown_080DBFE8[2] = { RGB16(31, 2, 1), RGB16(0, 0, 0) };
+/* Referenced by kNewGameOpeningResultPalettes in data_portable.c (new_game_opening). */
+const ColorBits kSpecialStageFlashColors[2] = { RGB16(31, 2, 1), RGB16(0, 0, 0) };
 
-void sub_80B1AF4(s16 character, s16 zone, u8 collectedEmeralds)
+void SpecialStage_Create(s16 character, s16 zone, u8 collectedEmeralds)
 {
     (void)ModSpecialStage_LaunchFromC(character, zone, collectedEmeralds);
 }

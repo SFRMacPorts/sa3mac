@@ -11,18 +11,18 @@
  * Reads portable Lua/PAL files from vanilla/ (and mod overrides) into RAM,
  * populating the engine symbols formerly in gb_player_gfx.c, ia_bonus_capsule.c,
  * data_x.c, and data3.c:
- *   - u8 Tileset_DebugAscii[0x200]
- *   - const void *gDemoRecordings[6] (uncompressed u16 frame input arrays)
- *   - u16 gUnknown_08E2EAD0[6][3], sTileInfoShields[4][2], gCheeseTileInfo[33][2]
- *   - u16 gUnknown_08E2EE50[10][16], gUnknown_08E2EEF0[16]
- *   - u8 gUnknown_08E2DEF4[0x240], gUnknown_08E2E134[0x14C],
- *        gUnknown_08E2E280[0x2D0], gUnknown_08E2E550[0x14C]
- *   - Special Stage courses gUnknown_080DC4B4..080E1E04 + gUnknown_08E2EF8C[7]
- *   - Special Stage HUD gUnknown_080E3074[5], gUnknown_080E309C[8],
- *                       gUnknown_080E30DC[12], gUnknown_080E30F4[12]
+ *   - u8 kLinkDebugAsciiGlyphs[0x200]
+ *   - const void *kDemoPlayRecordings[6] (uncompressed u16 frame input arrays)
+ *   - u16 kPlayerFxDrownCountdownSprites[6][3], kPlayerShieldTileLoads[4][2], kCheeseSpriteAnimPairs[33][2]
+ *   - u16 kCharSelectCharacterPalettes[10][16], kCharSelectLockedPalette[16]
+ *   - u8 kBonusCapsuleDebrisLeftAnim[0x240], kBonusCapsuleDebrisLeftNodes[0x14C],
+ *        kBonusCapsuleDebrisRightAnim[0x2D0], kBonusCapsuleDebrisRightNodes[0x14C]
+ *   - Special Stage courses kSpecialStageObjectTableSlot0..080E1E04 + kSpecialStageObjectTables[7]
+ *   - Special Stage HUD kSpecialStageResultEmeraldTiles[5], kSpecialStageResultEmeraldSprites[8],
+ *                       kSpecialStageResultOrbitXInit[12], kSpecialStageResultOrbitYInit[12]
  *
  * File layout under vanilla/ (and mods/ at identical relative paths):
- *   misc/debug_ascii.lua              512-byte Tileset_DebugAscii
+ *   misc/debug_ascii.lua              512-byte kLinkDebugAsciiGlyphs
  *   demos/demo_0.lua .. demo_5.lua    Uncompressed u16 demo input recordings
  *   special_stage/zone_1..7.lua       Special Stage course object tables
  *   special_stage/hud.lua             Special Stage HUD icons/items/offsets
@@ -47,7 +47,7 @@ void MiscStore_Reset(void);
 /* Releases all heap memory allocated by the misc store (called on exit). */
 void MiscStore_Shutdown(void);
 
-/* Byte size of the uncompressed demo recording buffer gDemoRecordings[zoneIndex]. */
+/* Byte size of the uncompressed demo recording buffer kDemoPlayRecordings[zoneIndex]. */
 size_t MiscStore_GetDemoSize(int zoneIndex);
 
 /* ---------- sa3.assets inspection API ---------- */

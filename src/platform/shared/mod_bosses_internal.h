@@ -30,6 +30,8 @@
 #include "platform/shared/mod_events.h"
 #include "platform/shared/mod_lua.h"
 #include "platform/shared/mod_lua_api_ext.h"
+#include "platform/shared/mod_lua_moves_api.h"
+#include "platform/shared/mod_player_states.h"
 #include "platform/shared/color_store.h"
 #include "mod_lua_content_internal.h"
 #include "platform/shared/mod_sprites.h"
@@ -40,25 +42,22 @@
 #include "lauxlib.h"
 
 /* External boss / stage C helpers */
-extern bool32 IsCollidingWithCheese(Sprite *s);
-extern void sub_8010C58(Player *p);
-extern void sub_8010C88(Player *p);
+extern bool32 BossCommon_IsCheeseColliding(SpriteInstance *s);
+extern void PlayerExtraBoss_EnterBounceBack(PlayerActor *p);
+extern void PlayerSuperSonic_EnterDashRebound(PlayerActor *p);
 extern void BossFinal_InitBg0(void);
 extern void BossFinal_SetBg0Scroll(s32 worldX, s32 worldY, bool32 visible);
 extern void BossFinal_TriggerEnding(void);
 extern void BossExtra_TriggerEnding(void);
 extern void BossExtra_KillZeroRings(void);
 extern bool32 BossExtra_CheckEggmanShellHit(f32 coreX, f32 coreY, s16 x1, s16 y1, s16 x2, s16 y2);
-extern void sub_8004D68(s32 x, s32 y);
+extern void Player_OfferEnemyTarget(s32 x, s32 y);
+extern void Rings_PlayPickupSound(void);
 
 #define BOSS_ID_MAX         256
 #define BOSS_PATH_MAX       256
 #define BOSS_MERGE_DEPTH    32
 #define BOSS_PART_NAME_MAX  64
-#define BOSS_MAX_PARTS      64
-#define BOSS_MAX_PROJS      128
-#define BOSS_MAX_RINGS      128
-#define BOSS_MAX_ACTIVE     16
 #define BOSS_DEFAULT_INVULN 30
 
 #define BOSS_BOX_HURTBOX    0
@@ -115,6 +114,7 @@ typedef struct {
     u16 look;
     int spriteIdx;
     u32 spriteGen;
+    SpriteInstance solidSpr;
     BossBox boxes[BOSS_BOX_SLOTS];
 } BossPart;
 
@@ -153,6 +153,7 @@ typedef struct {
 typedef struct {
     bool8 enabled;
     bool8 fly;
+    bool8 hasMaxScreenX;
     f32 minScreenX;
     f32 maxScreenX;
     f32 fallBehindX;
@@ -160,7 +161,7 @@ typedef struct {
 
 typedef struct LuaBoss {
     u32 gen;
-    struct Task *task;
+    struct TaskNode *task;
     char id[BOSS_ID_MAX];
     char style[32];
     int modIdx;
@@ -182,6 +183,7 @@ typedef struct LuaBoss {
     bool8 defeated;
     bool8 introDone;
     bool8 destroying;
+    bool8 destroyPending;
     bool8 awaitingTriggerDestroy;
     bool8 ownsLoopRegion;
     bool8 bg0Active;
@@ -207,9 +209,18 @@ typedef struct LuaBoss {
     f32 scrollMaxSpeed;
     f32 scrollAccum;
 
-    BossPart parts[BOSS_MAX_PARTS];
-    BossProjectile projs[BOSS_MAX_PROJS];
-    BossRing rings[BOSS_MAX_RINGS];
+    BossPart **parts;
+    int partCount;
+    int partCap;
+
+    BossProjectile *projs;
+    int projCount;
+    int projCap;
+
+    BossRing *rings;
+    int ringCount;
+    int ringCap;
+
     BossRingFeed ringFeed;
     BossAutorunCfg autorun;
 } LuaBoss;
@@ -226,24 +237,27 @@ typedef struct {
 } BossPartUD;
 
 /* Shared active boss tracking (defined in mod_bosses_parts.c) */
-extern LuaBoss *gModBosses_ActiveBosses[BOSS_MAX_ACTIVE];
+extern LuaBoss **gModBosses_ActiveBosses;
 extern int gModBosses_ActiveBossCount;
+extern int gModBosses_ActiveBossCap;
 
 /* Active boss list, collision/arena helpers & part userdata (mod_bosses_parts.c) */
 void BossInt_ActiveBossAdd(LuaBoss *b);
 void BossInt_ActiveBossRemove(LuaBoss *b);
+bool32 BossInt_IsBossInActiveList(const LuaBoss *b, u32 gen, bool32 allowDestroying);
 LuaBoss *BossInt_CheckBossSelf(lua_State *L, int idx);
 int BossInt_ResolveAnimArg(lua_State *L, int idx);
 bool32 BossInt_ReadBoxTable(lua_State *L, int idx, BossBox *out);
 void BossInt_PartWorldOrigin(const LuaBoss *b, const BossPart *part, f32 *outX, f32 *outY);
-bool32 BossInt_PlayerOverlapsBox(const Player *p, f32 bx1, f32 by1, f32 bx2, f32 by2);
-bool32 BossInt_IsPlayerAttacking(const Player *p);
-bool32 BossInt_PlayerAttackOverlapsBox(const Player *p, f32 bx1, f32 by1, f32 bx2, f32 by2);
+bool32 BossInt_PlayerOverlapsBox(const PlayerActor *p, f32 bx1, f32 by1, f32 bx2, f32 by2);
+bool32 BossInt_IsPlayerAttacking(const PlayerActor *p);
+bool32 BossInt_PlayerAttackOverlapsBox(const PlayerActor *p, f32 bx1, f32 by1, f32 bx2, f32 by2);
 bool32 BossInt_CheeseOverlapsBox(f32 wx, f32 wy, s16 x1, s16 y1, s16 x2, s16 y2);
-bool32 BossInt_HurtPlayer(Player *p);
-void BossInt_ExpandArenaForViewport(s32 *ioMinX, s32 *ioMaxX, s32 *ioMinY, s32 *ioMaxY, bool32 hasY);
+bool32 BossInt_HurtPlayer(PlayerActor *p);
+void BossInt_ClampArenaBounds(s32 *ioMinX, s32 *ioMaxX, s32 *ioMinY, s32 *ioMaxY, bool32 hasY);
 int BossInt_ActivePlayerCount(void);
 void BossInt_PartSyncSprite(const LuaBoss *b, BossPart *part);
+void BossInt_DetachPartSolid(BossPart *part);
 void BossInt_PushPartUD(lua_State *L, LuaBoss *b, int partIdx);
 void BossInt_RegisterPartMetatable(lua_State *L);
 
@@ -264,7 +278,7 @@ void BossInt_DestroyAllProjs(LuaBoss *b);
 void BossInt_DestroyAllRings(LuaBoss *b);
 void BossInt_CleanupResources(LuaBoss *b);
 void BossInt_TaskLuaBoss(void);
-void BossInt_TaskDestructorLuaBoss(struct Task *t);
+void BossInt_TaskDestructorLuaBoss(struct TaskNode *t);
 void BossInt_RegisterLoopApi(lua_State *L);
 
 #endif /* GUARD_PLATFORM_SHARED_MOD_BOSSES_INTERNAL_H */

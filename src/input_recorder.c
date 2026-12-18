@@ -4,58 +4,58 @@
 #include "malloc_ewram.h"
 #include "input_recorder.h"
 
-#define TAPE_LENGTH 0x800
+#define INPUT_TAPE_CAPACITY 0x800
 
-struct InputRecorder gInputRecorder ALIGNED(8) = { 0 };
-u16 *gInputRecorderTapeBuffer = NULL;
+struct InputTapeState gInputTapeState ALIGNED(8) = { 0 };
+u16 *gInputTapeBuffer = NULL;
 
-static void Task_InputRecorder(void);
-static void InputRecorderEject(struct Task *);
+static void InputTape_TaskIdle(void);
+static void InputTape_OnDestroy(struct TaskNode *);
 
-void InputRecorderResetRecordHead(void) { gInputRecorder.recordHead = 0; }
+void InputTape_RewindRecord(void) { gInputTapeState.writePos = 0; }
 
-void InputRecorderResetPlaybackHead(void) { gInputRecorder.playbackHead = 0; }
+void InputTape_RewindPlayback(void) { gInputTapeState.readPos = 0; }
 
-void InputRecorderLoadTape(void)
+void InputTape_LoadPlayback(void)
 {
-    gInputRecorder.mode = RECORDER_DISABLED;
-    gInputRecorderTapeBuffer = EwramMalloc(TAPE_LENGTH * sizeof(u16));
+    gInputTapeState.mode = INPUT_TAPE_IDLE;
+    gInputTapeBuffer = EwramHeap_Acquire(INPUT_TAPE_CAPACITY * sizeof(u16));
 
     // Load the playback tape into the recorder
-    LZ77UnCompWram(gInputPlaybackData, gInputRecorderTapeBuffer);
+    LZ77UnCompWram(gInputTapeSource, gInputTapeBuffer);
 
-    TaskCreate(Task_InputRecorder, 0, 0x2000, 0, InputRecorderEject);
+    Tasks_Spawn(InputTape_TaskIdle, 0, 0x2000, 0, InputTape_OnDestroy);
 
-    gInputRecorder.recordHead = 0;
-    gInputRecorder.playbackHead = 0;
+    gInputTapeState.writePos = 0;
+    gInputTapeState.readPos = 0;
 }
 
-u16 InputRecorderRead(void)
+u16 InputTape_ReadNext(void)
 {
-    if (gInputRecorder.playbackHead < TAPE_LENGTH) {
-        return gInputRecorderTapeBuffer[gInputRecorder.playbackHead++];
+    if (gInputTapeState.readPos < INPUT_TAPE_CAPACITY) {
+        return gInputTapeBuffer[gInputTapeState.readPos++];
     }
 
     return 0;
 }
 
-void InputRecorderWrite(u16 input)
+void InputTape_Append(u16 input)
 {
-    if (gInputRecorder.recordHead < TAPE_LENGTH) {
-        gInputRecorderTapeBuffer[gInputRecorder.recordHead++] = input;
+    if (gInputTapeState.writePos < INPUT_TAPE_CAPACITY) {
+        gInputTapeBuffer[gInputTapeState.writePos++] = input;
     }
 }
 
-static void Task_InputRecorder(void)
+static void InputTape_TaskIdle(void)
 {
     // Potentially generate input ??
 }
 
-static void InputRecorderEject(struct Task *_)
+static void InputTape_OnDestroy(struct TaskNode *_)
 {
-    EwramFree(gInputRecorderTapeBuffer);
+    EwramHeap_Release(gInputTapeBuffer);
 
-    gInputRecorder.mode = RECORDER_DISABLED;
-    gInputRecorder.recordHead = 0;
-    gInputRecorder.playbackHead = 0;
+    gInputTapeState.mode = INPUT_TAPE_IDLE;
+    gInputTapeState.writePos = 0;
+    gInputTapeState.readPos = 0;
 }

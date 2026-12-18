@@ -1,5 +1,5 @@
 -- Zone 2: Sunset Hill, Chao Playground & Hub background scroll
--- (`camera.c` sub_8050440 / sub_8050804 / sub_80512F4 / sub_8051344 / sub_80514C0).
+-- (`camera.c` StageBg_InitChaoPlayground / StageBg_InitZone2 / StageBg_TaskChaoPlaygroundStatic / StageBg_TaskZone2HubParallax / StageBg_TaskZone2Parallax).
 
 local fx = sa3.stage_fx
 

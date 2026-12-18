@@ -9,11 +9,11 @@ local function q8_high(res)
     return sa3.int.s16(res & 0xFF00)
 end
 
-local function draw_mp_box(self, wx, wy, draw_box)
+local function draw_mp_box(self, wx, wy, draw_box, unk52, item_kind)
     local sy_off = sa3.int.i(self.icon_y_q)
     local scale_y = 1.0
     if draw_box then
-        local t = self.cycle_timer
+        local t = unk52 or 0x100
         if t < 32 then
             scale_y = (t * 8) / 256.0
         elseif t < 416 then
@@ -25,7 +25,7 @@ local function draw_mp_box(self, wx, wy, draw_box)
 
     if scale_y > 0.0 and scale_y < 2.0 then
         self.spr_item.scale_y = scale_y
-        self.spr_item.variant = 15 + (self.item_kind & 1)
+        self.spr_item.variant = 15 + ((item_kind or self.item_kind) & 1)
         self.spr_item:update()
         self.spr_item:display(wx, wy + sy_off)
 
@@ -49,12 +49,14 @@ local function trigger_break(self, wx, wy, bp)
         bp:set_state("shared.airborne_keep_anim")
     end
 
-    local p_local = sa3.players.get(sa3.stage.player_index)
+    local p_idx = sa3.stage.player_index or 0
+    local p_local = sa3.players.get(p_idx)
     if p_local then
         spr:detach_player(p_local)
     end
 
     self.timer = 0
+    self.item_kind = sa3.objects.get_stage_field("mp_itembox_kind")
     self.reward_bits = (self.item_kind + 1) << 4
     sa3.objects.play_se(cfg.sound or "se.itembox")
 
@@ -70,8 +72,19 @@ local function trigger_break(self, wx, wy, bp)
     if bp then
         local effect_type = self.reward_bits & 0xF0
         if effect_type == 0x10 then
+            sa3.objects.mp_notify_itembox_effect(1, p_idx, 0x10)
             bp.unk66 = 900
             bp.unk69 = 0x10
+        elseif effect_type == 0x20 then
+            local opp_idx = sa3.objects.get_stage_field("mp_opponent_index")
+            local target_flags
+            if opp_idx == p_idx then
+                target_flags = 0xF & ~(1 << p_idx)
+            else
+                target_flags = 0xF & (1 << opp_idx)
+            end
+            self.reward_bits = self.reward_bits | target_flags
+            sa3.objects.mp_notify_itembox_effect(2, p_idx, self.reward_bits)
         end
     end
 
@@ -138,28 +151,48 @@ return {
                 return
             end
 
+            if sa3.objects.get_stage_field("mp_itembox_group") ~= self.slot_id then
+                return
+            end
+
+            local unk52 = sa3.objects.get_stage_field("mp_itembox_timer")
+            if unk52 > 480 then
+                return
+            end
+
+            local item_kind = sa3.objects.get_stage_field("mp_itembox_kind") & 1
             local p = sa3.players.get(sa3.stage.player_index)
-            if p then
-                local spr = self.spr_box
-                if spr:collide_player(p, 0, 1, wx, wy) then
-                    trigger_break(self, wx, wy, p)
-                    draw_mp_box(self, wx, wy, false)
-                    return
-                else
-                    local res = spr:collide_solid(p, 0, wx, wy)
-                    if res ~= 0 then
-                        if (res & 0x10000) ~= 0 then
-                            p.y_q = p.y_q + q8_low(res)
-                            p.speed_y_q = 0
-                        elseif (res & 0xC0000) ~= 0 then
-                            p.x_q = p.x_q + q8_high(res)
-                            p.speed_x_q = 0
-                            p.ground_speed_q = 0
+            local spr = self.spr_box
+
+            if sa3.objects.get_stage_field("unk8f") == 1 then
+                trigger_break(self, wx, wy, nil)
+                draw_mp_box(self, wx, wy, false, unk52, self.item_kind)
+                return
+            elseif unk52 > 32 and unk52 < 416 then
+                if p then
+                    if spr:collide_player(p, 0, 1, wx, wy) then
+                        trigger_break(self, wx, wy, p)
+                        draw_mp_box(self, wx, wy, false, unk52, self.item_kind)
+                        return
+                    else
+                        local res = spr:collide_solid(p, 0, wx, wy)
+                        if res ~= 0 then
+                            if (res & 0x10000) ~= 0 then
+                                p.y_q = p.y_q + q8_low(res)
+                                p.speed_y_q = 0
+                            elseif (res & 0xC0000) ~= 0 then
+                                p.x_q = p.x_q + q8_high(res)
+                                p.speed_x_q = 0
+                                p.ground_speed_q = 0
+                            end
                         end
                     end
                 end
+            elseif p then
+                spr:detach_player(p)
             end
-            draw_mp_box(self, wx, wy, true)
+
+            draw_mp_box(self, wx, wy, true, unk52, item_kind)
         elseif self.phase == 1 then
             local t = self.timer
             self.timer = t + 1
@@ -169,7 +202,7 @@ return {
             else
                 self.icon_y_q = self.icon_y_q - 256
             end
-            draw_mp_box(self, wx, wy, false)
+            draw_mp_box(self, wx, wy, false, 0x100, self.item_kind)
         elseif self.phase == 2 then
             local t = self.timer
             self.timer = t + 1
@@ -177,15 +210,13 @@ return {
                 self.timer = 0
                 self.phase = 3
             else
-                draw_mp_box(self, wx, wy, false)
+                draw_mp_box(self, wx, wy, false, 0x100, self.item_kind)
             end
         else
-            self.timer = self.timer + 1
-            if self.timer >= 360 then
+            if sa3.objects.get_stage_field("mp_itembox_timer") >= 480 then
                 self.icon_y_q = 0
                 self.timer = 0
                 self.reward_bits = 0
-                self.item_kind = 1 - self.item_kind
                 self.phase = 0
             end
         end

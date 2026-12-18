@@ -1,12 +1,12 @@
--- Amy's character-specific moves (26 named states + amy.leap_slide_recover for sub_801EB94).
+-- Amy's character-specific moves (26 named states + amy.leap_slide_recover for PlayerAmy_StateSlideAttackEnd).
 -- Shared Sonic/Amy air tricks (amy.air_trick_up, amy.trick_neutral) live in moves/sonic.lua.
 
 local I = sa3.int
 
--- MOVESTATE flags cleared on move entry (Player_800D880).
+-- MOVESTATE flags cleared on move entry (Player_ClearTransientState).
 local RESET_FLAGS_MASK = I.bnot(0x23AEF45E)
 
--- Player_800D880: clear transient action/tag/grind flags and stop water-run sound if active.
+-- Player_ClearTransientState: clear transient action/tag/grind flags and stop water-run sound if active.
 local function reset_flags(p)
     if sa3.stage.mode ~= "mp_single_pack" then
         if I.band(p.move_state, 0x1000) ~= 0 then
@@ -43,7 +43,7 @@ local function apply_phys_event(p, ev)
     end
 end
 
--- sub_8015064: stage bounds clamping and bottomless-pit death check.
+-- Player_EnforceStageBounds: stage bounds clamping and bottomless-pit death check.
 local function check_bounds(p)
     local qx = p.x_q
     local qy = p.y_q
@@ -105,7 +105,7 @@ local function check_bounds(p)
     return result
 end
 
--- sub_8016EB0: relax airborne angle toward 0 by 2 units/frame.
+-- Player_LevelAirRotation: relax airborne angle toward 0 by 2 units/frame.
 local function relax_angle(p)
     local a = I.s8(p.angle)
     if a < 0 then
@@ -122,7 +122,7 @@ local function relax_angle(p)
     p.angle = a
 end
 
--- sub_8016F28: cancel any active tag-action charge.
+-- PlayerTag_AbortCharge: cancel any active tag-action charge.
 local function drop_tag_charge(p)
     local partner = p.partner
     p:tag_effect_advance()
@@ -140,7 +140,7 @@ local function drop_tag_charge(p)
     end
 end
 
--- sub_8016E00: slip off steep walls/ceilings when ground speed is too low.
+-- Player_SlipOnSteepSlope: slip off steep walls/ceilings when ground speed is too low.
 local function slip_steep_ground(p)
     if p.wall_lock_frames ~= 0 then
         p.wall_lock_frames = p.wall_lock_frames - 1
@@ -156,7 +156,7 @@ local function slip_steep_ground(p)
     end
 end
 
--- sub_8017004: transition to ground when landing on a solid object.
+-- Player_LandOnObjectIfStanding: transition to ground when landing on a solid object.
 local function land_on_object(p)
     if I.band(p.move_state, 0x24) == 0x20 then
         p:land_event()
@@ -170,7 +170,7 @@ local function land_on_object(p)
     end
 end
 
--- sub_8014940: horizontal air steering.
+-- Player_ApplyAirSteering: horizontal air steering.
 local function air_control(p)
     local accel = p.air_accel_q
     local max_spd = p.max_speed_q
@@ -205,7 +205,7 @@ local function air_control(p)
     end
 end
 
--- sub_8014BC4 + sub_800C3AC: tag-action charge button and short-tap air trick.
+-- PlayerTag_HandleChargeInput + Player_TryStartAirTrick: tag-action charge button and short-tap air trick.
 local function check_tag_and_trick(p)
     if sa3.stage.mode == "mp_single_pack" then
         return false
@@ -285,7 +285,7 @@ local function check_tag_and_trick(p)
 end
 
 return {
-    -- sub_801DFC4: Amy crouch + jump forward leap (ability_bits & 6 == 4).
+    -- PlayerAmy_StartCrouchLeap: Amy crouch + jump forward leap (ability_bits & 6 == 4).
     ["amy.leap"] = {
         sound_events = { "amy_leap" },
         tunables = {
@@ -314,7 +314,7 @@ return {
         end,
     },
 
-    -- sub_801E92C: per-frame update for amy.leap.
+    -- PlayerAmy_StateCrouchLeap: per-frame update for amy.leap.
     ["amy.leap_update"] = {
         on_update = function(p)
             if p:pressed("attack") then
@@ -331,7 +331,7 @@ return {
         end,
     },
 
-    -- sub_801E0AC: Amy leap-to-slide dash (trip dash).
+    -- PlayerAmy_StartSlideAttack: Amy leap-to-slide dash (trip dash).
     ["amy.leap_slide"] = {
         no_itembox_bounce = true,
         sound_events = { "ground_slide" },
@@ -361,7 +361,7 @@ return {
         end,
     },
 
-    -- sub_801E4C0: per-frame update for amy.leap_slide.
+    -- PlayerAmy_StateSlideAttack: per-frame update for amy.leap_slide.
     ["amy.leap_slide_update"] = {
         no_itembox_bounce = true,
         tunables = {
@@ -425,7 +425,7 @@ return {
         end,
     },
 
-    -- sub_801EB94: get-up wait at the end of amy.leap_slide_update.
+    -- PlayerAmy_StateSlideAttackEnd: get-up wait at the end of amy.leap_slide_update.
     ["amy.leap_slide_recover"] = {
         no_itembox_bounce = true,
         on_update = function(p)
@@ -436,7 +436,7 @@ return {
         end,
     },
 
-    -- sub_801E038: Amy mid-air dash (jump_air variant 3).
+    -- PlayerAmy_StartAirDash: Amy mid-air dash (jump_air variant 3).
     ["amy.air_dash"] = {
         sound_events = { "air_dash" },
         tunables = {
@@ -465,7 +465,7 @@ return {
         end,
     },
 
-    -- sub_801EAF4: level horizontal dash phase of amy.air_dash.
+    -- PlayerAmy_StateAirDash: level horizontal dash phase of amy.air_dash.
     ["amy.air_dash_update"] = {
         on_update = function(p)
             p.move_s16_1 = I.s16(p.move_s16_1 - 1)
@@ -481,7 +481,7 @@ return {
         end,
     },
 
-    -- sub_801EB44: post-dash fall phase of amy.air_dash.
+    -- PlayerAmy_StateAirDashFall: post-dash fall phase of amy.air_dash.
     ["amy.air_dash_fall"] = {
         on_update = function(p)
             air_control(p)
@@ -498,7 +498,7 @@ return {
         end,
     },
 
-    -- sub_801E65C: Amy spin-dash charge entry (ability_bits & 6 == 6).
+    -- PlayerAmy_StartSpindash: Amy spin-dash charge entry (ability_bits & 6 == 6).
     ["amy.spin_dash_charge"] = {
         sound_events = { "amy_spindash_charge" },
         on_update = function(p)
@@ -512,7 +512,7 @@ return {
         end,
     },
 
-    -- sub_801E120: per-frame update for amy.spin_dash_charge.
+    -- PlayerAmy_StateSpindash: per-frame update for amy.spin_dash_charge.
     ["amy.spin_dash_charge_update"] = {
         sound_events = { "amy_spindash_charge" },
         on_update = function(p)
@@ -571,7 +571,7 @@ return {
         end,
     },
 
-    -- sub_801E69C: Amy ground big-hammer attack (attack_ground variant 1).
+    -- PlayerAmy_StartGroundSlam: Amy ground big-hammer attack (attack_ground variant 1).
     ["amy.hammer_attack"] = {
         break_tier = 3,
         sound_events = { "hammer_big" },
@@ -593,7 +593,7 @@ return {
         end,
     },
 
-    -- sub_801E980: per-frame update for amy.hammer_attack.
+    -- PlayerAmy_StateGroundSlam: per-frame update for amy.hammer_attack.
     ["amy.hammer_attack_update"] = {
         break_tier = 3,
         sound_events = { "hammer_big" },
@@ -615,7 +615,7 @@ return {
         end,
     },
 
-    -- sub_801E6F4: Amy mid-air hammer swing (attack_air variant 2).
+    -- PlayerAmy_StartAirHammer: Amy mid-air hammer swing (attack_air variant 2).
     ["amy.hammer_attack_air"] = {
         break_tier = 2,
         sound_events = { "hammer_air" },
@@ -637,7 +637,7 @@ return {
         end,
     },
 
-    -- sub_801E2E4: per-frame update for amy.hammer_attack_air.
+    -- PlayerAmy_StateAirHammer: per-frame update for amy.hammer_attack_air.
     ["amy.hammer_attack_air_update"] = {
         break_tier = 2,
         sound_events = { "hammer_air" },
@@ -664,7 +664,7 @@ return {
         end,
     },
 
-    -- sub_801E758: Amy mid-air hammer spin (attack_air variant 3).
+    -- PlayerAmy_StartAirHammerHop: Amy mid-air hammer spin (attack_air variant 3).
     ["amy.hammer_spin_air"] = {
         sound_events = { "hammer_air" },
         tunables = {
@@ -685,7 +685,7 @@ return {
         end,
     },
 
-    -- sub_801E358: per-frame update for amy.hammer_spin_air.
+    -- PlayerAmy_StateAirHammerHop: per-frame update for amy.hammer_spin_air.
     ["amy.hammer_spin_air_update"] = {
         sound_events = { "hammer_air" },
         tunables = {
@@ -716,7 +716,7 @@ return {
         end,
     },
 
-    -- sub_801E7BC: Amy air down+B / down-trick hammer dive.
+    -- PlayerAmy_StartHammerDrop: Amy air down+B / down-trick hammer dive.
     ["amy.hammer_dive"] = {
         sound_events = { "hammer_bounce" },
         tunables = {
@@ -739,7 +739,7 @@ return {
         end,
     },
 
-    -- sub_801E9E0: windup phase of amy.hammer_dive.
+    -- PlayerAmy_StateHammerDrop: windup phase of amy.hammer_dive.
     ["amy.hammer_dive_windup"] = {
         on_update = function(p)
             p.move_s16_1 = I.s16(p.move_s16_1 - 1)
@@ -756,7 +756,7 @@ return {
         end,
     },
 
-    -- sub_801E250: diving phase of amy.hammer_dive (bounces on landing).
+    -- PlayerAmy_StateHammerDropFall: diving phase of amy.hammer_dive (bounces on landing).
     ["amy.hammer_dive_fall"] = {
         sound_events = { "hammer_bounce" },
         tunables = {
@@ -783,7 +783,7 @@ return {
         end,
     },
 
-    -- sub_801EA44: upward bounce phase after amy.hammer_dive_fall hits ground.
+    -- PlayerAmy_StateHammerDropBounce: upward bounce phase after amy.hammer_dive_fall hits ground.
     ["amy.hammer_dive_bounce"] = {
         on_update = function(p)
             if p.speed_y_q > 0 then
@@ -801,7 +801,7 @@ return {
         end,
     },
 
-    -- sub_801E828: Amy air hang-jump (jump_air variant 2).
+    -- PlayerAmy_StartAirPause: Amy air hang-jump (jump_air variant 2).
     ["amy.air_hang_jump"] = {
         tunables = {
             hang_frames = 20,
@@ -822,7 +822,7 @@ return {
         end,
     },
 
-    -- sub_801E3D8: mid-air hang countdown before upward launch.
+    -- PlayerAmy_StateAirPause: mid-air hang countdown before upward launch.
     ["amy.air_hang_jump_update"] = {
         tunables = {
             jump_q = 936,
@@ -854,7 +854,7 @@ return {
         end,
     },
 
-    -- sub_801EA9C: rising phase of amy.air_hang_jump.
+    -- PlayerAmy_StateAirPauseLeap: rising phase of amy.air_hang_jump.
     ["amy.air_hang_jump_rise"] = {
         on_update = function(p)
             if not check_tag_and_trick(p) then
@@ -873,7 +873,7 @@ return {
         end,
     },
 
-    -- sub_801E888: Amy ground down+B hammer jump.
+    -- PlayerAmy_StartHammerJump: Amy ground down+B hammer jump.
     ["amy.hammer_jump"] = {
         sound_events = { "hammer_neutral" },
         tunables = {
@@ -894,7 +894,7 @@ return {
         end,
     },
 
-    -- sub_801E44C: windup & launch for amy.hammer_jump.
+    -- PlayerAmy_StateHammerJump: windup & launch for amy.hammer_jump.
     ["amy.hammer_jump_update"] = {
         sound_events = { "hammer_neutral" },
         tunables = {
@@ -923,7 +923,7 @@ return {
         end,
     },
 
-    -- sub_801E8E0: Amy slow-descent float fall (jump_air variant 4).
+    -- PlayerAmy_StartFloat: Amy slow-descent float fall (jump_air variant 4).
     ["amy.float_fall"] = {
         on_update = function(p)
             reset_flags(p)
@@ -938,7 +938,7 @@ return {
         end,
     },
 
-    -- sub_801E5E0: per-frame update for amy.float_fall.
+    -- PlayerAmy_StateFloat: per-frame update for amy.float_fall.
     ["amy.float_fall_update"] = {
         tunables = {
             max_fall_q = 0x7F,

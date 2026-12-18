@@ -4,7 +4,7 @@
 #include "core.h"
 #include "flags.h"
 #include "lib/m4a/m4a.h"
-#include "code_0_1.h"
+#include "stage_entry.h"
 #include "game/save.h"
 #include "game/sa3/stage/stage.h"
 #include "platform/shared/color_store.h"
@@ -40,10 +40,10 @@ typedef struct {
     u8 filler21[7];
 } OptsSongName;
 
-extern ColorRaw gOptionsBgPalette[256];
-extern ColorRaw gUnknown_080D8A8C[16];
-extern u16 sSoundTestSongIds[124];
-extern const OptsSongName sSongNames[SOUND_TEST_GAME_ENTRIES];
+extern ColorBits kOptionsMenuBackdropPalette[256];
+extern ColorBits kSoundTestSongNamePalette[16];
+extern u16 kSoundTestTrackIds[124];
+extern const OptsSongName kSoundTestTrackTitles[SOUND_TEST_GAME_ENTRIES];
 
 static int SoundTestEntryCount(void)
 {
@@ -58,7 +58,7 @@ static u16 SoundTestSongId(int index)
         return 0xFFFF;
     }
     if (index < SOUND_TEST_GAME_ENTRIES) {
-        cue = ModAudio_FindCueByRomIndex(sSoundTestSongIds[index]);
+        cue = ModAudio_FindCueByRomIndex(kSoundTestTrackIds[index]);
     } else {
         cue = ModAudio_ModCueAt(index - SOUND_TEST_GAME_ENTRIES);
     }
@@ -68,7 +68,7 @@ static u16 SoundTestSongId(int index)
 static int Ui_OptionsInitAssets(lua_State *L)
 {
     (void)L;
-    Colors_FillRows("options", gOptionsBgPalette, 0, ARRAY_COUNT(gOptionsBgPalette));
+    Colors_FillRows("options", kOptionsMenuBackdropPalette, 0, ARRAY_COUNT(kOptionsMenuBackdropPalette));
     SpriteStore_PictureAnim("options/display_row", gSa3OptionsDisplayPicture, 0, 0, "");
     SpriteStore_PictureAnim("options/mods_row", gSa3OptionsModsPicture, 0, 0, "");
     return 0;
@@ -77,7 +77,7 @@ static int Ui_OptionsInitAssets(lua_State *L)
 static int Ui_OptionsFillSoundTestPal(lua_State *L)
 {
     (void)L;
-    Colors_FillRows("options", gUnknown_080D8A8C, 0xF0, 0x10);
+    Colors_FillRows("options", kSoundTestSongNamePalette, 0xF0, 0x10);
     return 0;
 }
 
@@ -154,11 +154,11 @@ static int Ui_SoundTest(lua_State *L)
             return 2;
         }
         if (idx < SOUND_TEST_GAME_ENTRIES) {
-            u8 len = sSongNames[idx].nameSize;
-            if (len > sizeof(sSongNames[idx].name)) {
-                len = (u8)sizeof(sSongNames[idx].name);
+            u8 len = kSoundTestTrackTitles[idx].nameSize;
+            if (len > sizeof(kSoundTestTrackTitles[idx].name)) {
+                len = (u8)sizeof(kSoundTestTrackTitles[idx].name);
             }
-            lua_pushlstring(L, (const char *)sSongNames[idx].name, (size_t)len);
+            lua_pushlstring(L, (const char *)kSoundTestTrackTitles[idx].name, (size_t)len);
             lua_pushboolean(L, 0);
             return 2;
         }
@@ -198,20 +198,20 @@ static int Ui_OptionsSaveAction(lua_State *L)
     const char *action = luaL_checkstring(L, 1);
     ModLua_DenyInAudioScope(L, "sa3.ui.options_save_action");
     if (strcmp(action, "delete_active") == 0) {
-        ModSave_DeleteActive(LOADED_SAVE->playerId);
+        ModSave_DeleteActive(ACTIVE_SAVE_PTR->playerId);
         return 0;
     }
     if (strcmp(action, "commit_name") == 0) {
-        if (LOADED_SAVE->playerId == 0) {
-            s32 nextRng = (s32)((u32)gPseudoRandom * 0x196225u + 0x3C6EF35Fu);
-            gPseudoRandom = nextRng;
-            LOADED_SAVE->playerId = (u32)nextRng;
+        if (ACTIVE_SAVE_PTR->playerId == 0) {
+            s32 nextRng = (s32)((u32)gRngState * 0x196225u + 0x3C6EF35Fu);
+            gRngState = nextRng;
+            ACTIVE_SAVE_PTR->playerId = (u32)nextRng;
         }
-        sub_8001E58();
+        SaveGame_WriteIfChanged();
         return 0;
     }
     if (strcmp(action, "sync_save") == 0) {
-        sub_8001E58();
+        SaveGame_WriteIfChanged();
         return 0;
     }
     if (strcmp(action, "has_custom_languages") == 0) {
@@ -224,11 +224,11 @@ static int Ui_OptionsSaveAction(lua_State *L)
         return 0;
     }
     if (strcmp(action, "advance_rng") == 0) {
-        s32 r = PseudoRandom32();
+        s32 r = LCG_NEXT_U32();
         for (s16 n = (s16)(r & 0xF); n != 0; n--) {
-            r = PseudoRandom32();
+            r = LCG_NEXT_U32();
         }
-        gPseudoRandom = r;
+        gRngState = r;
         return 0;
     }
     return luaL_error(L, "sa3.ui.options_save_action: unknown action '%s'", action);
@@ -270,11 +270,11 @@ static int Ui_TimeRecordIcon(lua_State *L)
 static int Ui_GbaBgScrollGet(lua_State *L)
 {
     int bg = (int)luaL_checkinteger(L, 1);
-    if (bg < 0 || bg >= NUM_BACKGROUNDS) {
+    if (bg < 0 || bg >= BG_SLOT_COUNT) {
         return luaL_error(L, "sa3.ui.gba_bg_scroll_get: bg must be 0..3");
     }
-    lua_pushinteger(L, (s16)gBgScrollRegs[bg][0]);
-    lua_pushinteger(L, (s16)gBgScrollRegs[bg][1]);
+    lua_pushinteger(L, (s16)gBgScrollShadow[bg][0]);
+    lua_pushinteger(L, (s16)gBgScrollShadow[bg][1]);
     return 2;
 }
 

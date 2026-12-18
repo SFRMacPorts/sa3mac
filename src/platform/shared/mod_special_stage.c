@@ -13,7 +13,7 @@
 #include "trig.h"
 #include "constants/move_states.h"
 #include "constants/zones.h"
-#include "game/code_1_3.h"
+#include "game/stage_clear_results.h"
 #include "game/save.h"
 #include "game/screen_fade.h"
 #include "game/special_stage.h"
@@ -34,9 +34,9 @@
 
 #include "lauxlib.h"
 
-extern void WarpToMap(s16 level, s16 warpId);
-extern bool32 sub_8001E58(void);
-extern s16 sa3__sub_80B1560(s16 *unk28, u16 unk5C);
+extern void StageEntry_WarpToLevel(s16 level, s16 warpId);
+extern bool32 SaveGame_WriteIfChanged(void);
+extern s16 MathInterp_SampleBSplineS16(s16 *controlPoints, u16 position);
 
 #define MODE_ID_MAX       64
 #define MT_SPSTAGE_CTX    "sa3.SpecialStageCtx"
@@ -99,7 +99,7 @@ typedef struct {
     u32 gen;
     int stateRef;
     int paramsRef;
-    struct Task *task;
+    struct TaskNode *task;
     s16 characterSlot;
     s16 zone;
     u8 collectedEmeralds;
@@ -115,12 +115,12 @@ typedef struct {
     bool8 inResults;
 
     /* Hardware fade state */
-    ScreenFade fade;
+    ScreenFadeState fade;
 
     /* Mode-7 HBlank DMA & perspective projection state (allocated in EWRAM) */
-    DmaIoData *hblankRows;
+    BossClearFloorAffine *hblankRows;
     s32 *projInvZ;
-    Vec2_32 *projRowBounds;
+    PointS32 *projRowBounds;
     s16 layoutW;
     s16 layoutH;
     s16 layoutCenterX;
@@ -132,8 +132,8 @@ typedef struct {
     u8 layoutBinMid;
     bool8 floorActive;
 
-    /* Background descriptor ring for DrawBackground */
-    Background bgPool[SPSTAGE_BG_POOL];
+    /* Background descriptor ring for BgLayer_RenderTilemap */
+    BgLayerState bgPool[SPSTAGE_BG_POOL];
     u32 bgCursor;
 } LuaSpStageHost;
 
@@ -143,7 +143,8 @@ typedef struct {
 } SpStageCtxUd;
 
 typedef struct {
-    Sprite spr;
+    SpriteInstance spr;
+    HitboxSlot extraHitboxes[15];
 } SpSpriteUd;
 
 static ModeReg sMRegs[MREG_COUNT] = {
@@ -326,44 +327,44 @@ static s16 EvalSplineTable(lua_State *L, int tblIdx, u16 t)
         buf[i - 1] = (s16)lua_tointeger(L, -1);
         lua_pop(L, 1);
     }
-    return sa3__sub_80B1560(buf, t);
+    return MathInterp_SampleBSplineS16(buf, t);
 }
 
 /* ============================== Hardware Helpers ============================== */
 
-static inline void WriteDmaIoXY(DmaIoData *row, s32 x, s32 y)
+static inline void WriteDmaIoXY(BossClearFloorAffine *row, s32 x, s32 y)
 {
     u32 ux = (u32)x;
     u32 uy = (u32)y;
-    row->bg2x_l = (s16)(ux & 0xFFFFu);
-    row->bg2x_h = (s16)((ux >> 16) & 0xFFFFu);
-    row->bg2y_l = (s16)(uy & 0xFFFFu);
-    row->bg2y_h = (s16)((uy >> 16) & 0xFFFFu);
+    row->originXLow = (s16)(ux & 0xFFFFu);
+    row->originXHigh = (s16)((ux >> 16) & 0xFFFFu);
+    row->originYLow = (s16)(uy & 0xFFFFu);
+    row->originYHigh = (s16)((uy >> 16) & 0xFFFFu);
 }
 
 static bool32 EnsureHostFloorBuffers(LuaSpStageHost *host)
 {
     if (host->hblankRows == NULL) {
-        host->hblankRows = (DmaIoData *)EwramMalloc((u32)(SPSTAGE_PROJ_ROWS * sizeof(DmaIoData)));
+        host->hblankRows = (BossClearFloorAffine *)EwramHeap_Acquire((u32)(SPSTAGE_PROJ_ROWS * sizeof(BossClearFloorAffine)));
         if (host->hblankRows == NULL) {
             return FALSE;
         }
         for (int k = 0; k < SPSTAGE_PROJ_ROWS; k++) {
-            host->hblankRows[k].bg2pa = 0x100;
-            host->hblankRows[k].bg2pb = 0;
-            host->hblankRows[k].bg2pc = 0;
-            host->hblankRows[k].bg2pd = 0x100;
+            host->hblankRows[k].affineA = 0x100;
+            host->hblankRows[k].affineB = 0;
+            host->hblankRows[k].affineC = 0;
+            host->hblankRows[k].affineD = 0x100;
             WriteDmaIoXY(&host->hblankRows[k], 0, k << 8);
         }
     }
     if (host->projInvZ == NULL) {
-        host->projInvZ = (s32 *)EwramMalloc((u32)(SPSTAGE_PROJ_ROWS * sizeof(s32)));
+        host->projInvZ = (s32 *)EwramHeap_Acquire((u32)(SPSTAGE_PROJ_ROWS * sizeof(s32)));
         if (host->projInvZ == NULL) {
             return FALSE;
         }
     }
     if (host->projRowBounds == NULL) {
-        host->projRowBounds = (Vec2_32 *)EwramMalloc((u32)(SPSTAGE_PROJ_ROWS * sizeof(Vec2_32)));
+        host->projRowBounds = (PointS32 *)EwramHeap_Acquire((u32)(SPSTAGE_PROJ_ROWS * sizeof(PointS32)));
         if (host->projRowBounds == NULL) {
             return FALSE;
         }
@@ -419,20 +420,20 @@ static void UpdateHostProjectionLayout(LuaSpStageHost *host, s16 fovScale)
     }
 }
 
-static void SpStage_DisplayAffineSprite(Sprite *s)
+static void SpStage_DisplayAffineSprite(SpriteInstance *s)
 {
     const SpriteFrame *frame = SpriteGetFrame(s);
     if (frame == NULL) {
         return;
     }
-    s->numSubFrames = 1;
+    s->subFrameCount = 1;
     s32 x = s->x - (frame->width >> 1);
     s32 y = s->y - (frame->height >> 1);
-    OamData *oam = OamMalloc(GET_SPRITE_OAM_ORDER(s));
+    OamData *oam = SpriteOam_Claim(SPRITE_READ_OAM_ORDER(s));
     if (oam == iwram_end) {
         return;
     }
-    s->oamBaseIndex = gOamFreeIndex - 1;
+    s->oamFirstSlot = gOamNodeNext - 1;
     oam->all.attr0 = (u16)((y & 0xFF) | 0x300);
     oam->all.attr1 = (u16)(((s->frameFlags & 0x1F) << 9) | (x & 0x1FF));
     oam->all.attr2 = (u16)((s->frameFlags & 0x3000) >> 2);
@@ -455,21 +456,21 @@ static int SpSpr_SetAnim(lua_State *L)
     if (anim < 0) {
         return 0;
     }
-    Sprite *s = &ud->spr;
-    s->anim = (AnimId)anim;
+    SpriteInstance *s = &ud->spr;
+    s->animId = (AnimIndex)anim;
     if (!lua_isnoneornil(L, 3)) {
         s->variant = (u8)luaL_checkinteger(L, 3);
     }
     if (!lua_isnoneornil(L, 4)) {
         s32 spd = (s32)luaL_checkinteger(L, 4);
-        s->animSpeed = (spd < 0) ? (u8)SPRITE_ANIM_SPEED(1.0) : (u8)spd;
+        s->playbackRate = (spd < 0) ? (u8)SPRITE_PLAYBACK_RATE(1.0) : (u8)spd;
     }
     if (!lua_isnoneornil(L, 5)) {
         s->frameFlags = (u32)luaL_checkinteger(L, 5);
     }
     if (lua_toboolean(L, 6)) {
-        s->prevAnim = (u16)-1;
-        s->prevVariant = (u8)-1;
+        s->lastAnimId = (u16)-1;
+        s->lastVariantId = (u8)-1;
     }
     return 0;
 }
@@ -477,8 +478,8 @@ static int SpSpr_SetAnim(lua_State *L)
 static int SpSpr_ResetAnim(lua_State *L)
 {
     SpSpriteUd *ud = CheckSpSprite(L, 1);
-    ud->spr.prevAnim = (u16)-1;
-    ud->spr.prevVariant = (u8)-1;
+    ud->spr.lastAnimId = (u16)-1;
+    ud->spr.lastVariantId = (u8)-1;
     return 0;
 }
 
@@ -500,14 +501,14 @@ static int SpSpr_SetOamOrder(lua_State *L)
 {
     SpSpriteUd *ud = CheckSpSprite(L, 1);
     s16 order = (s16)luaL_checkinteger(L, 2);
-    ud->spr.oamFlags = (s16)SPRITE_OAM_ORDER(order);
+    ud->spr.oamOrderBits = (s16)SPRITE_OAM_ORDER_BITS(order);
     return 0;
 }
 
 static int SpSpr_SetOamFlags(lua_State *L)
 {
     SpSpriteUd *ud = CheckSpSprite(L, 1);
-    ud->spr.oamFlags = (s16)luaL_checkinteger(L, 2);
+    ud->spr.oamOrderBits = (s16)luaL_checkinteger(L, 2);
     return 0;
 }
 
@@ -536,28 +537,28 @@ static int SpSpr_SetLook(lua_State *L)
 static int SpSpr_Update(lua_State *L)
 {
     SpSpriteUd *ud = CheckSpSprite(L, 1);
-    UpdateSpriteAnimation(&ud->spr);
-    lua_pushboolean(L, (ud->spr.frameFlags & SPRITE_FLAG_MASK_ANIM_OVER) != 0 ? 1 : 0);
+    SpriteAnim_Step(&ud->spr);
+    lua_pushboolean(L, (ud->spr.frameFlags & FRAME_BIT_MASK_ANIM_OVER) != 0 ? 1 : 0);
     return 1;
 }
 
 static int SpSpr_Draw(lua_State *L)
 {
     SpSpriteUd *ud = CheckSpSprite(L, 1);
-    Sprite *s = &ud->spr;
+    SpriteInstance *s = &ud->spr;
     s->x = (s16)luaL_checkinteger(L, 2);
     s->y = (s16)luaL_checkinteger(L, 3);
     if (!lua_isnoneornil(L, 4)) {
-        s->oamFlags = (s16)SPRITE_OAM_ORDER((s16)luaL_checkinteger(L, 4));
+        s->oamOrderBits = (s16)SPRITE_OAM_ORDER_BITS((s16)luaL_checkinteger(L, 4));
     }
-    DisplaySprite(s);
+    SpriteDraw_Emit(s);
     return 0;
 }
 
 static int SpSpr_DrawTransform(lua_State *L)
 {
     SpSpriteUd *ud = CheckSpSprite(L, 1);
-    Sprite *s = &ud->spr;
+    SpriteInstance *s = &ud->spr;
     s16 x = (s16)luaL_checkinteger(L, 2);
     s16 y = (s16)luaL_checkinteger(L, 3);
     u16 rot10 = (u16)(luaL_checkinteger(L, 4) & 0x3FF);
@@ -567,18 +568,18 @@ static int SpSpr_DrawTransform(lua_State *L)
         s->frameFlags = (u32)luaL_checkinteger(L, 7);
     }
     if (!lua_isnoneornil(L, 8)) {
-        s->oamFlags = (s16)SPRITE_OAM_ORDER((s16)luaL_checkinteger(L, 8));
+        s->oamOrderBits = (s16)SPRITE_OAM_ORDER_BITS((s16)luaL_checkinteger(L, 8));
     }
     s->x = x;
     s->y = y;
-    SpriteTransform tf;
+    SpriteAffineParams tf;
     tf.rotation = rot10;
     tf.qScaleX = sx;
     tf.qScaleY = sy;
     tf.x = x;
     tf.y = y;
-    TransformSprite(s, &tf);
-    DisplaySprite(s);
+    SpriteXform_Apply(s, &tf);
+    SpriteDraw_Emit(s);
     return 0;
 }
 
@@ -593,11 +594,11 @@ static int SpSpr_DrawAffine(lua_State *L)
     s16 pc = (s16)luaL_checkinteger(L, 7);
     s16 pd = (s16)luaL_checkinteger(L, 8);
 
-    Sprite tmp = ud->spr;
+    SpriteInstance tmp = ud->spr;
     tmp.x = x;
     tmp.y = y;
     if (!lua_isnoneornil(L, 9)) {
-        tmp.oamFlags = (s16)SPRITE_OAM_ORDER((s16)luaL_checkinteger(L, 9));
+        tmp.oamOrderBits = (s16)SPRITE_OAM_ORDER_BITS((s16)luaL_checkinteger(L, 9));
     }
     if (!lua_isnoneornil(L, 10)) {
         tmp.frameFlags = ((u32)luaL_checkinteger(L, 10) & ~0x1Fu) | (u32)slot;
@@ -608,10 +609,10 @@ static int SpSpr_DrawAffine(lua_State *L)
     SpStage_DisplayAffineSprite(&tmp);
 
     int base = slot * 4;
-    gOamBuffer[base + 0].all.affineParam = (u16)pa;
-    gOamBuffer[base + 1].all.affineParam = (u16)pb;
-    gOamBuffer[base + 2].all.affineParam = (u16)pc;
-    gOamBuffer[base + 3].all.affineParam = (u16)pd;
+    gOamShadow[base + 0].all.affineParam = (u16)pa;
+    gOamShadow[base + 1].all.affineParam = (u16)pb;
+    gOamShadow[base + 2].all.affineParam = (u16)pc;
+    gOamShadow[base + 3].all.affineParam = (u16)pd;
     return 0;
 }
 
@@ -680,7 +681,7 @@ static int SpCtx_SetStatus(lua_State *L)
 
     lua_getfield(L, 2, "stage_state");
     if (lua_isinteger(L, -1) || lua_isnumber(L, -1)) {
-        gStageData.unk4 = (u8)lua_tointeger(L, -1);
+        gStageData.stageState = (u8)lua_tointeger(L, -1);
     }
     lua_pop(L, 1);
     return 0;
@@ -696,7 +697,7 @@ static int SpCtx_GetStatus(lua_State *L)
     lua_setfield(L, -2, "can_pause");
     lua_pushboolean(L, host->inResults ? 1 : 0);
     lua_setfield(L, -2, "in_results");
-    lua_pushinteger(L, (lua_Integer)gStageData.unk4);
+    lua_pushinteger(L, (lua_Integer)gStageData.stageState);
     lua_setfield(L, -2, "stage_state");
     return 1;
 }
@@ -704,21 +705,21 @@ static int SpCtx_GetStatus(lua_State *L)
 static int SpCtx_SetStageState(lua_State *L)
 {
     (void)RequireActiveSpHost(L, 1);
-    gStageData.unk4 = (u8)luaL_checkinteger(L, 2);
+    gStageData.stageState = (u8)luaL_checkinteger(L, 2);
     return 0;
 }
 
 static int SpCtx_SetMode(lua_State *L)
 {
     (void)RequireActiveSpHost(L, 1);
-    gDispCnt = (u16)luaL_checkinteger(L, 2);
+    gDisplayControl = (u16)luaL_checkinteger(L, 2);
     return 0;
 }
 
 static int SpCtx_GetMode(lua_State *L)
 {
     (void)CheckSpCtx(L, 1);
-    lua_pushinteger(L, (lua_Integer)gDispCnt);
+    lua_pushinteger(L, (lua_Integer)gDisplayControl);
     return 1;
 }
 
@@ -726,10 +727,10 @@ static int SpCtx_SetBgCnt(lua_State *L)
 {
     (void)RequireActiveSpHost(L, 1);
     int layer = (int)luaL_checkinteger(L, 2);
-    if (layer < 0 || layer >= NUM_BACKGROUNDS) {
+    if (layer < 0 || layer >= BG_SLOT_COUNT) {
         return luaL_error(L, "ss:set_bgcnt: layer must be 0..3");
     }
-    gBgCntRegs[layer] = (u16)luaL_checkinteger(L, 3);
+    gBgControlRegs[layer] = (u16)luaL_checkinteger(L, 3);
     return 0;
 }
 
@@ -737,11 +738,11 @@ static int SpCtx_SetBgScroll(lua_State *L)
 {
     (void)RequireActiveSpHost(L, 1);
     int layer = (int)luaL_checkinteger(L, 2);
-    if (layer < 0 || layer >= NUM_BACKGROUNDS) {
+    if (layer < 0 || layer >= BG_SLOT_COUNT) {
         return luaL_error(L, "ss:set_bg_scroll: layer must be 0..3");
     }
-    gBgScrollRegs[layer][0] = (s16)luaL_checkinteger(L, 3);
-    gBgScrollRegs[layer][1] = (s16)luaL_checkinteger(L, 4);
+    gBgScrollShadow[layer][0] = (s16)luaL_checkinteger(L, 3);
+    gBgScrollShadow[layer][1] = (s16)luaL_checkinteger(L, 4);
     return 0;
 }
 
@@ -765,14 +766,14 @@ static int SpCtx_SetBgSpriteBounds(lua_State *L)
 {
     (void)RequireActiveSpHost(L, 1);
     int layer = (int)luaL_checkinteger(L, 2);
-    if (layer < 0 || layer >= NUM_BACKGROUNDS) {
+    if (layer < 0 || layer >= BG_SLOT_COUNT) {
         return luaL_error(L, "ss:set_bg_sprite_bounds: layer must be 0..3");
     }
-    gBgSprites_Unknown1[layer] = (u8)luaL_checkinteger(L, 3);
-    gBgSprites_Unknown2[layer][0] = (u8)luaL_checkinteger(L, 4);
-    gBgSprites_Unknown2[layer][1] = (u8)luaL_checkinteger(L, 5);
-    gBgSprites_Unknown2[layer][2] = (u8)luaL_checkinteger(L, 6);
-    gBgSprites_Unknown2[layer][3] = (u8)luaL_checkinteger(L, 7);
+    gBgFillTiles[layer] = (u8)luaL_checkinteger(L, 3);
+    gBgFillRects[layer][0] = (u8)luaL_checkinteger(L, 4);
+    gBgFillRects[layer][1] = (u8)luaL_checkinteger(L, 5);
+    gBgFillRects[layer][2] = (u8)luaL_checkinteger(L, 6);
+    gBgFillRects[layer][3] = (u8)luaL_checkinteger(L, 7);
     return 0;
 }
 
@@ -785,42 +786,42 @@ static int SpCtx_SetBg(lua_State *L)
     s32 screenBase = (s32)luaL_checkinteger(L, 5);
     u16 tilesX = (u16)luaL_checkinteger(L, 6);
     u16 tilesY = (u16)luaL_checkinteger(L, 7);
-    u16 flags = (u16)luaL_optinteger(L, 8, (lua_Integer)BACKGROUND_FLAGS_BG_ID(layer));
+    u16 flags = (u16)luaL_optinteger(L, 8, (lua_Integer)BGLAYER_FLAGS_SLOT(layer));
     bool32 hasBgCnt = !lua_isnoneornil(L, 9);
     u16 bgCnt = hasBgCnt ? (u16)luaL_checkinteger(L, 9) : 0;
     u16 scrollX = (u16)luaL_optinteger(L, 10, 0);
     u16 scrollY = (u16)luaL_optinteger(L, 11, 0);
     u8 palOff = (u8)luaL_optinteger(L, 12, 0);
 
-    if (layer < 0 || layer >= NUM_BACKGROUNDS) {
+    if (layer < 0 || layer >= BG_SLOT_COUNT) {
         return luaL_error(L, "ss:set_bg: layer must be 0..3");
     }
     if (charBase < 0 || charBase > 3 || screenBase < 0 || screenBase > 31) {
         return luaL_error(L, "ss:set_bg: invalid char_base (%d) or screen_base (%d)", (int)charBase, (int)screenBase);
     }
     if (hasBgCnt) {
-        gBgCntRegs[layer] = bgCnt;
+        gBgControlRegs[layer] = bgCnt;
     }
     if (!lua_isnoneornil(L, 10)) {
-        gBgScrollRegs[layer][0] = (s16)scrollX;
+        gBgScrollShadow[layer][0] = (s16)scrollX;
     }
     if (!lua_isnoneornil(L, 11)) {
-        gBgScrollRegs[layer][1] = (s16)scrollY;
+        gBgScrollShadow[layer][1] = (s16)scrollY;
     }
 
-    Background *bg = &host->bgPool[host->bgCursor++ & (SPSTAGE_BG_POOL - 1)];
+    BgLayerState *bg = &host->bgPool[host->bgCursor++ & (SPSTAGE_BG_POOL - 1)];
     memset(bg, 0, sizeof(*bg));
-    bg->graphics.dest = BG_CHAR_ADDR(charBase);
-    bg->graphics.anim = 0;
-    bg->layoutVram = BG_SCREEN_ADDR(screenBase);
-    bg->tilemapId = tilemapId;
-    bg->targetTilesX = tilesX;
-    bg->targetTilesY = tilesY;
+    bg->tileGfx.dstAddr = BG_CHAR_ADDR(charBase);
+    bg->tileGfx.animId = 0;
+    bg->vramMap = BG_SCREEN_ADDR(screenBase);
+    bg->mapAssetId = tilemapId;
+    bg->viewTilesX = tilesX;
+    bg->viewTilesY = tilesY;
     bg->paletteOffset = palOff;
-    bg->flags = (u16)((flags & ~BACKGROUND_FLAGS_MASK_BG_ID) | ((u16)layer & BACKGROUND_FLAGS_MASK_BG_ID));
+    bg->flags = (u16)((flags & ~BGLAYER_FLAGS_SLOT_MASK) | ((u16)layer & BGLAYER_FLAGS_SLOT_MASK));
     bg->scrollX = scrollX;
     bg->scrollY = scrollY;
-    DrawBackground(bg);
+    BgLayer_RenderTilemap(bg);
     return 0;
 }
 
@@ -869,7 +870,7 @@ static int SpCtx_SetBgAffine(lua_State *L)
     s16 texCy = (s16)luaL_checkinteger(L, 7);
     s16 scrX = (s16)luaL_checkinteger(L, 8);
     s16 scrY = (s16)luaL_checkinteger(L, 9);
-    SA2_LABEL(sub_8003EE4)(rot10, sx, sy, texCx, texCy, scrX, scrY, &gBgAffineRegs[slot]);
+    BgLayer_ComputeAffineReg(rot10, sx, sy, texCx, texCy, scrX, scrY, &gBgAffineParams[slot]);
     return 0;
 }
 
@@ -877,12 +878,12 @@ static int SpCtx_SetBgAffineRaw(lua_State *L)
 {
     (void)RequireActiveSpHost(L, 1);
     int slot = ResolveBgAffineSlot(L, 2);
-    gBgAffineRegs[slot].pa = (s16)luaL_checkinteger(L, 3);
-    gBgAffineRegs[slot].pb = (s16)luaL_checkinteger(L, 4);
-    gBgAffineRegs[slot].pc = (s16)luaL_checkinteger(L, 5);
-    gBgAffineRegs[slot].pd = (s16)luaL_checkinteger(L, 6);
-    gBgAffineRegs[slot].x = (s32)luaL_checkinteger(L, 7);
-    gBgAffineRegs[slot].y = (s32)luaL_checkinteger(L, 8);
+    gBgAffineParams[slot].dxPerCol = (s16)luaL_checkinteger(L, 3);
+    gBgAffineParams[slot].dxPerRow = (s16)luaL_checkinteger(L, 4);
+    gBgAffineParams[slot].dyPerCol = (s16)luaL_checkinteger(L, 5);
+    gBgAffineParams[slot].pd = (s16)luaL_checkinteger(L, 6);
+    gBgAffineParams[slot].x = (s32)luaL_checkinteger(L, 7);
+    gBgAffineParams[slot].y = (s32)luaL_checkinteger(L, 8);
     return 0;
 }
 
@@ -924,16 +925,16 @@ static int SpCtx_UpdateFloorHBlank(lua_State *L)
         horizonRow = (s16)dispH;
     }
 
-    DmaIoData *rows = host->hblankRows;
+    BossClearFloorAffine *rows = host->hblankRows;
     s32 y = 0;
 
     if (dispW == 240 && dispH == 160) {
         s32 skyRow = 90 - (s32)horizonRow;
         while (y < horizonRow) {
-            rows[y].bg2pa = 0x100;
-            rows[y].bg2pb = 0;
-            rows[y].bg2pc = 0;
-            rows[y].bg2pd = 0x100;
+            rows[y].affineA = 0x100;
+            rows[y].affineB = 0;
+            rows[y].affineC = 0;
+            rows[y].affineD = 0x100;
             WriteDmaIoXY(&rows[y], 0, (s32)((u32)(skyRow & 0xFF) << 8));
             y++;
             skyRow++;
@@ -954,10 +955,10 @@ static int SpCtx_UpdateFloorHBlank(lua_State *L)
             if (yTexQ8 < 0) {
                 yTexQ8 = 0;
             }
-            rows[y].bg2pa = (s16)skyStep;
-            rows[y].bg2pb = 0;
-            rows[y].bg2pc = 0;
-            rows[y].bg2pd = (s16)skyStep;
+            rows[y].affineA = (s16)skyStep;
+            rows[y].affineB = 0;
+            rows[y].affineC = 0;
+            rows[y].affineD = (s16)skyStep;
             WriteDmaIoXY(&rows[y], xStartQ8, yTexQ8);
             y++;
         }
@@ -977,10 +978,10 @@ static int SpCtx_UpdateFloorHBlank(lua_State *L)
         s16 pb = (s16)(((s64)sinVal * (s64)invShift16) >> 16);
         s16 pc = (s16)(((s64)invShift16 * (s64)negSin) >> 16);
 
-        rows[y].bg2pa = pa;
-        rows[y].bg2pb = pb;
-        rows[y].bg2pc = pc;
-        rows[y].bg2pd = pa;
+        rows[y].affineA = pa;
+        rows[y].affineB = pb;
+        rows[y].affineC = pc;
+        rows[y].affineD = pa;
 
         s32 d16 = depthTerm >> 16;
         s32 l16 = leftTerm >> 16;
@@ -995,10 +996,10 @@ static int SpCtx_UpdateFloorHBlank(lua_State *L)
         lutRow++;
     }
 
-    gHBlankCopySize = sizeof(DmaIoData);
-    gHBlankCopyTarget = (void *)&REG_BG2PA;
-    gBgOffsetsHBlankPrimary = host->hblankRows;
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gHBlankDmaBytes = sizeof(BossClearFloorAffine);
+    gHBlankDmaDest = (void *)&REG_BG2PA;
+    gHBlankScrollFront = host->hblankRows;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
     host->floorActive = TRUE;
     return 0;
 }
@@ -1013,11 +1014,11 @@ static int SpCtx_SetHBlankRow(lua_State *L)
     if (!EnsureHostFloorBuffers(host)) {
         return 0;
     }
-    DmaIoData *row = &host->hblankRows[y];
-    row->bg2pa = (s16)luaL_checkinteger(L, 3);
-    row->bg2pb = (s16)luaL_checkinteger(L, 4);
-    row->bg2pc = (s16)luaL_checkinteger(L, 5);
-    row->bg2pd = (s16)luaL_checkinteger(L, 6);
+    BossClearFloorAffine *row = &host->hblankRows[y];
+    row->affineA = (s16)luaL_checkinteger(L, 3);
+    row->affineB = (s16)luaL_checkinteger(L, 4);
+    row->affineC = (s16)luaL_checkinteger(L, 5);
+    row->affineD = (s16)luaL_checkinteger(L, 6);
     WriteDmaIoXY(row, (s32)luaL_checkinteger(L, 7), (s32)luaL_checkinteger(L, 8));
     return 0;
 }
@@ -1028,10 +1029,10 @@ static int SpCtx_EnableHBlankAffine(lua_State *L)
     if (!EnsureHostFloorBuffers(host)) {
         return 0;
     }
-    gHBlankCopySize = sizeof(DmaIoData);
-    gHBlankCopyTarget = (void *)&REG_BG2PA;
-    gBgOffsetsHBlankPrimary = host->hblankRows;
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gHBlankDmaBytes = sizeof(BossClearFloorAffine);
+    gHBlankDmaDest = (void *)&REG_BG2PA;
+    gHBlankScrollFront = host->hblankRows;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
     host->floorActive = TRUE;
     return 0;
 }
@@ -1039,9 +1040,9 @@ static int SpCtx_EnableHBlankAffine(lua_State *L)
 static int SpCtx_ClearFloorHBlank(lua_State *L)
 {
     LuaSpStageHost *host = RequireActiveSpHost(L, 1);
-    gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
-    if (host->hblankRows != NULL && gBgOffsetsHBlankPrimary == host->hblankRows) {
-        gBgOffsetsHBlankPrimary = gBgOffsetsBuffer[0];
+    gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
+    if (host->hblankRows != NULL && gHBlankScrollFront == host->hblankRows) {
+        gHBlankScrollFront = gHBlankScrollBuffers[0];
     }
     host->floorActive = FALSE;
     return 0;
@@ -1072,7 +1073,7 @@ static int SpCtx_Project3D(lua_State *L)
         dispH = SPSTAGE_PROJ_ROWS;
     }
 
-    s32 negAng = CLAMP_SIN_PERIOD(-angle10);
+    s32 negAng = TRIG_WRAP_ANGLE(-angle10);
     s32 s4 = (s32)SIN(negAng) * 4;
     s32 c6 = (s32)COS(negAng) >> 6;
     s32 dx = camXQ16 - objXQ16;
@@ -1144,40 +1145,84 @@ static int SpCtx_Project3D(lua_State *L)
 static int SpCtx_SetBlend(lua_State *L)
 {
     (void)RequireActiveSpHost(L, 1);
-    gBldRegs.bldCnt = (u16)luaL_checkinteger(L, 2);
+    gBlendRegs.ctrlBits = (u16)luaL_checkinteger(L, 2);
     if (!lua_isnoneornil(L, 3)) {
-        gBldRegs.bldAlpha = (u16)luaL_checkinteger(L, 3);
+        gBlendRegs.alphaWeights = (u16)luaL_checkinteger(L, 3);
     }
     if (!lua_isnoneornil(L, 4)) {
-        gBldRegs.bldY = (u16)luaL_checkinteger(L, 4);
+        gBlendRegs.fadeAmount = (u16)luaL_checkinteger(L, 4);
     }
+    return 0;
+}
+
+static int SpCtx_SetWin(lua_State *L)
+{
+    (void)RequireActiveSpHost(L, 1);
+    int winIdx = (int)luaL_checkinteger(L, 2);
+    int x0 = (int)luaL_checkinteger(L, 3);
+    int x1 = (int)luaL_checkinteger(L, 4);
+    int y0 = (int)luaL_checkinteger(L, 5);
+    int y1 = (int)luaL_checkinteger(L, 6);
+    if (winIdx != 0 && winIdx != 1) {
+        return luaL_error(L, "ss:set_win: win_idx must be 0 or 1");
+    }
+    if (x0 < 0) x0 = 0;
+    if (x0 > 0xFFFF) x0 = 0xFFFF;
+    if (x1 < 0) x1 = 0;
+    if (x1 > 0xFFFF) x1 = 0xFFFF;
+    if (y0 < 0) y0 = 0;
+    if (y0 > 0xFFFF) y0 = 0xFFFF;
+    if (y1 < 0) y1 = 0;
+    if (y1 > 0xFFFF) y1 = 0xFFFF;
+    if (winIdx == 0) {
+        gWindowRegs[WINREG_WIN0H] = WIN_RANGE((u16)x0, (u16)x1);
+        gWindowRegs[WINREG_WIN0V] = WIN_RANGE((u16)y0, (u16)y1);
+    } else {
+        gWindowRegs[WINREG_WIN1H] = WIN_RANGE((u16)x0, (u16)x1);
+        gWindowRegs[WINREG_WIN1V] = WIN_RANGE((u16)y0, (u16)y1);
+    }
+    if (!lua_isnoneornil(L, 7)) {
+        gWindowRegs[WINREG_WININ] = (winreg_t)luaL_checkinteger(L, 7);
+    }
+    if (!lua_isnoneornil(L, 8)) {
+        gWindowRegs[WINREG_WINOUT] = (winreg_t)luaL_checkinteger(L, 8);
+    }
+    return 0;
+}
+
+static int SpCtx_SetWinIn(lua_State *L)
+{
+    (void)RequireActiveSpHost(L, 1);
+    int win0Mask = (int)luaL_checkinteger(L, 2) & 0xFF;
+    int win1Mask = (int)luaL_optinteger(L, 3, 0) & 0xFF;
+    gWindowRegs[WINREG_WININ] = (winreg_t)((win1Mask << 8) | win0Mask);
     return 0;
 }
 
 static int SpCtx_SetWinOut(lua_State *L)
 {
     (void)RequireActiveSpHost(L, 1);
-    gWinRegs[WINREG_WINOUT] = (u16)luaL_checkinteger(L, 2);
+    gWindowRegs[WINREG_WINOUT] = (winreg_t)luaL_checkinteger(L, 2);
     return 0;
 }
 
 static int SpCtx_StartFade(lua_State *L)
 {
     LuaSpStageHost *host = RequireActiveSpHost(L, 1);
-    host->fade.window = (s16)luaL_checkinteger(L, 2);
+    host->fade.windowId = (s16)luaL_checkinteger(L, 2);
     host->fade.flags = (s16)luaL_checkinteger(L, 3);
-    host->fade.brightness = (s16)luaL_checkinteger(L, 4);
+    host->fade.level = (s16)luaL_checkinteger(L, 4);
     host->fade.speed = (s16)luaL_checkinteger(L, 5);
-    host->fade.bldCnt = (s16)luaL_checkinteger(L, 6);
-    host->fade.bldAlpha = (s16)luaL_optinteger(L, 7, 0);
+    host->fade.blendCtrlValue = (s16)luaL_checkinteger(L, 6);
+    host->fade.blendAlphaValue = (s16)luaL_optinteger(L, 7, 0);
     return 0;
 }
 
 static int SpCtx_UpdateFade(lua_State *L)
 {
     LuaSpStageHost *host = RequireActiveSpHost(L, 1);
-    u8 res = UpdateScreenFade(&host->fade);
-    lua_pushstring(L, (res == SCREEN_FADE_RUNNING) ? "running" : "complete");
+    u8 res = ScreenFade_Advance(&host->fade);
+    lua_pushstring(L, (res == FADE_STATE_ACTIVE) ? "running" : "complete");
     return 1;
 }
 
@@ -1192,17 +1237,17 @@ static int SpCtx_Sprite(lua_State *L)
 
     SpSpriteUd *ud = (SpSpriteUd *)lua_newuserdatauv(L, sizeof(SpSpriteUd), 0);
     memset(&ud->spr, 0, sizeof(ud->spr));
-    Sprite *s = &ud->spr;
-    s->anim = (AnimId)anim;
+    SpriteInstance *s = &ud->spr;
+    s->animId = (AnimIndex)anim;
     s->variant = variant;
-    s->prevAnim = (u16)-1;
-    s->prevVariant = (u8)-1;
-    s->animSpeed = (u8)SPRITE_ANIM_SPEED(1.0);
-    s->oamFlags = 0;
+    s->lastAnimId = (u16)-1;
+    s->lastVariantId = (u8)-1;
+    s->playbackRate = (u8)SPRITE_PLAYBACK_RATE(1.0);
+    s->oamOrderBits = 0;
     s->frameFlags = 0;
     s->colors = COLORS_NONE;
     s->look = LOOK_NONE;
-    s->hitboxes[0].index = -1;
+    s->hitboxSlots[0].index = -1;
 
     bool32 noInitUpdate = FALSE;
     if (lua_istable(L, 4)) {
@@ -1211,15 +1256,15 @@ static int SpCtx_Sprite(lua_State *L)
         lua_pop(L, 1);
 
         lua_getfield(L, 4, "oam_order");
-        if (lua_isinteger(L, -1)) s->oamFlags = (s16)SPRITE_OAM_ORDER((s16)lua_tointeger(L, -1));
+        if (lua_isinteger(L, -1)) s->oamOrderBits = (s16)SPRITE_OAM_ORDER_BITS((s16)lua_tointeger(L, -1));
         lua_pop(L, 1);
 
         lua_getfield(L, 4, "oam_flags");
-        if (lua_isinteger(L, -1)) s->oamFlags = (s16)lua_tointeger(L, -1);
+        if (lua_isinteger(L, -1)) s->oamOrderBits = (s16)lua_tointeger(L, -1);
         lua_pop(L, 1);
 
         lua_getfield(L, 4, "anim_speed");
-        if (lua_isinteger(L, -1)) s->animSpeed = (u8)lua_tointeger(L, -1);
+        if (lua_isinteger(L, -1)) s->playbackRate = (u8)lua_tointeger(L, -1);
         lua_pop(L, 1);
 
         lua_getfield(L, 4, "x");
@@ -1231,17 +1276,17 @@ static int SpCtx_Sprite(lua_State *L)
         lua_pop(L, 1);
 
         lua_getfield(L, 4, "flip_h");
-        if (lua_toboolean(L, -1)) s->frameFlags |= SPRITE_FLAG_MASK_X_FLIP;
+        if (lua_toboolean(L, -1)) s->frameFlags |= FRAME_BIT_MASK_X_FLIP;
         lua_pop(L, 1);
 
         lua_getfield(L, 4, "flip_v");
-        if (lua_toboolean(L, -1)) s->frameFlags |= SPRITE_FLAG_MASK_Y_FLIP;
+        if (lua_toboolean(L, -1)) s->frameFlags |= FRAME_BIT_MASK_Y_FLIP;
         lua_pop(L, 1);
 
         lua_getfield(L, 4, "priority");
         if (lua_isinteger(L, -1)) {
-            s->frameFlags = (s->frameFlags & ~SPRITE_FLAG_MASK_PRIORITY)
-                            | SPRITE_FLAG(PRIORITY, (u32)lua_tointeger(L, -1) & 3u);
+            s->frameFlags = (s->frameFlags & ~FRAME_BIT_MASK_PRIORITY)
+                            | FRAME_BIT_FIELD(PRIORITY, (u32)lua_tointeger(L, -1) & 3u);
         }
         lua_pop(L, 1);
 
@@ -1259,7 +1304,7 @@ static int SpCtx_Sprite(lua_State *L)
     }
 
     if (!noInitUpdate) {
-        UpdateSpriteAnimation(s);
+        SpriteAnim_Step(s);
     }
     luaL_setmetatable(L, MT_SPSTAGE_SPR);
     return 1;
@@ -1272,17 +1317,20 @@ static int SpCtx_ApplyPaletteAnim(lua_State *L)
     if (anim < 0) {
         return 0;
     }
-    Sprite s;
-    memset(&s, 0, sizeof(s));
-    s.oamFlags = 0;
-    s.anim = (AnimId)anim;
-    s.variant = 0;
-    s.prevAnim = (u16)-1;
-    s.prevVariant = (u8)-1;
-    s.animSpeed = (u8)SPRITE_ANIM_SPEED(1.0);
-    s.frameFlags = 0x80000u;
-    s.hitboxes[0].index = -1;
-    UpdateSpriteAnimation(&s);
+    struct {
+        SpriteInstance s;
+        HitboxSlot extraHitboxes[15];
+    } buf;
+    memset(&buf, 0, sizeof(buf));
+    buf.s.oamOrderBits = 0;
+    buf.s.animId = (AnimIndex)anim;
+    buf.s.variant = 0;
+    buf.s.lastAnimId = (u16)-1;
+    buf.s.lastVariantId = (u8)-1;
+    buf.s.playbackRate = (u8)SPRITE_PLAYBACK_RATE(1.0);
+    buf.s.frameFlags = 0x80000u;
+    buf.s.hitboxSlots[0].index = -1;
+    SpriteAnim_Step(&buf.s);
     return 0;
 }
 
@@ -1291,26 +1339,26 @@ static int SpCtx_CourseObjects(lua_State *L)
     (void)CheckSpCtx(L, 1);
     int zone = (int)luaL_checkinteger(L, 2);
     lua_newtable(L);
-    if (zone < 0 || zone >= MISC_STORE_SPECIAL_STAGE_COUNT || gUnknown_08E2EF8C[zone] == NULL) {
+    if (zone < 0 || zone >= MISC_STORE_SPECIAL_STAGE_COUNT || kSpecialStageObjectTables[zone] == NULL) {
         return 1;
     }
-    const Strc_8E2EF8C *arr = gUnknown_08E2EF8C[zone];
+    const SpecialStageObjectEntry *arr = kSpecialStageObjectTables[zone];
     int n = 0;
-    for (int i = 0; i < 4096 && arr[i].unk0 != -1; i++) {
+    for (int i = 0; i < 4096 && arr[i].id != -1; i++) {
         lua_createtable(L, 0, 7);
-        lua_pushinteger(L, arr[i].unk0);
+        lua_pushinteger(L, arr[i].id);
         lua_setfield(L, -2, "id");
-        lua_pushinteger(L, arr[i].unk2);
+        lua_pushinteger(L, arr[i].x);
         lua_setfield(L, -2, "x");
-        lua_pushinteger(L, arr[i].unk4);
+        lua_pushinteger(L, arr[i].depth);
         lua_setfield(L, -2, "y");
-        lua_pushinteger(L, arr[i].unk6);
+        lua_pushinteger(L, arr[i].height);
         lua_setfield(L, -2, "z");
-        lua_pushinteger(L, arr[i].unk8);
+        lua_pushinteger(L, arr[i].swayX);
         lua_setfield(L, -2, "amp_x");
-        lua_pushinteger(L, arr[i].unkA);
+        lua_pushinteger(L, arr[i].swayHeight);
         lua_setfield(L, -2, "amp_z");
-        lua_pushinteger(L, arr[i].unkC);
+        lua_pushinteger(L, arr[i].kind);
         lua_setfield(L, -2, "kind");
         lua_rawseti(L, -2, ++n);
     }
@@ -1325,11 +1373,11 @@ static int SpCtx_HudData(lua_State *L)
     lua_createtable(L, 5, 0);
     for (int i = 0; i < 5; i++) {
         lua_createtable(L, 0, 3);
-        lua_pushinteger(L, gUnknown_080E3074[i].anim);
+        lua_pushinteger(L, kSpecialStageResultEmeraldTiles[i].animId);
         lua_setfield(L, -2, "anim");
-        lua_pushinteger(L, gUnknown_080E3074[i].variant);
+        lua_pushinteger(L, kSpecialStageResultEmeraldTiles[i].variant);
         lua_setfield(L, -2, "variant");
-        lua_pushinteger(L, gUnknown_080E3074[i].numTiles);
+        lua_pushinteger(L, kSpecialStageResultEmeraldTiles[i].tileCount);
         lua_setfield(L, -2, "num_tiles");
         lua_rawseti(L, -2, i + 1);
     }
@@ -1338,11 +1386,11 @@ static int SpCtx_HudData(lua_State *L)
     lua_createtable(L, 8, 0);
     for (int i = 0; i < 8; i++) {
         lua_createtable(L, 0, 3);
-        lua_pushinteger(L, gUnknown_080E309C[i].anim);
+        lua_pushinteger(L, kSpecialStageResultEmeraldSprites[i].animId);
         lua_setfield(L, -2, "anim");
-        lua_pushinteger(L, gUnknown_080E309C[i].variant);
+        lua_pushinteger(L, kSpecialStageResultEmeraldSprites[i].variant);
         lua_setfield(L, -2, "variant");
-        lua_pushinteger(L, gUnknown_080E309C[i].numTiles);
+        lua_pushinteger(L, kSpecialStageResultEmeraldSprites[i].tileCount);
         lua_setfield(L, -2, "num_tiles");
         lua_rawseti(L, -2, i + 1);
     }
@@ -1350,14 +1398,14 @@ static int SpCtx_HudData(lua_State *L)
 
     lua_createtable(L, 12, 0);
     for (int i = 0; i < 12; i++) {
-        lua_pushinteger(L, gUnknown_080E30DC[i]);
+        lua_pushinteger(L, kSpecialStageResultOrbitXInit[i]);
         lua_rawseti(L, -2, i + 1);
     }
     lua_setfield(L, -2, "offsets_x");
 
     lua_createtable(L, 12, 0);
     for (int i = 0; i < 12; i++) {
-        lua_pushinteger(L, gUnknown_080E30F4[i]);
+        lua_pushinteger(L, kSpecialStageResultOrbitYInit[i]);
         lua_rawseti(L, -2, i + 1);
     }
     lua_setfield(L, -2, "offsets_y");
@@ -1425,10 +1473,10 @@ static int SpCtx_CharacterInfo(lua_State *L)
 static int SpCtx_Input(lua_State *L)
 {
     (void)CheckSpCtx(L, 1);
-    u16 held = gInput;
-    u16 pressed = gPressedKeys;
-    u16 released = gReleasedKeys;
-    u16 jumpMask = gStageData.buttonConfig.jump ? gStageData.buttonConfig.jump : A_BUTTON;
+    u16 held = gHeldKeys;
+    u16 pressed = gKeysDown;
+    u16 released = gKeysUp;
+    u16 jumpMask = gStageData.padLayout.keyJump ? gStageData.padLayout.keyJump : A_BUTTON;
 
     lua_createtable(L, 0, 18);
     lua_pushinteger(L, held);
@@ -1473,8 +1521,8 @@ static int SpCtx_Input(lua_State *L)
 static int SpCtx_OpenPause(lua_State *L)
 {
     (void)RequireActiveSpHost(L, 1);
-    if (CURRENT_GAME_MODE != GAME_MODE_DEMO) {
-        sub_800341C();
+    if (ACTIVE_PLAY_MODE != PLAY_MODE_ATTRACT_DEMO) {
+        PauseMenu_Create();
     }
     return 0;
 }
@@ -1482,7 +1530,7 @@ static int SpCtx_OpenPause(lua_State *L)
 static int SpCtx_IsPaused(lua_State *L)
 {
     (void)CheckSpCtx(L, 1);
-    lua_pushboolean(L, (gStageData.taskA0 != NULL || (gFlags & FLAGS_PAUSE_GAME) != 0) ? 1 : 0);
+    lua_pushboolean(L, (gStageData.taskPauseMenu != NULL || (gCoreFlags & SYS_FLAG_GAME_PAUSED) != 0) ? 1 : 0);
     return 1;
 }
 
@@ -1691,86 +1739,86 @@ static int SpCtx_Index(lua_State *L)
 
 /* ============================== Special Stage Task Host ============================== */
 
-static void ExecuteFinishRequest(const SpFinishReq *req, struct Task *selfTask)
+static void ExecuteFinishRequest(const SpFinishReq *req, struct TaskNode *selfTask)
 {
     if (req->doSave) {
-        sub_8001E58();
+        SaveGame_WriteIfChanged();
     }
 
     switch (req->action) {
         case SP_FINISH_STOP:
             if (selfTask != NULL) {
-                TaskDestroy(selfTask);
+                Tasks_Kill(selfTask);
             }
             break;
 
         case SP_FINISH_HUB: {
-            s16 level = req->hasLevel ? req->level : (s16)LEVEL_INDEX(req->zone, 2);
+            s16 level = req->hasLevel ? req->level : (s16)LEVEL_ID_OF(req->zone, 2);
             s16 warp = req->hasWarpId ? req->warpId : 4;
-            TasksDestroyAll();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
-            WarpToMap(level, warp);
+            TASKS_DESTROY_EVERY();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
+            StageEntry_WarpToLevel(level, warp);
         } break;
 
         case SP_FINISH_EXTRA_UNLOCK:
-            TasksDestroyAll();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
-            sub_80AB120(0);
+            TASKS_DESTROY_EVERY();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
+            CreditsEndBg_Create(0);
             break;
 
         case SP_FINISH_TITLE:
-            TasksDestroyAll();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
-            sub_808ADF0(1);
+            TASKS_DESTROY_EVERY();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
+            TitleScreen_Relaunch(1);
             break;
 
         case SP_FINISH_NEXT_ZONE: {
             s16 nextChar = req->hasCharacter ? req->character : 0;
             s16 nextZone = req->zone;
             u8 nextEmeralds = req->collectedEmeralds;
-            TasksDestroyAll();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
-            gStageData.unkD = 1;
-            sub_80B1AF4(nextChar, nextZone, nextEmeralds);
+            TASKS_DESTROY_EVERY();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
+            gStageData.specialStageFromMenu = 1;
+            SpecialStage_Create(nextChar, nextZone, nextEmeralds);
         } break;
 
         case SP_FINISH_RETRY: {
             s16 retryChar = req->hasCharacter ? req->character : 0;
             s16 retryZone = req->hasZone ? req->zone : 0;
             u8 retryEmeralds = req->hasCollectedEmeralds ? req->collectedEmeralds : 0;
-            TasksDestroyAll();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
-            gStageData.unkD = 1;
-            sub_80B1AF4(retryChar, retryZone, retryEmeralds);
+            TASKS_DESTROY_EVERY();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
+            gStageData.specialStageFromMenu = 1;
+            SpecialStage_Create(retryChar, retryZone, retryEmeralds);
         } break;
     }
 }
 
 static void Task_LuaSpecialStage(void)
 {
-    LuaSpStageHost *host = TASK_DATA(gCurTask);
+    LuaSpStageHost *host = TASK_PAYLOAD(gRunningTask);
     lua_State *L = ModLua_State();
     ModeReg *r = &sMRegs[MREG_SPECIAL];
 
     if (host == NULL || host->closing || L == NULL || !r->ready || host->entryIdx < 0
         || (u32)host->entryIdx >= r->entries.count) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
 
     ModeEntry *e = MENTRY(r, host->entryIdx);
     if (!e->used || e->disabled) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
 
@@ -1789,14 +1837,14 @@ static void Task_LuaSpecialStage(void)
     }
     if (host->pendingFinish) {
         SpFinishReq req = host->finishReq;
-        struct Task *selfTask = host->task;
+        struct TaskNode *selfTask = host->task;
         ExecuteFinishRequest(&req, selfTask);
     }
 }
 
-static void TaskDestructor_LuaSpecialStage(struct Task *t)
+static void TaskDestructor_LuaSpecialStage(struct TaskNode *t)
 {
-    LuaSpStageHost *host = TASK_DATA(t);
+    LuaSpStageHost *host = TASK_PAYLOAD(t);
     if (host == NULL) {
         return;
     }
@@ -1821,17 +1869,17 @@ static void TaskDestructor_LuaSpecialStage(struct Task *t)
     host->exiting = TRUE;
     host->closing = TRUE;
 
-    gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
     if (host->hblankRows != NULL) {
-        EwramFree(host->hblankRows);
+        EwramHeap_Release(host->hblankRows);
         host->hblankRows = NULL;
     }
     if (host->projInvZ != NULL) {
-        EwramFree(host->projInvZ);
+        EwramHeap_Release(host->projInvZ);
         host->projInvZ = NULL;
     }
     if (host->projRowBounds != NULL) {
-        EwramFree(host->projRowBounds);
+        EwramHeap_Release(host->projRowBounds);
         host->projRowBounds = NULL;
     }
 
@@ -1875,21 +1923,21 @@ static bool32 LaunchSpecialStageInternal(lua_State *L, int entryIdx, int paramsR
 
     /* Tear down any previously active special stage task cleanly first. */
     if (sActiveSpecialHost != NULL && sActiveSpecialHost->task != NULL) {
-        TaskDestroy(sActiveSpecialHost->task);
+        Tasks_Kill(sActiveSpecialHost->task);
     }
 
     VideoConfig_SetInGameplayStage(FALSE);
     VideoConfig_SetForceNativeViewport(FALSE);
     VideoConfig_SetInSpecialStage(TRUE);
 
-    gStageData.taskA0 = NULL;
+    gStageData.taskPauseMenu = NULL;
     gStageData.act = 0xA;
     gStageData.zone = (u8)zone;
-    gStageData.unk85 = 0;
-    gStageData.unk4 = 3;
-    gPlayers[gStageData.playerIndex].moveState &= ~MOVESTATE_DEAD;
+    gStageData.hudHidden = 0;
+    gStageData.stageState = STAGE_STATE_PLAYING;
+    gPlayers[gStageData.playerIndex].moveState &= ~MOVE_FLAG_DEAD;
 
-    struct Task *t = TaskCreate(Task_LuaSpecialStage, sizeof(LuaSpStageHost), 0x2000U, 0U,
+    struct TaskNode *t = Tasks_Spawn(Task_LuaSpecialStage, sizeof(LuaSpStageHost), 0x2000U, 0U,
                                 TaskDestructor_LuaSpecialStage);
     if (t == NULL) {
         if (paramsRef != LUA_NOREF) {
@@ -1899,7 +1947,7 @@ static bool32 LaunchSpecialStageInternal(lua_State *L, int entryIdx, int paramsR
         return FALSE;
     }
 
-    LuaSpStageHost *host = TASK_DATA(t);
+    LuaSpStageHost *host = TASK_PAYLOAD(t);
     memset(host, 0, sizeof(*host));
     host->entryIdx = entryIdx;
     host->gen = ++sSpecialGenCounter;
@@ -1933,7 +1981,7 @@ static bool32 LaunchSpecialStageInternal(lua_State *L, int entryIdx, int paramsR
 
     if (sActiveSpecialHost == host && !host->closing && host->pendingFinish) {
         SpFinishReq req = host->finishReq;
-        struct Task *selfTask = host->task;
+        struct TaskNode *selfTask = host->task;
         ExecuteFinishRequest(&req, selfTask);
     }
     return TRUE;
@@ -2090,7 +2138,7 @@ static void StopReg(lua_State *L, ModeReg *r)
 {
     if (r == &sMRegs[MREG_SPECIAL]) {
         if (sActiveSpecialHost != NULL && sActiveSpecialHost->task != NULL) {
-            TaskDestroy(sActiveSpecialHost->task);
+            Tasks_Kill(sActiveSpecialHost->task);
         }
         r->activeIdx = -1;
         r->activeStateRef = LUA_NOREF;
@@ -2131,8 +2179,8 @@ static int MRun_Start(lua_State *L)
         int paramsRef = LUA_NOREF;
         s16 charSlot = 0;
         s16 zone = (s16)gStageData.zone;
-        u8 emeralds = LOADED_SAVE->collectedEmeralds;
-        bool8 selectMode = (gStageData.unkD != 0) ? TRUE : FALSE;
+        u8 emeralds = ACTIVE_SAVE_PTR->emeraldMask;
+        bool8 selectMode = (gStageData.specialStageFromMenu != 0) ? TRUE : FALSE;
 
         if (lua_istable(L, 2)) {
             DeepCopyM(L, 2, 0);
@@ -2175,6 +2223,23 @@ static int MRun_Start(lua_State *L)
     }
 
     StopReg(L, r);
+    if (r == &sMRegs[MREG_BONUS]) {
+        sBonusStartedFromC = TRUE;
+        sBonusResultReady = FALSE;
+        sBonusHasLives = FALSE;
+        sBonusHasWarp = FALSE;
+        sBonusLives = 0;
+        sBonusWarpId = 0;
+        sBonusSkipFade = FALSE;
+        if (lua_istable(L, 2)) {
+            lua_getfield(L, 2, "return_warp_id");
+            if (lua_isinteger(L, -1) || lua_isnumber(L, -1)) {
+                sBonusWarpId = (u8)lua_tointeger(L, -1);
+                sBonusHasWarp = TRUE;
+            }
+            lua_pop(L, 1);
+        }
+    }
     r->activeIdx = idx;
     lua_newtable(L);
     r->activeStateRef = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -2268,6 +2333,39 @@ static int Bonus_Finish(lua_State *L)
 
     StopReg(L, &sMRegs[MREG_BONUS]);
     return 0;
+}
+
+static int Bonus_HasOverride(lua_State *L)
+{
+    const char *id = luaL_checkstring(L, 1);
+    lua_pushboolean(L, ModBonusGame_HasLuaOverride(id) ? 1 : 0);
+    return 1;
+}
+
+static int Bonus_ConsumeResult(lua_State *L)
+{
+    bool32 hasLives = sBonusHasLives;
+    bool32 hasWarp = sBonusHasWarp;
+    s32 lives = 0;
+    u8 warpId = 0;
+    bool32 skipFade = FALSE;
+    if (!ModBonusGame_ConsumeResult(&lives, &warpId, &skipFade)) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    lua_pushboolean(L, 1);
+    if (hasLives) {
+        lua_pushinteger(L, lives);
+    } else {
+        lua_pushnil(L);
+    }
+    if (hasWarp) {
+        lua_pushinteger(L, warpId);
+    } else {
+        lua_pushnil(L);
+    }
+    lua_pushboolean(L, skipFade ? 1 : 0);
+    return 4;
 }
 
 /* Perspective projection helper for rotating-floor special stages:
@@ -2380,7 +2478,7 @@ bool32 ModSpecialStage_LaunchFromC(s16 character, s16 zone, u8 collectedEmeralds
         return FALSE;
     }
 
-    bool8 selectMode = (gStageData.unkD != 0) ? TRUE : FALSE;
+    bool8 selectMode = (gStageData.specialStageFromMenu != 0) ? TRUE : FALSE;
     lua_createtable(L, 0, 9);
     lua_pushinteger(L, charSlot);
     lua_setfield(L, -2, "character_index");
@@ -2398,7 +2496,7 @@ bool32 ModSpecialStage_LaunchFromC(s16 character, s16 zone, u8 collectedEmeralds
     lua_setfield(L, -2, "collected_emeralds");
     lua_pushboolean(L, selectMode ? 1 : 0);
     lua_setfield(L, -2, "select_mode");
-    lua_pushboolean(L, (CURRENT_GAME_MODE == GAME_MODE_DEMO) ? 1 : 0);
+    lua_pushboolean(L, (ACTIVE_PLAY_MODE == PLAY_MODE_ATTRACT_DEMO) ? 1 : 0);
     lua_setfield(L, -2, "demo_mode");
     int paramsRef = luaL_ref(L, LUA_REGISTRYINDEX);
 
@@ -2420,14 +2518,14 @@ bool8 ModSpecialStage_GetTestStatus(bool8 *outMode2Active, bool8 *outCanPause,
 
     u16 nonZero = 0;
     s16 sample = 0;
-    if (mode2 && gHBlankCopyTarget == (void *)&REG_BG2PA && gHBlankCopySize == sizeof(DmaIoData)
-        && gBgOffsetsHBlankPrimary != NULL) {
-        const DmaIoData *rows = (const DmaIoData *)gBgOffsetsHBlankPrimary;
+    if (mode2 && gHBlankDmaDest == (void *)&REG_BG2PA && gHBlankDmaBytes == sizeof(BossClearFloorAffine)
+        && gHBlankScrollFront != NULL) {
+        const BossClearFloorAffine *rows = (const BossClearFloorAffine *)gHBlankScrollFront;
         for (int r = 0; r < DISPLAY_HEIGHT; r++) {
-            if (rows[r].bg2pa != 0) {
+            if (rows[r].affineA != 0) {
                 nonZero++;
                 if (sample == 0) {
-                    sample = rows[r].bg2pa;
+                    sample = rows[r].affineA;
                 }
             }
         }
@@ -2483,6 +2581,9 @@ void ModSpecialStage_Tick(void)
      * Tick non-task-hosted registries (bonus_games, mp_modes) here. */
     for (int k = MREG_BONUS; k < MREG_COUNT; k++) {
         ModeReg *r = &sMRegs[k];
+        if (k == MREG_BONUS && (gCoreFlags & SYS_FLAG_GAME_PAUSED)) {
+            continue;
+        }
         if (!r->ready || r->activeIdx < 0 || (u32)r->activeIdx >= r->entries.count) {
             continue;
         }
@@ -2609,11 +2710,22 @@ bool32 ModBonusGame_HasLuaOverride(const char *id)
     lua_rawgeti(L, LUA_REGISTRYINDEX, e->defRef);
 
     lua_getfield(L, -1, "mode");
-    if (lua_type(L, -1) == LUA_TSTRING && strcmp(lua_tostring(L, -1), "lua") == 0) {
+    if (lua_type(L, -1) == LUA_TSTRING) {
+        const char *m = lua_tostring(L, -1);
+        if (strcmp(m, "lua") == 0) {
+            result = TRUE;
+            explicitChoice = TRUE;
+        } else if (strcmp(m, "c") == 0) {
+            result = FALSE;
+            explicitChoice = TRUE;
+        }
+    }
+    lua_pop(L, 1);
+
+    if (!explicitChoice && e->luaHooksModified) {
         result = TRUE;
         explicitChoice = TRUE;
     }
-    lua_pop(L, 1);
 
     if (!explicitChoice) {
         lua_getfield(L, -1, "use_vanilla_c");
@@ -2856,6 +2968,8 @@ void ModSpecialStage_Install(lua_State *L)
             { "clear_floor_hblank", SpCtx_ClearFloorHBlank },
             { "project_3d", SpCtx_Project3D },
             { "set_blend", SpCtx_SetBlend },
+            { "set_win", SpCtx_SetWin },
+            { "set_winin", SpCtx_SetWinIn },
             { "set_winout", SpCtx_SetWinOut },
             { "start_fade", SpCtx_StartFade },
             { "update_fade", SpCtx_UpdateFade },
@@ -2910,6 +3024,10 @@ void ModSpecialStage_Install(lua_State *L)
         } else if (k == MREG_BONUS) {
             lua_pushcfunction(L, Bonus_Finish);
             lua_setfield(L, tbl, "finish");
+            lua_pushcfunction(L, Bonus_HasOverride);
+            lua_setfield(L, tbl, "has_override");
+            lua_pushcfunction(L, Bonus_ConsumeResult);
+            lua_setfield(L, tbl, "consume_result");
         }
         lua_setfield(L, -2, sMRegs[k].name);
     }

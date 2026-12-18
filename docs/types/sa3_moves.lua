@@ -256,6 +256,10 @@ function Sa3Companion:draw_sprite() end
 --- Clear the companion's active hitboxes.
 function Sa3Companion:hitboxes_clear() end
 
+--- Broadcast MP Cheese ownership transfer to `player` (`sub_80276A8`).
+---@param player Sa3Player
+function Sa3Companion:send_mp_owner(player) end
+
 --- Destroy the companion task.
 function Sa3Companion:destroy() end
 
@@ -610,7 +614,21 @@ function Sa3Player:apply_slope() end
 ---@param offset_y? integer
 ---@return integer dist
 ---@return integer angle
+---@return integer extra
+---@return string? ev
 function Sa3Player:sensor(dir, offset_x, offset_y) end
+
+--- Run a raw player-relative terrain sensor probe without water-surface side effects (`sub_80110E8`).
+---@param dir integer
+---@return integer dist
+---@return integer angle
+---@return integer extra
+function Sa3Player:sensor_raw(dir) end
+
+--- Return the number of animation variants available for character slot `slot`.
+---@param slot string
+---@return integer
+function Sa3Player:slot_variants(slot) end
 
 --- Check ceiling/floor clearance for a given half-height.
 ---@param half_height? integer

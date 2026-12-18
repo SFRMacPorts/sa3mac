@@ -1,4 +1,4 @@
--- Vanilla stage water ranges and blend tints (`game_over.c:sub_8002838` -> Lua, Step 4A-2).
+-- Vanilla stage water ranges and blend tints (`game_over.c:StageController_CreateWaterTask` -> Lua, Step 4A-2).
 --
 -- Replaces the hard-coded `switch(level)` water table with a plain Lua table keyed by
 -- canonical stage ID. Mods can edit water levels, add water to any stage via

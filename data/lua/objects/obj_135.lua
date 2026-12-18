@@ -1,7 +1,7 @@
 -- Interactable 135 (vertical barrel-spin trigger).
 -- 1:1 port of src/game/sa3/interactables/135.c.
 
-local SE_610 = 0x262
+local SFX_BAR_SPIN = 0x262
 
 local function sp_players()
     local p0 = sa3.player()
@@ -30,7 +30,7 @@ return {
         local wx = self.wx
         local wy = self.wy
         if not sa3.collision.is_world_pt_active(wx, wy) then
-            sa3.objects.stop_se(SE_610)
+            sa3.objects.stop_se(SFX_BAR_SPIN)
             self:despawn(true)
             return
         end

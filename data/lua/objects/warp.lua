@@ -3,9 +3,9 @@
 
 local I = sa3.int
 
-local GAME_MODE_SINGLE_PLAYER = 0
-local MS_IGNORE_OR_1000000    = 0x09000000 -- MOVESTATE_IGNORE_INPUT | MOVESTATE_1000000
-local MS_PULL_FLAGS           = 0x10000002 -- MOVESTATE_10000000 | MOVESTATE_2
+local PLAY_MODE_SOLO       = 0
+local MS_IGNORE_OR_1000000 = 0x09000000 -- MOVE_FLAG_IGNORE_INPUT | MOVE_FLAG_TAG_SUMMONED
+local MS_PULL_FLAGS        = 0x10000002 -- MOVE_FLAG_OBJECT_CONTROLLED | MOVE_FLAG_SPINNING
 
 local SLOT_DEFAULTS = {
     [0] = "return_to_hub",
@@ -21,21 +21,33 @@ local function execute_warp(self)
         return
     end
 
-    if id ~= 2 or sa3.stage.game_mode == GAME_MODE_SINGLE_PLAYER then
-        sa3.objects.stop_all_se()
+    if id ~= 2 then
+        sa3.objects.teardown_stage_for_warp()
     end
 
     if id == 0 then
-        sa3.stage.warp(sa3.stage.zone * 10 + 2, 0)
+        local dest = sa3.stage.zone * 10 + 2
+        if (sa3.stage.game_mode or 0) >= 5 then
+            sa3.objects.mp_notify_stage_warp(dest, 0, 0)
+        end
+        sa3.stage.warp(dest, 0)
     elseif id == 1 then
-        if sa3.stage.game_mode == GAME_MODE_SINGLE_PLAYER or sa3.stage.game_mode == 5 then
+        if sa3.stage.game_mode == PLAY_MODE_SOLO or sa3.stage.game_mode == 5 then
             sa3.stage.warp(11, 0)
         end
     elseif id == 2 then
-        if sa3.hubs and sa3.hubs.open_character_select then
+        if sa3.stage.game_mode == 5 then
+            sa3.objects.mp_coop_warp_player()
+            self:despawn(false)
+            return
+        elseif sa3.hubs and sa3.hubs.open_character_select then
             sa3.hubs.open_character_select("sonic_factory")
         end
     elseif id == 3 then
+        local cam = sa3.camera
+        sa3.stage_fx.set_dispcnt_bits(0x4000, 0)
+        sa3.stage_fx.set_win(1, 0, cam.view_width, 0, cam.view_height, 0x3F00, 0)
+        sa3.stage_fx.set_blend(0x00BF, 0, 16)
         sa3.stage.warp(1, 2)
     end
 end
@@ -53,8 +65,8 @@ return {
         local slot
         if self.from_map_entity then
             slot = sa3.objects.first_set_bit(props.u4 or 0, 4)
-            -- GBA CreateEntity_Warp: Chao Playground warp only spawns in Single Player (still marks initialized).
-            if slot == 1 and sa3.stage.game_mode ~= GAME_MODE_SINGLE_PLAYER then
+            -- GBA Warp_Create: Chao Playground warp only spawns in Single Player (still marks initialized).
+            if slot == 1 and sa3.stage.game_mode ~= PLAY_MODE_SOLO then
                 self:despawn(false)
                 return
             end

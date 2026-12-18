@@ -1,7 +1,7 @@
 -- Zone 5 Boss: Egg Chaser (Twinkle Snow) — Full GBA-faithful Lua port
 -- Ported from src/game/sa3/bosses/boss_5.c.
 --
--- GBA C sprites (CreateEggChaserBoss / sub_80728B4 / Task_48_8072EF0):
+-- GBA C sprites (CreateEggChaserBoss / Boss5_RenderParts / Boss5Platform_TaskStandable):
 --   - gear_1, gear_2:    boss_5_gear (1242, var 0 idle / 1-2 spin), ox = +/-120, oy = 0, OAM 10, prio 0
 --   - rail_l, rail_r:    boss_5_rail (1243, var 0, normal + flip_h), ox = 0, oy = 0, OAM 18, prio 0
 --   - rail_seg_1..23:    boss_5_rail (1243, var 1), ox = -92 + (i-1)*8, oy = 0, OAM 18, prio 0
@@ -9,7 +9,7 @@
 --   - eggman:            boss_5_eggman (1244, var 0 idle / 1 laugh / 2 hit), ox = osc, oy = 0, OAM 16, prio 0
 --   - mace_node_1..8:    boss_5_mace_node (1241, var 1), OAM 19, prio 0 (visible only when cockpit var == 2)
 --   - mace_head:         boss_5_mace (1240, var 0), OAM 19, prio 0 (visible only when cockpit var == 2)
---   - plat_1..12:        boss_5_falling_platform (1247, var 0), OAM 24, prio 1, solid climbable platforms
+--   - plat_1..N:         boss_5_falling_platform (1247, var 0), OAM 24, prio 1, solid climbable platforms
 
 local escape = require("bosses/eggman_escape")
 
@@ -19,12 +19,11 @@ local ARENA_HALF_W = 148 -- [1152..1448] around spawn 1300
 local GEAR_X_OFF = 120 -- boss_5.c:830,835,1328,1330
 local RAIL_SEG_COUNT = 23 -- boss_5.c:879-886: -0x5C (-92), step +8
 local CHAIN_NODE_COUNT = 8
-local MAX_PLATFORMS = 12
-local INITIAL_PLATFORMS = 4 -- CHASER_PLATFORMS_MAX_ACTIVE in boss_5.c:19,299
+local INITIAL_PLATFORMS = 4 -- initial platforms spawned on boss creation (boss_5.c:299)
 local MACE_MAX_EXT = 140.0 -- 0x8C00 / 256 in boss_5.c:737
 local MACE_STEP_SPD = 4.0 -- 0x400 / 256 in boss_5.c:704
 
--- Exact gUnknown_080D58CC[hp] open-cockpit durations (frames) from baserom_sa3.gba @ 0x0D58CC
+-- Exact kBoss5AttackDelay[hp] open-cockpit durations (frames) from baserom_sa3.gba @ 0x0D58CC
 local OPEN_DUR_BY_HP = {
     [0] = 180,
     [1] = 180,
@@ -58,7 +57,7 @@ local PLATFORM_TABLE = {
     { 1208, -64 },
 }
 
--- Parts affected by ANIM_PALETTE_BOSS_5_A (recolors boss_5_cockpit & boss_1_hammer_head)
+-- Parts affected by ANIMATION_PALETTE_BOSS_5_A (recolors boss_5_cockpit & boss_1_hammer_head)
 local FLASH_BODY_PARTS = {
     "cockpit_l", "cockpit_r",
     "gear_1", "gear_2",
@@ -82,7 +81,7 @@ local function gba_rand32()
     return math.random(0, 0x7FFFFFFF)
 end
 
--- Exact signed angular difference (sa2__sub_808558C, math.c:793) in 0..1023
+-- Exact signed angular difference (MathInterp_GetShortestAngleDelta, math.c:793) in 0..1023
 local function angle_diff_1024(a, b)
     local d = (b - a) % 1024
     if d > 512 then
@@ -258,14 +257,37 @@ end
 
 local function spawn_next_platform(self)
     local slot = nil
-    for i = 1, MAX_PLATFORMS do
+    for i = 1, #self.platforms do
         if not self.platforms[i].active then
             slot = self.platforms[i]
             break
         end
     end
     if not slot then
-        return false
+        local idx = #self.platforms + 1
+        local name = "plat_" .. idx
+        slot = {
+            name = name,
+            active = false,
+            x = self.origin_x,
+            y = self.origin_y,
+            vx = 0.0,
+            vy = 0.0,
+            stepped = false,
+            falling = false,
+            bounced = false,
+            bounce_timer = 0,
+        }
+        self.platforms[idx] = slot
+        self:add_part(name, {
+            anim = "boss_5_falling_platform",
+            variant = 0,
+            x = self.origin_x,
+            y = self.origin_y,
+            visible = false,
+            oam_order = 24,
+            priority = 1,
+        })
     end
 
     local entry = PLATFORM_TABLE[self.plat_table_idx]
@@ -313,7 +335,7 @@ local function update_platforms(self, players, allow_spawn, allow_damage)
     local cam_y = (sa3 and sa3.camera and sa3.camera.y) or 0
     local view_h = (sa3 and sa3.camera and sa3.camera.view_height) or 160
 
-    -- Spawn all platforms ahead of the rising camera (sub_8073570, boss_5.c:1402-1412)
+    -- Spawn all platforms ahead of the rising camera (Boss5_SpawnPlatformIfNeeded, boss_5.c:1402-1412)
     while allow_spawn and self.plat_next_y > cam_y - 48 do
         if not spawn_next_platform(self) then
             break
@@ -329,7 +351,7 @@ local function update_platforms(self, players, allow_spawn, allow_damage)
         self.prev_lead_in_air = lead.in_air
     end
 
-    for i = 1, MAX_PLATFORMS do
+    for i = 1, #self.platforms do
         local slot = self.platforms[i]
         if slot.active then
             local part = self:get_part(slot.name)
@@ -365,13 +387,16 @@ local function update_platforms(self, players, allow_spawn, allow_damage)
                     end
                 end
             else
-                -- Lead player standing & moving (or landing) on platform primes it to drop (boss_5.c:1138-1147)
+                -- Lead player standing & moving (or landing) on platform top face primes it to drop (boss_5.c:1138-1147)
                 local occupied = false
-                if lead and not lead.dead and not lead.in_air then
+                if lead and not lead.dead and not lead.in_air and lead.standing_on_object then
                     local hw = lead.half_width or 8
                     local hh = lead.half_height or 16
+                    local grav = lead.gravity_flipped
+                    local foot_y = grav and (lead.y - hh) or (lead.y + hh)
+                    local surf_y = grav and (slot.y + 8) or (slot.y - 8)
                     if (lead.x + hw) >= (slot.x - 23) and (lead.x - hw) <= (slot.x + 24)
-                        and (lead.y + hh) >= (slot.y - 8) and (lead.y - hh) <= (slot.y + 8) then
+                        and math.abs(foot_y - surf_y) <= 3 then
                         occupied = true
                         if lead_was_air or (lead.speed_x or 0) ~= 0 or (lead.speed_y or 0) ~= 0 or (lead.ground_speed or 0) ~= 0 then
                             slot.stepped = true
@@ -395,14 +420,15 @@ local function update_platforms(self, players, allow_spawn, allow_damage)
 
             -- Cull platforms outside viewport (boss_5.c:1153,1214,1236)
             local screen_y = slot.y - cam_y
-            if screen_y < -160 or screen_y > (view_h + 40) then
+            local span_h = math.max(view_h, 160)
+            if screen_y < -span_h or screen_y > span_h + 40 then
                 free_platform(self, slot)
             end
         end
     end
 end
 
--- Exact GBA upward-aimed extending mace attack (sub_80725FC, boss_5.c:667-808)
+-- Exact GBA upward-aimed extending mace attack (Boss5_UpdateMaceAttack, boss_5.c:667-808)
 local function tick_mace_attack(self, lead)
     if self.cockpit_var ~= 2 then
         return
@@ -421,7 +447,7 @@ local function tick_mace_attack(self, lead)
     elseif self.mace_phase == 10 then
         self.mace_timer = self.mace_timer - 1
         if self.mace_timer <= 0 then
-            self:play_sound("se.boss_5.ice") -- SE_560
+            self:play_sound("se.boss_5.ice") -- SFX_BOSS5_MACE_ATTACK
             self.mace_timer = 10
             self.mace_phase = 100
         end
@@ -490,7 +516,7 @@ local function tick_mace_attack(self, lead)
     sync_mace_parts(self)
 end
 
--- Exact GBA vertical shaft ascent cadence (sub_8072B80, boss_5.c:889-980)
+-- Exact GBA vertical shaft ascent cadence (Boss5_UpdateClimb, boss_5.c:889-980)
 local function tick_vertical_climb(self, lead)
     if not self.vertical_climb then
         return
@@ -525,7 +551,7 @@ local function tick_vertical_climb(self, lead)
                 self.climb_state = 100
             end
             self.climb_step = 0
-            self:play_sound("se.boss_5.cannon") -- SE_559
+            self:play_sound("se.boss_5.cannon") -- SFX_BOSS5_CLIMB
         end
     elseif self.climb_state == 100 or self.climb_state == 150 then
         self.y = self.y - ((self.climb_state == 150) and 1.0 or 0.5)
@@ -693,30 +719,6 @@ local def = {
         self.platforms = {}
         self.plat_table_idx = 1
         self.plat_next_y = self.vertical_climb and 0x568 or (self.origin_y - 40)
-        for i = 1, MAX_PLATFORMS do
-            local name = "plat_" .. i
-            self.platforms[i] = {
-                name = name,
-                active = false,
-                x = self.origin_x,
-                y = self.origin_y,
-                vx = 0.0,
-                vy = 0.0,
-                stepped = false,
-                falling = false,
-                bounced = false,
-                bounce_timer = 0,
-            }
-            self:add_part(name, {
-                anim = "boss_5_falling_platform",
-                variant = 0,
-                x = self.origin_x,
-                y = self.origin_y,
-                visible = false,
-                oam_order = 24,
-                priority = 1,
-            })
-        end
         for _ = 1, INITIAL_PLATFORMS do
             spawn_next_platform(self)
         end
@@ -749,14 +751,14 @@ local def = {
                     local rad = gba_rand32() % 48
                     local ex = (I and I.cos) and (I.asr(I.cos(ang) * rad, 14)) or (math.cos(ang * TWO_PI / 1024.0) * rad)
                     local ey = (I and I.sin) and (I.asr(I.sin(ang) * rad, 14)) or (math.sin(ang * TWO_PI / 1024.0) * rad)
-                    escape.spawn_explosion(self, ex, ey)
+                    escape.spawn_effect_particle(self, 7, self.x + ex, self.y + ey, 0x400, ang, 0x14, 0x80)
                 end
                 if (self.defeat_timer % 64) == 0 then
-                    self:play_sound("se.boss_hit") -- SE_545
+                    self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
                 end
-                if math.floor(self.y) > (self.orig_cam_max_y - 106) then -- > 0x596 (1430)
+                if math.floor(self.y) > 0x596 then -- 1430 (boss_5.c:528)
                     self.defeat_vy = -6.0
-                    self:screen_shake(0x800, 4, 4)
+                    self:screen_shake(0x800, 4, 0, -1, 0x91)
                     self.defeat_stage = "fall_2"
                 end
             elseif st == "fall_2" then
@@ -770,10 +772,10 @@ local def = {
                     local rad = gba_rand32() % 32
                     local ex = (I and I.cos) and (I.asr(I.cos(ang) * rad, 14)) or (math.cos(ang * TWO_PI / 1024.0) * rad)
                     local ey = (I and I.sin) and (I.asr(I.sin(ang) * rad, 14)) or (math.sin(ang * TWO_PI / 1024.0) * rad)
-                    escape.spawn_explosion(self, ex, ey)
+                    escape.spawn_effect_particle(self, 7, self.x + ex, self.y + ey, 0x400, ang, 0x14, 0x20)
                 end
                 if (self.defeat_timer % 64) == 0 then
-                    self:play_sound("se.boss_hit") -- SE_545
+                    self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
                 end
                 if math.floor(self.y) > 1600 then
                     self.defeat_delay = 60 -- 0x3C
@@ -784,7 +786,7 @@ local def = {
                 self.defeat_delay = self.defeat_delay - 1
                 if self.defeat_delay <= 0 then
                     self.defeat_delay = 180 -- 0xB4
-                    self:play_sound("se.boss_hit") -- SE_545
+                    self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
                     self.defeat_stage = "bottom_explode"
                 end
             elseif st == "bottom_explode" then
@@ -794,27 +796,24 @@ local def = {
                     local rad = gba_rand32() % 48
                     local ex = (I and I.cos) and (I.asr(I.cos(ang) * rad, 14)) or (math.cos(ang * TWO_PI / 1024.0) * rad)
                     local ey = (I and I.sin) and (I.asr(I.sin(ang) * rad, 14)) or (math.sin(ang * TWO_PI / 1024.0) * rad)
-                    self:spawn_projectile({
-                        x = self.origin_x + ex,
-                        y = (self.orig_cam_max_y + 4) + ey, -- (0x514, 0x604)
-                        vx = 0,
-                        vy = 0,
-                        gravity = 0,
-                        radius = 0,
-                        life = 20,
-                        damage = false,
-                        anim = "explosion_1273",
-                    })
+                    local spd_q = ((rad % 4) * 256) + 0x400
+                    -- Exact GBA boss_5.c:579: bottom pit explosions at (0x514, 0x604) = (1300, 1540)
+                    escape.spawn_effect_particle(self, 7, self.origin_x + ex, 0x604 + ey, spd_q, ang, 0x14, 0)
                 end
                 if (self.defeat_delay % 64) == 0 then
-                    self:play_sound("se.boss_hit") -- SE_545
+                    self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
                 end
                 self.defeat_delay = self.defeat_delay - 1
                 if self.defeat_delay <= 0 then
+                    for i = 1, #self.platforms do
+                        self.platforms[i].active = false
+                        self:remove_part(self.platforms[i].name)
+                    end
                     self.defeat_stage = "escape"
                     self.y = self.y - 16.0
                     escape.start_escape(self, {
                         zone = 5,
+                        exact_c = true,
                         explode_frames = 150,
                         flee_vx = 1.0,
                         flee_vy = 0.0,
@@ -840,14 +839,14 @@ local def = {
         if self.prev_y and self.y > self.prev_y + 256 then
             local dy = 0x200
             self.plat_next_y = self.plat_next_y + dy
-            for i = 1, MAX_PLATFORMS do
+            for i = 1, #self.platforms do
                 if self.platforms[i].active then
                     self.platforms[i].y = self.platforms[i].y + dy
                 end
             end
         end
 
-        -- Pre-combat trigger wait (Task_Chaser_8071D68, boss_5.c:313-338)
+        -- Pre-combat trigger wait (Boss5_TaskAwaitPlayers, boss_5.c:313-338)
         if self.state == "wait_trigger" then
             self:check_player_hits()
             update_platforms(self, players, false, false)
@@ -874,7 +873,7 @@ local def = {
             self.prev_y = self.y
             return
 
-        -- 180-frame intro taunt (Task_Chaser_8071DF8, boss_5.c:335-368)
+        -- 180-frame intro taunt (Boss5_TaskIntro, boss_5.c:335-368)
         elseif self.state == "intro" then
             self.state_timer = self.state_timer + 1
             local eg = self:get_part("eggman")
@@ -901,7 +900,7 @@ local def = {
             return
         end
 
-        -- Active combat (Task_Chaser_8071E94, boss_5.c:370-472)
+        -- Active combat (Boss5_TaskBattle, boss_5.c:370-472)
         self.combat_frames = self.combat_frames + 1
         tick_vertical_climb(self, lead)
 
@@ -953,7 +952,7 @@ local def = {
                 end
             end
 
-            -- Horizontal cockpit oscillation along rail when open (sub_80735C4, boss_5.c:1414-1420)
+            -- Horizontal cockpit oscillation along rail when open (Boss5_UpdateHover, boss_5.c:1414-1420)
             if self.cockpit_var == 0 then
                 local step = math.floor(((9 - (self.hp or 8)) * 3) / 2)
                 self.cockpit_angle = (self.cockpit_angle + step) % 1024
@@ -997,11 +996,6 @@ local def = {
         escape.check_pinch(self, self.pinch_hp or 4, "mus.vs.boss_pinch")
     end,
 
-    on_phase_change = function(self, phase)
-        self:play_sound("se.boss_5.ice")
-        self:screen_shake(0x600, 0x10, 0x18)
-    end,
-
     on_defeat = function(self)
         self.hurt_anim_timer = 0
         apply_hit_flash(self, false)
@@ -1014,7 +1008,7 @@ local def = {
             sa3.camera.max_y = self.orig_cam_max_y
         end
 
-        -- sub_8072D04 (boss_5.c:988-1016): lock player input, halve speed, clear DEAD, eject to spin_launch_rise
+        -- Boss5_FreezePlayersForDefeat (boss_5.c:988-1016): lock player input, halve speed, clear DEAD, eject to spin_launch_rise
         local players = get_players()
         local I = sa3 and sa3.int
         for i = 1, #players do
@@ -1031,10 +1025,10 @@ local def = {
                 end
             end
         end
-        self:screen_shake(0x800, 0x40, 0x40)
+        self:screen_shake(0x800, 0x40, 0, -1, 0x91)
 
         -- Drop & flicker all standing platforms immediately (boss_5.c:1158-1166)
-        for i = 1, MAX_PLATFORMS do
+        for i = 1, #self.platforms do
             local slot = self.platforms[i]
             if slot.active and not slot.falling then
                 slot.falling = true
@@ -1048,7 +1042,7 @@ local def = {
             end
         end
 
-        -- Task_Chaser_80720E4 (boss_5.c:492-608): detach cockpit from rail & hide gears/rails/mace
+        -- Boss5_TaskDefeated (boss_5.c:492-608): detach cockpit from rail & hide gears/rails/mace
         for _, name in ipairs({ "gear_1", "gear_2", "rail_l", "rail_r", "mace_head" }) do
             local pt = self:get_part(name)
             if pt then

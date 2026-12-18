@@ -13,6 +13,7 @@
 #include "platform/shared/mod_lua_api_ext.h"
 #include "platform/shared/mod_loader.h"
 #include "platform/shared/mod_lua.h"
+#include "platform/shared/mod_objects.h"
 
 /*
  * Events the engine reports to mods, plus the parts of the `sa3` API that are about time and
@@ -63,12 +64,12 @@ static s16 FireCountEvent(const char *event, s16 count, int extra)
 
 s16 ModEvent_RingGain(s16 count)
 {
-    s16 result = FireCountEvent("ring_gain", count, (int)gStageData.rings);
+    s16 result = FireCountEvent("ring_gain", count, (int)gStageData.ringCount);
     if (result > 0) {
-        int total = (int)gStageData.rings + (int)result;
-        ModChar_OnRingGain(&gPlayers[PLAYER_1], (int)result, total);
-        if (gPlayers[PLAYER_2].callback != NULL) {
-            ModChar_OnRingGain(&gPlayers[PLAYER_2], (int)result, total);
+        int total = (int)gStageData.ringCount + (int)result;
+        ModChar_OnRingGain(&gPlayers[PLAYER_SLOT_A], (int)result, total);
+        if (gPlayers[PLAYER_SLOT_B].stateFn != NULL) {
+            ModChar_OnRingGain(&gPlayers[PLAYER_SLOT_B], (int)result, total);
         }
     }
     return result;
@@ -76,7 +77,7 @@ s16 ModEvent_RingGain(s16 count)
 
 s16 ModEvent_LifeGain(s16 count) { return FireCountEvent("life_gain", count, (int)gStageData.lives); }
 
-void ModEvent_RingLoss(struct Player *p, int count)
+void ModEvent_RingLoss(struct PlayerActor *p, int count)
 {
     if (ModLua_HasHooks("ring_loss")) {
         ModLua_Fire("ring_loss", "Pi", p, count);
@@ -86,14 +87,14 @@ void ModEvent_RingLoss(struct Player *p, int count)
     }
 }
 
-void ModEvent_LifeLoss(struct Player *p)
+void ModEvent_LifeLoss(struct PlayerActor *p)
 {
     if (ModLua_HasHooks("life_loss")) {
         ModLua_Fire("life_loss", "Pi", p, (int)gStageData.lives);
     }
 }
 
-static bool32 FireCancelablePlayer(const char *event, struct Player *p, int extra, bool32 hasExtra)
+static bool32 FireCancelablePlayer(const char *event, struct PlayerActor *p, int extra, bool32 hasExtra)
 {
     bool32 allow = TRUE;
     if (!ModLua_HasHooks(event)) {
@@ -109,7 +110,7 @@ static bool32 FireCancelablePlayer(const char *event, struct Player *p, int extr
     return TRUE;
 }
 
-bool32 ModEvent_PlayerHurt(struct Player *p)
+bool32 ModEvent_PlayerHurt(struct PlayerActor *p)
 {
     if (!FireCancelablePlayer("player_hurt", p, 0, FALSE)) {
         return FALSE;
@@ -120,7 +121,7 @@ bool32 ModEvent_PlayerHurt(struct Player *p)
     return TRUE;
 }
 
-bool32 ModEvent_PlayerDeath(struct Player *p)
+bool32 ModEvent_PlayerDeath(struct PlayerActor *p)
 {
     if (!FireCancelablePlayer("player_death", p, 0, FALSE)) {
         return FALSE;
@@ -131,16 +132,17 @@ bool32 ModEvent_PlayerDeath(struct Player *p)
     return TRUE;
 }
 
-bool32 ModEvent_ItemBox(struct Player *p, int item) { return FireCancelablePlayer("item_box", p, item, TRUE); }
+bool32 ModEvent_ItemBox(struct PlayerActor *p, int item) { return FireCancelablePlayer("item_box", p, item, TRUE); }
 
-void ModEvent_EnemyDefeated(int worldX, int worldY, struct Player *p)
+void ModEvent_EnemyDefeated(int worldX, int worldY, struct PlayerActor *p)
 {
+    ModObjects_NotifyEnemyDefeated(worldX, worldY, p);
     if (ModLua_HasHooks("enemy_defeated")) {
         ModLua_Fire("enemy_defeated", "iiP", worldX, worldY, p);
     }
 }
 
-void ModEvent_Checkpoint(struct Player *p, int worldX, int worldY)
+void ModEvent_Checkpoint(struct PlayerActor *p, int worldX, int worldY)
 {
     if (ModLua_HasHooks("checkpoint")) {
         ModLua_Fire("checkpoint", "Pii", p, worldX, worldY);
@@ -163,15 +165,15 @@ void ModEvent_Pause(bool32 paused)
 
 void ModEvent_StageClear(void)
 {
-    int level = (int)gStageData.currentLevel;
-    int timer = (int)gStageData.levelTimer;
-    int rings = (int)gStageData.rings;
+    int level = (int)gStageData.mapId;
+    int timer = (int)gStageData.stageClock;
+    int rings = (int)gStageData.ringCount;
     if (ModLua_HasHooks("stage_clear")) {
         ModLua_Fire("stage_clear", "iii", level, timer, rings);
     }
-    ModChar_OnStageClear(&gPlayers[PLAYER_1], level, timer, rings);
-    if (gPlayers[PLAYER_2].callback != NULL) {
-        ModChar_OnStageClear(&gPlayers[PLAYER_2], level, timer, rings);
+    ModChar_OnStageClear(&gPlayers[PLAYER_SLOT_A], level, timer, rings);
+    if (gPlayers[PLAYER_SLOT_B].stateFn != NULL) {
+        ModChar_OnStageClear(&gPlayers[PLAYER_SLOT_B], level, timer, rings);
     }
 }
 
@@ -186,7 +188,7 @@ const ModPlayerState *ModPlayerState_Find(const char *name)
     return NULL;
 }
 
-const ModPlayerState *ModPlayerState_Of(void (*fn)(struct Player *))
+const ModPlayerState *ModPlayerState_Of(void (*fn)(struct PlayerActor *))
 {
     for (int i = 0; fn != NULL && i < gModPlayerStateCount; i++) {
         if (gModPlayerStates[i].fn == fn) {
@@ -198,15 +200,15 @@ const ModPlayerState *ModPlayerState_Of(void (*fn)(struct Player *))
 
 const char *ModPlayerState_Name(const ModPlayerState *state) { return (state == NULL) ? NULL : (state->alias != NULL) ? state->alias : state->symbol; }
 
-static char sLastStateName[NUM_MULTI_PLAYER_CHARS][64];
+static char sLastStateName[MULTI_ROSTER_SIZE][64];
 
-void ModEvent_PlayerStateTick(struct Player *p)
+void ModEvent_PlayerStateTick(struct PlayerActor *p)
 {
     int idx = (int)(p - &gPlayers[0]);
     if (idx < 0 || idx >= (int)ARRAY_COUNT(sLastStateName)) {
         return;
     }
-    ModPlayerState_OnCallbackChanged(p, p->callback);
+    ModPlayerState_OnCallbackChanged(p, p->stateFn);
     const char *newName = ModPlayerState_ActiveName(p);
     const char *cmpName = (newName != NULL) ? newName : "";
     if (strcmp(sLastStateName[idx], cmpName) == 0) {
@@ -236,14 +238,14 @@ void ModEvent_BossDefeated(void)
     }
     sBossDefeated = TRUE;
     if (ModLua_HasHooks("boss_defeated")) {
-        ModLua_Fire("boss_defeated", "i", (int)gStageData.currentLevel);
+        ModLua_Fire("boss_defeated", "i", (int)gStageData.mapId);
     }
 }
 
 void ModEvent_BossHit(int hitsLeft)
 {
     if (ModLua_HasHooks("boss_hit")) {
-        ModLua_Fire("boss_hit", "ii", hitsLeft, (int)gStageData.currentLevel);
+        ModLua_Fire("boss_hit", "ii", hitsLeft, (int)gStageData.mapId);
     }
     if (hitsLeft == 0) {
         ModEvent_BossDefeated();
@@ -253,7 +255,7 @@ void ModEvent_BossHit(int hitsLeft)
 void ModEvent_StageExit(void)
 {
     if (ModLua_HasHooks("stage_exit")) {
-        ModLua_Fire("stage_exit", "i", (int)gStageData.currentLevel);
+        ModLua_Fire("stage_exit", "i", (int)gStageData.mapId);
     }
 }
 

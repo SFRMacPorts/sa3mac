@@ -70,7 +70,7 @@ return {
             end
         end
 
-        -- sub_80497FC
+        -- Gondola_UpdateMotion
         if self.state == 1 then
             self.q_x = self.q_x + self.q_traj_x
             self.q_y = self.q_y + self.q_traj_y
@@ -89,7 +89,7 @@ return {
             self.q_y = self.q_y + self.q_traj_y
         end
 
-        -- sub_80498B4
+        -- Gondola_UpdateDisplay
         local wx = I.i(self.q_x)
         local wy = I.i(self.q_y)
         self.x = wx

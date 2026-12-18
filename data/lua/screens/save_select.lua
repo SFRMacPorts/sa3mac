@@ -5,7 +5,7 @@
 
 local DISPLAY_CENTER_X = 120
 
--- GBA register / tilemap constants matching options_menu.c (sub_808B4EC / Task_OptionsInit)
+-- GBA register / tilemap constants matching options_menu.c (OptionsMenu_InitBackgrounds / Task_OptionsInit)
 local DISPCNT_OPT = 0x1741 -- MODE_1 | OBJ_1D_MAP | BG0_ON | BG1_ON | BG2_ON | OBJ_ON
 local BGCNT_BG0   = 0x0603 -- SCREENBASE(6)  | CHARBASE(0) | PRIORITY(3) | 16COLOR | TXT256x256
 local BGCNT_BG1   = 0x5E06 -- SCREENBASE(30) | CHARBASE(1) | PRIORITY(2) | TXT512x256
@@ -15,7 +15,7 @@ local TM_OPT_BG0 = 349
 local TM_OPT_BG1 = 350
 local TM_OPT_BG2 = 358
 
--- Player Data sprites by language (player_data.c: gUnknown_080D6F5C / 080D7054 / 080D7024)
+-- Player Data sprites by language (player_data.c: kPlayerDataButtonAnims / 080D7054 / 080D7024)
 local PD_ANIM_BY_LANG = {
     [0] = 1031, -- JP
     [1] = 1090, -- EN
@@ -34,7 +34,7 @@ local PD_CTRL_BY_LANG = {
     [5] = 1098,
 }
 
--- Delete Save confirmation sprites by language (delete_save_data.c: gUnknown_080D7134..080D71C4)
+-- Delete Save confirmation sprites by language (delete_save_data.c: kDeleteSaveButtonTiles..080D71C4)
 local DEL_ANIM_BY_LANG = {
     [0] = 1024, -- JP
     [1] = 1065, -- EN
@@ -44,8 +44,8 @@ local DEL_ANIM_BY_LANG = {
     [5] = 1068, -- IT
 }
 
-local ANIM_PD_CURSOR   = 1031 -- variant 5 (gUnknown_080D701C)
-local ANIM_DEL_OUTLINE = 1025 -- variant 3 (gUnknown_080D71F4)
+local ANIMATION_PD_CURSOR   = 1031 -- variant 5 (kOptionsMenuCursorAnim)
+local ANIMATION_DEL_OUTLINE = 1025 -- variant 3 (kDeleteSaveOutlineTile)
 
 local function get_language()
     local lang = 1
@@ -271,7 +271,7 @@ return {
             ctx:draw_gba_sprite(del_anim, 0, 55, 70, { oam_flags = 0x40, colors = "options", key = "del_yes" })
             ctx:draw_gba_sprite(del_anim, 1, 55, 96, { oam_flags = 0x40, colors = "options", key = "del_no" })
             local oy = (st.delete_cursor == 1) and 70 or 96
-            ctx:draw_gba_sprite(ANIM_DEL_OUTLINE, 3, 55, oy, { oam_flags = 0, colors = "options", key = "del_outline" })
+            ctx:draw_gba_sprite(ANIMATION_DEL_OUTLINE, 3, 55, oy, { oam_flags = 0, colors = "options", key = "del_outline" })
         else
             ctx:draw_gba_sprite(pd_anim, 4, 100, 14, { oam_flags = 0, colors = "options", key = "pd_hdr" })
             for i, item in ipairs(st.entries) do
@@ -283,7 +283,7 @@ return {
                 })
             end
             local cy = 44 + (st.cursor - 1) * 20
-            ctx:draw_gba_sprite(ANIM_PD_CURSOR, 5, 23, cy + 1, { oam_flags = 0, colors = "options", key = "pd_cursor" })
+            ctx:draw_gba_sprite(ANIMATION_PD_CURSOR, 5, 23, cy + 1, { oam_flags = 0, colors = "options", key = "pd_cursor" })
         end
 
         -- Control legend footer

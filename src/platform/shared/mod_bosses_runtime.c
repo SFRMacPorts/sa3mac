@@ -1,4 +1,5 @@
 #include "mod_bosses_internal.h"
+#include <stdlib.h>
 
 /*
  * Lua Bosses — Task_LuaBoss lifecycle, endless loop region (Step 4B-3e),
@@ -11,7 +12,7 @@ static s32 sLoopX0 = 0;
 static s32 sLoopX1 = 0;
 static u32 sLoopWrapCount = 0;
 static u32 sLoopLastTickFrame = 0xFFFFFFFFU;
-static struct Task *sLoopTask = NULL;
+static struct TaskNode *sLoopTask = NULL;
 
 /* ============================== Task_LuaBoss lifecycle ============================== */
 
@@ -33,16 +34,10 @@ LuaBoss *BossInt_FindActiveHandle(lua_State *L, int idx)
     lua_getfield(L, idx, "_handle");
     ud = (BossHandleUD *)luaL_testudata(L, -1, BOSS_HANDLE_MT);
     lua_pop(L, 1);
-    if (ud == NULL || ud->boss == NULL) {
+    if (ud == NULL || !BossInt_IsBossInActiveList(ud->boss, ud->gen, FALSE)) {
         return NULL;
     }
-    for (int i = 0; i < gModBosses_ActiveBossCount; i++) {
-        LuaBoss *b = gModBosses_ActiveBosses[i];
-        if (b == ud->boss && !b->destroying && b->gen == ud->gen) {
-            return b;
-        }
-    }
-    return NULL;
+    return ud->boss;
 }
 
 bool32 BossInt_SetTriggerPhase(lua_State *L, LuaBoss *b, u8 phase)
@@ -58,7 +53,12 @@ bool32 BossInt_SetTriggerPhase(lua_State *L, LuaBoss *b, u8 phase)
         BossInt_SyncToLua(L, b);
     }
     if (phase == 3 && b->task != NULL && !b->destroying) {
-        TaskDestroy(b->task);
+        BossInt_CleanupResources(b);
+        if (gRunningTask == b->task) {
+            b->destroyPending = TRUE;
+        } else {
+            Tasks_Kill(b->task);
+        }
     }
     return TRUE;
 }
@@ -179,29 +179,39 @@ bool32 BossInt_CallHook(lua_State *L, LuaBoss *b, const char *hookName, int extr
 
 void BossInt_UpdatePartSprites(LuaBoss *b)
 {
-    for (int i = 0; i < BOSS_MAX_PARTS; i++) {
-        if (b->parts[i].inUse) {
-            BossInt_PartSyncSprite(b, &b->parts[i]);
+    for (int i = 0; i < b->partCount; i++) {
+        if (b->parts[i] != NULL && b->parts[i]->inUse) {
+            BossInt_PartSyncSprite(b, b->parts[i]);
         }
     }
 }
 
 void BossInt_DestroyAllParts(LuaBoss *b)
 {
-    for (int i = 0; i < BOSS_MAX_PARTS; i++) {
-        if (b->parts[i].inUse) {
-            if (b->parts[i].spriteIdx >= 0 && ModSprite_IsInstanceValid(b->parts[i].spriteIdx, b->parts[i].spriteGen)) {
-                ModSprite_DestroyInstance(b->parts[i].spriteIdx, b->parts[i].spriteGen);
+    for (int i = 0; i < b->partCount; i++) {
+        BossPart *part = b->parts[i];
+        if (part != NULL) {
+            if (part->inUse) {
+                BossInt_DetachPartSolid(part);
+                if (part->spriteIdx >= 0 && ModSprite_IsInstanceValid(part->spriteIdx, part->spriteGen)) {
+                    ModSprite_DestroyInstance(part->spriteIdx, part->spriteGen);
+                }
+                part->inUse = FALSE;
+                part->spriteIdx = -1;
             }
-            b->parts[i].inUse = FALSE;
-            b->parts[i].spriteIdx = -1;
+            free(part);
+            b->parts[i] = NULL;
         }
     }
+    free(b->parts);
+    b->parts = NULL;
+    b->partCount = 0;
+    b->partCap = 0;
 }
 
 void BossInt_DestroyAllProjs(LuaBoss *b)
 {
-    for (int i = 0; i < BOSS_MAX_PROJS; i++) {
+    for (int i = 0; i < b->projCount; i++) {
         if (b->projs[i].inUse) {
             if (b->projs[i].spriteIdx >= 0 && ModSprite_IsInstanceValid(b->projs[i].spriteIdx, b->projs[i].spriteGen)) {
                 ModSprite_DestroyInstance(b->projs[i].spriteIdx, b->projs[i].spriteGen);
@@ -214,7 +224,7 @@ void BossInt_DestroyAllProjs(LuaBoss *b)
 
 void BossInt_DestroyAllRings(LuaBoss *b)
 {
-    for (int i = 0; i < BOSS_MAX_RINGS; i++) {
+    for (int i = 0; i < b->ringCount; i++) {
         if (b->rings[i].inUse) {
             if (b->rings[i].spriteIdx >= 0 && ModSprite_IsInstanceValid(b->rings[i].spriteIdx, b->rings[i].spriteGen)) {
                 ModSprite_DestroyInstance(b->rings[i].spriteIdx, b->rings[i].spriteGen);
@@ -230,7 +240,7 @@ static void Boss_TickProjectiles(LuaBoss *b)
     int numP = BossInt_ActivePlayerCount();
     char err[128];
 
-    for (int i = 0; i < BOSS_MAX_PROJS; i++) {
+    for (int i = 0; i < b->projCount; i++) {
         BossProjectile *pr = &b->projs[i];
         f32 wx, wy;
         if (!pr->inUse) {
@@ -248,8 +258,8 @@ static void Boss_TickProjectiles(LuaBoss *b)
             pr->spriteIdx = -1;
             continue;
         }
-        wx = pr->screenRelative ? ((f32)gCamera.x + pr->x) : pr->x;
-        wy = pr->screenRelative ? ((f32)gCamera.y + pr->y) : pr->y;
+        wx = pr->screenRelative ? ((f32)gCameraState.x + pr->x) : pr->x;
+        wy = pr->screenRelative ? ((f32)gCameraState.y + pr->y) : pr->y;
 
         if (pr->spriteIdx >= 0 && ModSprite_IsInstanceValid(pr->spriteIdx, pr->spriteGen)) {
             ModSpriteInstanceState st;
@@ -268,8 +278,8 @@ static void Boss_TickProjectiles(LuaBoss *b)
             f32 x2 = wx + (f32)pr->radius;
             f32 y2 = wy + (f32)pr->radius;
             for (int pi = 0; pi < numP; pi++) {
-                Player *p = &gPlayers[pi];
-                if (p->framesInvulnerable == 0 && p->framesInvincible == 0
+                PlayerActor *p = &gPlayers[pi];
+                if (p->hurtGraceFrames == 0 && p->starPowerFrames == 0
                     && BossInt_PlayerOverlapsBox(p, x1, y1, x2, y2)) {
                     (void)BossInt_HurtPlayer(p);
                 }
@@ -291,13 +301,13 @@ static void Boss_TickRings(LuaBoss *b)
         }
     }
 
-    for (int i = 0; i < BOSS_MAX_RINGS; i++) {
+    for (int i = 0; i < b->ringCount; i++) {
         BossRing *r = &b->rings[i];
         if (!r->inUse) {
             continue;
         }
         /* Cull rings scrolled well behind camera */
-        if (r->x < (f32)gCamera.x - 128.0f) {
+        if (r->x < (f32)gCameraState.x - 128.0f) {
             if (r->spriteIdx >= 0 && ModSprite_IsInstanceValid(r->spriteIdx, r->spriteGen)) {
                 ModSprite_DestroyInstance(r->spriteIdx, r->spriteGen);
             }
@@ -316,29 +326,25 @@ static void Boss_TickRings(LuaBoss *b)
             }
         }
         for (int pi = 0; pi < numP; pi++) {
-            Player *p = &gPlayers[pi];
+            PlayerActor *p = &gPlayers[pi];
             if (BossInt_PlayerOverlapsBox(p, r->x - 8.0f, r->y - 8.0f, r->x + 8.0f, r->y + 8.0f)) {
                 s16 gain = ModEvent_RingGain(1);
                 if (gain > 0) {
-                    u16 oldRings = gStageData.rings;
+                    u16 oldRings = gStageData.ringCount;
                     u16 nextRings = (u16)(oldRings + (u16)gain);
                     if (nextRings > 999) {
                         nextRings = 999;
                     }
-                    gStageData.rings = nextRings;
-                    if (!IS_EXTRA_STAGE(gStageData.currentLevel) && CURRENT_GAME_MODE == GAME_MODE_SINGLE_PLAYER
+                    gStageData.ringCount = nextRings;
+                    if (!LEVEL_IS_EXTRA(gStageData.mapId) && ACTIVE_PLAY_MODE == PLAY_MODE_SOLO
                         && (nextRings / 100) != (oldRings / 100)) {
                         if (gStageData.lives < 99) {
                             gStageData.lives++;
                         }
-                        gMusicManagerState.unk3 = 0x10;
+                        gMusManagerRequests.oneUpJingleRequest = 0x10;
                     }
                 }
-                if (gStageData.rings & 1) {
-                    m4aSongNumStartOn(&gMPlayInfo_SE2, SE_RING_OLD_2, -64);
-                } else {
-                    m4aSongNumStartOn(&gMPlayInfo_SE1, SE_RING_OLD_2, +64);
-                }
+                Rings_PlayPickupSound();
                 if (r->spriteIdx >= 0 && ModSprite_IsInstanceValid(r->spriteIdx, r->spriteGen)) {
                     ModSprite_DestroyInstance(r->spriteIdx, r->spriteGen);
                 }
@@ -352,16 +358,26 @@ static void Boss_TickRings(LuaBoss *b)
 
 void BossInt_TaskLuaBoss(void)
 {
-    LuaBoss *b = (LuaBoss *)TASK_DATA(gCurTask);
+    struct TaskNode *selfTask = gRunningTask;
+    LuaBoss *b = (LuaBoss *)TASK_PAYLOAD(selfTask);
     lua_State *L = ModLua_State();
+    u32 gen;
 
-    if (b == NULL || b->destroying) {
+    if (b == NULL) {
         return;
     }
+    if (b->destroyPending) {
+        Tasks_Kill(selfTask);
+        return;
+    }
+    if (b->destroying) {
+        return;
+    }
+    gen = b->gen;
 
     /* TriggerBossOrGoal signals phase 3 when the player left the trigger before the fight began */
     if (BossInt_GetTriggerPhase(b) == 3) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
 
@@ -371,10 +387,10 @@ void BossInt_TaskLuaBoss(void)
     b->vLoopWrappedThisFrame = FALSE;
 
     /* Snapshot part world positions before Lua on_update so moving solid platforms carry players */
-    for (int i = 0; i < BOSS_MAX_PARTS; i++) {
-        if (b->parts[i].inUse) {
-            BossInt_PartWorldOrigin(b, &b->parts[i], &b->parts[i].prevX, &b->parts[i].prevY);
-            b->parts[i].hasPrevPos = TRUE;
+    for (int i = 0; i < b->partCount; i++) {
+        if (b->parts[i] != NULL && b->parts[i]->inUse) {
+            BossInt_PartWorldOrigin(b, b->parts[i], &b->parts[i]->prevX, &b->parts[i]->prevY);
+            b->parts[i]->hasPrevPos = TRUE;
         }
     }
 
@@ -393,13 +409,13 @@ void BossInt_TaskLuaBoss(void)
             s32 step = (s32)floorf(b->scrollAccum);
             if (step != 0) {
                 b->scrollAccum -= (f32)step;
-                gCamera.x += step;
-                gCamera.dx = step;
-                if (gCamera.maxX < gCamera.x + (s32)gDisplayWidth + 64) {
-                    gCamera.maxX = gCamera.x + (s32)gDisplayWidth + 64;
+                gCameraState.x += step;
+                gCameraState.dx = step;
+                if (gCameraState.maxX < gCameraState.x + (s32)gDisplayWidth + 64) {
+                    gCameraState.maxX = gCameraState.x + (s32)gDisplayWidth + 64;
                 }
-                if (gCamera.minX > gCamera.x) {
-                    gCamera.minX = gCamera.x;
+                if (gCameraState.limitLeft > gCameraState.x) {
+                    gCameraState.limitLeft = gCameraState.x;
                 }
             }
         }
@@ -408,23 +424,23 @@ void BossInt_TaskLuaBoss(void)
         s32 effMaxX = b->arenaMaxX;
         s32 effMinY = b->arenaMinY;
         s32 effMaxY = b->arenaMaxY;
-        BossInt_ExpandArenaForViewport(&effMinX, &effMaxX, &effMinY, &effMaxY, b->arenaHasY);
-        gCamera.minX = effMinX;
-        gCamera.maxX = effMaxX;
+        BossInt_ClampArenaBounds(&effMinX, &effMaxX, &effMinY, &effMaxY, b->arenaHasY);
+        gCameraState.limitLeft = effMinX;
+        gCameraState.maxX = effMaxX;
         if (b->arenaHasY && !b->vLoopActive) {
-            gCamera.minY = effMinY;
-            gCamera.maxY = effMaxY;
+            gCameraState.limitTop = effMinY;
+            gCameraState.limitBottom = effMaxY;
         }
     }
 
     /* Endless track loop wrap check (Step 4B-3e) */
     ModBosses_TickLoopRegion();
-    sLoopLastTickFrame = gFrameCount;
+    sLoopLastTickFrame = gFrameCounter;
 
     /* Screen-relative placement keeps boss locked to screen frame */
     if (b->screenRelative) {
-        b->worldX = (f32)gCamera.x + b->screenX;
-        b->worldY = (f32)gCamera.y + b->screenY;
+        b->worldX = (f32)gCameraState.x + b->screenX;
+        b->worldY = (f32)gCameraState.y + b->screenY;
     }
 
     if (L != NULL) {
@@ -433,12 +449,19 @@ void BossInt_TaskLuaBoss(void)
             b->introDone = TRUE;
             BossInt_CallHook(L, b, "on_intro", 0);
         }
-        if (!b->destroying) {
+        if (BossInt_IsBossInActiveList(b, gen, FALSE)) {
             BossInt_CallHook(L, b, "on_update", 0);
         }
-        if (!b->destroying) {
+        if (BossInt_IsBossInActiveList(b, gen, FALSE)) {
             BossInt_SyncFromLua(L, b);
         }
+    }
+
+    if (!BossInt_IsBossInActiveList(b, gen, FALSE)) {
+        if (gRunningTask == selfTask && TASK_PAYLOAD(selfTask) == (void *)b && b->destroyPending) {
+            Tasks_Kill(selfTask);
+        }
+        return;
     }
 
     if (!b->destroying) {
@@ -449,22 +472,22 @@ void BossInt_TaskLuaBoss(void)
                 int numP = BossInt_ActivePlayerCount();
                 b->vLoopWrappedThisFrame = TRUE;
                 b->worldY += (f32)dy;
-                gCamera.y += dy;
+                gCameraState.y += dy;
                 for (int pi = 0; pi < numP; pi++) {
                     gPlayers[pi].qWorldY += qDy;
                 }
-                for (int i = 0; i < BOSS_MAX_PARTS; i++) {
-                    if (b->parts[i].inUse && b->parts[i].worldPos) {
-                        b->parts[i].y += (f32)dy;
-                        b->parts[i].prevY += (f32)dy;
+                for (int i = 0; i < b->partCount; i++) {
+                    if (b->parts[i] != NULL && b->parts[i]->inUse && b->parts[i]->worldPos) {
+                        b->parts[i]->y += (f32)dy;
+                        b->parts[i]->prevY += (f32)dy;
                     }
                 }
-                for (int i = 0; i < BOSS_MAX_PROJS; i++) {
+                for (int i = 0; i < b->projCount; i++) {
                     if (b->projs[i].inUse && !b->projs[i].screenRelative) {
                         b->projs[i].y += (f32)dy;
                     }
                 }
-                for (int i = 0; i < BOSS_MAX_RINGS; i++) {
+                for (int i = 0; i < b->ringCount; i++) {
                     if (b->rings[i].inUse) {
                         b->rings[i].y += (f32)dy;
                     }
@@ -477,7 +500,7 @@ void BossInt_TaskLuaBoss(void)
                 s32 bossY = (s32)b->worldY;
                 s32 baseSpan = (bossY > b->vCamThresholdY) ? b->vCamSpanBelow : b->vCamSpanAbove;
                 s32 span = (baseSpan > (s32)gDisplayHeight + 20) ? baseSpan : ((s32)gDisplayHeight + 20);
-                s32 maxLevelY = gCameraMaxCoords[gStageData.currentLevel][1];
+                s32 maxLevelY = kCameraMapLimits[gStageData.mapId][1];
                 s32 maxY = bossY + b->vCamMaxYOffset;
                 s32 minY;
                 if (maxY > maxLevelY) {
@@ -488,17 +511,21 @@ void BossInt_TaskLuaBoss(void)
                     minY = 0;
                     maxY = (maxLevelY < span) ? maxLevelY : span;
                 }
-                gCamera.minY = minY;
-                gCamera.maxY = maxY;
+                gCameraState.limitTop = minY;
+                gCameraState.limitBottom = maxY;
             }
         }
         if (b->screenRelative) {
-            b->worldX = (f32)gCamera.x + b->screenX;
-            b->worldY = (f32)gCamera.y + b->screenY;
+            b->worldX = (f32)gCameraState.x + b->screenX;
+            b->worldY = (f32)gCameraState.y + b->screenY;
         }
         BossInt_UpdatePartSprites(b);
         Boss_TickProjectiles(b);
         Boss_TickRings(b);
+    }
+    if (b->destroyPending) {
+        Tasks_Kill(gRunningTask);
+        return;
     }
 }
 
@@ -518,7 +545,15 @@ void BossInt_CleanupResources(LuaBoss *b)
     }
     BossInt_DestroyAllParts(b);
     BossInt_DestroyAllProjs(b);
+    free(b->projs);
+    b->projs = NULL;
+    b->projCount = 0;
+    b->projCap = 0;
     BossInt_DestroyAllRings(b);
+    free(b->rings);
+    b->rings = NULL;
+    b->ringCount = 0;
+    b->ringCap = 0;
     BossInt_ActiveBossRemove(b);
 
     if (b->ownsLoopRegion || gModBosses_ActiveBossCount == 0) {
@@ -538,14 +573,14 @@ void BossInt_CleanupResources(LuaBoss *b)
             b->defRef = LUA_NOREF;
         }
     }
-    if (gStageData.taskBoss == b->task) {
-        gStageData.taskBoss = NULL;
+    if (gStageData.bossTask == b->task) {
+        gStageData.bossTask = NULL;
     }
 }
 
-void BossInt_TaskDestructorLuaBoss(struct Task *t)
+void BossInt_TaskDestructorLuaBoss(struct TaskNode *t)
 {
-    LuaBoss *b = (LuaBoss *)TASK_DATA(t);
+    LuaBoss *b = (LuaBoss *)TASK_PAYLOAD(t);
     if (b == NULL) {
         return;
     }
@@ -556,8 +591,8 @@ void BossInt_TaskDestructorLuaBoss(struct Task *t)
             *b->phaseOut = 0;
         }
     }
-    if (gStageData.taskBoss == t) {
-        gStageData.taskBoss = NULL;
+    if (gStageData.bossTask == t) {
+        gStageData.bossTask = NULL;
     }
 }
 
@@ -566,16 +601,16 @@ void BossInt_TaskDestructorLuaBoss(struct Task *t)
 static void Task_ModBossesLoopRegion(void)
 {
     if (!sLoopActive) {
-        TaskDestroy(gCurTask);
+        Tasks_Kill(gRunningTask);
         return;
     }
-    if (sLoopLastTickFrame != gFrameCount) {
+    if (sLoopLastTickFrame != gFrameCounter) {
         ModBosses_TickLoopRegion();
-        sLoopLastTickFrame = gFrameCount;
+        sLoopLastTickFrame = gFrameCounter;
     }
 }
 
-static void TaskDestructor_ModBossesLoopRegion(struct Task *t)
+static void TaskDestructor_ModBossesLoopRegion(struct TaskNode *t)
 {
     if (sLoopTask == t) {
         sLoopTask = NULL;
@@ -599,7 +634,7 @@ void ModBosses_SetLoopRegion(s32 loopX0, s32 loopX1)
     sLoopWrapCount = 0;
     sLoopLastTickFrame = 0xFFFFFFFFU;
     if (gInGameplayStage && sLoopTask == NULL) {
-        sLoopTask = TaskCreate(Task_ModBossesLoopRegion, 0, 0x2010, 0, TaskDestructor_ModBossesLoopRegion);
+        sLoopTask = Tasks_Spawn(Task_ModBossesLoopRegion, 0, 0x2010, 0, TaskDestructor_ModBossesLoopRegion);
     }
 }
 
@@ -611,9 +646,9 @@ void ModBosses_ClearLoopRegion(void)
     sLoopWrapCount = 0;
     sLoopLastTickFrame = 0xFFFFFFFFU;
     if (sLoopTask != NULL) {
-        struct Task *t = sLoopTask;
+        struct TaskNode *t = sLoopTask;
         sLoopTask = NULL;
-        TaskDestroy(t);
+        Tasks_Kill(t);
     }
 }
 
@@ -637,7 +672,7 @@ void ModBosses_TickLoopRegion(void)
     if (!sLoopActive || sLoopX1 <= sLoopX0) {
         return;
     }
-    if (gCamera.x < sLoopX1) {
+    if (gCameraState.x < sLoopX1) {
         return;
     }
 
@@ -645,12 +680,12 @@ void ModBosses_TickLoopRegion(void)
     qShift = Q(loopLen);
 
     /* Shift camera */
-    gCamera.x -= loopLen;
-    if (gCamera.minX >= sLoopX0 + loopLen) {
-        gCamera.minX -= loopLen;
+    gCameraState.x -= loopLen;
+    if (gCameraState.limitLeft >= sLoopX0 + loopLen) {
+        gCameraState.limitLeft -= loopLen;
     }
-    if (gCamera.maxX >= sLoopX1) {
-        gCamera.maxX -= loopLen;
+    if (gCameraState.maxX >= sLoopX1) {
+        gCameraState.maxX -= loopLen;
     }
 
     /* Shift all active players atomically */
@@ -666,21 +701,21 @@ void ModBosses_TickLoopRegion(void)
             continue;
         }
         if (b->screenRelative) {
-            b->worldX = (f32)gCamera.x + b->screenX;
+            b->worldX = (f32)gCameraState.x + b->screenX;
         } else {
             b->worldX -= (f32)loopLen;
         }
-        for (int i = 0; i < BOSS_MAX_PARTS; i++) {
-            if (b->parts[i].inUse && b->parts[i].worldPos) {
-                b->parts[i].x -= (f32)loopLen;
+        for (int i = 0; i < b->partCount; i++) {
+            if (b->parts[i] != NULL && b->parts[i]->inUse && b->parts[i]->worldPos) {
+                b->parts[i]->x -= (f32)loopLen;
             }
         }
-        for (int i = 0; i < BOSS_MAX_PROJS; i++) {
+        for (int i = 0; i < b->projCount; i++) {
             if (b->projs[i].inUse && !b->projs[i].screenRelative) {
                 b->projs[i].x -= (f32)loopLen;
             }
         }
-        for (int i = 0; i < BOSS_MAX_RINGS; i++) {
+        for (int i = 0; i < b->ringCount; i++) {
             if (b->rings[i].inUse) {
                 b->rings[i].x -= (f32)loopLen;
             }
@@ -742,7 +777,8 @@ static int L_GetAutorunState(lua_State *L)
             lua_setfield(L, -2, "scroll_speed");
             lua_pushnumber(L, b->autorun.minScreenX);
             lua_setfield(L, -2, "min_screen_x");
-            lua_pushnumber(L, b->autorun.maxScreenX);
+            f32 maxScreenX = b->autorun.hasMaxScreenX ? b->autorun.maxScreenX : (f32)(gDisplayWidth > 48 ? gDisplayWidth - 48 : 192);
+            lua_pushnumber(L, maxScreenX);
             lua_setfield(L, -2, "max_screen_x");
             lua_pushnumber(L, b->autorun.fallBehindX);
             lua_setfield(L, -2, "fall_behind_x");
@@ -794,9 +830,9 @@ bool32 ModBosses_StageGet(lua_State *L, const char *k)
 
 /* ============================== Runtime Query & MP Sync C API ============================== */
 
-bool32 ModBosses_IsLuaTask(const struct Task *t)
+bool32 ModBosses_IsLuaTask(const struct TaskNode *t)
 {
-    return (t != NULL && t->main == BossInt_TaskLuaBoss) ? TRUE : FALSE;
+    return (t != NULL && t->entryFn == BossInt_TaskLuaBoss) ? TRUE : FALSE;
 }
 
 void ModBosses_OnMpSync(u8 *data, s16 param1)
@@ -807,10 +843,10 @@ void ModBosses_OnMpSync(u8 *data, s16 param1)
     u16 val;
 
     (void)param1;
-    if (data == NULL || !ModBosses_IsLuaTask(gStageData.taskBoss)) {
+    if (data == NULL || !ModBosses_IsLuaTask(gStageData.bossTask)) {
         return;
     }
-    b = (LuaBoss *)TASK_DATA(gStageData.taskBoss);
+    b = (LuaBoss *)TASK_PAYLOAD(gStageData.bossTask);
     if (b == NULL || b->destroying) {
         return;
     }
@@ -835,7 +871,10 @@ void ModBosses_OnMpSync(u8 *data, s16 param1)
         case 3:
         case 4:
             if (b->hasHp && !b->defeated && b->hp != (s32)(val & 0xFF)) {
+                u32 gen = b->gen;
+                int evtHp;
                 b->hp = (s32)(val & 0xFF);
+                evtHp = (int)b->hp;
                 b->invulnFrames = b->defaultInvuln;
                 if (L != NULL) {
                     BossInt_SyncToLua(L, b);
@@ -843,8 +882,8 @@ void ModBosses_OnMpSync(u8 *data, s16 param1)
                     lua_pushstring(L, "mp_sync");
                     BossInt_CallHook(L, b, "on_hit", 2);
                 }
-                ModEvent_BossHit((int)b->hp);
-                if (b->hp <= 0 && !b->defeated) {
+                ModEvent_BossHit(evtHp);
+                if (BossInt_IsBossInActiveList(b, gen, FALSE) && b->hp <= 0 && !b->defeated) {
                     b->defeated = TRUE;
                     if (L != NULL) {
                         BossInt_SyncToLua(L, b);
@@ -882,10 +921,10 @@ bool32 ModBosses_InspectActive(s32 *outX, s32 *outY, s32 *outMaceY, u8 *outWrapp
             if (outWrappedY) *outWrappedY = b->vLoopWrappedThisFrame ? 1 : 0;
             if (outMaceY) {
                 f32 my = b->worldY;
-                for (int p = 0; p < BOSS_MAX_PARTS; p++) {
-                    if (b->parts[p].inUse && strcmp(b->parts[p].name, "mace_head") == 0) {
+                for (int p = 0; p < b->partCount; p++) {
+                    if (b->parts[p] != NULL && b->parts[p]->inUse && strcmp(b->parts[p]->name, "mace_head") == 0) {
                         f32 wx, wy;
-                        BossInt_PartWorldOrigin(b, &b->parts[p], &wx, &wy);
+                        BossInt_PartWorldOrigin(b, b->parts[p], &wx, &wy);
                         my = wy;
                         break;
                     }
@@ -907,8 +946,8 @@ bool32 ModBosses_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8]
     s32 minPlatY = 0x7FFFFFFF;
     s32 maxPlatY = -0x7FFFFFFF;
 
-    if (ModBosses_IsLuaTask(gStageData.taskBoss)) {
-        b = (LuaBoss *)TASK_DATA(gStageData.taskBoss);
+    if (ModBosses_IsLuaTask(gStageData.bossTask)) {
+        b = (LuaBoss *)TASK_PAYLOAD(gStageData.bossTask);
     } else {
         for (int i = 0; i < gModBosses_ActiveBossCount; i++) {
             if (gModBosses_ActiveBosses[i] != NULL && !gModBosses_ActiveBosses[i]->destroying) {
@@ -922,10 +961,10 @@ bool32 ModBosses_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8]
     }
 
     my = b->worldY;
-    for (int p = 0; p < BOSS_MAX_PARTS; p++) {
-        BossPart *part = &b->parts[p];
+    for (int p = 0; p < b->partCount; p++) {
+        BossPart *part = b->parts[p];
         f32 wx, wy;
-        if (!part->inUse) {
+        if (part == NULL || !part->inUse) {
             continue;
         }
         BossInt_PartWorldOrigin(b, part, &wx, &wy);
@@ -946,10 +985,10 @@ bool32 ModBosses_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8]
             char cname[32];
             bool32 found = FALSE;
             snprintf(cname, sizeof(cname), "mace_node_%d", k + 1);
-            for (int p = 0; p < BOSS_MAX_PARTS; p++) {
-                if (b->parts[p].inUse && strcmp(b->parts[p].name, cname) == 0) {
+            for (int p = 0; p < b->partCount; p++) {
+                if (b->parts[p] != NULL && b->parts[p]->inUse && strcmp(b->parts[p]->name, cname) == 0) {
                     f32 wx, wy;
-                    BossInt_PartWorldOrigin(b, &b->parts[p], &wx, &wy);
+                    BossInt_PartWorldOrigin(b, b->parts[p], &wx, &wy);
                     outChainY[k] = (s32)wy;
                     found = TRUE;
                     break;
@@ -968,14 +1007,14 @@ bool32 ModBosses_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8]
     return TRUE;
 }
 
-bool32 ModBosses_SetGemerlState35(struct Task *t, s32 worldX, s32 worldY, s32 vxQ, bool8 facingRight)
+bool32 ModBosses_SetGemerlState35(struct TaskNode *t, s32 worldX, s32 worldY, s32 vxQ, bool8 facingRight)
 {
     LuaBoss *b;
     lua_State *L = ModLua_State();
     if (L == NULL || !ModBosses_IsLuaTask(t)) {
         return FALSE;
     }
-    b = (LuaBoss *)TASK_DATA(t);
+    b = (LuaBoss *)TASK_PAYLOAD(t);
     if (b == NULL || b->destroying || b->selfRef == LUA_NOREF) {
         return FALSE;
     }
@@ -1002,14 +1041,14 @@ bool32 ModBosses_SetGemerlState35(struct Task *t, s32 worldX, s32 worldY, s32 vx
     return TRUE;
 }
 
-bool32 ModBosses_InspectGemerl(struct Task *t, s32 *outStateId, u8 *outAtkSlot)
+bool32 ModBosses_InspectGemerl(struct TaskNode *t, s32 *outStateId, u8 *outAtkSlot)
 {
     LuaBoss *b;
     lua_State *L = ModLua_State();
     if (L == NULL || !ModBosses_IsLuaTask(t)) {
         return FALSE;
     }
-    b = (LuaBoss *)TASK_DATA(t);
+    b = (LuaBoss *)TASK_PAYLOAD(t);
     if (b == NULL || b->destroying || b->selfRef == LUA_NOREF) {
         return FALSE;
     }
@@ -1035,5 +1074,61 @@ bool32 ModBosses_InspectGemerl(struct Task *t, s32 *outStateId, u8 *outAtkSlot)
 void ModBosses_OnStageUnload(void)
 {
     ModBosses_ClearLoopRegion();
-    gModBosses_ActiveBossCount = 0;
+    if (gTaskCount == 0) {
+        gModBosses_ActiveBossCount = 0;
+    }
+}
+
+bool32 ModBosses_DefeatActiveForTest(void)
+{
+    lua_State *L = ModLua_State();
+    if (L == NULL) {
+        return FALSE;
+    }
+    for (int i = 0; i < gModBosses_ActiveBossCount; i++) {
+        LuaBoss *b = gModBosses_ActiveBosses[i];
+        if (b != NULL && !b->destroying && !b->defeated) {
+            if (strcmp(b->id, "gemerl") == 0) {
+                /* Gemerl mini-boss is hp=nil and defeats via state_id == 54 -> self:defeat() + self:destroy() */
+                if (b->selfRef != LUA_NOREF) {
+                    lua_rawgeti(L, LUA_REGISTRYINDEX, b->selfRef);
+                    if (lua_istable(L, -1)) {
+                        lua_pushstring(L, "combat");
+                        lua_setfield(L, -2, "phase_mode");
+                        lua_pushinteger(L, 0);
+                        lua_setfield(L, -2, "g_hp");
+                        lua_pushinteger(L, 0);
+                        lua_setfield(L, -2, "hitstop");
+                        lua_pushinteger(L, 8);
+                        lua_setfield(L, -2, "state_id");
+                        lua_pushinteger(L, 5);
+                        lua_setfield(L, -2, "state_timer");
+                    }
+                    lua_pop(L, 1);
+                }
+                return TRUE;
+            }
+            if (strcmp(b->id, "boss_4") == 0 && b->selfRef != LUA_NOREF) {
+                /* Exercise Boss 4's full cliff-fall -> pit explosions -> self:defeat() -> escape path! */
+                lua_rawgeti(L, LUA_REGISTRYINDEX, b->selfRef);
+                if (lua_istable(L, -1)) {
+                    lua_pushstring(L, "active");
+                    lua_setfield(L, -2, "state");
+                    lua_pushinteger(L, 0x678 * 256);
+                    lua_setfield(L, -2, "qx");
+                }
+                lua_pop(L, 1);
+                return TRUE;
+            }
+            b->defeated = TRUE;
+            if (b->hasHp) {
+                b->hp = 0;
+            }
+            BossInt_SyncToLua(L, b);
+            BossInt_CallHook(L, b, "on_defeat", 0);
+            ModEvent_BossDefeated();
+            return TRUE;
+        }
+    }
+    return FALSE;
 }

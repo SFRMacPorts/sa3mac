@@ -1,51 +1,72 @@
--- Vanilla Sonic Advance 3 Ending Sequence & Epilogue (screens/ending_sequence.lua).
--- Replaces CreateCredRelatedStrc90(u8 mode) from credits_related.c.
+-- Vanilla Sonic Advance 3 Ending Sequence, Epilogue & Cliffhanger (screens/ending_sequence.lua).
+-- Full-Lua GBA port of CreateCredRelatedStrc90, CreditsWipe_Create, CreditsGemerlCream_Create, CreditsTitleCard_Create, and CreditsEndScreen_Create
+-- from 048cca61:credits_sequence.c.
 --
 -- Modes:
---   0      : True Ending aftermath slideshow (TM 309 -> 310 -> 311 -> 312,
+--   0      : True Ending aftermath slideshow (TM 309 -> 310 -> 311 -> 312 with WIN0 shutter wipe,
 --            mus.ending_a_copy) -> chains to ending_pre_credits (mode = 1).
---   1..6   : Ending CG stills slideshow (TM 313..318; mode 6 pans BG0 X 0..120)
---            -> opens credits (or next_screen).
---   11+    : True Ending epilogue (TM 292 + Cream & Gemerl playing sprites
---            1490/1491 + Congratulations 1521) -> opens credits (or next_screen).
+--   1..6   : True Ending CG stills slideshow (TM 313..318; mode 6 pans BG0 X 0..120 -> sepia TM_319)
+--            -> opens credits (mode = 1, ending_kind = "true").
+--   11..19 : True Ending post-credits Cream & Gemerl epilogue (TM 292, anims 1490/1491 5-pose
+--            walk-in & departure -> TM 320 "THE END" -> credits_hint(1/2) or title(1)).
+--   20+    : Normal Ending (<7 Emeralds) post-credits Eggman/Gemerl cliffhanger (TM 299 + TM 300,
+--            mus.message, WIN0/WIN1 reveal, anims 1489 & 1483..1488 -> credits_hint(1/2) or title(1)).
 
-local DISPCNT_MODE_0 = 0x0000
-local DISPCNT_OBJ_1D = 0x0040
-local DISPCNT_BG0_ON = 0x0100
-local DISPCNT_OBJ_ON = 0x1000
+local DISPCNT_MODE_0  = 0x0000
+local DISPCNT_MODE_1  = 0x0001
+local DISPCNT_OBJ_1D  = 0x0040
+local DISPCNT_BG0_ON  = 0x0100
+local DISPCNT_BG1_ON  = 0x0200
+local DISPCNT_BG2_ON  = 0x0400
+local DISPCNT_OBJ_ON  = 0x1000
+local DISPCNT_WIN0_ON = 0x2000
 
--- Vanilla GBA BG0 setting from CreateCredRelatedStrc90:
---   TXT512x256 (0x4000) | SCREENBASE(28) (0x1C00) | 256COLOR (0x0080) | PRIORITY(1) = 0x5C81
-local BGCNT_SLIDE = 0x5C81
+local BGCNT_SLIDE       = 0x5C81 -- TXT512x256 | SCREENBASE(28) | 256COLOR | PRIORITY(1)
+local BGCNT_THE_END     = 0x4E07 -- TXT512x256 | SCREENBASE(14) | CHARBASE(1) | PRIORITY(3)
+local BGCNT_CLIFF_BG1   = 0x0681 -- SCREENBASE(6)  | CHARBASE(0) | 256COLOR | PRIORITY(1) (TM_299)
+local BGCNT_CLIFF_BG2   = 0x5880 -- TXT512x256 | SCREENBASE(24) | CHARBASE(2) | 256COLOR | PRIORITY(0) (TM_300)
 
-local BLDCNT_NONE       = 0x0000
-local BLDCNT_DARKEN_ALL = 0x00FF
+local BLDCNT_NONE         = 0x0000
+local BLDCNT_LIGHTEN_ALL  = 0x3FBF
+local BLDCNT_DARKEN_ALL   = 0x3FFF
+local BLDCNT_THE_END_FADE = 0x01C1
 
--- Authentic SA3 ending CG tilemaps (gUnknown_080D9FA4 in credits_related.c).
+local TM_EPILOGUE_BG  = 292
+local TM_CLIFF_SKY    = 299
+local TM_CLIFF_EG     = 300
+local TM_TRUE_SEPIA   = 319
+local TM_THE_END      = 320
+
+local ANIMATION_EPILOGUE_GEMERL = 1490
+local ANIMATION_EPILOGUE_CREAM  = 1491
+local ANIMATION_CLIFF_EGG_GEM   = 1489
+local ANIMATION_TO_BE_CONT_SUB  = 1484 -- var 1
+
+-- kCreditsWipeTargets & kCreditsWipeSpeeds (WIN0 shutter wipe over TM_309)
+local SHUTTER_TARGETS = { 80, 120, 80, 120, 0 }
+local SHUTTER_SPEEDS  = { 2.0, 2.0, 3.0, 1.0, 0.5 }
+
 local TRUE_AFTERMATH_SLIDES = {
-    { tm = 309, tx = 64, ty = 32, hold = 150, pan_x = 0 },
-    { tm = 310, tx = 32, ty = 32, hold = 140, pan_x = 0 },
-    { tm = 311, tx = 32, ty = 32, hold = 140, pan_x = 0 },
-    { tm = 312, tx = 32, ty = 32, hold = 150, pan_x = 0 },
+    { tm = 309, tx = 64, ty = 32, hold = 180, fade_in_rate = 16 / 256, fade_out_rate = 0.25, shutter = true },
+    { tm = 310, tx = 32, ty = 32, hold = 360, fade_in_rate = 0.25,     fade_out_rate = 0.25 },
+    { tm = 311, tx = 32, ty = 32, hold = 180, fade_in_rate = 0.25,     fade_out_rate = 0.25 },
+    { tm = 312, tx = 32, ty = 32, hold = 180, fade_in_rate = 0.25,     fade_out_rate = 0.25 },
 }
 
 local CG_SLIDES = {
-    [1] = { tm = 313, tx = 32, ty = 32, hold = 150, pan_x = 0   },
-    [2] = { tm = 314, tx = 32, ty = 32, hold = 150, pan_x = 0   },
-    [3] = { tm = 315, tx = 32, ty = 32, hold = 150, pan_x = 0   },
-    [4] = { tm = 316, tx = 32, ty = 32, hold = 150, pan_x = 0   },
-    [5] = { tm = 317, tx = 32, ty = 32, hold = 150, pan_x = 0   },
-    [6] = { tm = 318, tx = 64, ty = 32, hold = 180, pan_x = 120 },
+    [1] = { tm = 313, tx = 32, ty = 32, hold = 180, pan_x = 0   },
+    [2] = { tm = 314, tx = 32, ty = 32, hold = 180, pan_x = 0   },
+    [3] = { tm = 315, tx = 32, ty = 32, hold = 180, pan_x = 0   },
+    [4] = { tm = 316, tx = 32, ty = 32, hold = 180, pan_x = 0   },
+    [5] = { tm = 317, tx = 32, ty = 32, hold = 300, pan_x = 0   },
+    [6] = { tm = 318, tx = 64, ty = 32, hold = 240, pan_x = 120 },
 }
 
-local TM_EPILOGUE = 292
-
--- True Ending epilogue sprites (sTrueEndingPlayingGemerl / Cream + Congratulations).
-local ANIM_EPILOGUE_GEMERL = 1490
-local ANIM_EPILOGUE_CREAM  = 1491
-local ANIM_CONGRATULATIONS = 1521
-
-local FADE_FRAMES = 32
+local function play_cue(cue)
+    if sa3 and sa3.audio and sa3.audio.play then
+        sa3.audio.play(cue)
+    end
+end
 
 local function current_music()
     if sa3 and sa3.audio and sa3.audio.music and sa3.audio.music.current then
@@ -80,41 +101,55 @@ local function is_skip_pressed()
     return false
 end
 
-local function is_confirm_pressed()
-    if sa3 and sa3.input then
-        if sa3.input.action_pressed and (sa3.input.action_pressed("confirm") or sa3.input.action_pressed("start")) then
-            return true
-        end
-        if sa3.input.pressed and (sa3.input.pressed("a") or sa3.input.pressed("start")) then
-            return true
+local function count_gold_medals()
+    if not (sa3 and sa3.save and sa3.save.get_medals) then
+        return 0
+    end
+    local total = 0
+    for z = 0, 6 do
+        for a = 0, 3 do
+            local bits = tonumber(sa3.save.get_medals(z, a)) or 0
+            if (bits & 0x04) ~= 0 then
+                total = total + 1
+            end
         end
     end
-    return false
+    return total
 end
 
-local function load_slide(ctx, slide)
-    ctx:bg_clear_tilemap(0, 0, 0x40)
-    ctx:set_bgcnt(0, BGCNT_SLIDE)
-    ctx:bg_scroll(0, 0, 0)
-    ctx:bg_load_tilemap(0, slide.tm, 0x0000, 0xE000, 4, slide.tx or 32, slide.ty or 32)
-end
-
-local function build_playlist(mode)
-    if mode == 0 then
-        return TRUE_AFTERMATH_SLIDES, "true_aftermath"
-    elseif mode >= 11 then
-        return {
-            { tm = TM_EPILOGUE, tx = 32, ty = 32, hold = 360, pan_x = 0 },
-        }, "epilogue"
-    else
-        local start_idx = mode
-        if start_idx < 1 then start_idx = 1 end
-        if start_idx > 6 then start_idx = 6 end
-        local list = {}
-        for i = start_idx, 6 do
-            list[#list + 1] = CG_SLIDES[i]
+local function finish_to_hints_or_title(ctx, st)
+    st.done = true
+    local all_emeralds = sa3 and sa3.emeralds and sa3.emeralds.all and sa3.emeralds.all() or false
+    if all_emeralds then
+        local unlocks = (sa3 and sa3.save and sa3.save.unlock_flags) or 0
+        local gold = count_gold_medals()
+        if (unlocks & 3) ~= 3 then
+            if (unlocks & 1) == 0 then
+                ctx:close("none")
+                if sa3 and sa3.screens and sa3.screens.open then
+                    sa3.screens.open("credits_hint", { mode = 1, mode_id = 1 }, 0x100)
+                end
+                return
+            elseif gold >= 28 and (unlocks & 2) == 0 then
+                ctx:close("none")
+                if sa3 and sa3.screens and sa3.screens.open then
+                    sa3.screens.open("credits_hint", { mode = 2, mode_id = 2 }, 0x100)
+                end
+                return
+            end
         end
-        return list, "cg_slideshow"
+    end
+
+    local next_screen = st.next_screen or "title"
+    if next_screen == "title" then
+        ctx:close("title", 1)
+    elseif next_screen == "main_menu" then
+        ctx:close("main_menu", 0, 0)
+    else
+        ctx:close("none")
+        if sa3 and sa3.screens and sa3.screens.open then
+            sa3.screens.open(next_screen)
+        end
     end
 end
 
@@ -137,30 +172,424 @@ local function finish_sequence(ctx, st)
             }, 0x100)
         end
         return
-    end
-
-    -- Hand off to credits (unless explicitly disabled with credits_id == false).
-    stop_music()
-    if credits_id ~= false then
-        local cid = (type(credits_id) == "string" and credits_id ~= "") and credits_id or "vanilla_credits"
-        ctx:close("none")
-        if sa3 and sa3.credits and sa3.credits.open then
-            sa3.credits.open(cid)
-            return
-        elseif sa3 and sa3.screens and sa3.screens.open then
-            sa3.screens.open("credits", { id = cid, mode = cid, mode_id = 0 }, 0x100)
+    elseif kind == "cg_slideshow" then
+        if credits_id ~= false then
+            local cid = (type(credits_id) == "string" and credits_id ~= "") and credits_id or "vanilla_credits"
+            ctx:close("none")
+            if sa3 and sa3.screens and sa3.screens.open then
+                sa3.screens.open("credits", {
+                    id = cid,
+                    mode = 1,
+                    mode_id = 1,
+                    ending_kind = "true",
+                    ending_id = ending_id,
+                    next_screen = next_screen,
+                }, 0x100)
+            end
             return
         end
     end
 
-    if next_screen == "title" then
-        ctx:close("title", 1)
-    elseif next_screen == "main_menu" then
-        ctx:close("main_menu", 0, 0)
+    stop_music()
+    finish_to_hints_or_title(ctx, st)
+end
+
+local function load_slide(ctx, slide)
+    ctx:bg_clear_tilemap(0, 0, 0x40)
+    ctx:set_bgcnt(0, BGCNT_SLIDE)
+    ctx:bg_scroll(0, 0, 0)
+    ctx:bg_load_tilemap(0, slide.tm, 0x0000, 0xE000, 4, slide.tx or 32, slide.ty or 32)
+end
+
+local function update_slideshow(ctx, st, ox, oy)
+    local slide = st.slides[st.slide_idx]
+    if not slide then
+        finish_sequence(ctx, st)
+        return
+    end
+
+    ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_WIN0_ON)
+    if st.shutter_active then
+        local top = oy + math.floor(st.shutter_y)
+        local bot = oy + 160
+        ctx:set_win(0, ox, ox + 240, math.min(bot, top), bot, 0x3F3F, 0x0000)
     else
-        ctx:close("none")
-        if sa3 and sa3.screens and sa3.screens.open then
-            sa3.screens.open(next_screen)
+        ctx:set_win(0, ox, ox + 240, oy, oy + 160, 0x3F3F, 0x0000)
+    end
+
+    if st.total_frame >= 20 and not st.skip_all and is_skip_pressed() then
+        st.skip_all = true
+        st.phase = "fade_out"
+        st.phase_frame = 0
+        st.fade_y = 0
+    end
+
+    -- BG0 scroll (pan TM_318 from 0..120 after hold, matching CreditsScrollBg_TaskScrollOut)
+    ctx:bg_scroll(0, (math.floor(st.pan_x) - ox) % 512, (-oy) % 256)
+
+    if st.phase == "fade_in" then
+        local rate = slide.fade_in_rate or 1.0
+        st.fade_y = math.max(0, st.fade_y - rate)
+        ctx:set_blend(BLDCNT_DARKEN_ALL, 0, math.floor(st.fade_y))
+        if st.fade_y <= 0 then
+            ctx:set_blend(BLDCNT_NONE, 0, 0)
+            st.phase = "hold"
+            st.phase_frame = 0
+        end
+    elseif st.phase == "hold" then
+        ctx:set_blend(BLDCNT_NONE, 0, 0)
+        st.phase_frame = st.phase_frame + 1
+        if st.phase_frame >= (slide.hold or 180) then
+            if slide.pan_x and slide.pan_x > 0 then
+                st.phase = "pan"
+                st.phase_frame = 0
+            else
+                st.phase = "fade_out"
+                st.phase_frame = 0
+                st.fade_y = 0
+            end
+        end
+    elseif st.phase == "pan" then
+        st.phase_frame = st.phase_frame + 1
+        if st.phase_frame >= 60 then
+            if st.pan_x < slide.pan_x then
+                st.pan_x = math.min(slide.pan_x, st.pan_x + 1)
+            else
+                st.pan_hold = (st.pan_hold or 0) + 1
+                if st.pan_hold >= 60 then
+                    -- Cross into sepia TM_319 before starting True Credits (CreditsPaletteFade_Create(1))
+                    ctx:bg_load_tilemap(0, TM_TRUE_SEPIA, 0x0000, 0xE000, 4, 64, 32)
+                    st.phase = "sepia_hold"
+                    st.phase_frame = 0
+                end
+            end
+        end
+    elseif st.phase == "sepia_hold" then
+        st.phase_frame = st.phase_frame + 1
+        local bldy = math.max(0, 6 - (st.phase_frame // 10))
+        ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, bldy)
+        if st.phase_frame >= 176 then
+            finish_sequence(ctx, st)
+            return
+        end
+    elseif st.phase == "fade_out" then
+        local rate = slide.fade_out_rate or 1.0
+        st.fade_y = math.min(16, st.fade_y + rate)
+        ctx:set_blend(BLDCNT_DARKEN_ALL, 0, math.floor(st.fade_y))
+        if st.fade_y >= 16 then
+            if st.skip_all or st.slide_idx >= #st.slides then
+                finish_sequence(ctx, st)
+                return
+            end
+            st.phase_frame = st.phase_frame + 1
+            local wait_after = (st.kind == "true_aftermath" and st.slide_idx == 1) and 120 or 60
+            if st.kind == "cg_slideshow" then wait_after = 1 end
+            if st.phase_frame == 1 and st.kind == "true_aftermath" and st.slide_idx == 1 then
+                -- Trigger WIN0 shutter wipe + mus.ending_a_copy (CreditsScrollBg_TaskFadeOut)
+                play_music("mus.ending_a_copy", true)
+                st.shutter_active = true
+                st.shutter_y = 160
+                st.shutter_idx = 1
+            end
+            if st.shutter_active then
+                local idx = st.shutter_idx
+                local tgt = SHUTTER_TARGETS[idx] or 0
+                local spd = SHUTTER_SPEEDS[idx] or 1.0
+                if st.shutter_y > tgt then
+                    st.shutter_y = math.max(tgt, st.shutter_y - spd)
+                    if st.shutter_y <= tgt then
+                        st.shutter_idx = idx + 1
+                        if st.shutter_y <= 0 then
+                            st.shutter_active = false
+                        end
+                    end
+                else
+                    st.shutter_y = math.min(tgt, st.shutter_y + spd)
+                    if st.shutter_y >= tgt then
+                        st.shutter_idx = idx + 1
+                    end
+                end
+            end
+            if st.phase_frame >= wait_after and not st.shutter_active then
+                st.slide_idx = st.slide_idx + 1
+                st.pan_x = 0
+                load_slide(ctx, st.slides[st.slide_idx])
+                st.phase = "fade_in"
+                st.fade_y = 16
+                st.phase_frame = 0
+            end
+        end
+    end
+end
+
+local function update_true_epilogue(ctx, st, ox, oy)
+    -- CreditsGemerlCream_Create -> Cream & Gemerl 5-pose walk-in & departure -> TM_320 "THE END"
+    if st.ep_phase == "the_end_in" or st.ep_phase == "the_end_hold" or st.ep_phase == "the_end_out" or st.ep_phase == "the_end_wait" then
+        ctx:set_dispcnt(DISPCNT_MODE_1 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_WIN0_ON)
+        ctx:set_win(0, ox, ox + 240, oy, oy + 160, 0x3F3F, 0x0000)
+        ctx:bg_scroll(0, (-ox) % 256, (-oy) % 256)
+
+        if st.ep_phase == "the_end_in" then
+            st.fade_y = math.max(0, st.fade_y - 0.25)
+            ctx:set_blend(BLDCNT_THE_END_FADE, 0, math.floor(st.fade_y))
+            if st.fade_y <= 0 then
+                st.ep_phase = "the_end_hold"
+                st.ep_timer = 0
+            end
+        elseif st.ep_phase == "the_end_hold" then
+            ctx:set_blend(BLDCNT_NONE, 0, 0)
+            st.ep_timer = st.ep_timer + 1
+            if st.ep_timer > 300 or (st.ep_timer > 60 and is_skip_pressed()) then
+                st.ep_phase = "the_end_out"
+                st.fade_y = 0
+            end
+        elseif st.ep_phase == "the_end_out" then
+            st.fade_y = math.min(16, st.fade_y + 0.25)
+            ctx:set_blend(BLDCNT_THE_END_FADE, 0, math.floor(st.fade_y))
+            if st.fade_y >= 16 then
+                st.ep_phase = "the_end_wait"
+                st.ep_timer = 0
+            end
+        elseif st.ep_phase == "the_end_wait" then
+            ctx:set_blend(BLDCNT_DARKEN_ALL, 0, 16)
+            st.ep_timer = st.ep_timer + 1
+            if st.ep_timer >= 180 then
+                finish_to_hints_or_title(ctx, st)
+                return
+            end
+        end
+        return
+    end
+
+    ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
+    ctx:set_win(0, ox, ox + 240, oy, oy + 160, 0x3F3F, 0x0000)
+    ctx:bg_scroll(0, (-ox) % 256, (-oy) % 256)
+
+    if st.total_frame >= 60 and is_skip_pressed() then
+        stop_music()
+        finish_to_hints_or_title(ctx, st)
+        return
+    end
+
+    if st.ep_phase == "wait_black" then
+        ctx:set_blend(BLDCNT_DARKEN_ALL, 0, 16)
+        st.ep_timer = st.ep_timer + 1
+        if st.ep_timer >= 240 then
+            st.ep_phase = "fade_in"
+            st.fade_y = 16
+        end
+        return
+    end
+
+    if st.ep_phase == "fade_in" then
+        st.fade_y = math.max(0, st.fade_y - 1)
+        ctx:set_blend(BLDCNT_DARKEN_ALL, 0, math.floor(st.fade_y))
+        if st.fade_y <= 0 then
+            ctx:set_blend(BLDCNT_NONE, 0, 0)
+            st.ep_phase = "walk_in"
+        end
+    elseif st.ep_phase == "walk_in" then
+        local arrived = 0
+        if st.cream_x < 120 then
+            st.cream_x = math.min(120, st.cream_x + 1.5)
+        else
+            arrived = arrived + 1
+        end
+        if st.gemerl_x < 290 then
+            st.gemerl_x = math.min(290, st.gemerl_x + 2.5)
+        else
+            arrived = arrived + 1
+        end
+        if arrived >= 2 then
+            st.ep_phase = "pose_1"
+            st.ep_pose = 1
+            st.ep_timer = 0
+            play_cue("se.cutscene_sparkle")
+        end
+    elseif st.ep_phase == "pose_1" then
+        st.ep_timer = st.ep_timer + 1
+        local gemerl_back = false
+        if st.gemerl_x > 143 then
+            st.gemerl_x = math.max(143, st.gemerl_x - 1)
+        else
+            gemerl_back = true
+        end
+        if st.ep_timer > 240 and gemerl_back then
+            st.ep_phase = "pose_2"
+            st.ep_pose = 2
+            st.ep_timer = 0
+        end
+    elseif st.ep_phase == "pose_2" then
+        st.ep_timer = st.ep_timer + 1
+        if st.ep_timer > 180 then
+            st.ep_phase = "pose_3"
+            st.ep_pose = 3
+            st.ep_timer = 0
+        end
+    elseif st.ep_phase == "pose_3" then
+        -- Wait for Cream's one-shot 1491 variant 3 pose (~64 frames in sprite table)
+        st.ep_timer = st.ep_timer + 1
+        if st.ep_timer >= 64 then
+            st.ep_phase = "walk_out"
+            st.ep_pose = 4
+            st.ep_timer = 0
+        end
+    elseif st.ep_phase == "walk_out" then
+        st.gemerl_x = math.min(290, st.gemerl_x + 1.25)
+        st.cream_x = math.min(290, st.cream_x + 1.25)
+        if st.gemerl_x >= 290 and st.cream_x >= 290 then
+            st.ep_timer = st.ep_timer + 1
+            if st.ep_timer >= 120 then
+                -- Open TM_320 "THE END" (CreditsTitleCard_Create)
+                ctx:set_dispcnt(DISPCNT_MODE_1 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_WIN0_ON)
+                ctx:set_bgcnt(0, BGCNT_THE_END)
+                ctx:bg_clear_tilemap(0, 0, 0x40)
+                ctx:bg_load_tilemap(0, TM_THE_END, 0x4000, 0x7000, 0, 32, 32)
+                ctx:set_blend(BLDCNT_THE_END_FADE, 0, 16)
+                st.ep_phase = "the_end_in"
+                st.fade_y = 16
+                st.ep_timer = 0
+                return
+            end
+        end
+    end
+
+    -- GBA sprites 1490 (Gemerl) & 1491 (Cream) with X-flip (`0x400` from CreditsGemerlCream_InitSprites)
+    ctx:draw_gba_sprite(ANIMATION_EPILOGUE_GEMERL, st.ep_pose, ox + math.floor(st.gemerl_x), oy + 110, {
+        key = "epi_gemerl",
+        flip_h = true,
+        priority = 1,
+        oam_flags = 0x000,
+    })
+    ctx:draw_gba_sprite(ANIMATION_EPILOGUE_CREAM, st.ep_pose, ox + math.floor(st.cream_x), oy + 110, {
+        key = "epi_cream",
+        flip_h = true,
+        priority = 1,
+        oam_flags = 0x000,
+    })
+end
+
+local function update_cliffhanger(ctx, st, ox, oy)
+    -- CreditsEndScreen_Create Normal Ending (<7 Emeralds) Eggman & Gemerl cliffhanger
+    ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG1_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
+    local top = oy + math.floor(st.win_top)
+    local bot = oy + math.floor(st.win_bot)
+    ctx:set_win(0, ox, ox + 240, top, math.max(top, bot), 0x3F3F, 0x0000)
+
+    ctx:bg_scroll(1, (-ox) % 256, (-oy) % 256)
+    ctx:bg_scroll(2, (-ox) % 512, (math.floor(st.bg2_y) - oy) % 256)
+
+    if st.total_frame >= 60 and is_skip_pressed() then
+        stop_music()
+        finish_to_hints_or_title(ctx, st)
+        return
+    end
+
+    if st.cliff_phase == "open" then
+        local done = 0
+        if st.win_top > 48 then
+            st.win_top = math.max(48, st.win_top - 1)
+        else
+            done = done + 1
+        end
+        if st.win_bot < 64 then
+            st.win_bot = math.min(64, st.win_bot + 2)
+        else
+            done = done + 1
+        end
+        if st.fade_y > 0 then
+            st.fade_y = math.max(0, st.fade_y - 1)
+        else
+            done = done + 1
+        end
+        ctx:set_blend(BLDCNT_DARKEN_ALL, 0, math.floor(st.fade_y))
+        if done >= 3 then
+            st.cliff_phase = "scroll_sky"
+            st.cliff_timer = 0
+            st.fade_y = 0
+        end
+        return
+    elseif st.cliff_phase == "scroll_sky" then
+        if st.bg2_y < 0 then
+            st.bg2_y = math.min(0, st.bg2_y + 2)
+        end
+        st.cliff_timer = st.cliff_timer + 1
+        if st.cliff_timer > 150 then
+            st.cliff_phase = "rise_chars"
+            st.cliff_timer = 0
+            st.fade_y = 16
+        end
+    elseif st.cliff_phase == "rise_chars" then
+        if st.chars_y > 112 then
+            st.chars_y = math.max(112, st.chars_y - 1.5)
+        else
+            st.cliff_timer = st.cliff_timer + 1
+            if st.cliff_timer > 60 then
+                st.cliff_phase = "text_reveal"
+                st.cliff_timer = 0
+            end
+        end
+    elseif st.cliff_phase == "text_reveal" then
+        if st.fade_y > 0 then
+            st.fade_y = math.max(0, st.fade_y - 1)
+        else
+            st.cliff_timer = st.cliff_timer + 1
+            if st.cliff_timer > 180 then
+                st.cliff_phase = "close"
+                st.cliff_timer = 0
+            end
+        end
+    elseif st.cliff_phase == "close" then
+        if st.win_top < 80 then
+            st.win_top = math.min(80, st.win_top + 1)
+        end
+        if st.win_bot > 0 then
+            st.win_bot = math.max(0, st.win_bot - 2)
+        end
+        if st.win_top >= 80 and st.win_bot <= 0 then
+            st.cliff_phase = "wait_end"
+            st.cliff_timer = 0
+        end
+    elseif st.cliff_phase == "wait_end" then
+        st.cliff_timer = st.cliff_timer + 1
+        if st.cliff_timer >= 180 then
+            finish_to_hints_or_title(ctx, st)
+            return
+        end
+        return
+    end
+
+    -- Draw Eggman & Gemerl silhouettes (`1489`, vars 0 & 1)
+    if st.cliff_phase == "rise_chars" or st.cliff_phase == "text_reveal" or st.cliff_phase == "close" then
+        ctx:draw_gba_sprite(ANIMATION_CLIFF_EGG_GEM, 0, ox + 180, oy + math.floor(st.chars_y), {
+            key = "cliff_egg",
+            priority = 0,
+            oam_flags = 0x040,
+        })
+        ctx:draw_gba_sprite(ANIMATION_CLIFF_EGG_GEM, 1, ox + 180, oy + math.floor(st.chars_y), {
+            key = "cliff_gemerl",
+            priority = 0,
+            oam_flags = 0x040,
+        })
+    end
+
+    -- Draw "TO BE CONTINUED..." caption (`1483 + lang`) + subtitle (`1484` var 1)
+    if st.cliff_phase == "text_reveal" or st.cliff_phase == "close" then
+        local lang = (sa3 and sa3.save and sa3.save.language) or 1
+        if lang < 0 or lang > 5 then lang = 1 end
+        local text_anim = 1483 + lang
+        local ty = 130 - ((lang ~= 0) and 4 or 0)
+        ctx:draw_gba_sprite(text_anim, 0, ox + 120, oy + ty, {
+            key = "cliff_text",
+            priority = 0,
+            oam_flags = 0x000,
+        })
+        if lang ~= 0 then
+            ctx:draw_gba_sprite(ANIMATION_TO_BE_CONT_SUB, 1, ox + 120, oy + 140, {
+                key = "cliff_sub",
+                priority = 0,
+                oam_flags = 0x000,
+            })
         end
     end
 end
@@ -178,18 +607,27 @@ return {
                 mode = params.mode_id
             end
             ending_id = params.ending_id
-            if params.credits_id ~= nil then
-                credits_id = params.credits_id
-            end
+            if params.credits_id ~= nil then credits_id = params.credits_id end
             if type(params.next_screen) == "string" and params.next_screen ~= "" then
                 next_screen = params.next_screen
             end
         end
 
-        local slides, kind = build_playlist(mode)
         local vw, vh = 240, 160
-        if ctx.viewport then
-            vw, vh = ctx:viewport()
+        if ctx.viewport then vw, vh = ctx:viewport() end
+
+        local kind, slides
+        if mode == 0 then
+            kind = "true_aftermath"
+            slides = TRUE_AFTERMATH_SLIDES
+        elseif mode >= 1 and mode <= 6 then
+            kind = "cg_slideshow"
+            slides = {}
+            for i = mode, 6 do slides[#slides + 1] = CG_SLIDES[i] end
+        elseif mode >= 11 and mode <= 19 then
+            kind = "epilogue"
+        else
+            kind = "cliffhanger"
         end
 
         ctx.state = {
@@ -202,6 +640,25 @@ return {
             slide_idx = 1,
             phase = "fade_in",
             phase_frame = 0,
+            fade_y = 16,
+            pan_x = 0,
+            pan_hold = 0,
+            shutter_active = false,
+            shutter_y = 160,
+            shutter_idx = 1,
+            -- Epilogue fields:
+            ep_phase = "wait_black",
+            ep_timer = 0,
+            ep_pose = 0,
+            cream_x = -100,
+            gemerl_x = -50,
+            -- Cliffhanger fields:
+            cliff_phase = "open",
+            cliff_timer = 0,
+            win_top = 64,
+            win_bot = 32,
+            bg2_y = -100,
+            chars_y = 160,
             total_frame = 0,
             skip_all = false,
             vw = vw,
@@ -209,33 +666,44 @@ return {
             done = false,
         }
 
-        if kind == "true_aftermath" and ctx.stop_all_audio then
-            ctx:stop_all_audio()
-        end
-
-        ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_OBJ_ON)
-        ctx:set_blend(BLDCNT_DARKEN_ALL, 0, 16)
-        load_slide(ctx, slides[1])
-
         if kind == "true_aftermath" then
-            play_music("mus.ending_a_copy", true)
-        elseif kind == "epilogue" then
-            play_music("mus.ending_b", true)
-        elseif mode == 1 then
-            -- In Normal Ending (ending_pre_credits(0) -> ending_sequence(1)),
-            -- main:credits_related.c keeps mus.credits_epilogue playing across the CG slideshow
-            -- (after its 23.5s ROM leading silence). Play mus.ending_a only if opened standalone.
-            if current_music() ~= "mus.credits_epilogue" then
+            if ctx.stop_all_audio then ctx:stop_all_audio() end
+            ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_WIN0_ON)
+            ctx:set_blend(BLDCNT_DARKEN_ALL, 0, 16)
+            load_slide(ctx, slides[1])
+        elseif kind == "cg_slideshow" then
+            ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_WIN0_ON)
+            ctx:set_blend(BLDCNT_DARKEN_ALL, 0, 16)
+            load_slide(ctx, slides[1])
+            if current_music() ~= "mus.ending_a_copy" then
                 play_music("mus.ending_a", true)
             end
+        elseif kind == "epilogue" then
+            ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
+            ctx:bg_clear_tilemap(0, 0, 0x40)
+            ctx:set_bgcnt(0, BGCNT_SLIDE)
+            ctx:bg_load_tilemap(0, TM_EPILOGUE_BG, 0x0000, 0xE000, 4, 32, 32)
+            if ctx.set_bg_color then ctx:set_bg_color(0, 0) end
+            ctx:set_blend(BLDCNT_DARKEN_ALL, 0, 16)
+            play_music("mus.ending_b", true)
+        elseif kind == "cliffhanger" then
+            if ctx.stop_all_audio then ctx:stop_all_audio() end
+            ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG1_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
+            ctx:bg_clear_tilemap(1, 0, 0x40)
+            ctx:bg_clear_tilemap(2, 0, 0x40)
+            ctx:set_bgcnt(2, BGCNT_CLIFF_BG2)
+            ctx:bg_load_tilemap(2, TM_CLIFF_EG, 0x8000, 0xC000, 6, 32, 32)
+            ctx:set_bgcnt(1, BGCNT_CLIFF_BG1)
+            ctx:bg_load_tilemap(1, TM_CLIFF_SKY, 0x0000, 0x3000, 5, 32, 32)
+            if ctx.set_bg_color then ctx:set_bg_color(0, 0) end
+            ctx:set_blend(BLDCNT_DARKEN_ALL, 0, 16)
+            play_music("mus.message", true)
         end
     end,
 
     update = function(ctx)
         local st = ctx.state
-        if not st or st.done then
-            return
-        end
+        if not st or st.done then return end
 
         local vw, vh = st.vw or 240, st.vh or 160
         if ctx.viewport then
@@ -245,87 +713,12 @@ return {
         local ox = (vw - 240) // 2
         local oy = (vh - 160) // 2
 
-        local slide = st.slides[st.slide_idx]
-        if not slide then
-            finish_sequence(ctx, st)
-            return
-        end
-
-        -- Allow START to skip the entire sequence cleanly after brief reveal.
-        if st.total_frame >= 20 and not st.skip_all and is_skip_pressed() then
-            st.skip_all = true
-            st.phase = "fade_out"
-            st.phase_frame = 0
-        end
-
-        -- Scroll / pan current slide (centered on widescreen).
-        local pan_x = 0
-        if slide.pan_x and slide.pan_x > 0 and st.phase == "hold" then
-            local t = math.min(1.0, st.phase_frame / math.max(1, slide.hold))
-            pan_x = math.floor(slide.pan_x * t)
-        elseif slide.pan_x and slide.pan_x > 0 and st.phase == "fade_out" then
-            pan_x = slide.pan_x
-        end
-        ctx:bg_scroll(0, (pan_x - ox) % 512, (-oy) % 256)
-
-        -- Epilogue mode: animate Cream & Gemerl playing + Congratulations banner.
-        if st.kind == "epilogue" then
-            local cycle = (st.total_frame // 64) % 5
-            local bounce = math.floor(math.abs(math.sin(st.total_frame * 0.09)) * 4)
-            ctx:draw_gba_sprite(ANIM_EPILOGUE_CREAM, cycle, ox + 92, oy + 114 - bounce, {
-                key = "epi_cream",
-                priority = 0,
-                oam_flags = 0x100,
-            })
-            ctx:draw_gba_sprite(ANIM_EPILOGUE_GEMERL, cycle, ox + 148, oy + 112, {
-                key = "epi_gemerl",
-                priority = 0,
-                oam_flags = 0x110,
-            })
-            if st.total_frame >= 75 then
-                ctx:draw_gba_sprite(ANIM_CONGRATULATIONS, 0, ox + 120, oy + 40, {
-                    key = "epi_congrats",
-                    priority = 0,
-                    oam_flags = 0x080,
-                })
-            end
-        end
-
-        -- Phase transitions.
-        if st.phase == "fade_in" then
-            local bldy = math.max(0, 16 - (st.phase_frame * 16) // FADE_FRAMES)
-            ctx:set_blend(BLDCNT_DARKEN_ALL, 0, bldy)
-            st.phase_frame = st.phase_frame + 1
-            if st.phase_frame >= FADE_FRAMES then
-                ctx:set_blend(BLDCNT_NONE, 0, 0)
-                st.phase = "hold"
-                st.phase_frame = 0
-            end
-        elseif st.phase == "hold" then
-            ctx:set_blend(BLDCNT_NONE, 0, 0)
-            st.phase_frame = st.phase_frame + 1
-            local advance = (st.phase_frame >= (slide.hold or 150))
-            if st.kind == "epilogue" and st.phase_frame >= 90 and is_confirm_pressed() then
-                advance = true
-            end
-            if advance then
-                st.phase = "fade_out"
-                st.phase_frame = 0
-            end
-        elseif st.phase == "fade_out" then
-            local bldy = math.min(16, (st.phase_frame * 16) // FADE_FRAMES)
-            ctx:set_blend(BLDCNT_DARKEN_ALL, 0, bldy)
-            st.phase_frame = st.phase_frame + 1
-            if st.phase_frame >= FADE_FRAMES then
-                if st.skip_all or st.slide_idx >= #st.slides then
-                    finish_sequence(ctx, st)
-                    return
-                end
-                st.slide_idx = st.slide_idx + 1
-                load_slide(ctx, st.slides[st.slide_idx])
-                st.phase = "fade_in"
-                st.phase_frame = 0
-            end
+        if st.kind == "true_aftermath" or st.kind == "cg_slideshow" then
+            update_slideshow(ctx, st, ox, oy)
+        elseif st.kind == "epilogue" then
+            update_true_epilogue(ctx, st, ox, oy)
+        elseif st.kind == "cliffhanger" then
+            update_cliffhanger(ctx, st, ox, oy)
         end
 
         st.total_frame = st.total_frame + 1

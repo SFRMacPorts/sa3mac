@@ -6,9 +6,8 @@
 return {
     music = "mus.staff_credits",
     scroll_speed = 0.5,
-    show_characters = true,
+    show_characters = false,
     next_screen = "title",
-    bg_color = { 6, 10, 22 },
 
     entries = {
         { heading = "CREATED BY" },
@@ -65,7 +64,7 @@ return {
             "MARIKO TAKEDA",
         } },
         { role = "PUBLICITY", names = { "YASUSHI NAGUMO", "YOUKO NAGASAWA" } },
-        { role = "INTERNATIONAL BUSINESS & PRODUCT DEVELOPMENT", names = {
+        { role = "INTERNATIONAL BUSINESS\n& PRODUCT DEVELOPMENT", names = {
             "TATSUYUKI MIYAZAKI",
             "YUSUKE SUAI",
             "SHIKOU SAKAI",
@@ -133,7 +132,5 @@ return {
         { role = "EXECUTIVE MANAGEMENT", names = { "HIDEKI OKAMURA", "MASANAO MAEDA" } },
         { role = "EXECUTIVE PRODUCER", names = { "HISAO OGUCHI" } },
         { spacer = 36 },
-
-        { logo = "credits_thank_you_for_playing", text = "THANK YOU FOR PLAYING!" },
     },
 }

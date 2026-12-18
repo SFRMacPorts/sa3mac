@@ -2,8 +2,8 @@
 #include "core.h"
 #include "flags.h"
 #include "malloc_ewram.h"
-#include "multi_sio_stuff.h"
-#include "game/gTask_03001CFC.h"
+#include "mp_link_sync.h"
+#include "game/ring_burst.h"
 #include "data/sprite_tables.h"
 #include "game/main_menu.h"
 #include "game/save.h"
@@ -16,289 +16,289 @@
 #include "platform/shared/mod_save.h"
 #include "platform/shared/mod_sprites.h"
 
-void sub_80001EC(void);
-void Task_8000284(void);
-void LaunchLanguageOptions(void);
-void SetDefaultDisplaySettings(void);
-void CallCompleteSave(void);
-void sub_8001E84(void);
-void DemoPlay_Init(void);
-void CreateOptions(s16 param0);
-void sub_808ECB8(s16 param0);
-void sub_808ADF0(u8 param0);
-bool16 sub_8001E94(void);
-s32 sub_8001FD4(void);
-bool16 sub_80020F0(void);
-VsRecords *sub_8001C30(u32 param0, u16 *param1);
-void sub_8001DDC(s32 param0);
+void Game_InitAndLoadSave(void);
+void Game_TaskLaunchIntro(void);
+void Game_StartLanguageSelect(void);
+void Game_ResetDisplayState(void);
+void SaveGame_GrantFullCompletionLoaded(void);
+void SaveGame_LoadFromFlash(void);
+void DemoPlay_BeginAttractSession(void);
+void OptionsMenu_Create(s16 param0);
+void LinkLobby_StartSession(s16 param0);
+void TitleScreen_Relaunch(u8 param0);
+bool16 SaveGame_ExistsOnFlash(void);
+s32 SaveGame_WriteToFlash(void);
+bool16 SaveGame_HasUnsavedChanges(void);
+VsOpponentRecord *SaveGame_FindOrAddVsRecord(u32 param0, u16 *param1);
+void SaveGame_ResetToDefaults(s32 param0);
 void InitSaveBuffersWithoutHooks(u32 playerId);
 void ApplyNewGameSavePatches(void);
-void sub_802616C(u8 param0);
+void MpLobby_SetLinkGraceFrames(u8 param0);
 
-// ref to this inside sOptionsSlideInits[]
-void Options_Language(u16 param0, s32 param2, s32 param3);
+// ref to this inside kOptionsMenuSubScreenOpeners[]
+void LanguageSelect_Open(u16 param0, s32 param2, s32 param3);
 
-extern u16 gMedalTimes[][2];
+extern u16 kGameMedalTimeThresholds[][2];
 
-void GameInit(void)
+void Game_BootInit(void)
 {
-    gTilemapsRef = UNDEF_PTR;
-    gRefSpriteTables = UNDEF_PTR;
-    sub_80001EC();
+    gTilemapTable = POINTER_HIGH_BIT_SENTINEL;
+    gSpriteTableBase = POINTER_HIGH_BIT_SENTINEL;
+    Game_InitAndLoadSave();
 }
 
-void sub_80001EC(void)
+void Game_InitAndLoadSave(void)
 {
-    SetDefaultDisplaySettings();
-    gStageData.unk7 = 0;
-    gStageData.levelTimer = 0;
+    Game_ResetDisplayState();
+    gStageData.openingSkippable = 0;
+    gStageData.stageClock = 0;
     gStageData.timer = 0;
-    gStageData.colorSetting = CS_GBA;
-    gTask_03001CFC = NULL;
+    gStageData.paletteMode = COLOR_MODE_GBA;
+    gRingBurstTask = NULL;
 
-    if (gFlags & 0x100) {
+    if (gCoreFlags & 0x100) {
         InitSaveBuffersWithoutHooks(0);
-        CallCompleteSave();
-        TaskCreate(Task_8000284, 0U, 0x100U, 0U, NULL);
-    } else if (sub_8001E94()) {
-        sub_8001E84();
-        if (ModSave_RunBootHooks(LOADED_SAVE)) {
-            sub_8001FD4();
+        SaveGame_GrantFullCompletionLoaded();
+        Tasks_Spawn(Game_TaskLaunchIntro, 0U, 0x100U, 0U, NULL);
+    } else if (SaveGame_ExistsOnFlash()) {
+        SaveGame_LoadFromFlash();
+        if (ModSave_RunBootHooks(ACTIVE_SAVE_PTR)) {
+            SaveGame_WriteToFlash();
         }
-        TaskCreate(Task_8000284, 0U, 0x100U, 0U, NULL);
+        Tasks_Spawn(Game_TaskLaunchIntro, 0U, 0x100U, 0U, NULL);
     } else {
         InitSaveBuffersWithoutHooks(0);
         ApplyNewGameSavePatches();
-        if (ModSave_RunBootHooks(LOADED_SAVE)) {
-            sub_8001FD4();
-            TaskCreate(Task_8000284, 0U, 0x100U, 0U, NULL);
+        if (ModSave_RunBootHooks(ACTIVE_SAVE_PTR)) {
+            SaveGame_WriteToFlash();
+            Tasks_Spawn(Game_TaskLaunchIntro, 0U, 0x100U, 0U, NULL);
         } else {
-            LaunchLanguageOptions();
+            Game_StartLanguageSelect();
         }
     }
 }
 
-extern void CreateAnimationEd(void);
-void Task_8000284(void)
+extern void AnimEd_Spawn(void);
+void Game_TaskLaunchIntro(void)
 {
     DmaFill32(3, 0, BG_CHAR_ADDR_FROM_BGCNT(2), 2 * TILE_SIZE_4BPP);
-    gBgSprites_Unknown1[2] = 0;
-    gBgSprites_Unknown2[2][0] = 0;
-    gBgSprites_Unknown2[2][1] = 0;
-    gBgSprites_Unknown2[2][2] = 0xFF;
-    gBgSprites_Unknown2[2][3] = 0x40;
-    gBgScrollRegs[2][0] = 0;
-    gBgScrollRegs[2][1] = 0;
+    gBgFillTiles[2] = 0;
+    gBgFillRects[2][0] = 0;
+    gBgFillRects[2][1] = 0;
+    gBgFillRects[2][2] = 0xFF;
+    gBgFillRects[2][3] = 0x40;
+    gBgScrollShadow[2][0] = 0;
+    gBgScrollShadow[2][1] = 0;
     gStageData.timer = 0;
-    SetDefaultDisplaySettings();
+    Game_ResetDisplayState();
     // REG_KEYINPUT = KEYS_MASK ^ input, so we need to invert here to create the editor on SELECT.
     if (!(REG_KEYINPUT & SELECT_BUTTON)) {
-        CreateAnimationEd();
+        AnimEd_Spawn();
     } else {
-        CreateGameIntroState(1);
+        OpeningRun_Create(1);
     }
 
-    TaskDestroy(gCurTask);
+    Tasks_Kill(gRunningTask);
 }
 
-void LaunchGameIntro(void)
+void Game_StartOpening(void)
 {
-    SetDefaultDisplaySettings();
-    CreateGameIntroState(1);
+    Game_ResetDisplayState();
+    OpeningRun_Create(1);
 }
 
-void LaunchDemoPlay(void) { DemoPlay_Init(); }
+void Game_StartDemo(void) { DemoPlay_BeginAttractSession(); }
 
-void LaunchTitleScreen(void)
+void Game_StartTitle(void)
 {
-    SetDefaultDisplaySettings();
-    sub_808ADF0(1);
+    Game_ResetDisplayState();
+    TitleScreen_Relaunch(1);
 }
 
-void LaunchChaoMenu(s16 arg0, u8 arg1) { CreateMainMenu(arg0, arg1); }
+void Game_StartMainMenu(s16 highlitButton, u8 entryMode) { MainMenu_Create(highlitButton, entryMode); }
 
-void sub_8000340(u16 arg0)
+void Game_LaunchSinglePakTransfer(u16 ignoredArg)
 {
-    SetDefaultDisplaySettings();
-    sub_808ECB8(arg0);
+    Game_ResetDisplayState();
+    LinkLobby_StartSession(ignoredArg);
 }
 
-void LaunchOptionsMenu(u16 arg0)
+void Game_StartOptions(u16 entryMode)
 {
-    SetDefaultDisplaySettings();
-    CreateOptions(arg0);
+    Game_ResetDisplayState();
+    OptionsMenu_Create(entryMode);
 }
 
-void sub_8000378(void) { SetDefaultDisplaySettings(); }
+void Game_LaunchStubA(void) { Game_ResetDisplayState(); }
 
-void sub_8000384(void) { SetDefaultDisplaySettings(); }
+void Game_LaunchStubB(void) { Game_ResetDisplayState(); }
 
-void LaunchLanguageOptions(void)
+void Game_StartLanguageSelect(void)
 {
-    SetDefaultDisplaySettings();
-    Options_Language(0, 0, 0);
+    Game_ResetDisplayState();
+    LanguageSelect_Open(0, 0, 0);
 }
 
-void sub_80003AC(void) { SetDefaultDisplaySettings(); }
+void Game_LaunchStubC(void) { Game_ResetDisplayState(); }
 
 /*
  * - Set Display Mode 0
  * - Enable BG2, OBJ (as 1D map)
  * - BG2-Screenbase-Address : BG_SCREEN_ADDR(30) (&BG_VRAM[0xF000])
  * - BG2-Charbase-Address   : BG_CHAR_ADDR(0)    (&BG_VRAM[0])
- * - Set gTilemapsRef to &gTilemaps (default)
- * - Set gRefSpriteTables to &gSpriteTables (default)
+ * - Set gTilemapTable to &kTilemapRegistry (default)
+ * - Set gSpriteTableBase to &kSpriteTableBundle (default)
  */
-void SetDefaultDisplaySettings(void)
+void Game_ResetDisplayState(void)
 {
-    gDispCnt = DISPCNT_BG2_ON | DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_0;
-    gBgCntRegs[2] = BGCNT_SCREENBASE(30) | BGCNT_CHARBASE(0) | BGCNT_TXT256x256 | BGCNT_16COLOR | BGCNT_PRIORITY(1);
-    gTilemapsRef = (Tilemap **)&gTilemaps;
-    gRefSpriteTables = ModSprite_GetTables();
-    gBgPalette[1] = RGB16(31, 31, 31);
-    gBgPalette[(1 * 16) + 1] = RGB16(0, 31, 0);
-    gFlags |= FLAGS_UPDATE_BACKGROUND_PALETTES;
+    gDisplayControl = DISPCNT_BG2_ON | DISPCNT_OBJ_ON | DISPCNT_OBJ_1D_MAP | DISPCNT_MODE_0;
+    gBgControlRegs[2] = BGCNT_SCREENBASE(30) | BGCNT_CHARBASE(0) | BGCNT_TXT256x256 | BGCNT_16COLOR | BGCNT_PRIORITY(1);
+    gTilemapTable = (TilemapAsset **)&kTilemapRegistry;
+    gSpriteTableBase = ModSprite_GetTables();
+    gBgPaletteShadow[1] = RGB16(31, 31, 31);
+    gBgPaletteShadow[(1 * 16) + 1] = RGB16(0, 31, 0);
+    gCoreFlags |= SYS_FLAG_BG_PAL_DIRTY;
 }
 
-void sub_8000414(u16 stageId)
+void Game_RecordStageClear(u16 stageId)
 {
     u8 zone;
     u8 actType;
     s32 zoneAcc;
-    u32 var_r4;
+    u32 medalTier;
     // TODO: Fake-match
-    u8 var_r5;
+    u8 actSlot;
     u32 levelTimer;
     s32 contZone;
 
-    levelTimer = gStageData.levelTimer;
+    levelTimer = gStageData.stageClock;
 
-    if (GetZoneAndActTypeFromStageID(stageId, &zone, &actType)) {
-        LOADED_SAVE->unlockedStages[zone] |= actType;
+    if (Game_DecodeStageId(stageId, &zone, &actType)) {
+        ACTIVE_SAVE_PTR->stageClearBits[zone] |= actType;
 
         if (actType == 8) {
-            if (LOADED_SAVE->unlockedZones < zone + 2) {
-                LOADED_SAVE->unlockedZones = zone + 2;
+            if (ACTIVE_SAVE_PTR->zoneUnlockCount < zone + 2) {
+                ACTIVE_SAVE_PTR->zoneUnlockCount = zone + 2;
 
-                if (LOADED_SAVE->unlockedZones > 9) {
-                    LOADED_SAVE->unlockedZones = 9;
+                if (ACTIVE_SAVE_PTR->zoneUnlockCount > 9) {
+                    ACTIVE_SAVE_PTR->zoneUnlockCount = 9;
                 }
 
-                contZone = LOADED_SAVE->continueZone;
-                zoneAcc = LOADED_SAVE->unlockedZones;
+                contZone = ACTIVE_SAVE_PTR->resumeZone;
+                zoneAcc = ACTIVE_SAVE_PTR->zoneUnlockCount;
                 if ((zoneAcc - 2) > 6) {
-                    zoneAcc = ZONE_1;
-                    LOADED_SAVE->continueZone = zoneAcc;
+                    zoneAcc = ZONE_INDEX_0;
+                    ACTIVE_SAVE_PTR->resumeZone = zoneAcc;
                 } else if ((zoneAcc - 2) > 5) {
-                    zoneAcc = ZONE_7;
-                    LOADED_SAVE->continueZone = zoneAcc;
+                    zoneAcc = ZONE_INDEX_6;
+                    ACTIVE_SAVE_PTR->resumeZone = zoneAcc;
                 } else if ((zoneAcc - 2) >= (s32)contZone) {
                     zoneAcc += (u8)-1;
-                    LOADED_SAVE->continueZone = zoneAcc;
+                    ACTIVE_SAVE_PTR->resumeZone = zoneAcc;
                 }
             }
         }
 
         switch (actType) {
             case 1:
-                var_r5 = 0;
+                actSlot = 0;
                 break;
             case 2:
-                var_r5 = 1;
+                actSlot = 1;
                 break;
             case 4:
-                var_r5 = 2;
+                actSlot = 2;
                 break;
             case 8:
-                var_r5 = 3;
+                actSlot = 3;
                 break;
             default:
-                var_r5 = -1;
+                actSlot = -1;
                 break;
         }
-        if (var_r5 != (u8)-1) {
-            if (levelTimer <= gMedalTimes[stageId][0]) {
-                var_r4 = 0;
+        if (actSlot != (u8)-1) {
+            if (levelTimer <= kGameMedalTimeThresholds[stageId][0]) {
+                medalTier = 0;
             } else {
-                if (levelTimer <= gMedalTimes[stageId][1]) {
-                    var_r4 = 1;
+                if (levelTimer <= kGameMedalTimeThresholds[stageId][1]) {
+                    medalTier = 1;
                 } else {
-                    var_r4 = 2;
+                    medalTier = 2;
                 }
             }
-            if (gStageData.unk20 != 0) {
-                var_r4 = 2;
+            if (gStageData.hadTimeOver != 0) {
+                medalTier = 2;
             }
-            LOADED_SAVE->collectedMedals[zone][var_r5] |= 1 << (2 - var_r4);
+            ACTIVE_SAVE_PTR->medalBits[zone][actSlot] |= 1 << (2 - medalTier);
         }
-        sub_802616C(60);
+        MpLobby_SetLinkGraceFrames(60);
 
-        if ((CURRENT_GAME_MODE != GAME_MODE_MP_STORY_COOP) || (gStageData.playerIndex == 0)) {
-            if (sub_80020F0()) {
-                sub_8001FD4();
+        if ((ACTIVE_PLAY_MODE != GAME_MODE_MP_STORY_COOP) || (gStageData.playerIndex == 0)) {
+            if (SaveGame_HasUnsavedChanges()) {
+                SaveGame_WriteToFlash();
             }
         }
     }
 }
 
-void sub_8000538(u16 stageId)
+void Game_RecordTimeAttackResult(u16 stageId)
 {
     u8 zone;
     u8 actType;
     u16 levelTimer;
-    s32 var_r3;
-    s32 var_r5;
+    s32 medalTier;
+    s32 actSlot;
 
-    levelTimer = (u32)gStageData.levelTimer;
-    if (!GetZoneAndActTypeFromStageID(stageId, &zone, &actType)) {
+    levelTimer = (u32)gStageData.stageClock;
+    if (!Game_DecodeStageId(stageId, &zone, &actType)) {
         return;
     }
     switch (actType) {
         case 1:
-            var_r5 = 0;
+            actSlot = 0;
             break;
         case 2:
-            var_r5 = 1;
+            actSlot = 1;
             break;
         case 4:
-            var_r5 = 2;
+            actSlot = 2;
             break;
         case 8:
-            var_r5 = 3;
+            actSlot = 3;
             break;
         default:
-            var_r5 = 0xFF;
+            actSlot = 0xFF;
             break;
     }
-    if (var_r5 != 0xFF) {
-        if (levelTimer <= gMedalTimes[stageId][0]) {
-            var_r3 = 0;
+    if (actSlot != 0xFF) {
+        if (levelTimer <= kGameMedalTimeThresholds[stageId][0]) {
+            medalTier = 0;
         } else {
-            if (levelTimer <= gMedalTimes[stageId][1]) {
-                var_r3 = 1;
+            if (levelTimer <= kGameMedalTimeThresholds[stageId][1]) {
+                medalTier = 1;
             } else {
-                var_r3 = 2;
+                medalTier = 2;
             }
         }
 
-        LOADED_SAVE->collectedMedals[zone][var_r5] |= 1 << (2 - var_r3);
+        ACTIVE_SAVE_PTR->medalBits[zone][actSlot] |= 1 << (2 - medalTier);
     }
 
-    if (var_r5 != 0xFF) {
-        ModSave_InsertTimeRecord(zone, (u8)var_r5, levelTimer, gPlayers[PLAYER_1].charFlags.character,
-                                 gPlayers[PLAYER_2].charFlags.character);
+    if (actSlot != 0xFF) {
+        ModSave_InsertTimeRecord(zone, (u8)actSlot, levelTimer, gPlayers[PLAYER_SLOT_A].identityBits.character,
+                                 gPlayers[PLAYER_SLOT_B].identityBits.character);
     }
 
-    sub_802616C(60);
+    MpLobby_SetLinkGraceFrames(60);
 
-    if (((CURRENT_GAME_MODE != GAME_MODE_MP_STORY_COOP) || (gStageData.playerIndex == 0))) {
-        if (sub_80020F0()) {
-            sub_8001FD4();
+    if (((ACTIVE_PLAY_MODE != GAME_MODE_MP_STORY_COOP) || (gStageData.playerIndex == 0))) {
+        if (SaveGame_HasUnsavedChanges()) {
+            SaveGame_WriteToFlash();
         }
     }
 }
 
-bool16 GetZoneAndActTypeFromStageID(s16 stageID, u8 *zone, u8 *actType)
+bool16 Game_DecodeStageId(s16 stageID, u8 *zone, u8 *actType)
 {
     u8 dummyZone, dummyAct;
     if (zone == NULL) {
@@ -307,44 +307,44 @@ bool16 GetZoneAndActTypeFromStageID(s16 stageID, u8 *zone, u8 *actType)
     if (actType == NULL) {
         actType = &dummyAct;
     }
-    if (stageID == STAGE_ALTAR_EMERALD) {
+    if (stageID == LEVEL_ID_ALTAR_EMERALD) {
         *zone = 7;
-        *actType = ACT_TYPE_BOSS;
+        *actType = ACT_KIND_BOSS;
         return TRUE;
-    } else if (stageID == STAGE_NONAGGRESSION) {
+    } else if (stageID == LEVEL_ID_EXTRA_STAGE) {
         *zone = 8;
-        *actType = ACT_TYPE_BOSS;
+        *actType = ACT_KIND_BOSS;
         return TRUE;
     } else {
         *zone = (stageID - 1) / 10;
 
         switch ((u8)((stageID - 1) % 10)) {
             case 2: {
-                *actType = ACT_TYPE_ACT_1;
+                *actType = ACT_KIND_ACT1;
                 return TRUE;
             }
             case 3: {
-                *actType = ACT_TYPE_ACT_2;
+                *actType = ACT_KIND_ACT2;
                 return TRUE;
             }
             case 4: {
-                *actType = ACT_TYPE_ACT_3;
+                *actType = ACT_KIND_ACT3;
                 return TRUE;
             }
             case 6: {
-                *actType = ACT_TYPE_BOSS;
+                *actType = ACT_KIND_BOSS;
                 return TRUE;
             }
             case 7: {
-                *actType = ACT_TYPE_MINIGAME_CAPSULE;
+                *actType = ACT_KIND_CAPSULE_GAME;
                 return TRUE;
             }
             case 8: {
-                *actType = ACT_TYPE_MINIGAME_ENEMIES;
+                *actType = ACT_KIND_ENEMY_GAME;
                 return TRUE;
             }
             case 9: {
-                *actType = ACT_TYPE_40;
+                *actType = ACT_TYPE_SPECIAL_STAGE;
                 return TRUE;
             }
 
@@ -359,24 +359,24 @@ bool16 GetZoneAndActTypeFromStageID(s16 stageID, u8 *zone, u8 *actType)
     return FALSE;
 }
 
-void sub_8000804(void)
+void Game_RecordVsResult(void)
 {
-    s32 var_r4;
+    s32 outcome;
     s8 i;
     u8 *medal;
-    VsRecords *records;
+    VsOpponentRecord *records;
 
-    switch (gStageData.unkB8) {
-        case 0: {
-            var_r4 = gStageData.playerIndex & 1;
+    switch (gStageData.vsWinningTeam) {
+        case VS_WINNER_TEAM_P1: {
+            outcome = gStageData.playerIndex & 1;
         } break;
 
-        case 1: {
-            var_r4 = ~gStageData.playerIndex & 1;
+        case VS_WINNER_TEAM_P2: {
+            outcome = ~gStageData.playerIndex & 1;
         } break;
 
-        case 2: {
-            var_r4 = 2;
+        case VS_WINNER_DRAW: {
+            outcome = 2;
         } break;
 
         default: {
@@ -384,22 +384,22 @@ void sub_8000804(void)
             return;
     }
 
-    switch (var_r4) {
+    switch (outcome) {
         case 0: {
-            if (LOADED_SAVE->vsWins < 99) {
-                LOADED_SAVE->vsWins++;
+            if (ACTIVE_SAVE_PTR->vsWinTotal < 99) {
+                ACTIVE_SAVE_PTR->vsWinTotal++;
             }
         } break;
 
         case 1: {
-            if (LOADED_SAVE->vsLosses < 99) {
-                LOADED_SAVE->vsLosses++;
+            if (ACTIVE_SAVE_PTR->vsLossTotal < 99) {
+                ACTIVE_SAVE_PTR->vsLossTotal++;
             }
         } break;
 
         case 2: {
-            if (LOADED_SAVE->vsDraws < 99) {
-                LOADED_SAVE->vsDraws++;
+            if (ACTIVE_SAVE_PTR->vsDrawTotal < 99) {
+                ACTIVE_SAVE_PTR->vsDrawTotal++;
             }
         } break;
 
@@ -409,12 +409,12 @@ void sub_8000804(void)
     }
 
     for (i = 3; i >= 0; i--) {
-        if (GetBit(gUnknown_03001060.unk7, i) && ((gStageData.playerIndex & 1) != (i & 1))) {
-            records = sub_8001C30(gUnknown_03001060.unkC[i], gUnknown_03001060.unk1C[i]);
-            switch (var_r4) {
+        if (BIT_EXTRACT(gMpLinkSyncSession.connectedMask, i) && ((gStageData.playerIndex & 1) != (i & 1))) {
+            records = SaveGame_FindOrAddVsRecord(gMpLinkSyncSession.opponentIds[i], gMpLinkSyncSession.opponentNames[i]);
+            switch (outcome) {
                 case 0: {
-                    if (records->losses < 99) {
-                        records->losses++;
+                    if (records->lossCount < 99) {
+                        records->lossCount++;
                     }
                 } break;
 
@@ -425,8 +425,8 @@ void sub_8000804(void)
                 } break;
 
                 case 2: {
-                    if (records->draws < 99) {
-                        records->draws++;
+                    if (records->drawCount < 99) {
+                        records->drawCount++;
                     }
                 } break;
             }

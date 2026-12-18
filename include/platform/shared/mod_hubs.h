@@ -4,7 +4,7 @@
 /*
  * Hubs & Overworlds Registry (sa3.hubs — Step 5C).
  *
- * Hubs (Sonic Factory, Chao Playground, Zone 1-7 hubs, and mod overworlds/hubs)
+ * Hubs (Sonic Factory, Chao Playground, ZONE_LOOP_VAR 1-7 hubs, and mod overworlds/hubs)
  * are Lua content definitions in data/lua/hubs/<id>.lua (and mods' hubs/<id>.lua)
  * using the standard Rule 13 verbs: add, overwrite, replace, disable, get, list, info.
  *
@@ -17,7 +17,7 @@
 #include "lua.h"
 #include "platform/shared/mod_content.h"
 
-struct Player;
+struct PlayerActor;
 
 #define MOD_HUB_ID_LEN    64
 #define MOD_HUB_NAME_LEN  64
@@ -119,7 +119,7 @@ const ModHubPortalDef *ModHubs_FindPortalBySlot(const ModHubDef *hub, u8 kind, s
 
 /* Runtime portal predicates & actions (invoke Lua callbacks on the hub/portal definition). */
 bool32 ModHubs_IsPortalUnlocked(const ModHubDef *hub, const ModHubPortalDef *portal);
-bool32 ModHubs_OnPortalEnter(const ModHubDef *hub, const ModHubPortalDef *portal, struct Player *p);
+bool32 ModHubs_OnPortalEnter(const ModHubDef *hub, const ModHubPortalDef *portal, struct PlayerActor *p);
 bool32 ModHubs_CyclePortal(const char *hubId, const char *portalId, s32 delta);
 
 /* Opens character select from a hub (handles single-player and story co-op). */

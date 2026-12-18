@@ -2,7 +2,7 @@
 #include "core.h"
 #include "platform/shared/mod_bosses.h"
 
-Task *CreateEggFoot(u8 *bossPhase, s32 worldX, s32 worldY)
+TaskNode *Boss3_Create(u8 *bossPhase, s32 worldX, s32 worldY)
 {
     if (ModBosses_Has("boss_3")) {
         return ModBosses_Spawn("boss_3", worldX, worldY, bossPhase);

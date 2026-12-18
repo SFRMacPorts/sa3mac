@@ -3,9 +3,9 @@
 
 local I = sa3.int
 
-local ZONE_FINAL          = 7
-local STAGE_ALTAR_EMERALD = 71
-local MS_BLOCK_ENTER      = 0x01000300 -- MOVESTATE_1000000 | MOVESTATE_200 | MOVESTATE_DEAD
+local ZONE_INDEX_FINALE      = 7
+local LEVEL_ID_ALTAR_EMERALD = 71
+local MS_BLOCK_ENTER         = 0x01000300 -- MOVE_FLAG_TAG_SUMMONED | MOVE_FLAG_EXITING_ACT | MOVE_FLAG_DEAD
 
 return {
     auto_cull = false,
@@ -22,9 +22,9 @@ return {
         self.custom_timer = 0
 
         if self.from_map_entity then
-            -- GBA CreateEntity_FinalZoneRing: marks map entity initialized even when locked.
+            -- GBA FinalZoneRing_Create: marks map entity initialized even when locked.
             local unlocked_zones = (sa3.save and sa3.save.unlocked_zones) or 1
-            if unlocked_zones <= ZONE_FINAL then
+            if unlocked_zones <= ZONE_INDEX_FINALE then
                 self:despawn(false)
                 return
             end
@@ -62,7 +62,7 @@ return {
             if self.sprite and self.sprite:collide_player(p, 0, 0, wx, wy) then
                 if self.from_map_entity then
                     sa3.objects.player_reset_move_fx(p)
-                    sa3.objects.set_stage_field("next_map_index", STAGE_ALTAR_EMERALD)
+                    sa3.objects.set_stage_field("next_map_index", LEVEL_ID_ALTAR_EMERALD)
                     sa3.objects.set_stage_field("unkc", 0)
                     p:set_state("warp_ring_enter")
 
@@ -72,6 +72,9 @@ return {
                     end
 
                     sa3.objects.player_play_song(p, "se.big_warp_ring")
+                    if (sa3.stage.game_mode or 0) >= 5 and p.some_index == 1 then
+                        sa3.objects.mp_notify_stage_warp(LEVEL_ID_ALTAR_EMERALD, 0, 0)
+                    end
                 elseif self.hub_id and sa3.hubs and sa3.hubs.enter_portal then
                     self.custom_triggered = true
                     self.custom_timer = 0

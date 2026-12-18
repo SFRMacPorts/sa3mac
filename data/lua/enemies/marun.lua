@@ -5,12 +5,13 @@ local function player_in_range(self)
     local players = sa3.players.list(true)
     local ex = sa3.int.i(self.qx)
     local ey = sa3.int.i(self.qy)
+    local detect_r = (self.def and self.def.detect_range) or 80
     for i = 1, #players do
         local p = players[i]
         local px = sa3.int.i(p.x_q)
         local py = sa3.int.i(p.y_q)
         local dx = self.flip_x and (px - ex) or (ex - px)
-        if dx > 0 and dx < 80 and py < (ey + 80) and py > (ey - 16) then
+        if dx > 0 and dx < detect_r and py < (ey + detect_r) and py > (ey - 16) then
             return true
         end
     end
@@ -36,7 +37,11 @@ local function check_marun_collision(self)
     local despawned = self:check_despawn()
 
     if self.curled then
-        self:set_hitbox(0, 0, 0, 0, 0)
+        if hb0 then
+            self:set_hitbox(0, hb0.left, hb0.top, hb0.right, hb0.bottom)
+        else
+            self:clear_hitbox(0)
+        end
     else
         if hb0 then
             self:set_hitbox(0, hb0.left, hb0.top, hb0.right, hb0.bottom)
@@ -72,12 +77,12 @@ return {
 
     on_update = function(self)
         if self.state == "idle" then
-            self:snap_to_floor()
+            self:snap_to_floor(true)
             if not self.stage_paused then
                 if (not self.hit_wall) and (not self.done_roll) and player_in_range(self) then
                     self:set_anim("marrun", 1, true)
-                    self:set_hitbox(0, 0, 0, 0, 0)
-                    self:set_hitbox(1, 0, 0, 0, 0)
+                    self:clear_hitbox(0)
+                    self:clear_hitbox(1)
                     self.curled = true
                     self.visible = false
                     self:update_sprite()
@@ -92,7 +97,7 @@ return {
             self:update_sprite()
 
         elseif self.state == "curl" then
-            self:snap_to_floor()
+            self:snap_to_floor(true)
             local ended = self:update_sprite()
             if not self.stage_paused and ended then
                 self:set_anim("marrun", 2, true)
@@ -102,8 +107,8 @@ return {
                 self.rotation = 0
                 self.sprite_offset_y = -11
                 self.qx = self.qx - 16 * 256
-                self:set_hitbox(0, 0, 0, 0, 0)
-                self:set_hitbox(1, 0, 0, 0, 0)
+                self:clear_hitbox(0)
+                self:clear_hitbox(1)
                 self.visible = false
                 self:update_sprite()
                 self.visible = true
@@ -130,7 +135,7 @@ return {
                 end
             else
                 self.fall_qy = 0
-                self:snap_to_floor()
+                self:snap_to_floor(true)
             end
 
             if self.roll_qspeed > 0 then
@@ -160,8 +165,8 @@ return {
                 self.roll_timer = self.roll_timer + 1
                 if self.roll_timer > (self.def.roll_frames or 360) or wall_res < 0 then
                     self:set_anim("marrun", 3, true)
-                    self:set_hitbox(0, 0, 0, 0, 0)
-                    self:set_hitbox(1, 0, 0, 0, 0)
+                    self:clear_hitbox(0)
+                    self:clear_hitbox(1)
                     self.rot_scale = false
                     self.rotation = 0
                     self.sprite_offset_y = 6
@@ -191,13 +196,13 @@ return {
 
         elseif self.state == "uncurl" then
             if not self.hit_wall then
-                self:snap_to_floor()
+                self:snap_to_floor(true)
             end
             local ended = self:update_sprite()
             if ended then
                 self:set_anim("marrun", 0, true)
-                self:set_hitbox(0, 0, 0, 0, 0)
-                self:set_hitbox(1, 0, 0, 0, 0)
+                self:clear_hitbox(0)
+                self:clear_hitbox(1)
                 self.visible = false
                 self:update_sprite()
                 self.visible = true

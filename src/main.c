@@ -1,10 +1,10 @@
 #include "core.h"
 
-extern void GameInit(void);
+extern void Game_BootInit(void);
 
-void AgbMain(void)
+void Boot_RunEntry(void)
 {
-    EngineInit();
-    GameInit();
-    EngineMainLoop();
+    Core_BootEngine();
+    Game_BootInit();
+    Core_RunFrameLoop();
 }

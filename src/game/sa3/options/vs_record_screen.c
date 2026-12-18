@@ -11,7 +11,7 @@
 #include "platform/shared/mod_lua_screens.h"
 #include "platform/shared/video_config.h"
 
-void CreateVsRecordScreen(void)
+void VsRecord_Create(void)
 {
     ModEvent_Screen("vs_records");
     VideoConfig_SetInGameplayStage(FALSE);

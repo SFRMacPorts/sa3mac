@@ -211,7 +211,7 @@ static bool32 ValidateBossDef(lua_State *L, int defIdx, const char *id, char *er
         snprintf(err, errSize, "boss '%s': definition must be a table", id);
         return FALSE;
     }
-    /* hp: optional (nil for custom win condition like Zone 4 push-off), else integer >= 1 */
+    /* hp: optional (nil for custom win condition like ZONE_LOOP_VAR 4 push-off), else integer >= 1 */
     lua_getfield(L, defIdx, "hp");
     if (!lua_isnil(L, -1)) {
         if (!lua_isinteger(L, -1) || lua_tointeger(L, -1) < 1) {
@@ -464,22 +464,22 @@ static void SetupBossSelfTable(lua_State *L, LuaBoss *b, int propsIdx)
     lua_setmetatable(L, -2);
 }
 
-struct Task *ModBosses_Spawn(const char *id, s32 worldX, s32 worldY, u8 *phaseOut)
+struct TaskNode *ModBosses_Spawn(const char *id, s32 worldX, s32 worldY, u8 *phaseOut)
 {
     BossEntry *e = BossFindEntry(id);
     lua_State *L = ModLua_State();
-    struct Task *t;
+    struct TaskNode *t;
     LuaBoss *b;
 
     if (e == NULL || e->disabledBy >= 0 || L == NULL || e->defRef == LUA_NOREF) {
         return NULL;
     }
 
-    t = TaskCreate(BossInt_TaskLuaBoss, sizeof(LuaBoss), 0x2000, 0, BossInt_TaskDestructorLuaBoss);
+    t = Tasks_Spawn(BossInt_TaskLuaBoss, sizeof(LuaBoss), 0x2000, 0, BossInt_TaskDestructorLuaBoss);
     if (t == NULL) {
         return NULL;
     }
-    b = (LuaBoss *)TASK_DATA(t);
+    b = (LuaBoss *)TASK_PAYLOAD(t);
     memset(b, 0, sizeof(*b));
     b->gen = sNextBossGen++;
     if (b->gen == 0) b->gen = sNextBossGen++;
@@ -495,17 +495,6 @@ struct Task *ModBosses_Spawn(const char *id, s32 worldX, s32 worldY, u8 *phaseOu
     b->worldY = (f32)worldY;
     b->phase = 1;
     b->defaultInvuln = BOSS_DEFAULT_INVULN;
-
-    for (int i = 0; i < BOSS_MAX_PARTS; i++) {
-        b->parts[i].spriteIdx = -1;
-        b->parts[i].animId = -1;
-    }
-    for (int i = 0; i < BOSS_MAX_PROJS; i++) {
-        b->projs[i].spriteIdx = -1;
-    }
-    for (int i = 0; i < BOSS_MAX_RINGS; i++) {
-        b->rings[i].spriteIdx = -1;
-    }
 
     /* Reference boss definition and read static fields */
     lua_rawgeti(L, LUA_REGISTRYINDEX, e->defRef);
@@ -548,7 +537,7 @@ struct Task *ModBosses_Spawn(const char *id, s32 worldX, s32 worldY, u8 *phaseOu
         if (lua_isnil(L, -1)) { lua_pop(L, 1); lua_rawgeti(L, -1, 2); }
         x1 = (s32)lua_tointeger(L, -1);
         lua_pop(L, 1);
-        if (x1 > x0 && !IS_EXTRA_STAGE(gStageData.currentLevel)) {
+        if (x1 > x0 && !LEVEL_IS_EXTRA(gStageData.mapId)) {
             b->ownsLoopRegion = TRUE;
             ModBosses_SetLoopRegion(x0, x1);
         }
@@ -561,7 +550,7 @@ struct Task *ModBosses_Spawn(const char *id, s32 worldX, s32 worldY, u8 *phaseOu
     b->selfRef = luaL_ref(L, LUA_REGISTRYINDEX);
     BossInt_SyncToLua(L, b);
     BossInt_ActiveBossAdd(b);
-    gStageData.taskBoss = t;
+    gStageData.bossTask = t;
     return t;
 }
 
@@ -571,7 +560,7 @@ static int L_BossesSpawn(lua_State *L)
     s32 wx = 0, wy = 0;
     bool32 hasInitialPhase = FALSE;
     u8 initialPhase = 2;
-    struct Task *t;
+    struct TaskNode *t;
     LuaBoss *b;
 
     ModLua_DenyInAudioScope(L, "sa3.bosses.spawn");
@@ -603,7 +592,7 @@ static int L_BossesSpawn(lua_State *L)
         lua_pushfstring(L, "boss '%s' is not registered or is disabled", id);
         return 2;
     }
-    b = (LuaBoss *)TASK_DATA(t);
+    b = (LuaBoss *)TASK_PAYLOAD(t);
     if (hasInitialPhase) {
         b->triggerPhase = initialPhase;
     }

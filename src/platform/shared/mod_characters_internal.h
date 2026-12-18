@@ -15,14 +15,14 @@ bool32 ModCharInternal_CopyLangAnimList(ModCharLangAnim **dst, u32 *dstCount, co
 const char *ModCharInternal_ResolveLangText(const ModCharLangText *list, u32 count, const char *lang, const char *fallbackText);
 bool32 ModCharInternal_ResolveLangAnim(const ModCharLangAnim *list, u32 count, const char *lang,
                                        const ModCharAnimRef *fallbackAnim, s16 *anim, u16 *variant);
-int ModCharInternal_PlayerIndex(const Player *p);
+int ModCharInternal_PlayerIndex(const PlayerActor *p);
 
 /* mod_characters_interactions.c */
 void ModCharInternal_InitInteractions(void);
 void ModCharInternal_FreezeInteractions(void);
 void ModCharInternal_UnfreezeInteractions(void);
 void ModCharInternal_ResetInteractions(void);
-void ModCharInternal_PlayerPairContext(const Player *p, int *outSelfId, int *outOtherId, bool32 *outAsPartner);
+void ModCharInternal_PlayerPairContext(const PlayerActor *p, int *outSelfId, int *outOtherId, bool32 *outAsPartner);
 int ModCharInternal_CollectPairRoles(int selfId, int otherId, bool32 asPartner, const ModCharInteractionRole *outRoles[4],
                                      int outIdx[4], int outRoleCode[4]);
 
@@ -37,6 +37,6 @@ void ModCharInternal_ResetPlayOverlay(void);
 void ModCharInternal_ResetPlayerInitDone(void);
 void ModCharInternal_ClearPlayerInitDone(int playerIndex);
 bool32 ModCharInternal_HasPairDispatch(void);
-bool32 ModCharInternal_InvokePairDispatch(int idx, int roleCode, int hookKind, Player *self, Player *other);
+bool32 ModCharInternal_InvokePairDispatch(int idx, int roleCode, int hookKind, PlayerActor *self, PlayerActor *other);
 
 #endif /* GUARD_PLATFORM_SHARED_MOD_CHARACTERS_INTERNAL_H */

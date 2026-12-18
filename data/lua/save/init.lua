@@ -16,7 +16,7 @@ local mirror = require("save.vanilla_mirror")
 
 local DEFAULT_CAMPAIGN = "vanilla"
 local DEFAULT_SLOT = 0
-local PLAYERCHAR_NONE = 255
+local CHARACTER_VOID = 255
 
 -- Registered campaign schemas & custom serializers (load-time only, Rule 10)
 local schemas = {}
@@ -422,7 +422,7 @@ local function resolve_char_id_arg(val, allow_none)
     if n == nil or n ~= math.floor(n) then
         error("character must be 0..roster_count-1, 255 (empty), or a character string ID", 0)
     end
-    if allow_none and n == PLAYERCHAR_NONE then
+    if allow_none and n == CHARACTER_VOID then
         return ""
     end
     local count = io_bridge.char_count()
@@ -756,6 +756,9 @@ function METHODS.set_bookmark(inst, tbl)
     if type(tbl.world) == "string" and tbl.world ~= "" then
         inst.data.continue_world = schema.canonical_world_id(tbl.world) or tbl.world
     end
+    if type(tbl.hub) == "string" and tbl.hub ~= "" then
+        inst.data.bookmark.hub = schema.canonical_stage_id(tbl.hub) or tbl.hub
+    end
     mark_dirty_and_project(inst)
 end
 
@@ -830,7 +833,11 @@ function METHODS.get_stage(inst, stage_id)
     if type(stage_id) ~= "string" or stage_id == "" then
         error("sa3.save.get_stage: stage_id must be a non-empty string", 0)
     end
-    local entry = inst.data.stages[stage_id]
+    local canon = schema.canonical_stage_id(stage_id) or stage_id
+    local entry = inst.data.stages[canon]
+    if entry == nil and canon ~= stage_id then
+        entry = inst.data.stages[stage_id]
+    end
     if entry == nil then
         return nil
     end
@@ -843,8 +850,12 @@ function METHODS.set_stage(inst, stage_id, info)
     if type(stage_id) ~= "string" or stage_id == "" then
         error("sa3.save.set_stage: stage_id must be a non-empty string", 0)
     end
-    if info == nil then
+    local canon = schema.canonical_stage_id(stage_id) or stage_id
+    if canon ~= stage_id then
         inst.data.stages[stage_id] = nil
+    end
+    if info == nil then
+        inst.data.stages[canon] = nil
     else
         if type(info) ~= "table" then
             error("sa3.save.set_stage: expected a table or nil", 0)
@@ -852,7 +863,7 @@ function METHODS.set_stage(inst, stage_id, info)
         local copy = serializer.sanitize_copy(info)
         copy.cleared = (copy.cleared == true)
         schema.apply_stage_medal_bits(copy, schema.stage_medals_to_bits(copy))
-        inst.data.stages[stage_id] = copy
+        inst.data.stages[canon] = copy
     end
     mark_dirty_and_project(inst)
 end
@@ -975,7 +986,11 @@ function METHODS.get_time_records(inst, stage_id)
     if type(stage_id) ~= "string" or stage_id == "" then
         error("sa3.save.get_time_records: stage_id must be a non-empty string", 0)
     end
-    local list = inst.data.time_records[stage_id]
+    local canon = schema.canonical_stage_id(stage_id) or stage_id
+    local list = inst.data.time_records[canon]
+    if type(list) ~= "table" and canon ~= stage_id then
+        list = inst.data.time_records[stage_id]
+    end
     if type(list) ~= "table" then
         return {}
     end
@@ -988,13 +1003,17 @@ function METHODS.set_time_records(inst, stage_id, list)
     if type(stage_id) ~= "string" or stage_id == "" then
         error("sa3.save.set_time_records: stage_id must be a non-empty string", 0)
     end
-    if list == nil then
+    local canon = schema.canonical_stage_id(stage_id) or stage_id
+    if canon ~= stage_id then
         inst.data.time_records[stage_id] = nil
+    end
+    if list == nil then
+        inst.data.time_records[canon] = nil
     else
         if type(list) ~= "table" then
             error("sa3.save.set_time_records: expected a list or nil", 0)
         end
-        inst.data.time_records[stage_id] = serializer.sanitize_copy(list)
+        inst.data.time_records[canon] = serializer.sanitize_copy(list)
     end
     validate_instance(inst)
     mark_dirty_and_project(inst)
@@ -1006,7 +1025,22 @@ function METHODS.insert_time_record(inst, stage_id, time_frames, leader_id, part
     if type(stage_id) ~= "string" or stage_id == "" then
         error("sa3.save.insert_time_record: stage_id must be a non-empty string", 0)
     end
-    local rank = schema.insert_time_record(inst.data, stage_id, time_frames, leader_id, partner_id or "")
+    local canon = schema.canonical_stage_id(stage_id) or stage_id
+    if canon ~= stage_id and type(inst.data.time_records[stage_id]) == "table" then
+        local legacy = inst.data.time_records[stage_id]
+        inst.data.time_records[stage_id] = nil
+        if inst.data.time_records[canon] == nil then
+            inst.data.time_records[canon] = legacy
+        else
+            for i = 1, #legacy do
+                local rec = legacy[i]
+                if type(rec) == "table" and rec.time ~= nil then
+                    schema.insert_time_record(inst.data, canon, rec.time, rec.leader or "", rec.partner or "")
+                end
+            end
+        end
+    end
+    local rank = schema.insert_time_record(inst.data, canon, time_frames, leader_id, partner_id or "")
     if rank ~= nil then
         mark_dirty_and_project(inst)
     end
@@ -1031,7 +1065,7 @@ function METHODS.get_time_record(inst, zone, act, rank)
         end
         out.character_id = l
     else
-        out.character = PLAYERCHAR_NONE
+        out.character = CHARACTER_VOID
     end
     if p ~= "" then
         local idx2 = io_bridge.char_index_from_id(p)
@@ -1040,7 +1074,7 @@ function METHODS.get_time_record(inst, zone, act, rank)
         end
         out.partner_id = p
     else
-        out.partner = PLAYERCHAR_NONE
+        out.partner = CHARACTER_VOID
     end
     return out
 end

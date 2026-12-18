@@ -6,10 +6,10 @@ return {
     order = 6,
     team_size = 2,
     is_hub = false,
-    hub_stage = "zone_6_act_hub",
+    hub_stage = "zone_6_hub",
     hub_level_id = 52,
     hub_music = "mus.overworld.cyber_track",
-    special_stage = "zone_6_special",
+    special_stage = "vanilla_special",
     special_stage_music = "mus.special_stage",
     unlock_sound = "mus.stage_clear",
     portal_sound = "se.big_warp_ring",
@@ -18,7 +18,7 @@ return {
 
     acts = {
         {
-            stage_id = "zone_6_act_1",
+            stage_id = "cyber_track.act_1",
             level_id = 53,
             name = "ACT 1",
             music = "mus.cyber_track.act_1",
@@ -27,7 +27,7 @@ return {
             seamless_next = false,
         },
         {
-            stage_id = "zone_6_act_2",
+            stage_id = "cyber_track.act_2",
             level_id = 54,
             name = "ACT 2",
             music = "mus.cyber_track.act_2",
@@ -36,7 +36,7 @@ return {
             seamless_next = false,
         },
         {
-            stage_id = "zone_6_act_3",
+            stage_id = "cyber_track.act_3",
             level_id = 55,
             name = "ACT 3",
             music = "mus.cyber_track.act_3",
@@ -48,7 +48,7 @@ return {
 
     boss_stages = {
         {
-            stage_id = "zone_6_act_boss",
+            stage_id = "cyber_track.boss",
             level_id = 57,
             name = "BOSS",
             music = "mus.vs.boss",
@@ -59,8 +59,8 @@ return {
     },
 
     bonus_stages = {
-        { stage_id = "zone_6_act_bonus_capsule", level_id = 58, name = "BONUS CAPSULE", music = "mus.minigame" },
-        { stage_id = "zone_6_act_bonus_enemy",   level_id = 59, name = "BONUS ENEMIES", music = "mus.minigame" },
+        { stage_id = "cyber_track.bonus_capsule", level_id = 58, name = "BONUS CAPSULE", music = "mus.minigame" },
+        { stage_id = "cyber_track.bonus_enemies", level_id = 59, name = "BONUS ENEMIES", music = "mus.minigame" },
     },
 
     boss_unlock = function(world, save)

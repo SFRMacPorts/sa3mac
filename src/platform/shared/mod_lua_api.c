@@ -5,7 +5,7 @@
 
 #include "global.h"
 #include "core.h"
-#include "code_0_1.h"
+#include "stage_entry.h"
 #include "constants/characters.h"
 #include "constants/move_states.h"
 #include "constants/zones.h"
@@ -97,10 +97,10 @@ typedef struct {
     int index;
 } PlayerProxy;
 
-static Player *CheckPlayer(lua_State *L, int idx);
-struct Player *ModLuaApi_CheckPlayer(lua_State *L, int idx) { return CheckPlayer(L, idx); }
+static PlayerActor *CheckPlayer(lua_State *L, int idx);
+struct PlayerActor *ModLuaApi_CheckPlayer(lua_State *L, int idx) { return CheckPlayer(L, idx); }
 
-static Player *CheckPlayer(lua_State *L, int idx)
+static PlayerActor *CheckPlayer(lua_State *L, int idx)
 {
     PlayerProxy *pp = (PlayerProxy *)luaL_checkudata(L, idx, MT_PLAYER);
     if (pp->index < 0 || pp->index >= (int)ARRAY_COUNT(gPlayers)) {
@@ -111,7 +111,7 @@ static Player *CheckPlayer(lua_State *L, int idx)
 
 void ModLuaApi_PushPlayer(lua_State *L, void *player)
 {
-    Player *p = (Player *)player;
+    PlayerActor *p = (PlayerActor *)player;
     if (p == NULL || p < &gPlayers[0] || p >= &gPlayers[ARRAY_COUNT(gPlayers)]) {
         lua_pushnil(L);
         return;
@@ -132,23 +132,23 @@ static int Player_Eq(lua_State *L)
 static int Player_Bounce(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:bounce");
-    Player *p = CheckPlayer(L, 1);
+    PlayerActor *p = CheckPlayer(L, 1);
     lua_Number vy = luaL_optnumber(L, 2, 6.0);
     p->qSpeedAirY = (s16)(-lround(fabs((double)vy) * 256.0));
-    p->moveState |= MOVESTATE_IN_AIR;
+    p->moveState |= MOVE_FLAG_IN_AIR;
     return 0;
 }
 
 static int Player_Launch(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "player:launch");
-    Player *p = CheckPlayer(L, 1);
+    PlayerActor *p = CheckPlayer(L, 1);
     s32 vx = NumToQ8(L, 2);
     s32 vy = NumToQ8(L, 3);
     p->qSpeedAirX = (s16)vx;
     p->qSpeedGround = (s16)vx;
     p->qSpeedAirY = (s16)vy;
-    p->moveState |= MOVESTATE_IN_AIR;
+    p->moveState |= MOVE_FLAG_IN_AIR;
     return 0;
 }
 
@@ -157,21 +157,21 @@ static int Player_GiveRings(lua_State *L)
     ModLua_DenyInAudioScope(L, "player:give_rings");
     (void)CheckPlayer(L, 1);
     int n = (int)luaL_checkinteger(L, 2);
-    int rings = (int)gStageData.rings + n;
+    int rings = (int)gStageData.ringCount + n;
     if (rings < 0) {
         rings = 0;
     }
     if (rings > 999) {
         rings = 999;
     }
-    gStageData.rings = (u16)rings;
+    gStageData.ringCount = (u16)rings;
     lua_pushinteger(L, rings);
     return 1;
 }
 
 static int Player_HasState(lua_State *L)
 {
-    Player *p = CheckPlayer(L, 1);
+    PlayerActor *p = CheckPlayer(L, 1);
     lua_Integer mask = luaL_checkinteger(L, 2);
     lua_pushboolean(L, (p->moveState & (u32)mask) != 0);
     return 1;
@@ -184,7 +184,7 @@ static const luaL_Reg kPlayerMethods[] = {
 
 static int Player_Index(lua_State *L)
 {
-    Player *p = CheckPlayer(L, 1);
+    PlayerActor *p = CheckPlayer(L, 1);
     const char *k = luaL_checkstring(L, 2);
 
     if (strcmp(k, "x") == 0) {
@@ -198,21 +198,21 @@ static int Player_Index(lua_State *L)
     } else if (strcmp(k, "ground_speed") == 0) {
         lua_pushnumber(L, Q8_TO_NUM(p->qSpeedGround));
     } else if (strcmp(k, "max_speed") == 0) {
-        lua_pushnumber(L, Q8_TO_NUM(p->unk8C));
+        lua_pushnumber(L, Q8_TO_NUM(p->qTopSpeed));
     } else if (strcmp(k, "accel") == 0) {
-        lua_pushnumber(L, Q8_TO_NUM(p->unk90));
+        lua_pushnumber(L, Q8_TO_NUM(p->qAcceleration));
     } else if (strcmp(k, "move_state") == 0) {
         lua_pushinteger(L, (lua_Integer)p->moveState);
     } else if (strcmp(k, "move_state2") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->moveState2);
+        lua_pushinteger(L, (lua_Integer)p->moveStateSnapshot);
     } else if (strcmp(k, "facing_left") == 0) {
-        lua_pushboolean(L, (p->moveState & MOVESTATE_FACING_LEFT) != 0);
+        lua_pushboolean(L, (p->moveState & MOVE_FLAG_FACING_LEFT) != 0);
     } else if (strcmp(k, "in_air") == 0) {
-        lua_pushboolean(L, (p->moveState & MOVESTATE_IN_AIR) != 0);
+        lua_pushboolean(L, (p->moveState & MOVE_FLAG_IN_AIR) != 0);
     } else if (strcmp(k, "dead") == 0) {
-        lua_pushboolean(L, (p->moveState & MOVESTATE_DEAD) != 0);
+        lua_pushboolean(L, (p->moveState & MOVE_FLAG_DEAD) != 0);
     } else if (strcmp(k, "character") == 0) {
-        lua_pushinteger(L, p->charFlags.character);
+        lua_pushinteger(L, p->identityBits.character);
     } else if (strcmp(k, "index") == 0) {
         lua_pushinteger(L, (lua_Integer)(p - &gPlayers[0]));
     } else if (strcmp(k, "char_id") == 0) {
@@ -221,25 +221,25 @@ static int Player_Index(lua_State *L)
     } else if (strcmp(k, "roster_id") == 0) {
         lua_pushinteger(L, ModChar_GetPlayerChar(p));
     } else if (strcmp(k, "partner_index") == 0) {
-        lua_pushinteger(L, p->charFlags.partnerIndex);
+        lua_pushinteger(L, p->identityBits.partnerIndex);
     } else if (strcmp(k, "is_controlled") == 0) {
         lua_pushboolean(L, (p - &gPlayers[0]) == gStageData.playerIndex);
     } else if (strcmp(k, "layer") == 0) {
         lua_pushinteger(L, p->layer);
     } else if (strcmp(k, "keys") == 0) {
-        lua_pushinteger(L, p->keyInput);
+        lua_pushinteger(L, p->heldKeys);
     } else if (strcmp(k, "anim") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.anim0);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.animState);
     } else if (strcmp(k, "anim_id") == 0) {
-        lua_pushinteger(L, (lua_Integer)p->charFlags.anim2);
+        lua_pushinteger(L, (lua_Integer)p->identityBits.animIndex);
     } else if (strcmp(k, "invulnerable_frames") == 0) {
-        lua_pushinteger(L, p->framesInvulnerable);
+        lua_pushinteger(L, p->hurtGraceFrames);
     } else if (strcmp(k, "invincible_frames") == 0) {
-        lua_pushinteger(L, p->framesInvincible);
+        lua_pushinteger(L, p->starPowerFrames);
     } else if (strcmp(k, "speed_up_frames") == 0) {
-        lua_pushinteger(L, p->timerSpeedup);
+        lua_pushinteger(L, p->speedShoesFrames);
     } else if (strcmp(k, "boosting") == 0) {
-        lua_pushboolean(L, p->charFlags.boostIsActive);
+        lua_pushboolean(L, p->identityBits.boostEngaged);
     } else {
         if (ModLuaApiExt_PlayerGet(L, p, k)) {
             return 1;
@@ -258,7 +258,7 @@ static int Player_Index(lua_State *L)
 static int Player_NewIndex(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "a write to a player field");
-    Player *p = CheckPlayer(L, 1);
+    PlayerActor *p = CheckPlayer(L, 1);
     const char *k = luaL_checkstring(L, 2);
 
     if (strcmp(k, "x") == 0) {
@@ -272,25 +272,25 @@ static int Player_NewIndex(lua_State *L)
     } else if (strcmp(k, "ground_speed") == 0) {
         p->qSpeedGround = (s16)NumToQ8(L, 3);
     } else if (strcmp(k, "max_speed") == 0) {
-        p->unk8C = NumToQ8(L, 3);
+        p->qTopSpeed = NumToQ8(L, 3);
     } else if (strcmp(k, "accel") == 0) {
-        p->unk90 = NumToQ8(L, 3);
+        p->qAcceleration = NumToQ8(L, 3);
     } else if (strcmp(k, "move_state") == 0) {
         p->moveState = (u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "facing_left") == 0) {
         if (lua_toboolean(L, 3)) {
-            p->moveState |= MOVESTATE_FACING_LEFT;
+            p->moveState |= MOVE_FLAG_FACING_LEFT;
         } else {
-            p->moveState &= ~MOVESTATE_FACING_LEFT;
+            p->moveState &= ~MOVE_FLAG_FACING_LEFT;
         }
     } else if (strcmp(k, "layer") == 0) {
         p->layer = (u8)ClampInt(L, 3, 0, 1);
     } else if (strcmp(k, "invulnerable_frames") == 0) {
-        p->framesInvulnerable = (s16)ClampInt(L, 3, 0, 32767);
+        p->hurtGraceFrames = (s16)ClampInt(L, 3, 0, 32767);
     } else if (strcmp(k, "invincible_frames") == 0) {
-        p->framesInvincible = (s16)ClampInt(L, 3, 0, 32767);
+        p->starPowerFrames = (s16)ClampInt(L, 3, 0, 32767);
     } else if (strcmp(k, "speed_up_frames") == 0) {
-        p->timerSpeedup = (s16)ClampInt(L, 3, 0, 32767);
+        p->speedShoesFrames = (s16)ClampInt(L, 3, 0, 32767);
     } else {
         if (!ModLuaApiExt_PlayerSet(L, p, k)) {
             return luaL_error(L, "player field '%s' is read-only or unknown", k);
@@ -320,7 +320,7 @@ static int Stage_Warp(lua_State *L)
     if (level < 0 || level > 0x7FFF) {
         return luaL_error(L, "invalid level id %d", level);
     }
-    WarpToMap((s16)level, (s16)warpId);
+    StageEntry_WarpToLevel((s16)level, (s16)warpId);
     return 0;
 }
 
@@ -328,7 +328,7 @@ static int Stage_LevelId(lua_State *L)
 {
     int zone = (int)luaL_checkinteger(L, 1);
     int act = (int)luaL_checkinteger(L, 2);
-    lua_pushinteger(L, LEVEL_INDEX(zone, act));
+    lua_pushinteger(L, LEVEL_ID_OF(zone, act));
     return 1;
 }
 
@@ -351,22 +351,22 @@ static int Stage_AddRings(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage.add_rings");
     lua_Integer delta = luaL_checkinteger(L, 1);
-    lua_Integer oldRings = (lua_Integer)gStageData.rings;
+    lua_Integer oldRings = (lua_Integer)gStageData.ringCount;
     lua_Integer next = oldRings + delta;
     if (next < 0) {
         next = 0;
     } else if (next > 999) {
         next = 999;
     }
-    gStageData.rings = (u16)next;
-    if (delta > 0 && gStageData.gameMode == GAME_MODE_SINGLE_PLAYER && !IS_EXTRA_STAGE(gStageData.currentLevel)) {
+    gStageData.ringCount = (u16)next;
+    if (delta > 0 && gStageData.playMode == PLAY_MODE_SOLO && !LEVEL_IS_EXTRA(gStageData.mapId)) {
         lua_Integer extra = (next / 100) - (oldRings / 100);
         if (extra > 0) {
             lua_Integer lives = (lua_Integer)gStageData.lives + extra;
             gStageData.lives = (u8)(lives > 99 ? 99 : lives);
         }
     }
-    lua_pushinteger(L, gStageData.rings);
+    lua_pushinteger(L, gStageData.ringCount);
     return 1;
 }
 
@@ -508,6 +508,15 @@ static int Stage_SetBgLayerOpts(lua_State *L)
     }
     lua_pop(L, 1);
 
+    lua_getfield(L, 2, "clamp_left_x");
+    if (!lua_isnil(L, -1)) {
+        if (lua_type(L, -1) != LUA_TBOOLEAN) {
+            return luaL_error(L, "sa3.stage.set_bg_layer_opts: clamp_left_x must be a boolean");
+        }
+        rt->clampLeftX = lua_toboolean(L, -1) ? TRUE : FALSE;
+    }
+    lua_pop(L, 1);
+
     return 0;
 }
 
@@ -528,13 +537,15 @@ static int Stage_GetBgLayerOpts(lua_State *L)
     f32 scrollScaleX = rt->hasScrollScaleX ? rt->scrollScaleX : ((pic != NULL && pic->hasScrollScale) ? pic->scrollScaleX : 1.0f);
     f32 scrollScaleY = rt->hasScrollScaleY ? rt->scrollScaleY : ((pic != NULL && pic->hasScrollScale) ? pic->scrollScaleY : 1.0f);
 
-    lua_createtable(L, 0, 9);
+    lua_createtable(L, 0, 10);
     lua_pushstring(L, (scaleMode == BG_SCALE_NATIVE) ? "native" : "gba_stretch");
     lua_setfield(L, -2, "scale_mode");
     lua_pushboolean(L, wrapX ? 1 : 0);
     lua_setfield(L, -2, "wrap_x");
     lua_pushboolean(L, wrapY ? 1 : 0);
     lua_setfield(L, -2, "wrap_y");
+    lua_pushboolean(L, rt->clampLeftX ? 1 : 0);
+    lua_setfield(L, -2, "clamp_left_x");
     lua_pushinteger(L, wrapW);
     lua_setfield(L, -2, "wrap_width");
     lua_pushinteger(L, wrapH);
@@ -568,35 +579,35 @@ static int Stage_Index(lua_State *L)
 {
     const char *k = luaL_checkstring(L, 2);
     if (strcmp(k, "level") == 0) {
-        lua_pushinteger(L, gStageData.currentLevel);
+        lua_pushinteger(L, gStageData.mapId);
     } else if (strcmp(k, "zone") == 0) {
         lua_pushinteger(L, gStageData.zone);
     } else if (strcmp(k, "act") == 0) {
         lua_pushinteger(L, gStageData.act);
     } else if (strcmp(k, "rings") == 0) {
-        lua_pushinteger(L, gStageData.rings);
+        lua_pushinteger(L, gStageData.ringCount);
     } else if (strcmp(k, "lives") == 0) {
         lua_pushinteger(L, gStageData.lives);
     } else if (strcmp(k, "timer") == 0) {
         lua_pushinteger(L, (lua_Integer)gStageData.timer);
     } else if (strcmp(k, "level_timer") == 0) {
-        lua_pushinteger(L, gStageData.levelTimer);
+        lua_pushinteger(L, gStageData.stageClock);
     } else if (strcmp(k, "flags") == 0) {
-        lua_pushinteger(L, gStageData.stageFlags);
+        lua_pushinteger(L, gStageData.stageStatusBits);
     } else if (strcmp(k, "game_mode") == 0) {
-        lua_pushinteger(L, gStageData.gameMode);
+        lua_pushinteger(L, gStageData.playMode);
     } else if (strcmp(k, "difficulty") == 0) {
         lua_pushinteger(L, gStageData.difficulty);
     } else if (strcmp(k, "player_index") == 0) {
         lua_pushinteger(L, gStageData.playerIndex);
     } else if (strcmp(k, "respawn_x") == 0) {
-        lua_pushinteger(L, gStageData.respawnX);
+        lua_pushinteger(L, gStageData.spawnPosX);
     } else if (strcmp(k, "respawn_y") == 0) {
-        lua_pushinteger(L, gStageData.respawnY);
+        lua_pushinteger(L, gStageData.spawnPosY);
     } else if (strcmp(k, "in_stage") == 0) {
         lua_pushboolean(L, gInGameplayStage);
     } else if (strcmp(k, "frame") == 0) {
-        lua_pushinteger(L, (lua_Integer)gFrameCount);
+        lua_pushinteger(L, (lua_Integer)gFrameCounter);
     } else {
         if (ModLuaApiExt_StageGet(L, k)) {
             return 1;
@@ -617,17 +628,17 @@ static int Stage_NewIndex(lua_State *L)
     ModLua_DenyInAudioScope(L, "a write to sa3.stage");
     const char *k = luaL_checkstring(L, 2);
     if (strcmp(k, "rings") == 0) {
-        gStageData.rings = (u16)ClampInt(L, 3, 0, 999);
+        gStageData.ringCount = (u16)ClampInt(L, 3, 0, 999);
     } else if (strcmp(k, "lives") == 0) {
         gStageData.lives = (u8)ClampInt(L, 3, 0, 255);
     } else if (strcmp(k, "timer") == 0) {
         gStageData.timer = (u32)ClampInt(L, 3, 0, 0x7FFFFFFF);
     } else if (strcmp(k, "flags") == 0) {
-        gStageData.stageFlags = (u16)ClampInt(L, 3, 0, 0xFFFF);
+        gStageData.stageStatusBits = (u16)ClampInt(L, 3, 0, 0xFFFF);
     } else if (strcmp(k, "respawn_x") == 0) {
-        gStageData.respawnX = (u16)ClampInt(L, 3, 0, 0xFFFF);
+        gStageData.spawnPosX = (u16)ClampInt(L, 3, 0, 0xFFFF);
     } else if (strcmp(k, "respawn_y") == 0) {
-        gStageData.respawnY = (u16)ClampInt(L, 3, 0, 0xFFFF);
+        gStageData.spawnPosY = (u16)ClampInt(L, 3, 0, 0xFFFF);
     } else {
         if (!ModLuaApiExt_StageSet(L, k)) {
             return luaL_error(L, "stage field '%s' is read-only or unknown", k);
@@ -642,17 +653,17 @@ static int Camera_Index(lua_State *L)
 {
     const char *k = luaL_checkstring(L, 2);
     if (strcmp(k, "x") == 0) {
-        lua_pushinteger(L, gCamera.x);
+        lua_pushinteger(L, gCameraState.x);
     } else if (strcmp(k, "y") == 0) {
-        lua_pushinteger(L, gCamera.y);
+        lua_pushinteger(L, gCameraState.y);
     } else if (strcmp(k, "min_x") == 0) {
-        lua_pushinteger(L, gCamera.minX);
+        lua_pushinteger(L, gCameraState.limitLeft);
     } else if (strcmp(k, "max_x") == 0) {
-        lua_pushinteger(L, gCamera.maxX);
+        lua_pushinteger(L, gCameraState.maxX);
     } else if (strcmp(k, "min_y") == 0) {
-        lua_pushinteger(L, gCamera.minY);
+        lua_pushinteger(L, gCameraState.limitTop);
     } else if (strcmp(k, "max_y") == 0) {
-        lua_pushinteger(L, gCamera.maxY);
+        lua_pushinteger(L, gCameraState.limitBottom);
     } else if (strcmp(k, "zoom") == 0) {
         lua_pushnumber(L, (lua_Number)gCameraZoomTarget);
     } else if (strcmp(k, "view_width") == 0) {
@@ -670,19 +681,19 @@ static int Camera_NewIndex(lua_State *L)
     ModLua_DenyInAudioScope(L, "a write to sa3.camera");
     const char *k = luaL_checkstring(L, 2);
     if (strcmp(k, "x") == 0) {
-        gCamera.x = ClampInt(L, 3, -0x8000, 0xFFFFF);
-        gCamera.SA2_LABEL(unk10) = gCamera.x;
+        gCameraState.x = ClampInt(L, 3, -0x8000, 0xFFFFF);
+        gCameraState.targetX = gCameraState.x;
     } else if (strcmp(k, "y") == 0) {
-        gCamera.y = ClampInt(L, 3, -0x8000, 0xFFFFF);
-        gCamera.SA2_LABEL(unk14) = gCamera.y;
+        gCameraState.y = ClampInt(L, 3, -0x8000, 0xFFFFF);
+        gCameraState.targetY = gCameraState.y;
     } else if (strcmp(k, "min_x") == 0) {
-        gCamera.minX = ClampInt(L, 3, -0x8000, 0xFFFFF);
+        gCameraState.limitLeft = ClampInt(L, 3, -0x8000, 0xFFFFF);
     } else if (strcmp(k, "max_x") == 0) {
-        gCamera.maxX = ClampInt(L, 3, -0x8000, 0xFFFFF);
+        gCameraState.maxX = ClampInt(L, 3, -0x8000, 0xFFFFF);
     } else if (strcmp(k, "min_y") == 0) {
-        gCamera.minY = ClampInt(L, 3, -0x8000, 0xFFFFF);
+        gCameraState.limitTop = ClampInt(L, 3, -0x8000, 0xFFFFF);
     } else if (strcmp(k, "max_y") == 0) {
-        gCamera.maxY = ClampInt(L, 3, -0x8000, 0xFFFFF);
+        gCameraState.limitBottom = ClampInt(L, 3, -0x8000, 0xFFFFF);
     } else if (strcmp(k, "zoom") == 0) {
         return luaL_error(L, "camera field 'zoom' is read-only (zoom is the player's setting)");
     } else {
@@ -1072,17 +1083,17 @@ static void PushPair(lua_State *L, const char *key, lua_Integer a, lua_Integer b
  * { op = "hitboxes", slot (2..15), box } (box: { left, top, right, bottom }, or "none"),
  * { op = "sound", cue }, { op = "move", x, y }, { op = "goto", anim, variant }, { op = "priority",
  * priority }, { op = "order", order }, { op = "loop", back }, { op = "end" }. Returns its words. */
-static int PushStep(lua_State *L, const ACmd *c)
+static int PushStep(lua_State *L, const AnimOpRecord *c)
 {
     s32 id = c->id;
     int words = SpriteStore_CmdWords(id);
     lua_createtable(L, 0, 4);
     if (id >= 0) {
-        const ACmd_ShowFrame *f = (const ACmd_ShowFrame *)c;
+        const AnimOpHoldFrame *f = (const AnimOpHoldFrame *)c;
         lua_pushstring(L, "show");
         lua_setfield(L, -2, "op");
         SetIntField(L, "frame", f->index);
-        SetIntField(L, "time", f->delay);
+        SetIntField(L, "time", f->holdFrames);
         return 2;
     }
     switch (id) {
@@ -1109,7 +1120,7 @@ static int PushStep(lua_State *L, const ACmd *c)
         case -3:
             lua_pushstring(L, "loop");
             lua_setfield(L, -2, "op");
-            SetIntField(L, "back", ((const ACmd_JumpBack *)c)->offset);
+            SetIntField(L, "back", ((const AnimOpRewind *)c)->offset);
             break;
         case -4:
             lua_pushstring(L, "end");
@@ -1118,32 +1129,32 @@ static int PushStep(lua_State *L, const ACmd *c)
         case -5:
             lua_pushstring(L, "sound");
             lua_setfield(L, -2, "op");
-            if (ModAudio_CueName(((const ACmd_PlaySoundEffect *)c)->songId) != NULL) {
-                lua_pushstring(L, ModAudio_CueName(((const ACmd_PlaySoundEffect *)c)->songId));
+            if (ModAudio_CueName(((const AnimOpPlaySound *)c)->songNumber) != NULL) {
+                lua_pushstring(L, ModAudio_CueName(((const AnimOpPlaySound *)c)->songNumber));
                 lua_setfield(L, -2, "cue");
             }
             break;
         case -6: {
-            const ACmd_Hitbox *h = (const ACmd_Hitbox *)c;
+            const AnimOpAddHitbox *h = (const AnimOpAddHitbox *)c;
             int slot = h->hitbox.index & 0xF;
             lua_pushstring(L, slot == 0 ? "hurtbox" : slot == 1 ? "attack" : "hitboxes");
             lua_setfield(L, -2, "op");
             if (slot >= 2) {
                 SetIntField(L, "slot", slot);
             }
-            if (h->hitbox.b.left == h->hitbox.b.right && h->hitbox.b.top == h->hitbox.b.bottom) {
+            if (h->hitbox.bounds.xMin == h->hitbox.bounds.xMax && h->hitbox.bounds.yMin == h->hitbox.bounds.yMax) {
                 lua_pushstring(L, "none");
                 lua_setfield(L, -2, "box");
                 break;
             }
             lua_createtable(L, 4, 0);
-            lua_pushinteger(L, h->hitbox.b.left);
+            lua_pushinteger(L, h->hitbox.bounds.xMin);
             lua_rawseti(L, -2, 1);
-            lua_pushinteger(L, h->hitbox.b.top);
+            lua_pushinteger(L, h->hitbox.bounds.yMin);
             lua_rawseti(L, -2, 2);
-            lua_pushinteger(L, h->hitbox.b.right);
+            lua_pushinteger(L, h->hitbox.bounds.xMax);
             lua_rawseti(L, -2, 3);
-            lua_pushinteger(L, h->hitbox.b.bottom);
+            lua_pushinteger(L, h->hitbox.bounds.yMax);
             lua_rawseti(L, -2, 4);
             lua_setfield(L, -2, "box");
             break;
@@ -1151,25 +1162,25 @@ static int PushStep(lua_State *L, const ACmd *c)
         case -7:
             lua_pushstring(L, "move");
             lua_setfield(L, -2, "op");
-            SetIntField(L, "x", (s16)((const ACmd_TranslateSprite *)c)->x);
-            SetIntField(L, "y", (s16)((const ACmd_TranslateSprite *)c)->y);
+            SetIntField(L, "x", (s16)((const AnimOpShiftSprite *)c)->x);
+            SetIntField(L, "y", (s16)((const AnimOpShiftSprite *)c)->y);
             break;
         case -9:
             lua_pushstring(L, "goto");
             lua_setfield(L, -2, "op");
-            lua_pushstring(L, SpriteStore_AnimName(((const ACmd_SetIdAndVariant *)c)->animId));
+            lua_pushstring(L, SpriteStore_AnimName(((const AnimOpSwitchAnim *)c)->animId));
             lua_setfield(L, -2, "anim");
-            SetIntField(L, "variant", ((const ACmd_SetIdAndVariant *)c)->variant);
+            SetIntField(L, "variant", ((const AnimOpSwitchAnim *)c)->variant);
             break;
         case -11:
             lua_pushstring(L, "priority");
             lua_setfield(L, -2, "op");
-            SetIntField(L, "priority", ((const ACmd_SetSpritePriority *)c)->priority);
+            SetIntField(L, "priority", ((const AnimOpSetLayerPriority *)c)->priority);
             break;
         case -12:
             lua_pushstring(L, "order");
             lua_setfield(L, -2, "op");
-            SetIntField(L, "order", ((const ACmd_SetOamOrder *)c)->orderIndex);
+            SetIntField(L, "order", ((const AnimOpSetDrawOrder *)c)->drawRank);
             break;
         default:
             lua_pushstring(L, "unused");
@@ -1210,7 +1221,7 @@ static void PushAnimation(lua_State *L, int number)
     lua_setfield(L, -2, "frames");
     lua_createtable(L, a.variantCount, 0);
     for (int v = 0; v < a.variantCount; v++) {
-        const ACmd *c = a.variants[v];
+        const AnimOpRecord *c = a.variants[v];
         int n = 0, at = 0;
         lua_newtable(L);
         while (c != NULL) {
@@ -1234,7 +1245,7 @@ static void PushAnimation(lua_State *L, int number)
             if (id == -4 || id == -3 || id == -9 || n > 4096) {
                 break;
             }
-            c = (const ACmd *)((const s32 *)c + words);
+            c = (const AnimOpRecord *)((const s32 *)c + words);
         }
         lua_rawseti(L, -2, v + 1);
     }
@@ -1735,7 +1746,7 @@ static int Collectibles_Collect(lua_State *L)
     if (strcmp(kind, "chao") == 0) {
         const char *worldId = luaL_optstring(L, 2, "");
         char fallback[16];
-        if (worldId[0] == '\0' && gStageData.zone < NUM_COURSE_ZONES) {
+        if (worldId[0] == '\0' && gStageData.zone < COURSE_ZONE_COUNT) {
             snprintf(fallback, sizeof(fallback), "%d", (int)gStageData.zone);
             worldId = fallback;
         }
@@ -1746,12 +1757,12 @@ static int Collectibles_Collect(lua_State *L)
     if (strcmp(kind, "special_key") == 0) {
         const char *worldId = luaL_optstring(L, 2, "");
         char fallback[16];
-        if (worldId[0] == '\0' && gStageData.zone < NUM_COURSE_ZONES) {
+        if (worldId[0] == '\0' && gStageData.zone < COURSE_ZONE_COUNT) {
             snprintf(fallback, sizeof(fallback), "%d", (int)gStageData.zone);
             worldId = fallback;
         }
         int delta = (int)luaL_optinteger(L, 3, 1);
-        gStageData.flagSpKey = 1;
+        gStageData.actSpKeyTaken = 1;
         lua_pushboolean(L, ModSave_CollectItem("special_key", worldId, delta) ? 1 : 0);
         return 1;
     }
@@ -1788,7 +1799,7 @@ static int Collectibles_Has(lua_State *L)
     if (strcmp(ns, "chao") == 0) {
         const char *worldId = luaL_optstring(L, 2, "");
         char fallback[16];
-        if (worldId[0] == '\0' && gStageData.zone < NUM_COURSE_ZONES) {
+        if (worldId[0] == '\0' && gStageData.zone < COURSE_ZONE_COUNT) {
             snprintf(fallback, sizeof(fallback), "%d", (int)gStageData.zone);
             worldId = fallback;
         }
@@ -1848,21 +1859,21 @@ void ModLuaApi_Install(lua_State *L)
     SetInt(L, "BUTTON_DOWN", DPAD_DOWN);
     SetInt(L, "BUTTON_R", R_BUTTON);
     SetInt(L, "BUTTON_L", L_BUTTON);
-    SetInt(L, "CHARACTER_SONIC", CHARACTER_SONIC);
-    SetInt(L, "CHARACTER_CREAM", CHARACTER_CREAM);
-    SetInt(L, "CHARACTER_TAILS", CHARACTER_TAILS);
-    SetInt(L, "CHARACTER_KNUCKLES", CHARACTER_KNUCKLES);
-    SetInt(L, "CHARACTER_AMY", CHARACTER_AMY);
-    SetInt(L, "NUM_CHARACTERS", NUM_CHARACTERS);
-    SetInt(L, "MOVESTATE_FACING_LEFT", MOVESTATE_FACING_LEFT);
-    SetInt(L, "MOVESTATE_IN_AIR", MOVESTATE_IN_AIR);
-    SetInt(L, "MOVESTATE_JUMPING", MOVESTATE_JUMPING);
-    SetInt(L, "MOVESTATE_DEAD", MOVESTATE_DEAD);
-    SetInt(L, "MOVESTATE_GRAVITY_SWITCHED", MOVESTATE_GRAVITY_SWITCHED);
-    SetInt(L, "MOVESTATE_GRINDING", MOVESTATE_GRINDING);
-    SetInt(L, "MOVESTATE_IGNORE_INPUT", MOVESTATE_IGNORE_INPUT);
-    SetInt(L, "MOVESTATE_TAG_ACTION_CHARGING", MOVESTATE_TAG_ACTION_CHARGING);
-    SetInt(L, "MOVESTATE_TAG_ACTION_CHARGED", MOVESTATE_TAG_ACTION_CHARGED);
+    SetInt(L, "CHARACTER_SONIC", PLAYABLE_SONIC);
+    SetInt(L, "CHARACTER_CREAM", PLAYABLE_CREAM);
+    SetInt(L, "CHARACTER_TAILS", PLAYABLE_TAILS);
+    SetInt(L, "CHARACTER_KNUCKLES", PLAYABLE_KNUCKLES);
+    SetInt(L, "CHARACTER_AMY", PLAYABLE_AMY);
+    SetInt(L, "NUM_CHARACTERS", PLAYABLE_COUNT);
+    SetInt(L, "MOVESTATE_FACING_LEFT", MOVE_FLAG_FACING_LEFT);
+    SetInt(L, "MOVESTATE_IN_AIR", MOVE_FLAG_IN_AIR);
+    SetInt(L, "MOVESTATE_JUMPING", MOVE_FLAGS_JUMPING);
+    SetInt(L, "MOVESTATE_DEAD", MOVE_FLAG_DEAD);
+    SetInt(L, "MOVESTATE_GRAVITY_SWITCHED", MOVE_FLAG_GRAVITY_FLIPPED);
+    SetInt(L, "MOVESTATE_GRINDING", MOVE_FLAG_GRINDING);
+    SetInt(L, "MOVESTATE_IGNORE_INPUT", MOVE_FLAG_IGNORE_INPUT);
+    SetInt(L, "MOVESTATE_TAG_ACTION_CHARGING", MOVE_FLAG_TAG_ACTION_CHARGING);
+    SetInt(L, "MOVESTATE_TAG_ACTION_CHARGED", MOVE_FLAG_TAG_ACTION_CHARGED);
     /* item box kinds: "item_box" event and player:give_item */
     SetInt(L, "ITEM_ONE_UP", 0);
     SetInt(L, "ITEM_RINGS_5", 1);
@@ -1872,25 +1883,25 @@ void ModLuaApi_Install(lua_State *L)
     SetInt(L, "ITEM_INVINCIBILITY", 5);
     SetInt(L, "ITEM_SHIELD", 6);
     SetInt(L, "ITEM_MAGNET_SHIELD", 7);
-    SetInt(L, "ZONE_1", ZONE_1);
-    SetInt(L, "ZONE_2", ZONE_2);
-    SetInt(L, "ZONE_3", ZONE_3);
-    SetInt(L, "ZONE_4", ZONE_4);
-    SetInt(L, "ZONE_5", ZONE_5);
-    SetInt(L, "ZONE_6", ZONE_6);
-    SetInt(L, "ZONE_7", ZONE_7);
-    SetInt(L, "ZONE_FINAL", ZONE_FINAL);
-    SetInt(L, "ZONE_EXTRA", ZONE_EXTRA);
-    SetInt(L, "ACT_HUB", ACT_HUB);
-    SetInt(L, "ACT_1", ACT_1);
-    SetInt(L, "ACT_2", ACT_2);
-    SetInt(L, "ACT_3", ACT_3);
-    SetInt(L, "ACT_BOSS", ACT_BOSS);
-    SetInt(L, "ACT_BONUS_CAPSULE", ACT_BONUS_CAPSULE);
-    SetInt(L, "ACT_BONUS_ENEMIES", ACT_BONUS_ENEMIES);
-    SetInt(L, "NUM_COURSE_ZONES", NUM_COURSE_ZONES);
-    SetInt(L, "CHAO_ALL", CHAO_COLLECTED_ALL);
-    SetInt(L, "EMERALDS_ALL", EMERALD_COLLECTED_ALL);
+    SetInt(L, "ZONE_1", ZONE_INDEX_0);
+    SetInt(L, "ZONE_2", ZONE_INDEX_1);
+    SetInt(L, "ZONE_3", ZONE_INDEX_2);
+    SetInt(L, "ZONE_4", ZONE_INDEX_3);
+    SetInt(L, "ZONE_5", ZONE_INDEX_4);
+    SetInt(L, "ZONE_6", ZONE_INDEX_5);
+    SetInt(L, "ZONE_7", ZONE_INDEX_6);
+    SetInt(L, "ZONE_FINAL", ZONE_INDEX_FINALE);
+    SetInt(L, "ZONE_EXTRA", ZONE_INDEX_EXTRA);
+    SetInt(L, "ACT_HUB", ACT_SLOT_HUB_AREA);
+    SetInt(L, "ACT_1", ACT_SLOT_STAGE_1);
+    SetInt(L, "ACT_2", ACT_SLOT_STAGE_2);
+    SetInt(L, "ACT_3", ACT_SLOT_STAGE_3);
+    SetInt(L, "ACT_BOSS", ACT_SLOT_BOSS);
+    SetInt(L, "ACT_BONUS_CAPSULE", ACT_SLOT_BONUS_CAPSULE);
+    SetInt(L, "ACT_BONUS_ENEMIES", ACT_SLOT_BONUS_ENEMIES);
+    SetInt(L, "NUM_COURSE_ZONES", COURSE_ZONE_COUNT);
+    SetInt(L, "CHAO_ALL", CHAO_FOUND_MASK_FULL);
+    SetInt(L, "EMERALDS_ALL", EMERALD_FOUND_MASK_FULL);
     SetInt(L, "MAX_PLAYERS", (lua_Integer)ARRAY_COUNT(gPlayers));
     lua_setfield(L, -2, "constants");
 

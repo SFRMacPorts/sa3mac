@@ -1,4 +1,4 @@
--- Vanilla background palette cycling engine (`some_stage_manager.c` -> Lua, Step 4A-2).
+-- Vanilla background palette cycling engine (`bg_palette_anim.c` -> Lua, Step 4A-2).
 --
 -- Drives per-frame background palette animations from the extracted vanilla palette
 -- animation tables (loaded into RAM from `vanilla/tables/`) or custom Lua sequences.

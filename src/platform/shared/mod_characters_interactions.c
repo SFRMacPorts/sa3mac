@@ -343,18 +343,18 @@ const ModCharInteraction *ModChar_GetInteraction(int index)
 }
 
 /* Determines player p's character id, its partner's character id (-1 if none/self), and whether p is acting as partner. */
-void ModCharInternal_PlayerPairContext(const Player *p, int *outSelfId, int *outOtherId, bool32 *outAsPartner)
+void ModCharInternal_PlayerPairContext(const PlayerActor *p, int *outSelfId, int *outOtherId, bool32 *outAsPartner)
 {
     int selfId = ModChar_GetPlayerChar(p);
     int otherId = -1;
     bool32 asPartner = FALSE;
     if (selfId >= 0) {
-        const Player *local = &gPlayers[gStageData.playerIndex];
-        const Player *mate = &gPlayers[p->charFlags.partnerIndex];
+        const PlayerActor *local = &gPlayers[gStageData.playerIndex];
+        const PlayerActor *mate = &gPlayers[p->identityBits.partnerIndex];
         if (mate != p) {
             otherId = ModChar_GetPlayerChar(mate);
         }
-        asPartner = (p != local && mate == local && &gPlayers[local->charFlags.partnerIndex] == p);
+        asPartner = (p != local && mate == local && &gPlayers[local->identityBits.partnerIndex] == p);
     }
     if (outSelfId != NULL) *outSelfId = selfId;
     if (outOtherId != NULL) *outOtherId = otherId;
@@ -487,17 +487,17 @@ u16 ModChar_SoundCueForPair(int leaderId, int partnerId, bool32 asPartner, int e
     return ResolveChain(NULL, asPartner ? partnerId : leaderId, asPartner ? leaderId : partnerId, asPartner, event, gameCue);
 }
 
-u16 ModChar_SoundCue(const Player *p, int event, u16 gameCue)
+u16 ModChar_SoundCue(const PlayerActor *p, int event, u16 gameCue)
 {
     int self = ModChar_GetPlayerChar(p);
     if (self < 0) {
         return gameCue;
     }
-    const Player *local = &gPlayers[gStageData.playerIndex];
-    const Player *mate = &gPlayers[p->charFlags.partnerIndex];
+    const PlayerActor *local = &gPlayers[gStageData.playerIndex];
+    const PlayerActor *mate = &gPlayers[p->identityBits.partnerIndex];
     int otherId = (mate != p) ? ModChar_GetPlayerChar(mate) : -1;
     /* the local player's partner follows it; every other player leads its own pair */
-    bool32 asPartner = (p != local && mate == local && &gPlayers[local->charFlags.partnerIndex] == p);
+    bool32 asPartner = (p != local && mate == local && &gPlayers[local->identityBits.partnerIndex] == p);
     return ResolveChain(ModPlayerState_ActiveSounds(p), self, otherId, asPartner, event, gameCue);
 }
 
@@ -506,14 +506,14 @@ u16 ModChar_AnimStepCue(const void *sprite, u16 cue)
     if (sprite == NULL) {
         return cue;
     }
-    for (int i = 0; i < NUM_MULTI_PLAYER_CHARS; i++) {
-        const Player *p = &gPlayers[i];
-        if (p->spriteInfoBody != NULL && sprite == (const void *)&p->spriteInfoBody->s) {
+    for (int i = 0; i < MULTI_ROSTER_SIZE; i++) {
+        const PlayerActor *p = &gPlayers[i];
+        if (p->bodyDraw != NULL && sprite == (const void *)&p->bodyDraw->s) {
             return ModChar_SoundCue(p, MOD_SND_ANIM_STEP, cue);
         }
-        if (p->spriteInfoLimbs != NULL) {
+        if (p->limbsDraw != NULL) {
             for (u16 l = 0; l < p->limbCount; l++) {
-                if (sprite == (const void *)&p->spriteInfoLimbs[l].s) {
+                if (sprite == (const void *)&p->limbsDraw[l].s) {
                     return ModChar_SoundCue(p, MOD_SND_ANIM_STEP, cue);
                 }
             }
@@ -526,7 +526,7 @@ u32 ModChar_GetPairAbilityFlagsForRole(int selfId, int partnerId, bool32 asPartn
 {
     const ModCharInteractionRole *roles[4];
     int n;
-    if (CURRENT_GAME_MODE == GAME_MODE_MP_SINGLE_PACK) {
+    if (ACTIVE_PLAY_MODE == PLAY_MODE_MP_ONE_CART) {
         return 0x42u;
     }
     n = ModCharInternal_CollectPairRoles(selfId, partnerId, asPartner, roles, NULL, NULL);
@@ -671,7 +671,7 @@ bool32 ModChar_PairTagActionIsFn(int leaderId, int partnerId, bool32 inAir)
     return inAir ? r->tagAirIsFn : r->tagGroundIsFn;
 }
 
-bool32 ModChar_InvokePairTagActionFn(Player *leader, Player *partner, bool32 inAir)
+bool32 ModChar_InvokePairTagActionFn(PlayerActor *leader, PlayerActor *partner, bool32 inAir)
 {
     int idx = -1, roleCode = 0;
     bool32 fromMoves = FALSE;
@@ -705,7 +705,7 @@ const char *ModChar_GetCompanion(int rosterId)
     return (c != NULL && c->companion[0] != '\0') ? c->companion : NULL;
 }
 
-const char *ModChar_GetPlayerCompanion(const Player *p)
+const char *ModChar_GetPlayerCompanion(const PlayerActor *p)
 {
     return ModChar_GetCompanion(ModChar_GetPlayerChar(p));
 }
@@ -716,12 +716,12 @@ bool32 ModChar_HasAttackCompanionById(int rosterId)
     return (c != NULL) && c->abilities.hasAttackCompanion;
 }
 
-bool32 ModChar_HasAttackCompanion(const Player *p)
+bool32 ModChar_HasAttackCompanion(const PlayerActor *p)
 {
     return ModChar_HasAttackCompanionById(ModChar_GetPlayerChar(p));
 }
 
-const char *ModChar_ResolvePairMove(const Player *p, ModCharPairMoveCtx ctx, bool32 *outSpecified)
+const char *ModChar_ResolvePairMove(const PlayerActor *p, ModCharPairMoveCtx ctx, bool32 *outSpecified)
 {
     const ModCharInteractionRole *roles[4];
     int selfId, otherId, n;
@@ -745,7 +745,7 @@ const char *ModChar_ResolvePairMove(const Player *p, ModCharPairMoveCtx ctx, boo
     return NULL;
 }
 
-const char *ModChar_SelectRailAction(const Player *p)
+const char *ModChar_SelectRailAction(const PlayerActor *p)
 {
     bool32 spec = FALSE;
     return ModChar_ResolvePairMove(p, MOD_PAIR_MOVE_RAIL_ACTION, &spec);

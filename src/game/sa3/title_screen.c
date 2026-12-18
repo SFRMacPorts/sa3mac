@@ -19,42 +19,42 @@
 
 #include "lauxlib.h"
 
-extern void LaunchDemoPlay(void);
-extern void sub_8001D58(VoidFn voidFn, u16 color);
+extern void Game_StartDemo(void);
+extern void SceneSwitch_ResetToCallback(NoArgCallback sceneInitFn, u16 color);
 
 static int TitleHost_LaunchDemo(lua_State *L)
 {
     (void)L;
-    LaunchDemoPlay();
+    Game_StartDemo();
     return 0;
 }
 
 static int TitleHost_OnDestroy(lua_State *L)
 {
     (void)L;
-    gStageData.colorSetting = CS_GBA;
-    gFlags &= ~(FLAGS_10000 | FLAGS_20000);
+    gStageData.paletteMode = COLOR_MODE_GBA;
+    gCoreFlags &= ~(FLAGS_PALETTE_FILTER_BG | FLAGS_PALETTE_FILTER_OBJ);
     return 0;
 }
 
-void CreateTitleScreen(u8 fadeMode)
+void TitleScreen_Create(u8 fadeMode)
 {
     lua_State *L = ModLua_State();
-    const char *mode = (fadeMode == TFM_FADEIN) ? "fadein" : ((fadeMode == TFM_NO_FADE) ? "nofade" : "default");
+    const char *mode = (fadeMode == TITLE_FADE_SLOW_IN) ? "fadein" : ((fadeMode == TITLE_FADE_NONE) ? "nofade" : "default");
     int paramsRef = LUA_NOREF;
     int i;
 
     ModEvent_Screen("title");
     VideoConfig_SetInGameplayStage(FALSE);
 
-    gDispCnt = DISPCNT_MODE_1 | DISPCNT_OBJ_1D_MAP | DISPCNT_OBJ_ON;
+    gDisplayControl = DISPCNT_MODE_1 | DISPCNT_OBJ_1D_MAP | DISPCNT_OBJ_ON;
     DmaFill32(3, 0, BG_CHAR_ADDR_FROM_BGCNT(2), 0x40);
     for (i = 0; i < 3; i++) {
-        gBgSprites_Unknown1[i] = 0;
-        gBgSprites_Unknown2[i][0] = 0;
-        gBgSprites_Unknown2[i][1] = 0;
-        gBgSprites_Unknown2[i][2] = -1;
-        gBgSprites_Unknown2[i][3] = 0x20;
+        gBgFillTiles[i] = 0;
+        gBgFillRects[i][0] = 0;
+        gBgFillRects[i][1] = 0;
+        gBgFillRects[i][2] = -1;
+        gBgFillRects[i][3] = 0x20;
     }
 
     if (L != NULL) {
@@ -73,17 +73,17 @@ void CreateTitleScreen(u8 fadeMode)
     ModLuaScreens_Open("title", paramsRef, 0x100U, NULL);
 }
 
-static void TitleEntry_Unknown(void) { CreateTitleScreen(TFM_UNKNOWN); }
-static void TitleEntry_NoFade(void) { CreateTitleScreen(TFM_NO_FADE); }
-static void TitleEntry_FadeIn(void) { CreateTitleScreen(TFM_FADEIN); }
+static void TitleEntry_Unknown(void) { TitleScreen_Create(TFM_FAST_FADE); }
+static void TitleEntry_NoFade(void) { TitleScreen_Create(TITLE_FADE_NONE); }
+static void TitleEntry_FadeIn(void) { TitleScreen_Create(TITLE_FADE_SLOW_IN); }
 
-void sub_808ADF0(u8 param0)
+void TitleScreen_Relaunch(u8 param0)
 {
-    if (param0 == TFM_UNKNOWN) {
-        sub_8001D58(TitleEntry_Unknown, 0);
-    } else if (param0 == TFM_FADEIN) {
-        sub_8001D58(TitleEntry_FadeIn, 0);
+    if (param0 == TFM_FAST_FADE) {
+        SceneSwitch_ResetToCallback(TitleEntry_Unknown, 0);
+    } else if (param0 == TITLE_FADE_SLOW_IN) {
+        SceneSwitch_ResetToCallback(TitleEntry_FadeIn, 0);
     } else {
-        sub_8001D58(TitleEntry_NoFade, 0);
+        SceneSwitch_ResetToCallback(TitleEntry_NoFade, 0);
     }
 }

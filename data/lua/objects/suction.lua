@@ -1,7 +1,7 @@
 -- Suction (Interactable 104, Ocean Base / Cyber Track).
 -- 1:1 port of src/game/sa3/interactables/suction.c.
 
-local SE_SUCTION = 0x251
+local SFX_SUCTION = 0x251
 
 local function sp_players()
     local p0 = sa3.player()
@@ -132,7 +132,7 @@ return {
                         elseif s:collide_player(p, 1, 0, wx, wy) then
                             self.timer = 60
                             enter_suction_in(p, self.dir, wx, wy)
-                            objs.play_se(SE_SUCTION)
+                            objs.play_se(SFX_SUCTION)
                             objs.player_reset_move_fx(p)
                             handled = true
                         end

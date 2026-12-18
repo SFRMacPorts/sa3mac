@@ -52,7 +52,7 @@ return {
         if self.state == "burrow" then
             local mx, my, mfs = self:snap_to_floor_at(self.mound_qx, self.mound_qy, self.mound_fs)
             self.mound_qx, self.mound_qy, self.mound_fs = mx, my, mfs
-            self:snap_to_floor()
+            self:snap_to_floor(true)
 
             self:update_sprite()
             self:sub_draw(1, self.mound_qx, self.mound_qy)

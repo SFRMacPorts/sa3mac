@@ -22,124 +22,124 @@
 
 /* ======================== Engine Symbols in RAM ======================== */
 
-const Tilemap *gTilemaps[TILEMAP_STORE_COUNT] __attribute__((aligned(4)));
+const TilemapAsset *kTilemapRegistry[TILEMAP_STORE_COUNT] __attribute__((aligned(4)));
 
-Collision CollHeader_zone_1_act_hub_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_1_act_1_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_1_act_2_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_1_act_3_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_1_act_special_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_1_act_bonus_capsule_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_1_act_bonus_enemy_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_2_act_hub_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_2_act_1_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_2_act_2_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_2_act_3_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_2_act_special_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_2_act_bonus_enemy_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_3_act_hub_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_3_act_1_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_3_act_2_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_3_act_3_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_3_act_bonus_enemy_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_4_act_hub_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_4_act_1_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_4_act_2_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_4_act_3_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_4_act_bonus_enemy_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_5_act_hub_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_5_act_1_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_5_act_2_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_5_act_3_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_5_act_bonus_enemy_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_6_act_hub_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_6_act_1_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_6_act_2_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_6_act_3_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_6_act_bonus_enemy_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_7_act_hub_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_7_act_1_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_7_act_2_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_7_act_3_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_7_act_bonus_enemy_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_final_act_altar_emerald_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_final_act_nonaggression_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_1_act_boss_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_2_act_boss_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_3_act_boss_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_4_act_boss_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_5_act_boss_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_6_act_boss_fg __attribute__((aligned(4)));
-Collision CollHeader_zone_7_act_boss_fg __attribute__((aligned(4)));
-Collision CollHeader_85D8C64_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_1_act_hub_fg __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone1Act1 __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone1Act2 __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_1_act_3_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_1_act_special_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_1_act_bonus_capsule_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_1_act_bonus_enemy_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_2_act_hub_fg __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone2Act1 __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone2Act2 __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_2_act_3_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_2_act_special_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_2_act_bonus_enemy_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_3_act_hub_fg __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone3Act1 __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone3Act2 __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_3_act_3_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_3_act_bonus_enemy_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_4_act_hub_fg __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone4Act1 __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone4Act2 __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_4_act_3_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_4_act_bonus_enemy_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_5_act_hub_fg __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone5Act1 __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone5Act2 __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_5_act_3_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_5_act_bonus_enemy_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_6_act_hub_fg __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone6Act1 __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone6Act2 __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_6_act_3_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_6_act_bonus_enemy_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_7_act_hub_fg __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone7Act1 __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone7Act2 __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_7_act_3_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_7_act_bonus_enemy_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_final_act_altar_emerald_fg __attribute__((aligned(4)));
+TerrainCollisionData CollHeader_zone_final_act_nonaggression_fg __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone1ActBoss __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone2ActBoss __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone3ActBoss __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone4ActBoss __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone5ActBoss __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone6ActBoss __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionZone7ActBoss __attribute__((aligned(4)));
+TerrainCollisionData kStageCollisionSinglePak __attribute__((aligned(4)));
 
-u16 Palette_unknown_307[256] __attribute__((aligned(4)));
-u16 Palette_unknown_308[256] __attribute__((aligned(4)));
-u16 Palette_unknown_318[256] __attribute__((aligned(4)));
-u16 Palette_unknown_319[256] __attribute__((aligned(4)));
-u16 Palette_unknown_354[256] __attribute__((aligned(4)));
-u16 Palette_unknown_424[256] __attribute__((aligned(4)));
+u16 kCreditsPaletteSetBFirst[256] __attribute__((aligned(4)));
+u16 kCreditsPaletteSetBSecond[256] __attribute__((aligned(4)));
+u16 kCreditsPaletteSetAFirst[256] __attribute__((aligned(4)));
+u16 kCreditsPaletteSetASecond[256] __attribute__((aligned(4)));
+u16 kIntroTilemapPalette[256] __attribute__((aligned(4)));
+u16 kOpeningCharacterPalettes[256] __attribute__((aligned(4)));
 
-u16 gUnknown_082B9544[0x280] __attribute__((aligned(4)));
+u16 kGbPlayerLogoTilemap[0x280] __attribute__((aligned(4)));
 
-struct MapHeader zone_85D8C64_fg0 __attribute__((aligned(4)));
-struct MapHeader zone_85D8C64_fg1 __attribute__((aligned(4)));
-Tilemap tilemap_08632A9C __attribute__((aligned(4)));
+struct StageMapHeader kSinglePakVsLobbyTilemapSlot0 __attribute__((aligned(4)));
+struct StageMapHeader kSinglePakVsLobbyTilemapSlot1 __attribute__((aligned(4)));
+TilemapAsset kSinglePakVsLobbyTilemapSlot2 __attribute__((aligned(4)));
 
 typedef struct {
     const char *name;
-    Collision *ptr;
+    TerrainCollisionData *ptr;
 } CollSymbol;
 
 static const CollSymbol kCollSymbols[] = {
     { "CollHeader_zone_1_act_hub_fg", &CollHeader_zone_1_act_hub_fg },
-    { "CollHeader_zone_1_act_1_fg", &CollHeader_zone_1_act_1_fg },
-    { "CollHeader_zone_1_act_2_fg", &CollHeader_zone_1_act_2_fg },
+    { "CollHeader_zone_1_act_1_fg", &kStageCollisionZone1Act1 },
+    { "CollHeader_zone_1_act_2_fg", &kStageCollisionZone1Act2 },
     { "CollHeader_zone_1_act_3_fg", &CollHeader_zone_1_act_3_fg },
     { "CollHeader_zone_1_act_special_fg", &CollHeader_zone_1_act_special_fg },
     { "CollHeader_zone_1_act_bonus_capsule_fg", &CollHeader_zone_1_act_bonus_capsule_fg },
     { "CollHeader_zone_1_act_bonus_enemy_fg", &CollHeader_zone_1_act_bonus_enemy_fg },
     { "CollHeader_zone_2_act_hub_fg", &CollHeader_zone_2_act_hub_fg },
-    { "CollHeader_zone_2_act_1_fg", &CollHeader_zone_2_act_1_fg },
-    { "CollHeader_zone_2_act_2_fg", &CollHeader_zone_2_act_2_fg },
+    { "CollHeader_zone_2_act_1_fg", &kStageCollisionZone2Act1 },
+    { "CollHeader_zone_2_act_2_fg", &kStageCollisionZone2Act2 },
     { "CollHeader_zone_2_act_3_fg", &CollHeader_zone_2_act_3_fg },
     { "CollHeader_zone_2_act_special_fg", &CollHeader_zone_2_act_special_fg },
     { "CollHeader_zone_2_act_bonus_enemy_fg", &CollHeader_zone_2_act_bonus_enemy_fg },
     { "CollHeader_zone_3_act_hub_fg", &CollHeader_zone_3_act_hub_fg },
-    { "CollHeader_zone_3_act_1_fg", &CollHeader_zone_3_act_1_fg },
-    { "CollHeader_zone_3_act_2_fg", &CollHeader_zone_3_act_2_fg },
+    { "CollHeader_zone_3_act_1_fg", &kStageCollisionZone3Act1 },
+    { "CollHeader_zone_3_act_2_fg", &kStageCollisionZone3Act2 },
     { "CollHeader_zone_3_act_3_fg", &CollHeader_zone_3_act_3_fg },
     { "CollHeader_zone_3_act_bonus_enemy_fg", &CollHeader_zone_3_act_bonus_enemy_fg },
     { "CollHeader_zone_4_act_hub_fg", &CollHeader_zone_4_act_hub_fg },
-    { "CollHeader_zone_4_act_1_fg", &CollHeader_zone_4_act_1_fg },
-    { "CollHeader_zone_4_act_2_fg", &CollHeader_zone_4_act_2_fg },
+    { "CollHeader_zone_4_act_1_fg", &kStageCollisionZone4Act1 },
+    { "CollHeader_zone_4_act_2_fg", &kStageCollisionZone4Act2 },
     { "CollHeader_zone_4_act_3_fg", &CollHeader_zone_4_act_3_fg },
     { "CollHeader_zone_4_act_bonus_enemy_fg", &CollHeader_zone_4_act_bonus_enemy_fg },
     { "CollHeader_zone_5_act_hub_fg", &CollHeader_zone_5_act_hub_fg },
-    { "CollHeader_zone_5_act_1_fg", &CollHeader_zone_5_act_1_fg },
-    { "CollHeader_zone_5_act_2_fg", &CollHeader_zone_5_act_2_fg },
+    { "CollHeader_zone_5_act_1_fg", &kStageCollisionZone5Act1 },
+    { "CollHeader_zone_5_act_2_fg", &kStageCollisionZone5Act2 },
     { "CollHeader_zone_5_act_3_fg", &CollHeader_zone_5_act_3_fg },
     { "CollHeader_zone_5_act_bonus_enemy_fg", &CollHeader_zone_5_act_bonus_enemy_fg },
     { "CollHeader_zone_6_act_hub_fg", &CollHeader_zone_6_act_hub_fg },
-    { "CollHeader_zone_6_act_1_fg", &CollHeader_zone_6_act_1_fg },
-    { "CollHeader_zone_6_act_2_fg", &CollHeader_zone_6_act_2_fg },
+    { "CollHeader_zone_6_act_1_fg", &kStageCollisionZone6Act1 },
+    { "CollHeader_zone_6_act_2_fg", &kStageCollisionZone6Act2 },
     { "CollHeader_zone_6_act_3_fg", &CollHeader_zone_6_act_3_fg },
     { "CollHeader_zone_6_act_bonus_enemy_fg", &CollHeader_zone_6_act_bonus_enemy_fg },
     { "CollHeader_zone_7_act_hub_fg", &CollHeader_zone_7_act_hub_fg },
-    { "CollHeader_zone_7_act_1_fg", &CollHeader_zone_7_act_1_fg },
-    { "CollHeader_zone_7_act_2_fg", &CollHeader_zone_7_act_2_fg },
+    { "CollHeader_zone_7_act_1_fg", &kStageCollisionZone7Act1 },
+    { "CollHeader_zone_7_act_2_fg", &kStageCollisionZone7Act2 },
     { "CollHeader_zone_7_act_3_fg", &CollHeader_zone_7_act_3_fg },
     { "CollHeader_zone_7_act_bonus_enemy_fg", &CollHeader_zone_7_act_bonus_enemy_fg },
     { "CollHeader_zone_final_act_altar_emerald_fg", &CollHeader_zone_final_act_altar_emerald_fg },
     { "CollHeader_zone_final_act_nonaggression_fg", &CollHeader_zone_final_act_nonaggression_fg },
-    { "CollHeader_zone_1_act_boss_fg", &CollHeader_zone_1_act_boss_fg },
-    { "CollHeader_zone_2_act_boss_fg", &CollHeader_zone_2_act_boss_fg },
-    { "CollHeader_zone_3_act_boss_fg", &CollHeader_zone_3_act_boss_fg },
-    { "CollHeader_zone_4_act_boss_fg", &CollHeader_zone_4_act_boss_fg },
-    { "CollHeader_zone_5_act_boss_fg", &CollHeader_zone_5_act_boss_fg },
-    { "CollHeader_zone_6_act_boss_fg", &CollHeader_zone_6_act_boss_fg },
-    { "CollHeader_zone_7_act_boss_fg", &CollHeader_zone_7_act_boss_fg },
-    { "CollHeader_85D8C64_fg", &CollHeader_85D8C64_fg },
+    { "CollHeader_zone_1_act_boss_fg", &kStageCollisionZone1ActBoss },
+    { "CollHeader_zone_2_act_boss_fg", &kStageCollisionZone2ActBoss },
+    { "CollHeader_zone_3_act_boss_fg", &kStageCollisionZone3ActBoss },
+    { "CollHeader_zone_4_act_boss_fg", &kStageCollisionZone4ActBoss },
+    { "CollHeader_zone_5_act_boss_fg", &kStageCollisionZone5ActBoss },
+    { "CollHeader_zone_6_act_boss_fg", &kStageCollisionZone6ActBoss },
+    { "CollHeader_zone_7_act_boss_fg", &kStageCollisionZone7ActBoss },
+    { "CollHeader_85D8C64_fg", &kStageCollisionSinglePak },
 };
 
 typedef struct {
@@ -148,15 +148,15 @@ typedef struct {
 } PalAliasSymbol;
 
 static const PalAliasSymbol kPalAliases[] = {
-    { "Palette_unknown_307", Palette_unknown_307 },
-    { "Palette_unknown_308", Palette_unknown_308 },
-    { "Palette_unknown_318", Palette_unknown_318 },
-    { "Palette_unknown_319", Palette_unknown_319 },
-    { "Palette_unknown_354", Palette_unknown_354 },
-    { "Palette_unknown_424", Palette_unknown_424 },
+    { "Palette_unknown_307", kCreditsPaletteSetBFirst },
+    { "Palette_unknown_308", kCreditsPaletteSetBSecond },
+    { "Palette_unknown_318", kCreditsPaletteSetAFirst },
+    { "Palette_unknown_319", kCreditsPaletteSetASecond },
+    { "Palette_unknown_354", kIntroTilemapPalette },
+    { "Palette_unknown_424", kOpeningCharacterPalettes },
 };
 
-static Collision *FindCollSymbol(const char *name)
+static TerrainCollisionData *FindCollSymbol(const char *name)
 {
     if (name == NULL || name[0] == '\0') {
         return NULL;
@@ -197,9 +197,9 @@ typedef struct {
     bool8 loadedOk;
 
     /* Engine headers (pointers stay stable across resets) */
-    struct MapHeader fg0;
-    struct MapHeader fg1;
-    Collision *collTarget;
+    struct StageMapHeader fg0;
+    struct StageMapHeader fg1;
+    TerrainCollisionData *collTarget;
 
     /* Metadata from map.tmj */
     u16 xTiles, yTiles;
@@ -246,7 +246,7 @@ typedef struct {
     bool8 loadedOk;
 
     /* Engine header + active picture (pointers stay stable across resets) */
-    Tilemap header;
+    TilemapAsset header;
     BgPicture activePic;
 
     /* Metadata */
@@ -280,12 +280,12 @@ typedef struct {
     char palAliasName[64];
     u16 slots[MAX_SLOTS_PER_ENTRY];
     int slotCount;
-    s8 singlepakUi; /* 0..4 for gUnknown_080D1C0C[4..8], -1 otherwise */
+    s8 singlepakUi; /* 0..4 for kSinglePakVsLobbyTilemaps[4..8], -1 otherwise */
     bool8 gbPlayer;
     bool8 loadedOk;
 
     /* Engine header */
-    Tilemap header;
+    TilemapAsset header;
     u16 *palAliasTarget;
 
     /* Metadata */
@@ -332,7 +332,7 @@ static int sTilemapCount = 0;
 
 static const BgPicture *sSlotPicture[TILEMAP_STORE_COUNT];
 static const BgPicture *sSinglePakPicture = NULL;
-static const Tilemap *sSinglePakUi[5];
+static const TilemapAsset *sSinglePakUi[5];
 
 static TilemapFileEntry *sFiles = NULL;
 static int sFileCount = 0;
@@ -1538,40 +1538,40 @@ static void SyncStagePointers(StageEntry *st)
     u32 pw = (st->mHeightmaps != NULL) ? st->mPxWidth : st->pxWidth;
     u32 ph = (st->mHeightmaps != NULL) ? st->mPxHeight : st->pxHeight;
 
-    st->fg0.tileset.xTiles = st->xTiles;
-    st->fg0.tileset.yTiles = st->yTiles;
-    st->fg0.tileset.animTileSize = st->animTileSize;
-    st->fg0.tileset.animFrameCount = st->animFrameCount;
-    st->fg0.tileset.animDelay = st->animDelay;
-    st->fg0.tileset.tiles = tiles;
-    st->fg0.tileset.tilesSize = st->tilesSize;
-    st->fg0.tileset.palette = pal;
-    st->fg0.tileset.palOffset = st->palOffset;
-    st->fg0.tileset.palLength = st->palLength;
-    st->fg0.tileset.map = meta;
-    st->fg0.metatileMap = fg0;
-    st->fg0.mapWidth = mw;
-    st->fg0.mapHeight = mh;
+    st->fg0.baseTilemap.widthTiles = st->xTiles;
+    st->fg0.baseTilemap.heightTiles = st->yTiles;
+    st->fg0.baseTilemap.animFrameBytes = st->animTileSize;
+    st->fg0.baseTilemap.animFrames = st->animFrameCount;
+    st->fg0.baseTilemap.animDelay = st->animDelay;
+    st->fg0.baseTilemap.tiles = tiles;
+    st->fg0.baseTilemap.tileBytes = st->tilesSize;
+    st->fg0.baseTilemap.paletteSrc = pal;
+    st->fg0.baseTilemap.paletteStart = st->palOffset;
+    st->fg0.baseTilemap.paletteCount = st->palLength;
+    st->fg0.baseTilemap.mapEntries = meta;
+    st->fg0.metatileGrid = fg0;
+    st->fg0.widthMetatiles = mw;
+    st->fg0.heightMetatiles = mh;
 
     st->fg1 = st->fg0;
-    st->fg1.metatileMap = fg1;
+    st->fg1.metatileGrid = fg1;
 
     if (st->singlepak) {
-        zone_85D8C64_fg0 = st->fg0;
-        zone_85D8C64_fg1 = st->fg1;
+        kSinglePakVsLobbyTilemapSlot0 = st->fg0;
+        kSinglePakVsLobbyTilemapSlot1 = st->fg1;
     }
 
     if (st->collTarget != NULL) {
-        st->collTarget->height_map = hm;
-        st->collTarget->tile_rotation = rot;
-        st->collTarget->metatiles = meta;
-        st->collTarget->map[0] = fg0;
-        st->collTarget->map[1] = fg1;
+        st->collTarget->heightProfiles = hm;
+        st->collTarget->tileAngles = rot;
+        st->collTarget->blockDefs = meta;
+        st->collTarget->layerMaps[0] = fg0;
+        st->collTarget->layerMaps[1] = fg1;
         st->collTarget->flags = fl;
-        st->collTarget->levelX = lx;
-        st->collTarget->levelY = ly;
-        st->collTarget->pxWidth = pw;
-        st->collTarget->pxHeight = ph;
+        st->collTarget->mapColumns = lx;
+        st->collTarget->mapRows = ly;
+        st->collTarget->widthPx = pw;
+        st->collTarget->heightPx = ph;
     }
 }
 
@@ -1579,17 +1579,17 @@ static void SyncBgPointers(BgEntry *bg)
 {
     const u16 *pal = (bg->mPalette != NULL) ? bg->mPalette : bg->vPalette;
 
-    bg->header.xTiles = (bg->mFrames[0] != NULL) ? (u16)((bg->mFrameW[0] + 7u) / 8u) : bg->xTiles;
-    bg->header.yTiles = (bg->mFrames[0] != NULL) ? (u16)((bg->mFrameH[0] + 7u) / 8u) : bg->yTiles;
-    bg->header.animTileSize = 0;
-    bg->header.animFrameCount = bg->vPic.frameCount;
+    bg->header.widthTiles = (bg->mFrames[0] != NULL) ? (u16)((bg->mFrameW[0] + 7u) / 8u) : bg->xTiles;
+    bg->header.heightTiles = (bg->mFrames[0] != NULL) ? (u16)((bg->mFrameH[0] + 7u) / 8u) : bg->yTiles;
+    bg->header.animFrameBytes = 0;
+    bg->header.animFrames = bg->vPic.frameCount;
     bg->header.animDelay = bg->mHasAnimDelay ? bg->mAnimDelay : bg->vPic.animDelay;
     bg->header.tiles = NULL;
-    bg->header.tilesSize = 0;
-    bg->header.palette = pal;
-    bg->header.palOffset = bg->palOffset;
-    bg->header.palLength = bg->palLength;
-    bg->header.map = NULL;
+    bg->header.tileBytes = 0;
+    bg->header.paletteSrc = pal;
+    bg->header.paletteStart = bg->palOffset;
+    bg->header.paletteCount = bg->palLength;
+    bg->header.mapEntries = NULL;
 
     bg->activePic.frameCount = bg->vPic.frameCount;
     bg->activePic.animDelay = bg->header.animDelay;
@@ -1616,7 +1616,7 @@ static void SyncBgPointers(BgEntry *bg)
     }
 
     if (bg->singlepak) {
-        tilemap_08632A9C = bg->header;
+        kSinglePakVsLobbyTilemapSlot2 = bg->header;
     }
 }
 
@@ -1628,23 +1628,23 @@ static void SyncTilemapPointers(TilemapEntry *tm)
 
     if (tm->gbPlayer) {
         if (map != NULL) {
-            size_t copyBytes = (tm->mapBytes < sizeof(gUnknown_082B9544)) ? tm->mapBytes : sizeof(gUnknown_082B9544);
-            memcpy(gUnknown_082B9544, map, copyBytes);
+            size_t copyBytes = (tm->mapBytes < sizeof(kGbPlayerLogoTilemap)) ? tm->mapBytes : sizeof(kGbPlayerLogoTilemap);
+            memcpy(kGbPlayerLogoTilemap, map, copyBytes);
         }
         return;
     }
 
-    tm->header.xTiles = (tm->mMap != NULL && tm->mXTiles > 0) ? tm->mXTiles : tm->xTiles;
-    tm->header.yTiles = (tm->mMap != NULL && tm->mYTiles > 0) ? tm->mYTiles : tm->yTiles;
-    tm->header.animTileSize = tm->animTileSize;
-    tm->header.animFrameCount = tm->animFrameCount;
+    tm->header.widthTiles = (tm->mMap != NULL && tm->mXTiles > 0) ? tm->mXTiles : tm->xTiles;
+    tm->header.heightTiles = (tm->mMap != NULL && tm->mYTiles > 0) ? tm->mYTiles : tm->yTiles;
+    tm->header.animFrameBytes = tm->animTileSize;
+    tm->header.animFrames = tm->animFrameCount;
     tm->header.animDelay = tm->animDelay;
     tm->header.tiles = tiles;
-    tm->header.tilesSize = tm->tilesSize;
-    tm->header.palette = pal;
-    tm->header.palOffset = tm->palOffset;
-    tm->header.palLength = tm->palLength;
-    tm->header.map = (const u16 *)map;
+    tm->header.tileBytes = tm->tilesSize;
+    tm->header.paletteSrc = pal;
+    tm->header.paletteStart = tm->palOffset;
+    tm->header.paletteCount = tm->palLength;
+    tm->header.mapEntries = (const u16 *)map;
 
     if (tm->palAliasTarget != NULL) {
         memcpy(tm->palAliasTarget, pal, 256 * sizeof(u16));
@@ -1772,7 +1772,7 @@ bool32 TilemapStore_Init(void)
     }
 
     /* Wire up engine tables and file registry */
-    memset((void *)gTilemaps, 0, sizeof(gTilemaps));
+    memset((void *)kTilemapRegistry, 0, sizeof(kTilemapRegistry));
     memset(sSlotPicture, 0, sizeof(sSlotPicture));
     sSinglePakPicture = NULL;
     memset(sSinglePakUi, 0, sizeof(sSinglePakUi));
@@ -1785,10 +1785,10 @@ bool32 TilemapStore_Init(void)
         char p[160];
         SyncStagePointers(st);
         for (int s = 0; s < st->fg0SlotCount; s++) {
-            gTilemaps[st->fg0Slots[s]] = (const Tilemap *)&st->fg0;
+            kTilemapRegistry[st->fg0Slots[s]] = (const TilemapAsset *)&st->fg0;
         }
         for (int s = 0; s < st->fg1SlotCount; s++) {
-            gTilemaps[st->fg1Slots[s]] = (const Tilemap *)&st->fg1;
+            kTilemapRegistry[st->fg1Slots[s]] = (const TilemapAsset *)&st->fg1;
         }
         if (st->tilesSize > 0) {
             snprintf(p, sizeof(p), "stages/%s/tiles.png", st->name);
@@ -1811,7 +1811,7 @@ bool32 TilemapStore_Init(void)
         char p[160];
         SyncBgPointers(bg);
         for (int s = 0; s < bg->slotCount; s++) {
-            gTilemaps[bg->slots[s]] = &bg->header;
+            kTilemapRegistry[bg->slots[s]] = &bg->header;
             sSlotPicture[bg->slots[s]] = &bg->activePic;
         }
         if (bg->singlepak) {
@@ -1837,7 +1837,7 @@ bool32 TilemapStore_Init(void)
         char p[160];
         SyncTilemapPointers(tm);
         for (int s = 0; s < tm->slotCount; s++) {
-            gTilemaps[tm->slots[s]] = &tm->header;
+            kTilemapRegistry[tm->slots[s]] = &tm->header;
         }
         if (tm->singlepakUi >= 0 && tm->singlepakUi < 5) {
             sSinglePakUi[tm->singlepakUi] = &tm->header;
@@ -2421,7 +2421,7 @@ void TilemapStore_Shutdown(void)
     sFileCount = 0;
     sFileCap = 0;
 
-    memset((void *)gTilemaps, 0, sizeof(gTilemaps));
+    memset((void *)kTilemapRegistry, 0, sizeof(kTilemapRegistry));
     memset(sSlotPicture, 0, sizeof(sSlotPicture));
     sSinglePakPicture = NULL;
     memset(sSinglePakUi, 0, sizeof(sSinglePakUi));
@@ -2430,12 +2430,12 @@ void TilemapStore_Shutdown(void)
 
 /* ======================== Picture Lookup API ======================== */
 
-const BgPicture *TilemapStore_GetPictureByMap(const Tilemap *tm)
+const BgPicture *TilemapStore_GetPictureByMap(const TilemapAsset *tm)
 {
     if (tm == NULL) {
         return NULL;
     }
-    if (tm == &tilemap_08632A9C) {
+    if (tm == &kSinglePakVsLobbyTilemapSlot2) {
         return sSinglePakPicture;
     }
     for (int i = 0; i < sBgCount; i++) {
@@ -2448,8 +2448,8 @@ const BgPicture *TilemapStore_GetPictureByMap(const Tilemap *tm)
 
 const BgPicture *TilemapStore_GetPicture(u16 tilemapId)
 {
-    if (gTilemapsRef != NULL && (const void *)gTilemapsRef != (const void *)gTilemaps) {
-        const Tilemap *tm = gTilemapsRef[tilemapId];
+    if (gTilemapTable != NULL && (const void *)gTilemapTable != (const void *)kTilemapRegistry) {
+        const TilemapAsset *tm = gTilemapTable[tilemapId];
         return TilemapStore_GetPictureByMap(tm);
     }
     if (tilemapId < TILEMAP_STORE_COUNT) {
@@ -2458,7 +2458,7 @@ const BgPicture *TilemapStore_GetPicture(u16 tilemapId)
     return NULL;
 }
 
-const Tilemap *TilemapStore_GetSinglePakUi(int index)
+const TilemapAsset *TilemapStore_GetSinglePakUi(int index)
 {
     if (index < 0 || index >= 5) {
         return NULL;
@@ -2531,8 +2531,8 @@ bool32 TilemapStore_Get(int index, TilemapFileInfo *out)
         }
         case TILEMAP_FILE_STAGE_MAP: {
             const StageEntry *st = &sStages[f->ownerIdx];
-            out->mapWidth = st->fg0.mapWidth;
-            out->mapHeight = st->fg0.mapHeight;
+            out->mapWidth = st->fg0.widthMetatiles;
+            out->mapHeight = st->fg0.heightMetatiles;
             out->isStage = TRUE;
             out->isAffine = FALSE;
             return TRUE;
@@ -2575,8 +2575,8 @@ bool32 TilemapStore_Get(int index, TilemapFileInfo *out)
         }
         case TILEMAP_FILE_TILEMAP_MAP: {
             const TilemapEntry *tm = &sTilemaps[f->ownerIdx];
-            out->mapWidth = tm->gbPlayer ? 32 : tm->header.xTiles;
-            out->mapHeight = tm->gbPlayer ? 20 : tm->header.yTiles;
+            out->mapWidth = tm->gbPlayer ? 32 : tm->header.widthTiles;
+            out->mapHeight = tm->gbPlayer ? 20 : tm->header.heightTiles;
             out->isStage = FALSE;
             out->isAffine = tm->isAffine;
             return TRUE;

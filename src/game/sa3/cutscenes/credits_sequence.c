@@ -17,7 +17,7 @@
  * `data/lua/screens/{ending_pre_credits,ending_sequence,credits_hint,credits}.lua`.
  */
 
-static struct Task *OpenEndingLuaScreen(const char *screenId, u8 mode)
+static struct TaskNode *OpenEndingLuaScreen(const char *screenId, u8 mode)
 {
     lua_State *L = ModLua_State();
     int paramsRef = LUA_NOREF;
@@ -32,26 +32,26 @@ static struct Task *OpenEndingLuaScreen(const char *screenId, u8 mode)
     return ModLuaScreens_Open(screenId, paramsRef, 0x100U, NULL);
 }
 
-void CreatePreCreditsCutscene(u8 param0)
+void CreditsPreCutscene_Create(u8 param0)
 {
     ModEvent_Screen("ending");
     if (OpenEndingLuaScreen("ending_pre_credits", param0) == NULL) {
-        CreateMainMenu(0, 0);
+        MainMenu_Create(0, 0);
     }
 }
 
-void CreateCredRelatedStrc90(u8 arg0)
+void CreditsScrollBg_Create(u8 slideIndex)
 {
     ModEvent_Screen("ending");
-    if (OpenEndingLuaScreen("ending_sequence", arg0) == NULL) {
-        CreateMainMenu(0, 0);
+    if (OpenEndingLuaScreen("ending_sequence", slideIndex) == NULL) {
+        MainMenu_Create(0, 0);
     }
 }
 
-void sub_80AB120(u8 param0)
+void CreditsEndBg_Create(u8 param0)
 {
     ModEvent_Screen("credits_hint");
     if (OpenEndingLuaScreen("credits_hint", param0) == NULL) {
-        CreateMainMenu(0, 0);
+        MainMenu_Create(0, 0);
     }
 }

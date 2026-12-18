@@ -4,7 +4,7 @@
 local I = sa3.int
 local COL = sa3.collision
 
-local MOVESTATE_200 = 0x200
+local MOVE_FLAG_EXITING_ACT = 0x200
 
 local function update_anim_or_destroy(self)
     local wx = I.i(self.q_x)
@@ -95,7 +95,7 @@ local function update_dropping(self)
                 p.x_q = p.x_q + self.q_unk68
                 p.y_q = p.y_q + self.q_unk6a
 
-                if (p.move_state & MOVESTATE_200) == 0 and COL.player_crush_up(p) < 0 then
+                if (p.move_state & MOVE_FLAG_EXITING_ACT) == 0 and COL.player_crush_up(p) < 0 then
                     p:kill()
                 else
                     cond = true

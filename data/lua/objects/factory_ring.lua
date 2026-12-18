@@ -3,7 +3,7 @@
 
 local I = sa3.int
 
-local MS_BLOCK_ENTER = 0x01000300 -- MOVESTATE_1000000 | MOVESTATE_200 | MOVESTATE_DEAD
+local MS_BLOCK_ENTER = 0x01000300 -- MOVE_FLAG_TAG_SUMMONED | MOVE_FLAG_EXITING_ACT | MOVE_FLAG_DEAD
 local SPAWN_SPEED_Q  = 0x400      -- Q(4.0)
 
 return {
@@ -51,7 +51,7 @@ return {
                 if I.band(p.move_state, MS_BLOCK_ENTER) == 0 and sa3.stage.player_index == 0 then
                     if self.sprite and self.sprite:collide_player(p, 0, 0, wx, wy) then
                         if self.from_map_entity then
-                            -- Exact GBA factory_ring.c warp transition via Player_800AE14.
+                            -- Exact GBA factory_ring.c warp transition via PlayerGimmick_EnterFactoryRingWarp.
                             sa3.objects.player_reset_move_fx(p)
                             p:set_boost(false)
                             sa3.objects.player_play_song(p, "se.big_warp_ring")
@@ -60,6 +60,10 @@ return {
                             local partner = p.partner
                             if partner and partner.role == 2 then
                                 partner:set_state("factory_ring_enter")
+                            end
+
+                            if (sa3.stage.game_mode or 0) >= 5 then
+                                sa3.objects.mp_notify_stage_warp(1, sa3.stage.zone, 1)
                             end
 
                             sa3.objects.set_stage_field("unk4", 8)

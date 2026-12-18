@@ -19,7 +19,7 @@ typedef struct {
 } LuaPartnerAi;
 
 typedef struct {
-    Struc_3001150 *ai;
+    PartnerAiState *ai;
     int aiSlot; /* index in sPartnerAis, or -1 */
 } PartnerAiProxy;
 
@@ -181,37 +181,37 @@ static void EnsurePartnerAiStateTable(lua_State *L)
 static int PartnerAi_PushInput(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "ai:push_input");
-    Struc_3001150 *ai = CheckPartnerAi(L, 1)->ai;
+    PartnerAiState *ai = CheckPartnerAi(L, 1)->ai;
     u16 keys = (u16)(u32)luaL_checkinteger(L, 2);
-    Struc_3001150_1C *s = &ai->unk1C;
-    s->unk40 = keys & (u16)~s->inputBuffer[s->inputBufferIndex];
-    s->inputBufferIndex = (u8)((s->inputBufferIndex + 1u) & 0x7Fu);
-    s->inputBuffer[s->inputBufferIndex] = keys;
+    PartnerAiController *s = &ai->controller;
+    s->pressedKeys = keys & (u16)~s->keyHistory[s->keyHistoryHead];
+    s->keyHistoryHead = (u8)((s->keyHistoryHead + 1u) & 0x7Fu);
+    s->keyHistory[s->keyHistoryHead] = keys;
     return 0;
 }
 
 static int PartnerAi_SetInput(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "ai:set_input");
-    Struc_3001150 *ai = CheckPartnerAi(L, 1)->ai;
+    PartnerAiState *ai = CheckPartnerAi(L, 1)->ai;
     u16 keys = (u16)(u32)luaL_checkinteger(L, 2);
-    Struc_3001150_1C *s = &ai->unk1C;
-    s->unk40 = keys & (u16)~s->inputBuffer[s->inputBufferIndex];
-    s->inputBuffer[s->inputBufferIndex] = keys;
+    PartnerAiController *s = &ai->controller;
+    s->pressedKeys = keys & (u16)~s->keyHistory[s->keyHistoryHead];
+    s->keyHistory[s->keyHistoryHead] = keys;
     return 0;
 }
 
 static int PartnerAi_ResetStruct(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "ai:reset_struct");
-    Struc_3001150 *ai = CheckPartnerAi(L, 1)->ai;
+    PartnerAiState *ai = CheckPartnerAi(L, 1)->ai;
     memset(ai, 0, sizeof(*ai));
-    ai->unk0 = 1;
-    ai->unk14 = 1;
-    ai->unk1C.unk1C = -1;
-    ai->unk1C.unk34 = -1;
+    ai->plannerMode = 1;
+    ai->targetingEnabled = 1;
+    ai->controller.goalDistSq = -1;
+    ai->controller.targetDistSq = -1;
     for (int i = 0; i < 32; i++) {
-        ai->unk164.unk0[i].unk14 = (u8)-1;
+        ai->trail.points[i].layer = (u8)-1;
     }
     return 0;
 }
@@ -219,60 +219,60 @@ static int PartnerAi_ResetStruct(lua_State *L)
 static int PartnerAi_HistoryClear(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "ai:history_clear");
-    Struc_3001150 *ai = CheckPartnerAi(L, 1)->ai;
-    memset(&ai->unk164, 0, sizeof(ai->unk164));
+    PartnerAiState *ai = CheckPartnerAi(L, 1)->ai;
+    memset(&ai->trail, 0, sizeof(ai->trail));
     for (int i = 0; i < 32; i++) {
-        ai->unk164.unk0[i].unk14 = (u8)-1;
+        ai->trail.points[i].layer = (u8)-1;
     }
-    ai->unk164.unk0Index = 0;
+    ai->trail.nextIndex = 0;
     return 0;
 }
 
 static int PartnerAi_HistoryPush(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "ai:history_push");
-    Struc_3001150 *ai = CheckPartnerAi(L, 1)->ai;
-    Player *leader = ModLuaApi_CheckPlayer(L, 2);
-    Struc_3001150_164 *h = &ai->unk164;
-    s16 idx = h->unk0Index;
+    PartnerAiState *ai = CheckPartnerAi(L, 1)->ai;
+    PlayerActor *leader = ModLuaApi_CheckPlayer(L, 2);
+    PartnerAiTrail *h = &ai->trail;
+    s16 idx = h->nextIndex;
     if (idx < 0 || idx >= 32) {
         idx = 0;
     }
-    Struc_3001150_164_0 *slot = &h->unk0[idx];
+    PartnerAiTrailPoint *slot = &h->points[idx];
     slot->qWorldX = leader->qWorldX;
     slot->qWorldY = leader->qWorldY;
-    slot->unk8 = leader->qSpeedAirX;
-    slot->unkC = leader->qSpeedAirY;
-    slot->unk10 = leader->qSpeedGround;
-    slot->unk12 = leader->unk26;
-    slot->unk13 = 0;
-    slot->unk14 = leader->layer;
-    h->unk0Index = (s16)((idx + 1) & 31);
+    slot->qSpeedAirX = leader->qSpeedAirX;
+    slot->qSpeedAirY = leader->qSpeedAirY;
+    slot->qSpeedGround = leader->qSpeedGround;
+    slot->groundAngle = leader->rotation;
+    slot->reserved13 = 0;
+    slot->layer = leader->layer;
+    h->nextIndex = (s16)((idx + 1) & 31);
     return 0;
 }
 
 static int PartnerAi_HistoryGet(lua_State *L)
 {
-    Struc_3001150 *ai = CheckPartnerAi(L, 1)->ai;
+    PartnerAiState *ai = CheckPartnerAi(L, 1)->ai;
     lua_Integer i = luaL_checkinteger(L, 2);
     if (i < 1 || i > 32) {
         return luaL_argerror(L, 2, "history index must be 1..32");
     }
-    const Struc_3001150_164_0 *slot = &ai->unk164.unk0[i - 1];
+    const PartnerAiTrailPoint *slot = &ai->trail.points[i - 1];
     lua_pushinteger(L, (lua_Integer)slot->qWorldX);
     lua_pushinteger(L, (lua_Integer)slot->qWorldY);
-    lua_pushinteger(L, (lua_Integer)slot->unk8);
-    lua_pushinteger(L, (lua_Integer)slot->unkC);
-    lua_pushinteger(L, (lua_Integer)slot->unk10);
-    lua_pushinteger(L, (lua_Integer)slot->unk12);
-    lua_pushinteger(L, (lua_Integer)(s8)slot->unk14);
+    lua_pushinteger(L, (lua_Integer)slot->qSpeedAirX);
+    lua_pushinteger(L, (lua_Integer)slot->qSpeedAirY);
+    lua_pushinteger(L, (lua_Integer)slot->qSpeedGround);
+    lua_pushinteger(L, (lua_Integer)slot->groundAngle);
+    lua_pushinteger(L, (lua_Integer)(s8)slot->layer);
     return 7;
 }
 
 static int PartnerAi_Index(lua_State *L)
 {
     PartnerAiProxy *pp = CheckPartnerAi(L, 1);
-    Struc_3001150 *ai = pp->ai;
+    PartnerAiState *ai = pp->ai;
     const char *k = luaL_checkstring(L, 2);
     if (strcmp(k, "state") == 0) {
         EnsurePartnerAiStateTable(L);
@@ -284,35 +284,35 @@ static int PartnerAi_Index(lua_State *L)
             lua_newtable(L);
         }
     } else if (strcmp(k, "mode") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk0);
+        lua_pushinteger(L, (lua_Integer)ai->plannerMode);
     } else if (strcmp(k, "offset_x_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk8);
+        lua_pushinteger(L, (lua_Integer)ai->qFollowOffsetX);
     } else if (strcmp(k, "offset_y_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unkA);
+        lua_pushinteger(L, (lua_Integer)ai->qFollowOffsetY);
     } else if (strcmp(k, "frame_count") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unkC);
+        lua_pushinteger(L, (lua_Integer)ai->frameCounter);
     } else if (strcmp(k, "stuck_frames") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk10);
+        lua_pushinteger(L, (lua_Integer)ai->farFromLeaderFrames);
     } else if (strcmp(k, "enemy_cue_flag") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk14);
+        lua_pushinteger(L, (lua_Integer)ai->targetingEnabled);
     } else if (strcmp(k, "activity_timer") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk16);
+        lua_pushinteger(L, (lua_Integer)ai->leaderActiveFrames);
     } else if (strcmp(k, "hurt_cooldown") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk18);
+        lua_pushinteger(L, (lua_Integer)ai->hurtCooldown);
     } else if (strcmp(k, "target_x_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk1C.unk2C);
+        lua_pushinteger(L, (lua_Integer)ai->controller.qTargetX);
     } else if (strcmp(k, "target_y_q") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk1C.unk30);
+        lua_pushinteger(L, (lua_Integer)ai->controller.qTargetY);
     } else if (strcmp(k, "target_dist_sq") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk1C.unk34);
+        lua_pushinteger(L, (lua_Integer)ai->controller.targetDistSq);
     } else if (strcmp(k, "keys") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk1C.inputBuffer[ai->unk1C.inputBufferIndex]);
+        lua_pushinteger(L, (lua_Integer)ai->controller.keyHistory[ai->controller.keyHistoryHead]);
     } else if (strcmp(k, "keys_pressed") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk1C.unk40);
+        lua_pushinteger(L, (lua_Integer)ai->controller.pressedKeys);
     } else if (strcmp(k, "input_index") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk1C.inputBufferIndex);
+        lua_pushinteger(L, (lua_Integer)ai->controller.keyHistoryHead);
     } else if (strcmp(k, "history_index") == 0) {
-        lua_pushinteger(L, (lua_Integer)ai->unk164.unk0Index);
+        lua_pushinteger(L, (lua_Integer)ai->trail.nextIndex);
     } else if (strcmp(k, "push_input") == 0) {
         lua_pushcfunction(L, PartnerAi_PushInput);
     } else if (strcmp(k, "set_input") == 0) {
@@ -334,38 +334,38 @@ static int PartnerAi_Index(lua_State *L)
 static int PartnerAi_NewIndex(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "a write to partner AI");
-    Struc_3001150 *ai = CheckPartnerAi(L, 1)->ai;
+    PartnerAiState *ai = CheckPartnerAi(L, 1)->ai;
     const char *k = luaL_checkstring(L, 2);
     if (strcmp(k, "mode") == 0) {
-        ai->unk0 = (s32)(u32)luaL_checkinteger(L, 3);
+        ai->plannerMode = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "offset_x_q") == 0) {
-        ai->unk8 = (s16)(u32)luaL_checkinteger(L, 3);
+        ai->qFollowOffsetX = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "offset_y_q") == 0) {
-        ai->unkA = (s16)(u32)luaL_checkinteger(L, 3);
+        ai->qFollowOffsetY = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "frame_count") == 0) {
-        ai->unkC = (s32)(u32)luaL_checkinteger(L, 3);
+        ai->frameCounter = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "stuck_frames") == 0) {
-        ai->unk10 = (s32)(u32)luaL_checkinteger(L, 3);
+        ai->farFromLeaderFrames = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "enemy_cue_flag") == 0) {
-        ai->unk14 = (s16)(u32)luaL_checkinteger(L, 3);
+        ai->targetingEnabled = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "activity_timer") == 0) {
-        ai->unk16 = (s16)(u32)luaL_checkinteger(L, 3);
+        ai->leaderActiveFrames = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "hurt_cooldown") == 0) {
-        ai->unk18 = (s16)(u32)luaL_checkinteger(L, 3);
+        ai->hurtCooldown = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "target_x_q") == 0) {
-        ai->unk1C.unk2C = (s32)(u32)luaL_checkinteger(L, 3);
+        ai->controller.qTargetX = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "target_y_q") == 0) {
-        ai->unk1C.unk30 = (s32)(u32)luaL_checkinteger(L, 3);
+        ai->controller.qTargetY = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "target_dist_sq") == 0) {
-        ai->unk1C.unk34 = (s32)(u32)luaL_checkinteger(L, 3);
+        ai->controller.targetDistSq = (s32)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "keys") == 0) {
-        ai->unk1C.inputBuffer[ai->unk1C.inputBufferIndex] = (u16)(u32)luaL_checkinteger(L, 3);
+        ai->controller.keyHistory[ai->controller.keyHistoryHead] = (u16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "keys_pressed") == 0) {
-        ai->unk1C.unk40 = (u16)(u32)luaL_checkinteger(L, 3);
+        ai->controller.pressedKeys = (u16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "input_index") == 0) {
-        ai->unk1C.inputBufferIndex = (u8)((u32)luaL_checkinteger(L, 3) & 0x7Fu);
+        ai->controller.keyHistoryHead = (u8)((u32)luaL_checkinteger(L, 3) & 0x7Fu);
     } else if (strcmp(k, "history_index") == 0) {
-        ai->unk164.unk0Index = (s16)((u32)luaL_checkinteger(L, 3) & 31u);
+        ai->trail.nextIndex = (s16)((u32)luaL_checkinteger(L, 3) & 31u);
     } else {
         return luaL_error(L, "partner AI field '%s' is read-only or unknown", k);
     }
@@ -380,7 +380,7 @@ static int PartnerAi_Eq(lua_State *L)
     return 1;
 }
 
-static void PushPartnerAi(lua_State *L, Struc_3001150 *ai, int aiSlot)
+static void PushPartnerAi(lua_State *L, PartnerAiState *ai, int aiSlot)
 {
     PartnerAiProxy *pp = (PartnerAiProxy *)lua_newuserdatauv(L, sizeof(PartnerAiProxy), 0);
     pp->ai = ai;
@@ -388,7 +388,7 @@ static void PushPartnerAi(lua_State *L, Struc_3001150 *ai, int aiSlot)
     luaL_setmetatable(L, MT_PARTNER_AI);
 }
 
-static int ResolvePartnerAiSlot(struct Player *partner, struct Player *leader)
+static int ResolvePartnerAiSlot(struct PlayerActor *partner, struct PlayerActor *leader)
 {
     const char *id = NULL;
     if (partner != NULL && leader != NULL) {
@@ -412,7 +412,7 @@ bool32 ModPartnerAi_HasLua(const char *id)
     return (id != NULL && id[0] != '\0' && !Content_IsDisabled(&gContentPartnerAi, id) && FindPartnerAi(id) >= 0);
 }
 
-bool32 ModPartnerAi_DispatchInit(struct Struc_3001150 *ai, struct Player *partner, struct Player *leader)
+bool32 ModPartnerAi_DispatchInit(struct PartnerAiState *ai, struct PlayerActor *partner, struct PlayerActor *leader)
 {
     lua_State *L = ModLua_State();
     if (L == NULL || ai == NULL) {
@@ -448,7 +448,7 @@ bool32 ModPartnerAi_DispatchInit(struct Struc_3001150 *ai, struct Player *partne
     return TRUE;
 }
 
-bool32 ModPartnerAi_DispatchUpdate(struct Struc_3001150 *ai, struct Player *partner, struct Player *leader, u16 *outKeys)
+bool32 ModPartnerAi_DispatchUpdate(struct PartnerAiState *ai, struct PlayerActor *partner, struct PlayerActor *leader, u16 *outKeys)
 {
     lua_State *L = ModLua_State();
     if (L == NULL || ai == NULL || partner == NULL || leader == NULL) {
@@ -472,7 +472,7 @@ bool32 ModPartnerAi_DispatchUpdate(struct Struc_3001150 *ai, struct Player *part
             if (lua_isinteger(L, -1)) {
                 *outKeys = (u16)(u32)lua_tointeger(L, -1);
             } else {
-                *outKeys = ai->unk1C.inputBuffer[ai->unk1C.inputBufferIndex];
+                *outKeys = ai->controller.keyHistory[ai->controller.keyHistoryHead];
             }
         }
     } else if (outKeys != NULL) {
@@ -482,7 +482,7 @@ bool32 ModPartnerAi_DispatchUpdate(struct Struc_3001150 *ai, struct Player *part
     return TRUE;
 }
 
-void ModPartnerAi_DispatchTeardown(struct Struc_3001150 *ai, struct Player *partner, struct Player *leader)
+void ModPartnerAi_DispatchTeardown(struct PartnerAiState *ai, struct PlayerActor *partner, struct PlayerActor *leader)
 {
     lua_State *L = ModLua_State();
     if (L == NULL) {
@@ -506,7 +506,7 @@ void ModPartnerAi_DispatchTeardown(struct Struc_3001150 *ai, struct Player *part
     sActivePartnerAiId[0] = '\0';
 }
 
-bool32 ModPartnerAi_DispatchEnemyCue(struct Struc_3001150 *ai, struct Player *partner, struct Player *leader, bool32 *outRes)
+bool32 ModPartnerAi_DispatchEnemyCue(struct PartnerAiState *ai, struct PlayerActor *partner, struct PlayerActor *leader, bool32 *outRes)
 {
     lua_State *L = ModLua_State();
     if (L == NULL || ai == NULL) {
@@ -519,7 +519,7 @@ bool32 ModPartnerAi_DispatchEnemyCue(struct Struc_3001150 *ai, struct Player *pa
     LuaPartnerAi *e = PARTNER_AI(slot);
     if (e->enemyCueRef == LUA_NOREF) {
         if (outRes != NULL) {
-            *outRes = (ai->unk14 != 0);
+            *outRes = (ai->targetingEnabled != 0);
         }
         return TRUE;
     }
@@ -537,7 +537,7 @@ bool32 ModPartnerAi_DispatchEnemyCue(struct Struc_3001150 *ai, struct Player *pa
     return TRUE;
 }
 
-bool32 ModPartnerAi_DispatchTargetCue(struct Struc_3001150 *ai, struct Player *partner, struct Player *leader, s32 xQ, s32 yQ)
+bool32 ModPartnerAi_DispatchTargetCue(struct PartnerAiState *ai, struct PlayerActor *partner, struct PlayerActor *leader, s32 xQ, s32 yQ)
 {
     lua_State *L = ModLua_State();
     if (L == NULL || ai == NULL || partner == NULL) {

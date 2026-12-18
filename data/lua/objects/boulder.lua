@@ -1,7 +1,7 @@
 -- Boulder (Interactable 121, Chaos Angel).
 -- 1:1 port of src/game/sa3/interactables/boulder.c.
 
-local SE_BOULDER = 0x246
+local SFX_BOULDER = 0x246
 
 local DEBRIS_INIT = {
     { -10, -8, -6, -6 },
@@ -107,6 +107,23 @@ local function update_terrain(self)
         end
     end
 
+    local function play_boulder_se()
+        local cam = sa3.camera
+        local vw = (cam and cam.view_width) or 240
+        local vh = (cam and cam.view_height) or 160
+        if vw == 240 and vh == 160 then
+            objs.play_se(SFX_BOULDER)
+            return
+        end
+        local wx = I.i(self.qx)
+        local wy = I.i(self.qy)
+        local cx = (cam and cam.x or 0) + (vw // 2)
+        local cy = (cam and cam.y or 0) + (vh // 2)
+        if math.abs(wx - cx) <= 248 and math.abs(wy - cy) <= 208 then
+            objs.play_se(SFX_BOULDER)
+        end
+    end
+
     if self.state == 2 then
         local res_n = col.terrain_scan_h(I.i(self.qx - cos_val), I.i(self.qy), 1, -8)
         local res_p = col.terrain_scan_h(I.i(self.qx + cos_val), I.i(self.qy), 1, 8)
@@ -116,7 +133,7 @@ local function update_terrain(self)
             self.q_vx = 0
             self.q_vy = 0
             init_debris_sprites(self)
-            objs.play_se(SE_BOULDER)
+            play_boulder_se()
         end
         if res > 16 then
             self.state = 3
@@ -134,14 +151,14 @@ local function update_terrain(self)
                 self.q_vx = 0
                 self.q_vy = 0
                 init_debris_sprites(self)
-                objs.play_se(SE_BOULDER)
+                play_boulder_se()
             end
         end
     end
 
     if not col.is_world_pt_active(I.i(self.qx), I.i(self.qy)) then
         self.state = 5
-        objs.stop_se(SE_BOULDER)
+        objs.stop_se(SFX_BOULDER)
     end
 end
 
@@ -274,9 +291,9 @@ return {
             end
         end
 
-        -- State machine (sub_8049CA8)
+        -- State machine (Boulder_StepState)
         if self.state == 0 then
-            objs.stop_se(SE_BOULDER)
+            objs.stop_se(SFX_BOULDER)
             init_boulder_sprite(self)
         elseif self.state == 1 or self.state == 2 or self.state == 3 then
             update_terrain(self)
@@ -302,7 +319,7 @@ return {
         self.qx = self.qx + self.q_vx
         self.qy = self.qy + self.q_vy
 
-        -- Render & cull (sub_804A1E0)
+        -- Render & cull (Boulder_DisplayOrDestroy)
         local cur_ix = I.i(self.qx)
         local cur_iy = I.i(self.qy)
         local on_screen = col.is_world_pt_active(self.wx, self.wy) or col.is_world_pt_active(cur_ix, cur_iy)
@@ -344,6 +361,6 @@ return {
     end,
 
     on_despawn = function(self)
-        sa3.objects.stop_se(SE_BOULDER)
+        sa3.objects.stop_se(SFX_BOULDER)
     end,
 }

@@ -142,7 +142,7 @@ return {
             objs.spawn("air_bubbles", wx, wy, { is_bubble = true, variant = 1 })
         end
 
-        -- Draw 8 oscillating base bubbles (sub_8043A00)
+        -- Draw 8 oscillating base bubbles (AirBubbles_DrawBubbleStream)
         local timer7 = (timer * 7) & 1023
         local timer21 = (timer * 21) & 1023
         local spr = self.spr

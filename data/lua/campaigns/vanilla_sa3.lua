@@ -257,7 +257,7 @@ return {
             }
         end
 
-        -- Act 3 character rescues (matches SA3 code_1_3.c: Sunset Hill -> Knuckles,
+        -- Act 3 character rescues (matches SA3 stage_clear_results.c: Sunset Hill -> Knuckles,
         -- Toy Kingdom -> Amy, Cyber Track -> Cream when Sonic leads or is disabled).
         local rescue = self.rescues and self.rescues[world]
         local act_idx = ctx and ctx.act_index

@@ -17,6 +17,22 @@ local function ashr(v, n)
     return v // (1 << n)
 end
 
+local function resolve_view_clamp(min_v, max_v, view_span, level_max, center_narrow, pre_ease)
+    local eff_max = (level_max > 0 and max_v > level_max) and level_max or max_v
+    if (eff_max - min_v) >= view_span then
+        local hi = eff_max - (pre_ease and (view_span + 1) or view_span)
+        if hi < min_v then hi = min_v end
+        return min_v, hi
+    end
+    local pos = center_narrow and ((min_v + eff_max - view_span) // 2) or (eff_max - view_span)
+    if level_max > 0 then
+        local lvl_hi = math.max(0, level_max - view_span)
+        if pos > lvl_hi then pos = lvl_hi end
+    end
+    if pos < 0 then pos = 0 end
+    return pos, pos
+end
+
 local function update_default(cam, player, cfg, arg0)
     cam = cam or sa3.camera
     if not cam then return end
@@ -32,9 +48,11 @@ local function update_default(cam, player, cfg, arg0)
     local target_speed_x_q = target.speed_x_q
     local is_point = target.is_point
 
+    local max_lvl_x = 0
+    local max_lvl_y = 0
     if not target.is_single_pak then
-        local max_lvl_x = cam.max_level_x
-        local max_lvl_y = cam.max_level_y
+        max_lvl_x = cam.max_level_x
+        max_lvl_y = cam.max_level_y
         if cam.max_y > max_lvl_y then cam.max_y = max_lvl_y end
         if cam.max_x > max_lvl_x then cam.max_x = max_lvl_x end
         if cam.min_y > max_lvl_y then cam.min_y = 0 end
@@ -48,10 +66,10 @@ local function update_default(cam, player, cfg, arg0)
     cam.shift_x = target.shift_x or 0
     cam.shift_y = target.shift_y or 0
 
-    local max_cam_x1 = math.max(cam.min_x, cam.max_x - (view_w + 1))
-    local max_cam_y1 = math.max(cam.min_y, cam.max_y - (view_h + 1))
-    new_x = clamp(new_x, cam.min_x, max_cam_x1)
-    new_y = clamp(new_y, cam.min_y, max_cam_y1)
+    local lo_cam_x1, hi_cam_x1 = resolve_view_clamp(cam.min_x, cam.max_x, view_w, max_lvl_x, true, true)
+    local lo_cam_y1, hi_cam_y1 = resolve_view_clamp(cam.min_y, cam.max_y, view_h, max_lvl_y, false, true)
+    new_x = clamp(new_x, lo_cam_x1, hi_cam_x1)
+    new_y = clamp(new_y, lo_cam_y1, hi_cam_y1)
 
     local delay = cam.follow_delay
     if delay ~= 0 then
@@ -89,7 +107,7 @@ local function update_default(cam, player, cfg, arg0)
             cam.target_y = target_y + cam.shift_y - center_y + cam.look_offset_y + v_off
         end
 
-        local dz_x = (cam.deadzone_x ~= 8) and cam.deadzone_x or (cfg.deadzone_x or cam.deadzone_x)
+        local dz_x = cam.deadzone_x
         local spd_x = ashr(cam.speed_x_q, 8)
         local diff_x = cam.target_x - new_x
         if diff_x > dz_x then
@@ -102,8 +120,8 @@ local function update_default(cam, player, cfg, arg0)
             new_x = new_x + step
         end
 
-        local max_cam_x = math.max(cam.min_x, cam.max_x - view_w)
-        new_x = clamp(new_x, cam.min_x, max_cam_x)
+        local lo_cam_x, hi_cam_x = resolve_view_clamp(cam.min_x, cam.max_x, view_w, max_lvl_x, true, false)
+        new_x = clamp(new_x, lo_cam_x, hi_cam_x)
 
         local max_spd_x_q = cfg.max_speed_x_q or 4096 -- Q(16)
         local accel_x_q = cfg.accel_speed_x_q or 32   -- Q(0.125)
@@ -121,7 +139,7 @@ local function update_default(cam, player, cfg, arg0)
         end
         cam.deadzone_y = dz_y
 
-        local spd_y = (cam.speed_y ~= 12) and cam.speed_y or (cfg.speed_y or cam.speed_y)
+        local spd_y = cam.speed_y
         local diff_y = cam.target_y - new_y
         if diff_y > dz_y then
             local step = diff_y - dz_y
@@ -133,14 +151,14 @@ local function update_default(cam, player, cfg, arg0)
             new_y = new_y + step
         end
 
-        local max_cam_y = math.max(cam.min_y, cam.max_y - view_h)
-        new_y = clamp(new_y, cam.min_y, max_cam_y)
+        local lo_cam_y, hi_cam_y = resolve_view_clamp(cam.min_y, cam.max_y, view_h, max_lvl_y, false, false)
+        new_y = clamp(new_y, lo_cam_y, hi_cam_y)
     end
 
-    local max_cam_x = math.max(cam.min_x, cam.max_x - view_w)
-    local max_cam_y = math.max(cam.min_y, cam.max_y - view_h)
-    new_x = clamp(new_x, cam.min_x, max_cam_x)
-    new_y = clamp(new_y, cam.min_y, max_cam_y)
+    local lo_cam_x, hi_cam_x = resolve_view_clamp(cam.min_x, cam.max_x, view_w, max_lvl_x, true, false)
+    local lo_cam_y, hi_cam_y = resolve_view_clamp(cam.min_y, cam.max_y, view_h, max_lvl_y, false, false)
+    new_x = clamp(new_x, lo_cam_x, hi_cam_x)
+    new_y = clamp(new_y, lo_cam_y, hi_cam_y)
 
     new_x = new_x + cam.shake_x + cam.shake2_x
     new_y = new_y + cam.shake_y + cam.shake2_y
@@ -163,6 +181,14 @@ local function update_multiplayer(cam, player, cfg)
     local wrap_len = cfg.wrap_length or 0xA50
 
     local target = cam.resolved_target
+    local max_lvl_x = (not target.is_single_pak) and (cam.max_level_x or 0) or 0
+    local max_lvl_y = (not target.is_single_pak) and (cam.max_level_y or 0) or 0
+    local locks = cam.lock_flags or 0
+    local is_extra = sa3.stage and sa3.constants and (sa3.stage.zone == sa3.constants.ZONE_EXTRA)
+    local eff_max_lvl_x = max_lvl_x
+    if (locks & 1) == 0 and eff_max_lvl_x > 0 and eff_max_lvl_x < (wrap_len + view_w) then
+        eff_max_lvl_x = wrap_len + view_w
+    end
     local new_x = cam.x
     local new_y = cam.y
     cam.dx = new_x
@@ -170,16 +196,19 @@ local function update_multiplayer(cam, player, cfg)
     cam.shift_x = target.shift_x or 0
     cam.shift_y = target.shift_y or 0
 
-    local max_cam_x1 = math.max(cam.min_x, cam.max_x - (view_w + 1))
-    local max_cam_y1 = math.max(cam.min_y, cam.max_y - (view_h + 1))
-    new_x = clamp(new_x, cam.min_x, max_cam_x1)
-    new_y = clamp(new_y, cam.min_y, max_cam_y1)
+    local lo_cam_x1, hi_cam_x1 = resolve_view_clamp(cam.min_x, cam.max_x, view_w, eff_max_lvl_x, true, true)
+    local lo_cam_y1, hi_cam_y1 = resolve_view_clamp(cam.min_y, cam.max_y, view_h, max_lvl_y, false, true)
+    if is_extra and view_h > 240 then
+        lo_cam_y1 = (240 - view_h) // 2
+        hi_cam_y1 = lo_cam_y1
+    end
+    new_x = clamp(new_x, lo_cam_x1, hi_cam_x1)
+    new_y = clamp(new_y, lo_cam_y1, hi_cam_y1)
 
     local delay = cam.follow_delay
     if delay ~= 0 then
         cam.follow_delay = delay - 1
     else
-        local locks = cam.lock_flags
         local vert_step = cfg.vertical_ease_step or 5
 
         if (locks & 1) == 0 then
@@ -196,9 +225,15 @@ local function update_multiplayer(cam, player, cfg)
             end
         end
 
-        if (locks & 2) == 0 and player ~= nil then
+        if (locks & 2) == 0 then
             local v_off = cam.vertical_offset
-            local desired_off = (target.sprite_offset_y or 14) - 4
+            local desired_off = 0
+            if not target.is_point then
+                desired_off = (target.sprite_offset_y or 14) - 4
+                if target.gravity_flipped then
+                    desired_off = -desired_off
+                end
+            end
             if v_off ~= desired_off then
                 if v_off < desired_off then
                     v_off = math.min(v_off + vert_step, desired_off)
@@ -210,7 +245,7 @@ local function update_multiplayer(cam, player, cfg)
             cam.target_y = target.y + cam.shift_y - center_y + cam.look_offset_y + v_off
         end
 
-        local dz_x = (cam.deadzone_x ~= 8) and cam.deadzone_x or (cfg.deadzone_x or cam.deadzone_x)
+        local dz_x = cam.deadzone_x
         local spd_x = ashr(cam.speed_x_q, 8)
         local diff_x = cam.target_x - cam.x
         if diff_x > dz_x then
@@ -223,8 +258,8 @@ local function update_multiplayer(cam, player, cfg)
             new_x = new_x + step
         end
 
-        local max_cam_x = math.max(cam.min_x, cam.max_x - view_w)
-        new_x = clamp(new_x, cam.min_x, max_cam_x)
+        local lo_cam_x, hi_cam_x = resolve_view_clamp(cam.min_x, cam.max_x, view_w, eff_max_lvl_x, true, false)
+        new_x = clamp(new_x, lo_cam_x, hi_cam_x)
 
         local max_spd_x_q = cfg.max_speed_x_q or 4096
         local accel_x_q = cfg.accel_speed_x_q or 32
@@ -242,7 +277,7 @@ local function update_multiplayer(cam, player, cfg)
         end
         cam.deadzone_y = dz_y
 
-        local spd_y = (cam.speed_y ~= 12) and cam.speed_y or (cfg.speed_y or cam.speed_y)
+        local spd_y = cam.speed_y
         local diff_y = cam.target_y - new_y
         if diff_y > dz_y then
             local step = diff_y - dz_y
@@ -254,14 +289,22 @@ local function update_multiplayer(cam, player, cfg)
             new_y = new_y + step
         end
 
-        local max_cam_y = math.max(cam.min_y, cam.max_y - view_h)
-        new_y = clamp(new_y, cam.min_y, max_cam_y)
+        local lo_cam_y, hi_cam_y = resolve_view_clamp(cam.min_y, cam.max_y, view_h, max_lvl_y, false, false)
+        if is_extra and view_h > 240 then
+            lo_cam_y = (240 - view_h) // 2
+            hi_cam_y = lo_cam_y
+        end
+        new_y = clamp(new_y, lo_cam_y, hi_cam_y)
     end
 
-    local max_cam_x = math.max(cam.min_x, cam.max_x - view_w)
-    local max_cam_y = math.max(cam.min_y, cam.max_y - view_h)
-    new_x = clamp(new_x, cam.min_x, max_cam_x)
-    new_y = clamp(new_y, cam.min_y, max_cam_y)
+    local lo_cam_x, hi_cam_x = resolve_view_clamp(cam.min_x, cam.max_x, view_w, eff_max_lvl_x, true, false)
+    local lo_cam_y, hi_cam_y = resolve_view_clamp(cam.min_y, cam.max_y, view_h, max_lvl_y, false, false)
+    if is_extra and view_h > 240 then
+        lo_cam_y = (240 - view_h) // 2
+        hi_cam_y = lo_cam_y
+    end
+    new_x = clamp(new_x, lo_cam_x, hi_cam_x)
+    new_y = clamp(new_y, lo_cam_y, hi_cam_y)
 
     cam.x = new_x + cam.shake_x + cam.shake2_x
     cam.y = new_y + cam.shake_y + cam.shake2_y

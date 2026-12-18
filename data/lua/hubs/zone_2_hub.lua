@@ -81,7 +81,7 @@ return {
             slot = 0,
             world_id = "sunset_hill",
             stage_id = "sunset_hill.special",
-            level_index = 11,
+            level_index = -1,
             warp_id = 0,
             action = "special_stage",
             is_unlocked = function(save)

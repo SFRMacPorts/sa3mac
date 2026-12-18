@@ -1,9 +1,9 @@
 -- Zone 1: Route 99, Sonic Factory, Hub & Boss background scroll + HBlank shear
--- (`camera.c` sub_805068C / sub_80506E8 / sub_8050748 / sub_80512D8 / sub_805130C / sub_805146C / sub_80514A0).
+-- (`camera.c` StageBg_InitZone1 / StageBg_TaskZone1Parallax / StageBg_BuildZone1ParallaxLines / StageBg_TaskSonicFactoryDrift / StageBg_TaskZone1HubParallax / StageBg_InitZone1Boss / StageBg_TaskZone1BossParallax).
 
 local fx = sa3.stage_fx
 
--- Per-8px-band parallax shift exponents (`gUnknown_080D092C` in camera.c)
+-- Per-8px-band parallax shift exponents (`kStageBgZone1BandSpeeds` in camera.c)
 local ROUTE99_BAND_SHIFTS = {
     1, 1, 2, 3, 3, 3, 2, 3, 3, 4, 4, 4, 4, 4, 4, 4,
     4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
@@ -27,11 +27,12 @@ local function route99_act_scroll(cam_x, cam_y)
     fx.set_bg_scroll(3, bg3_x, bg3_y)
     fx.set_bg_scroll(0, bg0_x, bg0_y)
 
-    -- HBlank scanline parallax + horizon shimmer (`sub_8050748`)
+    -- HBlank scanline parallax + horizon shimmer (`StageBg_BuildZone1ParallaxLines`)
     local timer = sa3.stage.timer or 0
     local phase = (timer & 0x7F) >> 3
+    local lines = fx.get_hblank_lines(3)
     local buf = {}
-    for line = 0, 159 do
+    for line = 0, lines - 1 do
         local y = line + bg3_y
         local idx = y // 8
         if idx < 0 then idx = 0 elseif idx > 31 then idx = 31 end
@@ -77,10 +78,9 @@ local hub_def = {
 local boss_def = {
     on_load = function()
         fx.set_bg_scroll(0, 0, 0)
-        fx.set_bg_regs(1, { charbase = 3, screenbase = 29, bgcnt = 0x1D0E })
     end,
-    on_bg_scroll = function(cam_x, cam_y)
-        fx.set_bg_scroll(1, (cam_x >> 6) & 0xFF, cam_y // 512)
+    on_bg_scroll = function(_cam_x, _cam_y)
+        fx.set_bg_scroll(0, 0, 0)
     end,
 }
 

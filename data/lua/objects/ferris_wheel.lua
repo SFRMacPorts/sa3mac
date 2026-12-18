@@ -1,8 +1,8 @@
 -- Ferris Wheel (Interactable 112, Toy Kingdom).
 -- 1:1 port of src/game/sa3/interactables/ferris_wheel.c.
 
-local NUM_SEGMENTS = 8
-local SE_JUMP = 0x74
+local FERRIS_WHEEL_CAR_COUNT = 8
+local SFX_JUMP = 0x74
 
 local function sp_players()
     local p0 = sa3.player()
@@ -26,7 +26,7 @@ return {
         self.grab_idx = { -1, -1 } -- unkC0[0..1] (0-based segment index, -1 = none)
         self.cooldown = { 0, 0 } -- unkC2[0..1]
         self.balls = {}
-        for i = 1, NUM_SEGMENTS do
+        for i = 1, FERRIS_WHEEL_CAR_COUNT do
             self.balls[i] = { x0 = 0, y0 = 0, x1 = 0, y1 = 0, ang = 0 }
         end
 
@@ -64,7 +64,7 @@ return {
         end
 
         local r6 = self.angle
-        for i = 1, NUM_SEGMENTS do
+        for i = 1, FERRIS_WHEEL_CAR_COUNT do
             local ball = self.balls[i]
             local sin_x = I.asr(I.sin(r6), 8)
             local sin_y = I.asr(I.cos(r6), 8)
@@ -101,7 +101,7 @@ return {
                         if (p.keys_pressed & jump_mask) ~= 0 then
                             self.cooldown[i] = 30
                             self.grab_idx[i] = -1
-                            objs.play_se(SE_JUMP)
+                            objs.play_se(SFX_JUMP)
                             objs.player_enter_action(p, "reset_anim_state")
                             p.move_state = p.move_state & (~0x10000000)
                             p.ground_speed_q = (self.dir > 0) and (8 * 256) or (-8 * 256)
@@ -123,7 +123,7 @@ return {
                     end
 
                     if not jumped_off then
-                        for j = 1, NUM_SEGMENTS do
+                        for j = 1, FERRIS_WHEEL_CAR_COUNT do
                             local ball = self.balls[j]
                             local bwx = wx + ball.x1
                             local bwy = wy + ball.y1
@@ -139,10 +139,10 @@ return {
             end
         end
 
-        -- Render & cull (sub_8046EC0)
+        -- Render & cull (FerrisWheel_DisplayCars)
         local any_visible = false
         local s1 = self.spr_spoke
-        for i = 1, NUM_SEGMENTS do
+        for i = 1, FERRIS_WHEEL_CAR_COUNT do
             local ball = self.balls[i]
             local sx = (wx + ball.x1) - cam.x
             local sy = (wy + ball.y1) - cam.y

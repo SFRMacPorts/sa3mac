@@ -1,5 +1,5 @@
 -- Scattered Rings (id: rings_scatter).
--- Ported from src/game/gTask_03001CFC.c (Step 4B-1b) preserving plan/steps/rings.md:
+-- Ported from src/game/gRingBurstTask.c (Step 4B-1b) preserving plan/steps/rings.md:
 --   1. Exact GBA scatter speeds, 32-ring cap (16 in VS/Single-Pak), alternate mirroring,
 --      gravity-flip support, and deterministic sa3.rng bounce-vs-fall-through choice.
 --   2. Wide-view visibility: drawn across the full viewport (sa3.camera.view_width x sa3.camera.view_height)
@@ -52,7 +52,7 @@ return {
 
         local anim_id = cfg.anim or sa3.sprites.find("ring") or "ring"
 
-        -- Exact GBA sub_802AE64 angle & speed progression
+        -- Exact GBA RingBurst_ScatterFromPlayer angle & speed progression
         local var_r3 = 0x488
         local vx_q, vy_q = 0, 0
         for i = 0, count - 1 do
@@ -78,7 +78,7 @@ return {
             var_r3 = -var_r3
             vx_q = -vx_q
 
-            -- Deterministic bounce-vs-fall-through flag (matches PseudoRandom32() & 0x10000)
+            -- Deterministic bounce-vs-fall-through + 4-frame staggered phase (matches sub->unk10)
             local can_bounce = ((sa3.rng.next() & 0x10000) ~= 0)
 
             local spr = self:add_sprite({
@@ -99,6 +99,7 @@ return {
                 timer = LIFETIME,
                 layer = layer,
                 can_bounce = can_bounce,
+                bounce_phase = i & 3,
                 sprite = spr,
             }
         end
@@ -121,8 +122,8 @@ return {
                 r.y = r.y + r.vy
                 r.vy = r.vy + grav
 
-                -- Floor / ceiling bounce for rings that collide with terrain
-                if r.can_bounce then
+                -- Floor / ceiling bounce for rings that collide with terrain (matches !(7 & unk10))
+                if r.can_bounce and (r.bounce_phase & 3) == 0 then
                     if not self.gravity_flipped and r.vy > 0 then
                         local dist = sa3.collision.floor_dist(r.x, r.y + 8, r.layer)
                         if dist <= 0 then
@@ -137,13 +138,16 @@ return {
                         end
                     end
                 end
+                r.bounce_phase = (r.bounce_phase + 1) & 3
 
                 -- Recollection check after initial invulnerability lock
                 if r.timer <= RECOLLECT_LOCK then
                     local hits = sa3.collision.players_in_rect(r.x - 8, r.y - 8, 16, 16)
                     for j = 1, #hits do
                         local p = hits[j]
-                        if not p.dead then
+                        local partner_dead = (p.some_index == 2) and p.partner and p.partner.dead
+                        local still_hurt = (p.anim_state == 0x66) and ((p.frames_invulnerable or 0) ~= 0)
+                        if (not p.dead) and (not partner_dead) and (not still_hurt) then
                             p:give_rings(1)
                             sa3.audio.play(cfg.sound_collect or "se.ring_old")
                             r.timer = 0

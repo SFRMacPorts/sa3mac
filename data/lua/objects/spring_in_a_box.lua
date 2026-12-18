@@ -9,7 +9,7 @@ local function q8_high(res)
     return sa3.int.s16(res & 0xFF00)
 end
 
--- Exact port of sub_8045A5C
+-- Exact port of SpringInABox_CollidePlayer
 local function collide_box(spr, wx, wy, p)
     local res = spr:collide_solid(p, 0, wx, wy)
     if (res & 0x10000) ~= 0 then
@@ -72,7 +72,7 @@ return {
 
     on_spawn = function(self, props)
         local cfg = self.config or {}
-        self.phase = 0 -- 0=closed/shaking (Task_SpringInABox), 1=popped (Task_80458FC)
+        self.phase = 0 -- 0=closed/shaking (Task_SpringInABox), 1=popped (SpringInABox_TaskPop)
         self.shaking = 0
         self.timer = 0
         self.power_param = (props and props.u2) or 0
@@ -138,7 +138,7 @@ return {
 
             draw_box(self, wx, wy)
         else
-            -- Task_80458FC: active pop (variant 1 = spikes hurt, variant 3 = spring launch)
+            -- SpringInABox_TaskPop: active pop (variant 1 = spikes hurt, variant 3 = spring launch)
             for i = 0, 1 do
                 local p = (i == 0) and p0 or p1
                 if p and p.interactive then

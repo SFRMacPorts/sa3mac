@@ -4,14 +4,14 @@
 local I = sa3.int
 local COL = sa3.collision
 
-local MOVESTATE_IN_AIR = 0x00000004
-local MOVESTATE_40 = 0x00000040
-local MOVESTATE_GRAVITY_SWITCHED = 0x00010000
+local MOVE_FLAG_IN_AIR = 0x00000004
+local MOVE_FLAG_PUSHING = 0x00000040
+local MOVE_FLAG_GRAVITY_FLIPPED = 0x00010000
 local DPAD_RIGHT = 0x10
 local DPAD_LEFT = 0x20
 
-local PATH_STATE_DELAY = 65534
-local PATH_STATE_END = 65535
+local ROUTE_MARK_WAIT = 65534
+local ROUTE_MARK_END = 65535
 
 local DEFAULT_PATH_0 = { {752, 296, 16}, {800, 344, 16}, {800, 280, 16}, {65534, 60, 0}, {720, 280, 16}, {65535, 65535, 0} }
 local DEFAULT_PATH_1 = { {752, 296, 16}, {800, 344, 16}, {65535, 65535, 0} }
@@ -142,9 +142,9 @@ return {
             end
 
             local node = self.path[self.path_idx]
-            if node ~= nil and node[1] ~= PATH_STATE_END and node[2] ~= PATH_STATE_END
+            if node ~= nil and node[1] ~= ROUTE_MARK_END and node[2] ~= ROUTE_MARK_END
                 and self.q_x == self.q_target_x and self.q_y == self.q_target_y then
-                if node[1] == PATH_STATE_DELAY then
+                if node[1] == ROUTE_MARK_WAIT then
                     if node[2] <= self.delay then
                         self.delay = 0
                         self.path_idx = self.path_idx + 1
@@ -183,7 +183,7 @@ return {
             if p ~= nil and COL.is_player_active(p) then
                 if spr:is_player_standing(p) then
                     p.x_q = p.x_q - q_dx
-                    if (p.move_state & MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+                    if (p.move_state & MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
                         q_dy = q_dy + 512
                     else
                         q_dy = q_dy - 512
@@ -201,7 +201,7 @@ return {
                     end
                 elseif (res & 0x20000) ~= 0 then
                     p.y_q = p.y_q + I.s16(res << 8)
-                    if (p.move_state & MOVESTATE_GRAVITY_SWITCHED) ~= 0 then
+                    if (p.move_state & MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
                         p.y_q = p.y_q - 256
                     else
                         p.y_q = p.y_q + 256
@@ -212,15 +212,15 @@ return {
                 if (res & 0xC0000) ~= 0 then
                     p.x_q = p.x_q + I.s16(res & 0xFF00)
                     p.speed_x_q = 0
-                    if (p.move_state & MOVESTATE_IN_AIR) == 0 then
+                    if (p.move_state & MOVE_FLAG_IN_AIR) == 0 then
                         if (res & 0x40000) ~= 0 and (p.keys & DPAD_LEFT) ~= 0 then
                             p.x_q = p.x_q - 256
                             p.ground_speed_q = 0
-                            p.move_state = p.move_state | MOVESTATE_40
+                            p.move_state = p.move_state | MOVE_FLAG_PUSHING
                         elseif (res & 0x80000) ~= 0 and (p.keys & DPAD_RIGHT) ~= 0 then
                             p.x_q = p.x_q + 256
                             p.ground_speed_q = 0
-                            p.move_state = p.move_state | MOVESTATE_40
+                            p.move_state = p.move_state | MOVE_FLAG_PUSHING
                         end
                     end
                 end

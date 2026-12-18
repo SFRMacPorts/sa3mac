@@ -16,7 +16,7 @@
  *     `mod_data/characters.json`, and legacy `saves/<campaign>/slot_<N>.json`
  *   - Sandboxed pure-data Lua loader (`_ENV = {}`, text-only, step-capped)
  *   - 3-way snapshot-diff projection between Lua's canonical save table and the
- *     legacy C `SaveGame` struct (`LOADED_SAVE`) for unconverted C gameplay callers.
+ *     legacy C `SaveProfile` struct (`ACTIVE_SAVE_PTR`) for unconverted C gameplay callers.
  *
  * Strictly OS-agnostic C99 (uses platform_paths.h + json_lite.h).
  */
@@ -56,8 +56,8 @@ bool32 ModSave_LoadRuntime(struct lua_State *L, const char *vanillaRoot, int env
 /* Releases Lua registry refs and resets in-memory bridge state (called on ModLua_Shutdown). */
 void ModSave_Reset(void);
 
-/* Pushes a Lua save handle for `target` (active save if NULL or LOADED_SAVE, else hook-scoped proxy). */
-void ModSave_PushSaveHandle(struct lua_State *L, SaveGame *target);
+/* Pushes a Lua save handle for `target` (active save if NULL or ACTIVE_SAVE_PTR, else hook-scoped proxy). */
+void ModSave_PushSaveHandle(struct lua_State *L, SaveProfile *target);
 
 /* Invalidates hook-scoped save handles created since the previous scope end. */
 void ModSave_EndSaveScope(void);
@@ -71,13 +71,13 @@ void ModSave_BootInit(void);
 /* Returns TRUE if the active slot exists on disk (or a legacy GBA/JSON save exists to migrate). */
 bool32 ModSave_Exists(void);
 
-/* Loads (or migrates) the active slot in Lua, runs validation + `save_load` hooks, and syncs LOADED_SAVE. */
+/* Loads (or migrates) the active slot in Lua, runs validation + `save_load` hooks, and syncs ACTIVE_SAVE_PTR. */
 bool32 ModSave_Load(void);
 
-/* Syncs any direct C mutations on LOADED_SAVE into Lua, runs validation + `save_write`, and writes atomically. */
+/* Syncs any direct C mutations on ACTIVE_SAVE_PTR into Lua, runs validation + `save_write`, and writes atomically. */
 bool32 ModSave_Save(void);
 
-/* Returns TRUE if LOADED_SAVE has unmerged C mutations or the Lua save state is dirty. */
+/* Returns TRUE if ACTIVE_SAVE_PTR has unmerged C mutations or the Lua save state is dirty. */
 bool32 ModSave_IsDirty(void);
 
 /* Saves only when dirty; returns TRUE if clean or save succeeded. */
@@ -86,20 +86,20 @@ bool32 ModSave_SaveIfDirty(void);
 /* Flushes active save if dirty (called from sdl2.c before ModLoader_Shutdown, soft-reset, and return-to-title). */
 void ModSave_FlushIfDirty(void);
 
-/* Initializes `target` (LOADED_SAVE when NULL) with fresh Lua schema defaults; optionally fires `new_game` hooks. */
-void ModSave_NewGame(SaveGame *target, u32 playerId, bool32 fireHooks);
+/* Initializes `target` (ACTIVE_SAVE_PTR when NULL) with fresh Lua schema defaults; optionally fires `new_game` hooks. */
+void ModSave_NewGame(SaveProfile *target, u32 playerId, bool32 fireHooks);
 
-/* Runs all `boot_save` hooks (OR'd boolean result) on `target` (LOADED_SAVE when NULL) and projects back. */
-bool32 ModSave_RunBootHooks(SaveGame *target);
+/* Runs all `boot_save` hooks (OR'd boolean result) on `target` (ACTIVE_SAVE_PTR when NULL) and projects back. */
+bool32 ModSave_RunBootHooks(SaveProfile *target);
 
-/* Runs all `new_game` hooks on `target` (LOADED_SAVE when NULL) and projects back. */
-bool32 ModSave_RunNewGameHooks(SaveGame *target);
+/* Runs all `new_game` hooks on `target` (ACTIVE_SAVE_PTR when NULL) and projects back. */
+bool32 ModSave_RunNewGameHooks(SaveProfile *target);
 
-/* Marks `target` (LOADED_SAVE when NULL) 100% completed via the active Lua schema's `complete()`. */
-void ModSave_Complete(SaveGame *target, bool32 keepIdentity);
+/* Marks `target` (ACTIVE_SAVE_PTR when NULL) 100% completed via the active Lua schema's `complete()`. */
+void ModSave_Complete(SaveProfile *target, bool32 keepIdentity);
 
-/* Validates and normalizes `target` (LOADED_SAVE when NULL) through the active Lua schema. */
-void ModSave_Validate(SaveGame *target);
+/* Validates and normalizes `target` (ACTIVE_SAVE_PTR when NULL) through the active Lua schema. */
+void ModSave_Validate(SaveProfile *target);
 
 /* Deletes the active slot on disk, fires `save_delete`, creates fresh `new_game(keepPlayerId)`, writes, and syncs. */
 void ModSave_DeleteActive(u32 keepPlayerId);
@@ -109,11 +109,11 @@ void ModSave_Clear(void);
 
 /* ---- Two-way C mirror sync (3-way snapshot diff) ---- */
 
-/* Merges any direct C writes on LOADED_SAVE (diffed against last Lua projection) into Lua without clobbering. */
+/* Merges any direct C writes on ACTIVE_SAVE_PTR (diffed against last Lua projection) into Lua without clobbering. */
 void ModSave_SyncCChangesToLua(void);
 
-/* Projects Lua's active save into `target` (LOADED_SAVE when NULL) and updates the snapshot baseline. */
-void ModSave_SyncLuaToC(SaveGame *target);
+/* Projects Lua's active save into `target` (ACTIVE_SAVE_PTR when NULL) and updates the snapshot baseline. */
+void ModSave_SyncLuaToC(SaveProfile *target);
 
 /* ---- Campaign & slot selection ---- */
 
@@ -135,8 +135,8 @@ u16 ModSave_GetChao(u16 zone, u16 chaoIndex);
 s16 ModSave_GetChaoCount(u16 zone);
 
 void ModSave_InsertTimeRecord(u8 zone, u8 act, u16 levelTimer, u16 char1Id, u16 char2Id);
-bool32 ModSave_GetTimeRecord(const SaveGame *save, int zone, int act, int rank0, ModSaveTimeRecord *out);
-void ModSave_SetTimeRecord(SaveGame *save, int zone, int act, int rank0, u16 time, const char *char1Id, const char *char2Id);
+bool32 ModSave_GetTimeRecord(const SaveProfile *save, int zone, int act, int rank0, ModSaveTimeRecord *out);
+void ModSave_SetTimeRecord(SaveProfile *save, int zone, int act, int rank0, u16 time, const char *char1Id, const char *char2Id);
 
 bool32 ModSave_GetLastTeam(char *leaderOut, size_t leaderSize, char *partnerOut, size_t partnerSize);
 void ModSave_SetLastTeam(const char *leaderId, const char *partnerId);

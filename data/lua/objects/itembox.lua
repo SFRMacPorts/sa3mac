@@ -68,7 +68,7 @@ local function itembox_collide_player(spr, p)
     return (sl <= pr and sr >= pl and st <= pb and sb >= pt)
 end
 
--- Exact GBA homing / glide / Cheese target scan (sub_8004428: sub_8004BD0 + sub_80051CC + sub_8005130).
+-- Exact GBA homing / glide / Cheese target scan (Player_OfferTarget: Player_TrackHomingTargetAhead + Player_TrackHomingTargetAround + Player_TrackCheeseTarget).
 local function register_homing_target(wx, wy)
     sa3.objects.register_homing_target(wx, wy)
 end
@@ -83,6 +83,7 @@ local function update_mp_icon(self, force_sp)
             self.s2.anim = anim_name
             self.s2.variant = var
             self.s2.frame_flags = self.s2.frame_flags | 0x40000
+            self.s2.pal_id = sa3.stage.player_index
         else
             self.s2.anim = (self.config and self.config.icon_anim) or "item_box_type"
             self.s2.variant = ICON_VARIANTS[self.me_index] or 10
@@ -91,9 +92,9 @@ local function update_mp_icon(self, force_sp)
         return
     end
 
-    local temp = (sa3.stage and sa3.stage.timer or 0) >> 5
-    local q = temp // 6
-    local slot = temp - q * 6
+    local BossExtra_ConsumeValue = (sa3.stage and sa3.stage.timer or 0) >> 5
+    local q = BossExtra_ConsumeValue // 6
+    local slot = BossExtra_ConsumeValue - q * 6
     local alt = 0
     if slot == 0 then
         local m = q & 0xF
@@ -137,6 +138,7 @@ local function check_player_break(self, wx, wy)
             local partner_thrown = (some_idx ~= 1) and p.partner_thrown
             local partner = p.partner
 
+            local skip_solid = false
             local can_break = not (some_idx ~= 1 and not can_glide and not partner_thrown)
             if can_break then
                 if some_idx == 2 and can_glide
@@ -152,7 +154,7 @@ local function check_player_break(self, wx, wy)
                     if itembox_collide_player(spr, p) then
                         local coll = spr:collide_solid(p, 0, wx, wy)
                         if (coll & 0x10000) ~= 0 and SKIP_TOP_BREAK_ANIMS[p.anim_state] then
-                            -- Standing/spinning on top with non-breaking anim: fall through to solid check
+                            skip_solid = true
                         else
                             if (p.move_state & 6) ~= 6 then
                                 self.break_kind = 1
@@ -190,7 +192,7 @@ local function check_player_break(self, wx, wy)
                 end
             end
 
-            if sa3.collision.is_player_active(p) then
+            if (not skip_solid) and sa3.collision.is_player_active(p) then
                 local coll = spr:collide_solid(p, 0, wx, wy)
                 if (coll & 0x10000) ~= 0 then
                     if not p.gravity_flipped then
@@ -224,7 +226,7 @@ local function check_player_break(self, wx, wy)
     end
 
     local comp = sa3.stage and sa3.stage.companion
-    if comp and comp.valid and spr:collide_cheese() then
+    if comp and comp.valid and spr:collide_cheese(false, wx, wy) then
         self.break_kind = 2
         self.recipient = comp.owner
         return true
@@ -249,7 +251,7 @@ local function begin_break(self, wx, wy)
         update_on_spawn = true,
     })
 
-    -- Zero out box hitbox and detach standing players (matches CpuFill16 + sub_8020950)
+    -- Zero out box hitbox and detach standing players (matches CpuFill16 + Player_CollideSolidSprite)
     spr:set_hitbox(0, 0, 0, 0, 0)
     for i = 0, 1 do
         local p = (i == 0) and p0 or p1
@@ -269,6 +271,10 @@ local function begin_break(self, wx, wy)
             bp:set_boost(false)
         end
         sa3.objects.player_play_song(bp, cfg.sound or "se.itembox")
+        local mode = sa3.stage and sa3.stage.game_mode or 0
+        if mode >= 5 and self.from_map_entity and (bp.some_index == 1 or bp.some_index == 2) then
+            sa3.objects.mp_notify_itembox_break(self)
+        end
     end
 
     self.timer = 0
@@ -287,6 +293,7 @@ return {
         local cfg = self.config or {}
         local mode = sa3.stage and sa3.stage.game_mode or 0
         local me_idx = (props and props.index) or (props and props.item and NAMED_INDEX[props.item]) or 1
+        self.from_map_entity = (props and props.from_map_entity) and true or false
 
         if mode == 3 or mode == 4 then -- TIME_ATTACK / BOSS_TIME_ATTACK
             if me_idx == 0 then
@@ -342,7 +349,13 @@ return {
         end
 
         if self.phase == 0 then
-            if check_player_break(self, wx, wy) then
+            local mode = sa3.stage and sa3.stage.game_mode or 0
+            local me_state = self.from_map_entity and self:get_map_entity_state() or nil
+            if mode >= 5 and me_state == -3 then
+                self.recipient = nil
+                self.break_kind = 0
+                begin_break(self, wx, wy)
+            elseif check_player_break(self, wx, wy) then
                 begin_break(self, wx, wy)
             else
                 update_mp_icon(self, false)

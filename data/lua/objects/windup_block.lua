@@ -1,10 +1,10 @@
 -- Windup Block (Interactable 113, Toy Kingdom / Chaos Angel).
 -- 1:1 port of src/game/sa3/interactables/windup_block.c.
 
-local SE_WINDUP_BLOCK_PUSH = 0x25D
+local SFX_WINDUP_BLOCK_PUSH = 0x25D
 local DPAD_RIGHT = 0x0010
 local DPAD_LEFT = 0x0020
-local ACT_BONUS_ENEMIES = 9
+local ACT_SLOT_BONUS_ENEMIES = 9
 
 local function sp_players()
     local p0 = sa3.player()
@@ -59,7 +59,7 @@ return {
         local flip_x = is_vert and ((self.dir_flags & 0x2) == 0)
 
         local base_anim = (zone == 6) and "windup_block_7" or "windup_block"
-        local head_anim = (zone == 6 and act ~= ACT_BONUS_ENEMIES) and "windup_block_7" or "windup_block"
+        local head_anim = (zone == 6 and act ~= ACT_SLOT_BONUS_ENEMIES) and "windup_block_7" or "windup_block"
 
         self.spr_base = self:add_sprite({
             anim = base_anim,
@@ -125,7 +125,7 @@ return {
                                 self.hold_timer = 4
                                 self.state = 1
                                 if self.head_y < self.min_y then
-                                    objs.play_se_loop(SE_WINDUP_BLOCK_PUSH)
+                                    objs.play_se_loop(SFX_WINDUP_BLOCK_PUSH)
                                 end
                             end
                         end
@@ -177,7 +177,7 @@ return {
                                             p.move_state = p.move_state | 0x40
                                         end
                                         self.state = 1
-                                        objs.play_se_loop(SE_WINDUP_BLOCK_PUSH)
+                                        objs.play_se_loop(SFX_WINDUP_BLOCK_PUSH)
                                     end
                                 else
                                     p.x_q = p.x_q + dx_px * 256
@@ -193,7 +193,7 @@ return {
                                             p.move_state = p.move_state | 0x40
                                         end
                                         self.state = 1
-                                        objs.play_se_loop(SE_WINDUP_BLOCK_PUSH)
+                                        objs.play_se_loop(SFX_WINDUP_BLOCK_PUSH)
                                     end
                                 else
                                     p.x_q = p.x_q + dx_px * 256
@@ -243,17 +243,17 @@ return {
         if is_vert then
             if self.head_y > self.min_y then
                 self.head_y = self.min_y
-                objs.stop_se(SE_WINDUP_BLOCK_PUSH)
+                objs.stop_se(SFX_WINDUP_BLOCK_PUSH)
             end
         elseif (self.dir_flags & 0x2) == 0 then
             if self.head_x <= self.min_x then
                 self.head_x = self.min_x
-                objs.stop_se(SE_WINDUP_BLOCK_PUSH)
+                objs.stop_se(SFX_WINDUP_BLOCK_PUSH)
             end
         else
             if self.head_x >= self.min_x then
                 self.head_x = self.min_x
-                objs.stop_se(SE_WINDUP_BLOCK_PUSH)
+                objs.stop_se(SFX_WINDUP_BLOCK_PUSH)
             end
         end
 
@@ -262,7 +262,7 @@ return {
         end
 
         if self.hold_timer == 0 and self.state == 1 then
-            objs.stop_se(SE_WINDUP_BLOCK_PUSH)
+            objs.stop_se(SFX_WINDUP_BLOCK_PUSH)
             self.state = 2
             local dx = math.abs(self.head_x - self.rest_x)
             local dy = math.abs(self.head_y - self.rest_y)
@@ -288,9 +288,9 @@ return {
             end
         end
 
-        -- Render & cull (sub_80479B0)
+        -- Render & cull (WindupBlock_DisplayOrDestroy)
         if not col.is_pt_or_screen_active(self.wx, self.wy, self.head_x - cam.x, self.head_y - cam.y) then
-            objs.stop_se(SE_WINDUP_BLOCK_PUSH)
+            objs.stop_se(SFX_WINDUP_BLOCK_PUSH)
             for i = 1, 2 do
                 if targets[i] then
                     s2:detach_player(targets[i])

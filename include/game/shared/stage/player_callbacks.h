@@ -1,355 +1,353 @@
-#ifndef GUARD_SA3_PLAYER_CALLBACKS_H
-#define GUARD_SA3_PLAYER_CALLBACKS_H
+#ifndef INC_GAME_SHARED_STAGE_PLAYER_CALLBACKS_H
+#define INC_GAME_SHARED_STAGE_PLAYER_CALLBACKS_H
 
 #include "game/shared/stage/player.h"
 #include "platform/shared/mod_player_states.h"
 
-static inline void Player_EnterStateNow(Player *p, const char *id)
+static inline void Player_EnterStateNow(PlayerActor *p, const char *id)
 {
-    if (ModPlayerState_Enter(p, id) && p->callback != NULL) {
-        p->callback(p);
+    if (ModPlayerState_Enter(p, id) && p->stateFn != NULL) {
+        p->stateFn(p);
     }
 }
 
-bool32 Player_PlaySong(Player *p, u16 song);
-s32 Player_PlayOrContinueSong(Player *p, u16 song);
-void Player_StopSong(Player *, u16 song);
+bool32 PlayerSfx_Start(PlayerActor *p, u16 song);
+s32 PlayerSfx_StartOrKeep(PlayerActor *p, u16 song);
+void PlayerSfx_Stop(PlayerActor *, u16 song);
 
 /* R8: a player sound event (MOD_SND_*, mod_audio.h). gameCue is what the game plays there
  * (0: nothing); the cue that sounds is ModChar_SoundCue(p, event, gameCue), and 0 starts nothing.
  * Stopping resolves the same way, so it stops what the start started. */
-bool32 Player_PlayEvent(Player *p, int event, u16 gameCue);
-bool32 Player_PlayOrContinueEvent(Player *p, int event, u16 gameCue);
-void Player_StopEvent(Player *p, int event, u16 gameCue);
+bool32 Player_PlayEvent(PlayerActor *p, int event, u16 gameCue);
+bool32 Player_PlayOrContinueEvent(PlayerActor *p, int event, u16 gameCue);
+void Player_StopEvent(PlayerActor *p, int event, u16 gameCue);
 
 // Some collision function
-s32 sub_80110E8(u16, Player *, u8 *, u32 *);
-s32 sub_801226C(Player *);
-s32 sub_8012368(Player *);
-s32 sub_801246C(Player *);
-s32 sub_8012550(Player *);
-void Player_8012FE0(Player *);
+s32 Player_ProbeTerrainRaw(u16, PlayerActor *, u8 *, u32 *);
+s32 Player_ProbeCrushCeiling(PlayerActor *);
+s32 Player_ProbeCrushFloor(PlayerActor *);
+s32 Player_ProbeCrushLeftWall(PlayerActor *);
+s32 Player_ProbeCrushRightWall(PlayerActor *);
+void Player_SetStandingHitbox(PlayerActor *);
 
-void Player_80149E4(Player *p);
-void sub_8016D04(Player *p); // Player_RestoreAir? (it's only called by Air Bubbles)
-void sub_8016F28(Player *p);
-void Player_BoostModeEngage(Player *p);
-void Player_BoostModeDisengage(Player *p);
+void Player_AirCollideTerrain(PlayerActor *p);
+void Player_InhaleAirBubble(PlayerActor *p); // Player_RestoreAir? (it's only called by Air Bubbles)
+void PlayerTag_AbortCharge(PlayerActor *p);
+void PlayerBoost_Activate(PlayerActor *p);
+void PlayerBoost_Cancel(PlayerActor *p);
 
-extern void Player_8004FC4(Player *p); // unused
-extern void Player_Flyer_SoundStop(Player *p);
-extern void Player_800522C(Player *p);
-extern void Player_80052C8(Player *p);
-extern void sub_8005800(Player *p);
-extern void Player_8005BD4(Player *p); // Goal Ring related
-extern void Player_8005CB8(Player *p);
-extern void Player_8005DAC(Player *p);
-extern void Player_8005E80(Player *p); // Goal Ring related
-extern void Player_800613C(Player *p); // Goal Ring touch
-extern void Player_80061D8(Player *p);
-extern void Player_8006654(Player *p);
-extern void Player_800673C(Player *p);
-extern void Player_80068EC(Player *p);
-extern void Player_8006824(Player *p);
-extern void Player_80069E4(Player *p);
-extern void Player_8006AE4(Player *p);
-extern void Player_8006CF0(Player *p);
-extern void Player_8006DB8(Player *p);
-extern void Player_8006E70(Player *p);
-extern void Player_8006F98(Player *p); // ButtonSpring ver. of Player_800EA74
-extern void Player_8007044(Player *p); // ButtonSpring ver. of Player_8009C94
-extern void Player_8007110(Player *p); // DashRing 3, 4, 7, 8
-extern void Player_80071A8(Player *p); // DashRing 0
-extern void Player_8007240(Player *p); // DashRing 1, 9
-extern void Player_80072D8(Player *p);
-extern void Player_8008A8C(Player *p);
-extern void Player_8008C1C(Player *p);
-extern void Player_8009518(Player *p);
-extern void sub_80099FC(Player *p);
-extern void Player_80098D8(Player *p); // Grinding-related
-extern void Player_8009B4C(Player *p);
-extern void Player_8009850(Player *p);
-extern void Player_8009BF0(Player *p); // ButtonSpring ver. of Player_8009D04
-extern void Player_8009C94(Player *p);
-extern void Player_8009D04(Player *p);
-extern void sub_8009D74(Player *p);
-extern void Player_8009E8C(Player *p);
-extern void Player_8009F7C(Player *p, s16 someX, s16 someY);
-extern void Player_800A094(Player *p);
-extern void Player_800A168(Player *p);
-extern void Player_800A218(Player *p);
-extern void sub_800A2B8(Player *p);
-extern void Player_800A3C0(Player *p);
-extern void Player_800A438(Player *p);
-extern void Player_800A4C8(Player *p);
-extern void sub_800A540(Player *p);
-extern void Player_800A5B0(Player *p);
-extern void sub_800A62C(Player *p);
-extern void Player_800A690(Player *p);
-extern void Player_800A724(Player *p);
-extern void Player_800A7CC(Player *p);
-extern void Player_800A860(Player *p);
-extern void Player_800A90C(Player *p);
-extern void Player_800A98C(Player *p);
-extern void Player_800AAC0(Player *p);
-extern void Player_800AB48(Player *p);
-extern void sub_800ACAC(Player *p);
-extern void Player_UseSpecialSpringWithKey(Player *p);
-extern void Player_800AD24(Player *p);
-extern void Player_800AE14(Player *p);
-extern void Player_800AEF4(Player *p);
-extern void Player_800B004(Player *p);
-extern void sub_800B0B0(Player *);
-extern void Player_800B128(Player *p);
-extern void Player_800B1B8(Player *p);
-extern void Player_800B240(Player *p);
-extern void Player_800B374(Player *p);
-extern void Player_800B3FC(Player *p);
-extern void Player_800B5A4(Player *p);
-extern void Player_IceLauncherLaunch(Player *p);
-extern void Player_800B628(Player *p);
-extern void Player_800B6C4(Player *p);
-extern void Player_800B748(Player *p);
-extern void Player_800B920(Player *p);
-extern void Player_800BA78(Player *p);
-extern void Player_800B81C(Player *p);
-extern void Player_800BB34(Player *);
-extern void Player_CollideGroundAfterIceLauncher(Player *p);
-extern void Player_800BC38(Player *p);
-extern void Player_800BCE0(Player *p);
-extern void Player_800BD88(Player *p);
-extern void Player_800BE60(Player *p);
-extern void Player_800BEE8(Player *p);
-extern void sub_800D7C8(Player *p);
-extern void Player_800D8DC(Player *p);
-extern void Player_800D880(Player *p);
-extern void Player_800D944(Player *p);
-extern void Player_800D978(Player *p); // GrindRail-related
-extern void Player_800D9B4(Player *p); // GrindRail-related
-extern void SetPlayerCallback(Player *p, PlayerCallback callback);
-extern void sub_800EBD8(Player *p);
-extern void Player_800DB30(Player *p);
-extern void Player_800DB7C(Player *p);
-extern void Player_800DBE8(Player *p);
-extern void Player_800DCB4(Player *p);
-extern void Player_800DD0C(Player *p);
-extern void Player_800DD28(Player *p);
-extern void sub_800E508(Player *p);
-extern void sub_800ECE0(Player *p);
-extern void Player_800ED14(Player *p);
-extern void Player_800ED4C(Player *p);
-extern void sub_800ED80(Player *p);
-extern void sub_800F228(Player *p);
-extern void sub_800D81C(Player *p);
-extern void Player_800DC50(Player *p);
-extern void Player_800DD44(Player *p);
-extern void Player_800DDB4(Player *p); // Player_InMazeAccelerated(?)
-extern void Player_800DDD0(Player *p);
-extern void Player_800DE48(Player *p);
-extern void Player_800DE64(Player *p);
-extern void Player_800DEC4(Player *p);
-extern void Player_800DF9C(Player *p);
-extern void Player_800E348(Player *p);
-extern void Player_800E370(Player *p);
-extern void Player_800E398(Player *p);
-extern void Player_800E3C4(Player *p);
-extern void Player_800E3EC(Player *p);
-extern void Player_800E468(Player *p);
-extern void Player_800E490(Player *p);
-extern void Player_800E4B8(Player *p);
-extern void Player_800E4E0(Player *p);
-extern void Player_800E564(Player *p);
-extern void Player_800E5CC(Player *p);
-extern void Player_800E5D0(Player *p);
-extern void Player_800E5EC(Player *p);
-extern void Player_800E604(Player *p);
-extern void Player_800E6CC(Player *p);
-extern void Player_800E67C(Player *p);
-extern void Player_800E9A4(Player *p);
-extern void Player_800EA0C(Player *p);
-extern void Player_nullsub_800EAA8(Player *p);
-extern void Player_800EAAC(Player *p);
-extern void sub_800EAEC(Player *p);
-extern void Player_800EA74(Player *p);
-extern void sub_800EB14(Player *p);
-extern void Player_800EB4C(Player *p);
-extern void Player_800EB58(Player *p); // nullsub
-extern void Player_800EB5C(Player *p);
-extern void sub_800EC20(Player *p);
-extern void sub_800EC68(Player *p);
-extern void Player_800ED14(Player *p);
-extern void Player_800ED34(Player *p);
-extern void Player_800ED80(Player *p);
-extern void sub_800EF18(Player *p);
-extern void sub_800F068(Player *);
-extern void sub_800F074(Player *);
-extern void sub_800F080(Player *);
-extern void sub_800F08C(Player *);
-extern void sub_800F098(Player *);
-extern void sub_800F0A4(Player *);
-extern void sub_800F0B0(Player *);
-extern void sub_800F0BC(Player *);
-extern void sub_800F0E8(Player *);
-extern void sub_800F12C(Player *p);
-extern void sub_800F170(Player *p);
-extern void sub_800F734(Player *p);
-extern void sub_800F1C4(Player *p);
-extern void sub_800F3E8(Player *p);
-extern void sub_800F634(Player *p);
-extern void sub_800F9C0(Player *p);
-extern void Player_800FA1C(Player *p);
-extern void sub_800FABC(Player *p);
-extern void sub_800FD60(Player *p);
-extern void sub_8010430(Player *p);
-extern void sub_80105F0(Player *p);
-extern void sub_80106E0(Player *p);
-extern void sub_80107B4(Player *p);
-extern void Player_801080C(Player *p);
-extern void Player_801086C(Player *p);
-extern void Player_80108B8(Player *p);
-extern void Player_80108FC(Player *p);
-extern void sub_8010960(Player *p);
-extern void sub_801098C(Player *p);
-extern void Player_80109C0(Player *p);
-extern void sub_80109FC(Player *p);
-extern void sub_8010A3C(Player *p);
-extern void Player_8010AA0(Player *p);
-extern void sub_8010AE4(Player *p);
-extern void sub_8010B7C(Player *p);
-extern void sub_8010BBC(Player *p);
-extern void sub_8010C04(Player *p);
-extern void sub_8010C98(Player *p);
-extern void sub_8010CD0(Player *p);
-extern void sub_8010D28(Player *p);
-extern void sub_8010D70(Player *p);
-extern void sub_8010DC4(Player *p);
-extern void sub_8010E04(Player *p);
-extern void sub_8010E4C(Player *p);
-extern void sub_8010E94(Player *p);
-extern void sub_8010ED0(Player *p);
-extern void sub_8010F38(Player *p);
-extern void Player_8010F88(Player *p);
-extern void sub_8010FE0(Player *p);
-extern s16 sub_801139C(Player *p);
-extern s16 sub_8011434(Player *p);
-extern s32 sub_8011024(s16 arg0, Player *arg1, u8 *arg2, u32 *arg3);
-extern bool16 sub_80114CC(Player *p);
-extern s16 sub_80116A4(s16 arg0, Player *p);
-extern s16 sub_8011978(s16 arg0, Player *p);
-extern void sub_8011D08(Player *p);
-extern void sub_8011E70(Player *p);
-extern void sub_8011FB8(Player *p);
-extern void sub_8012118(Player *p);
-extern void sub_8012634(Player *p);
-extern void sub_80126B8(Player *);
-extern void sub_8012804(Player *);
-extern void sub_8012930(Player *);
-extern void sub_8012A6C(Player *);
-extern s32 sub_8012E18(s32, Player *, u8 *, u32 *);
-extern s32 sub_8012E54(u8, Player *);
-extern s16 sub_8012EA8(Player *);
-extern void sub_8012EB8(Player *p);
-extern void sub_8012F10(Player *p);
-extern void sub_8012FA0(Player *p);
-extern void sub_8012FC0(Player *p);
-extern void Player_8012FE0(Player *p);
-extern void Player_8012FF0(Player *p);
-extern void sub_801350C(Player *p);
-extern void sub_801409C(Player *p);
-extern void sub_8014710(Player *p);
-extern void sub_8014230(Player *p, Sprite2 *s);
-extern void sub_8014258(Player *);
-extern void sub_80142CC(Player *);
-extern void sub_80143E0(Player *);
-extern void sub_80144B4(Player *);
-extern void Player_8014550(Player *p);
-extern void sub_8014670(Player *p);
-extern void Player_801479C(Player *p);
-extern void sub_8014940(Player *p);
-extern void Player_80149E4(Player *p);
-extern bool32 sub_8014AF8(Player *p);
-extern s16 sub_8014BC4(Player *p);
-extern void sub_8014E70(Player *p);
-extern void sub_8014FA4(Player *p);
-extern s16 sub_8015064(Player *p);
-extern void sub_8015144(Player *p);
-extern void sub_80151C4(Player *p);
-extern void sub_8015228(Player *p);
-extern void sub_80153BC(Player *);
-extern void sub_8015A44(Player *);
-extern void sub_8016D30(Player *p);
-extern void sub_8016E00(Player *p);
-extern void sub_8016E50(Player *p);
-extern void sub_8016E70(Player *);
-extern void sub_8016EB0(Player *p);
-extern bool32 sub_8016FA8(Player *p);
-extern void sub_8017004(Player *p);
-void sub_80170A0(Player *p);
-extern void sub_80173F0(Player *p);
-extern void Player_InitializeShieldSprite(Player *p);
-extern void sub_8017618(Player *p);
-void sub_8017DB4(Player *);
-extern void sub_8017134(Player *p);
-extern void sub_80171C0(Player *p);
-extern void sub_8017258(Player *p);
-extern void sub_80172F0(Player *, s16 newY);
-extern void Player_8017364(Player *p);
-extern void sub_801782C(Player *, s16);
-extern void sub_8017914(Player *p);
-extern void Player_8017D18(Player *p);
-extern void sub_801816C(Player *);
-extern void sub_8019718(Player *p);
-extern void Player_8019858(Player *);
-extern void sub_801BE40(Player *);
-extern void sub_801EBC0(s16, Player *);
-extern void TaskDestructor_Cheese(struct Task *t);
-extern void CreateCheeseIfPlayerIsCream(Player *p);
-extern void sub_80274AC(u16, u16);
-extern void sub_802AE64(Player *, s16);
+extern void Player_ReadDemoInput(PlayerActor *p); // unused
+extern void PlayerFlight_StopLoopSfx(PlayerActor *p);
+extern void Player_EnterSpawnWait(PlayerActor *p);
+extern void PlayerState_SpawnWait(PlayerActor *p);
+extern void Player_HandleGroundRunInput(PlayerActor *p);
+extern void Player_EnterGoalReached(PlayerActor *p); // Goal Ring related
+extern void PlayerState_GoalAutoWalk(PlayerActor *p);
+extern void Player_EnterGoalReachedRemote(PlayerActor *p);
+extern void Player_EnterGoalVictoryPose(PlayerActor *p); // Goal Ring related
+extern void Player_EnterGoalRunOffRight(PlayerActor *p); // Goal Ring touch
+extern void PlayerState_GoalRunOffRight(PlayerActor *p);
+extern void PlayerGimmick_JumpOffGrindRail(PlayerActor *p);
+extern void PlayerGimmick_JumpOffGrindRailWithAmy(PlayerActor *p);
+extern void Player_EnterForcedSpinJump(PlayerActor *p);
+extern void PlayerGimmick_LaunchFromIceSlide(PlayerActor *p);
+extern void Player_EnterItemBoxRebound(PlayerActor *p);
+extern void Player_EnterSpinAirborne(PlayerActor *p);
+extern void PlayerGimmick_JumpInWaterfall(PlayerActor *p);
+extern void PlayerGimmick_EnterBouncyBarLaunch(PlayerActor *p);
+extern void PlayerGimmick_StateBouncyBarRise(PlayerActor *p);
+extern void Player_EnterLaunchUp(PlayerActor *p); // ButtonSpring ver. of PlayerGimmick_EnterSpringLaunchBoosted
+extern void Player_EnterLaunchDiagonal(PlayerActor *p); // ButtonSpring ver. of PlayerGimmick_SpringLaunchFastHammerBoost
+extern void PlayerGimmick_EnterDashRingSideways(PlayerActor *p); // DashRing 3, 4, 7, 8
+extern void PlayerGimmick_EnterDashRingUp(PlayerActor *p); // DashRing 0
+extern void PlayerGimmick_EnterDashRingDown(PlayerActor *p); // DashRing 1, 9
+extern void PlayerGimmick_EnterCapsuleSwitchBounce(PlayerActor *p);
+extern void PlayerMp_StateTeleportAwaitSync(PlayerActor *p);
+extern void PlayerMp_TeleportToDestination(PlayerActor *p);
+extern void Player_StartDeathWithLeader(PlayerActor *p);
+extern void PlayerGimmick_StateGrinding(PlayerActor *p);
+extern void PlayerGimmick_StartGrinding(PlayerActor *p); // Grinding-related
+extern void PlayerGimmick_SpringLaunchFast(PlayerActor *p);
+extern void Player_FreezeInHitPose(PlayerActor *p);
+extern void PlayerGimmick_SpringLaunchDownward(PlayerActor *p); // ButtonSpring ver. of PlayerGimmick_SpringLaunchDownwardHammerBoost
+extern void PlayerGimmick_SpringLaunchFastHammerBoost(PlayerActor *p);
+extern void PlayerGimmick_SpringLaunchDownwardHammerBoost(PlayerActor *p);
+extern void PlayerGimmick_ApplySpringVelocity(PlayerActor *p);
+extern void PlayerGimmick_StartSpringRise(PlayerActor *p);
+extern void PlayerGimmick_LaunchFromRamp(PlayerActor *p, s16 qAddSpeedX, s16 qAddSpeedY);
+extern void PlayerGimmick_JumpOffLiftHandle(PlayerActor *p);
+extern void PlayerGimmick_GrabLiftHandle(PlayerActor *p);
+extern void PlayerGimmick_EnterCorkscrew(PlayerActor *p);
+extern void PlayerGimmick_StateCorkscrew(PlayerActor *p);
+extern void PlayerGimmick_GrabBungeeCord(PlayerActor *p);
+extern void PlayerGimmick_StateBungeeCord(PlayerActor *p);
+extern void PlayerGimmick_GrabWaggleCoil(PlayerActor *p);
+extern void PlayerGimmick_StateWaggleCoil(PlayerActor *p);
+extern void PlayerGimmick_GrabPole(PlayerActor *p);
+extern void PlayerGimmick_StatePoleSlide(PlayerActor *p);
+extern void PlayerGimmick_StartBarSpinSlideRight(PlayerActor *p);
+extern void PlayerGimmick_StateBarSpinSlideRight(PlayerActor *p);
+extern void PlayerGimmick_StartBarSpinSlideLeft(PlayerActor *p);
+extern void PlayerGimmick_StateBarSpinSlideLeft(PlayerActor *p);
+extern void PlayerGimmick_StartBarSpin(PlayerActor *p);
+extern void PlayerGimmick_StateBarSpin(PlayerActor *p);
+extern void PlayerGimmick_EnterWaterCannon(PlayerActor *p);
+extern void PlayerGimmick_StateWaterCannonLoad(PlayerActor *p);
+extern void PlayerGimmick_StateSpecialSpringFlight(PlayerActor *p);
+extern void PlayerGimmick_EnterSpecialSpringLaunch(PlayerActor *p);
+extern void PlayerGimmick_EnterWarpRing(PlayerActor *p);
+extern void PlayerGimmick_EnterFactoryRingWarp(PlayerActor *p);
+extern void PlayerGimmick_EnterBonusUfoWarp(PlayerActor *p);
+extern void PlayerGimmick_StateSuctionTravel(PlayerActor *p);
+extern void PlayerGimmick_SuctionTravelPushOutOfWall(PlayerActor *);
+extern void PlayerGimmick_StateSuctionExitApproach(PlayerActor *p);
+extern void PlayerGimmick_MountWheelClockwise(PlayerActor *p);
+extern void PlayerGimmick_StateWheelClockwise(PlayerActor *p);
+extern void PlayerGimmick_MountWheelCounterClockwise(PlayerActor *p);
+extern void PlayerGimmick_StateWheelCounterClockwise(PlayerActor *p);
+extern void PlayerGimmick_StateMazeEntryVertical(PlayerActor *p);
+extern void PlayerIceLauncher_EnterLaunch(PlayerActor *p);
+extern void PlayerGimmick_StateMazeCornerTurn(PlayerActor *p);
+extern void PlayerGimmick_StateMazeExitApproach(PlayerActor *p);
+extern void PlayerGimmick_StateMazeExitPop(PlayerActor *p);
+extern void PlayerGimmick_StateIceLauncherLoad(PlayerActor *p);
+extern void PlayerGimmick_HangFromFerrisWheel(PlayerActor *p);
+extern void PlayerGimmick_StateRideUfoPlatform(PlayerActor *p);
+extern void PlayerGimmick_ReboundFromBreakableWall(PlayerActor *);
+extern void PlayerIceLauncher_ResolveLanding(PlayerActor *p);
+extern void PlayerGimmick_LaunchFromTrampoline(PlayerActor *p);
+extern void PlayerGimmick_EnterForcedSlide(PlayerActor *p);
+extern void PlayerGimmick_StateForcedSlide(PlayerActor *p);
+extern void PlayerGimmick_GrabRocketHandle(PlayerActor *p);
+extern void PlayerGimmick_GrabBouncyBar(PlayerActor *p);
+extern void PlayerFx_UpdateBrakeDust(PlayerActor *p);
+extern void PlayerState_GoalCoast(PlayerActor *p);
+extern void Player_ClearTransientState(PlayerActor *p);
+extern void PlayerState_GoalVictoryPose(PlayerActor *p);
+extern void PlayerGimmick_LeaveGrindRail(PlayerActor *p); // GrindRail-related
+extern void PlayerGimmick_LaunchOffGrindRailEnd(PlayerActor *p); // GrindRail-related
+extern void PlayerState_AssignHandler(PlayerActor *p, PlayerStateFn callback);
+extern void PlayerState_ScriptedRunRight(PlayerActor *p);
+extern void Player_EnterSpinFall(PlayerActor *p);
+extern void PlayerGimmick_EnterPandaCart(PlayerActor *p);
+extern void PlayerGimmick_EnterMinecart(PlayerActor *p);
+extern void PlayerGimmick_StatePandaCart(PlayerActor *p);
+extern void PlayerGimmick_EnterMazeAimVertical(PlayerActor *p);
+extern void PlayerGimmick_EnterMazeAimHorizontal(PlayerActor *p);
+extern void PlayerGimmick_PrepareSuctionShot(PlayerActor *p);
+extern void PlayerState_UncontrolledFall(PlayerActor *p);
+extern void PlayerGimmick_EnterOmochaoPickUp(PlayerActor *p);
+extern void PlayerGimmick_StateOmochaoHold(PlayerActor *p);
+extern void PlayerState_ScriptedWalkDone(PlayerActor *p);
+extern void PlayerFx_UpdateGrindSparks(PlayerActor *p);
+extern void PlayerGimmick_StateMinecart(PlayerActor *p);
+extern void PlayerGimmick_StateMazeAimHorizontal(PlayerActor *p);
+extern void PlayerGimmick_EnterMazeCorner(PlayerActor *p); // Player_InMazeAccelerated(?)
+extern void PlayerGimmick_StateMazeTravel(PlayerActor *p);
+extern void PlayerGimmick_EnterMazeExit(PlayerActor *p);
+extern void PlayerGimmick_EnterUfoPlatform(PlayerActor *p);
+extern void PlayerGimmick_StateIceLauncherFlight(PlayerActor *p);
+extern void PlayerState_Halted(PlayerActor *p);
+extern void PlayerGimmick_EnterSuctionDashUp(PlayerActor *p);
+extern void PlayerGimmick_EnterSuctionDashDown(PlayerActor *p);
+extern void PlayerGimmick_EnterSuctionDashLeft(PlayerActor *p);
+extern void PlayerGimmick_EnterSuctionDashRight(PlayerActor *p);
+extern void PlayerGimmick_StateSuctionDashAlign(PlayerActor *p);
+extern void PlayerGimmick_EnterSuctionShotUp(PlayerActor *p);
+extern void PlayerGimmick_EnterSuctionShotDown(PlayerActor *p);
+extern void PlayerGimmick_EnterSuctionShotLeft(PlayerActor *p);
+extern void PlayerGimmick_EnterSuctionShotRight(PlayerActor *p);
+extern void PlayerGimmick_StateSuctionShotFly(PlayerActor *p);
+extern void PlayerGimmick_StateFerrisWheelHang(PlayerActor *p);
+extern void PlayerGimmick_EnterIceSlideRight(PlayerActor *p);
+extern void PlayerGimmick_EnterIceSlideLeft(PlayerActor *p);
+extern void PlayerGimmick_StateIceSlide(PlayerActor *p);
+extern void PlayerState_CurledBounce(PlayerActor *p);
+extern void Player_EnterCurledBounce(PlayerActor *p);
+extern void PlayerGimmick_EnterSpringPlatformLaunch(PlayerActor *p);
+extern void PlayerGimmick_EnterSpringLaunch(PlayerActor *p);
+extern void PlayerGimmick_StateBouncyBarHold(PlayerActor *p);
+extern void PlayerGimmick_StateActRingWarp(PlayerActor *p);
+extern void PlayerGimmick_StateFactoryRingWarp(PlayerActor *p);
+extern void PlayerGimmick_EnterSpringLaunchBoosted(PlayerActor *p);
+extern void PlayerGimmick_StateBonusUfoWarp(PlayerActor *p);
+extern void PlayerState_AwaitStageExit(PlayerActor *p);
+extern void PlayerState_HeldByObject(PlayerActor *p); // nullsub
+extern void PlayerGimmick_StateWaterfallAirborne(PlayerActor *p);
+extern void PlayerState_BreatheAirBubble(PlayerActor *p);
+extern void Player_EnterUncontrolledFall(PlayerActor *p);
+extern void PlayerGimmick_EnterOmochaoPickUp(PlayerActor *p);
+extern void PlayerGimmick_EnterOmochaoSitDown(PlayerActor *p);
+extern void PlayerMp_StateTeleportCountdown(PlayerActor *p);
+extern void Player_UpdateAirMotion(PlayerActor *p);
+extern void Player_EnterAirTrickUpSonicAmy(PlayerActor *);
+extern void Player_EnterAirTrickUpCreamTails(PlayerActor *);
+extern void Player_EnterAirTrickDownSonic(PlayerActor *);
+extern void Player_EnterAirTrickDownCreamTails(PlayerActor *);
+extern void Player_EnterAirTrickDownAmy(PlayerActor *);
+extern void Player_EnterAirTrickForwardSonicAmy(PlayerActor *);
+extern void Player_EnterAirTrickForwardCreamTails(PlayerActor *);
+extern void Player_LandOnFloorOrCeiling(PlayerActor *);
+extern void Player_TryLandOnFloor(PlayerActor *);
+extern void Player_TryLandOnCeiling(PlayerActor *p);
+extern void PlayerGimmick_MazeStepTowardNode(PlayerActor *p);
+extern void PlayerSuperSonic_StateDashRebound(PlayerActor *p);
+extern void PlayerGimmick_StartForcedSlide(PlayerActor *p);
+extern void PlayerSuperSonic_StateDash(PlayerActor *p);
+extern void PlayerSuperSonic_StateParalysed(PlayerActor *p);
+extern void PlayerEggman_StartParalysis(PlayerActor *p);
+extern void PlayerEggman_StateParalysed(PlayerActor *p);
+extern void PlayerExtraBoss_ClampToScreen(PlayerActor *p);
+extern void PlayerExtraBoss_ApplyChargeFlightInput(PlayerActor *p);
+extern void PlayerEggman_UpdateSprite(PlayerActor *p);
+extern void PlayerExtraBoss_StartDeath(PlayerActor *p);
+extern void PlayerSuperSonic_StateDying(PlayerActor *p);
+extern void PlayerEggman_StateDying(PlayerActor *p);
+extern void PlayerSuperSonic_StateWaitForStart(PlayerActor *p);
+extern void PlayerSuperSonic_StateFlying(PlayerActor *p);
+extern void PlayerEggman_StateWaitForStart(PlayerActor *p);
+extern void PlayerEggman_EnterFlying(PlayerActor *p);
+extern void PlayerEggman_StateFlying(PlayerActor *p);
+extern void PlayerSuperSonic_StartTagCharge(PlayerActor *p);
+extern void PlayerSuperSonic_StartTagRelease(PlayerActor *p);
+extern void PlayerEggman_StartTagAssist(PlayerActor *p);
+extern void PlayerEggman_StateTagAssist(PlayerActor *p);
+extern void PlayerEggman_StartRam(PlayerActor *p);
+extern void PlayerEggman_StateRam(PlayerActor *p);
+extern void PlayerEggman_StateBounceBack(PlayerActor *p);
+extern void PlayerSuperSonic_StartHurt(PlayerActor *p);
+extern void PlayerSuperSonic_StartParalysis(PlayerActor *p);
+extern void PlayerSuperSonic_StartBounceBack(PlayerActor *p);
+extern void PlayerSuperSonic_StateBounceBack(PlayerActor *p);
+extern void PlayerEggman_StartHurt(PlayerActor *p);
+extern void PlayerEggman_StateHurt(PlayerActor *p);
+extern void PlayerEggman_StartTagCharge(PlayerActor *p);
+extern void PlayerExtraBoss_FollowCameraWrap(PlayerActor *p);
+extern void PlayerExtraBoss_FollowCameraWrapFast(PlayerActor *p);
+extern void PlayerExtraBoss_MoveWithScroll(PlayerActor *p);
+extern void PlayerExtraBoss_MoveWithFastScroll(PlayerActor *p);
+extern void PlayerSuperSonic_StateFlyingRemote(PlayerActor *p);
+extern void PlayerEggman_StateFlyingRemote(PlayerActor *p);
+extern void PlayerEggman_StateRamRemote(PlayerActor *p);
+extern s16 Player_FollowGround(PlayerActor *p);
+extern s16 Player_ForceFollowGround(PlayerActor *p);
+extern s32 Player_ProbeTerrain(s16 direction, PlayerActor *arg1, u8 *outAngle, u32 *outFarDist);
+extern bool16 Player_TryRunOnWater(PlayerActor *p);
+extern s16 Player_SnapToSurface(s16 surfaceMode, PlayerActor *p);
+extern s16 Player_ForceSnapToSurface(s16 surfaceMode, PlayerActor *p);
+extern void Player_AirCollideMovingDown(PlayerActor *p);
+extern void Player_AirCollideMovingUp(PlayerActor *p);
+extern void Player_AirCollideMovingLeft(PlayerActor *p);
+extern void Player_AirCollideMovingRight(PlayerActor *p);
+extern void Player_FlightCollideTerrain(PlayerActor *p);
+extern void Player_FlightCollideDescending(PlayerActor *);
+extern void Player_FlightCollideAscending(PlayerActor *);
+extern void Player_FlightCollideLeftward(PlayerActor *);
+extern void Player_FlightCollideRightward(PlayerActor *);
+extern s32 Player_ProbeFloorOrCeiling(s32, PlayerActor *, u8 *, u32 *);
+extern s32 Player_ProbeTerrainTowardAngle(u8, PlayerActor *);
+extern s16 Player_FollowGroundChecked(PlayerActor *);
+extern void Player_KeepGroundedOrFall(PlayerActor *p);
+extern void Player_EnterGroundState(PlayerActor *p);
+extern void Player_ResizeToStandingHitbox(PlayerActor *p);
+extern void Player_ResizeToCurledHitbox(PlayerActor *p);
+extern void Player_SetStandingHitbox(PlayerActor *p);
+extern void Player_SetCurledHitbox(PlayerActor *p);
+extern void PlayerAnim_UpdateJumpPhase(PlayerActor *p);
+extern void PlayerAnim_StopLoopSfxOnAnimExit(PlayerActor *p);
+extern void Player_UpdateDrowning(PlayerActor *p);
+extern void PlayerAnim_ScaleRunAnimSpeed(PlayerActor *p, SpriteInstanceHb2 *s);
+extern void Player_UpdateRingSpeedFactor(PlayerActor *);
+extern void Player_UpdateSpeedLimits(PlayerActor *);
+extern void Player_UpdateBoostMode(PlayerActor *);
+extern void PlayerAnim_UpdateRunSpeedTier(PlayerActor *);
+extern void Player_TakeDamage(PlayerActor *p);
+extern void Player_TickStatusTimers(PlayerActor *p);
+extern void Player_GroundSpeedToVelocity(PlayerActor *p);
+extern void Player_ApplyAirSteering(PlayerActor *p);
+extern void Player_AirCollideTerrain(PlayerActor *p);
+extern bool32 PlayerAnim_TriggerIdleWait(PlayerActor *p);
+extern s16 PlayerTag_HandleChargeInput(PlayerActor *p);
+extern void Player_CollideGroundWalls(PlayerActor *p);
+extern void Player_GrindBounceOffWall(PlayerActor *p);
+extern s16 Player_EnforceStageBounds(PlayerActor *p);
+extern void Player_ApplySlopeGravity(PlayerActor *p);
+extern void Player_ApplyGrindSlopeAndInput(PlayerActor *p);
+extern void Player_CheckLedgeBalance(PlayerActor *p);
+extern void Player_UpdateWaterContact(PlayerActor *);
+extern void PlayerMp_CollideWithPlayers(PlayerActor *);
+extern void Player_MoveByVelocity(PlayerActor *p);
+extern void Player_SlipOnSteepSlope(PlayerActor *p);
+extern void Player_ApplyGravity(PlayerActor *p);
+extern void Player_AirCollideFloorAndCeiling(PlayerActor *);
+extern void Player_LevelAirRotation(PlayerActor *p);
+extern bool32 Player_HasFallenIntoPit(PlayerActor *p);
+extern void Player_LandOnObjectIfStanding(PlayerActor *p);
+void PlayerFx_SpawnSpindashDust(PlayerActor *p);
+extern void PlayerFx_SpawnWarpRingBurst(PlayerActor *p);
+extern void PlayerShield_SetupSprite(PlayerActor *p);
+extern void PlayerFx_UpdateShieldOverlay(PlayerActor *p);
+void PlayerAmy_SpawnTagAirHearts(PlayerActor *);
+extern void PlayerFx_SpawnBrakeDust(PlayerActor *p);
+extern void PlayerFx_SpawnGrindSparks(PlayerActor *p);
+extern void PlayerFx_SpawnGrindSparksAlt(PlayerActor *p);
+extern void PlayerFx_SpawnWaterSplash(PlayerActor *, s16 newY);
+extern void PlayerFx_StartWaterRunSpray(PlayerActor *p);
+extern void PlayerFx_SpawnDrownCountdown(PlayerActor *, s16);
+extern void PlayerFx_SpawnSlideSpray(PlayerActor *p);
+extern void PlayerAmy_SpawnHammerHearts(PlayerActor *p);
+extern void PlayerTag_StartPartnerPaletteFx(PlayerActor *);
+extern void PlayerFxAfterImages_RecordPose(PlayerActor *);
+extern void PlayerTag_StartTailsCarryFlight(PlayerActor *);
+extern void Cheese_RequestAction(s16, PlayerActor *);
+extern void Cheese_OnDestroy(struct TaskNode *t);
+extern void Cheese_SpawnForCream(PlayerActor *p);
+extern void MpSync_QueueRingScatterEvent(u16, u16);
+extern void RingBurst_ScatterFromPlayer(PlayerActor *, s16);
 
-void sub_801A7FC(Player *p);
-void sub_801ADC0(Player *p);
-void sub_801AC58(Player *p, u16);
-void sub_801ACBC(Player *p, u16);
-void sub_801B458(Player *p);
-void sub_801B58C(Player *p);
-void sub_801B6A8(Player *p);
-void sub_801B9A8(Player *p);
-void sub_801BAFC(Player *p);
-void sub_801BC48(Player *p);
-void sub_801C00C(Player *p);
-void sub_801C068(Player *p);
-void sub_801C098(Player *p);
-void sub_801C14C(Player *p);
-void sub_801C1D4(Player *p);
-s32 sub_801C884(Player *);
-void sub_801CE94(Player *p);
-void sub_801CF4C(Player *p);
-void sub_801D16C(Player *p);
-void Player_801D1D0(Player *p);
-bool16 sub_801D2FC(Player *p);
-void sub_801D3F0(Player *p);
-void sub_801DE1C(Player *);
-void sub_801DEE4(Player *p);
+void PlayerCream_UpdateFlyingAnim(PlayerActor *p);
+void PlayerCream_StartWaterFloatLookUp(PlayerActor *p);
+void PlayerCream_EnterGroundCheeseAttack(PlayerActor *p, u16);
+void PlayerCream_EnterAirCheeseAttack(PlayerActor *p, u16);
+void PlayerTails_UpdateFlyingAnim(PlayerActor *p);
+void PlayerTails_UpdateVerticalFlightAnim(PlayerActor *p);
+void PlayerTails_UpdateGlideAnim(PlayerActor *p);
+void PlayerTails_UpdateSwimmingAnim(PlayerActor *p);
+void PlayerTails_UpdateDashSwimControl(PlayerActor *p);
+void PlayerTails_UpdateDashSwimAnim(PlayerActor *p);
+void PlayerTails_ApplyDampedAirControl(PlayerActor *p);
+void PlayerTails_UpdateAttackFlightAnim(PlayerActor *p);
+void PlayerTails_UpdateDashSwimCollision(PlayerActor *p);
+void PlayerTails_SwitchToFlightOutOfWater(PlayerActor *p);
+void PlayerTails_SwitchToSwimInWater(PlayerActor *p);
+s32 PlayerKnuckles_ProbeClimbWall(PlayerActor *);
+void PlayerKnuckles_HandleGlideInput(PlayerActor *p);
+void PlayerKnuckles_UpdateGlideAnim(PlayerActor *p);
+void PlayerKnuckles_UpdateAirPunchGlideAnim(PlayerActor *p);
+void PlayerKnuckles_UpdateGlideMotion(PlayerActor *p);
+bool16 PlayerKnuckles_UpdateGlideCollision(PlayerActor *p);
+void PlayerKnuckles_SnapGlideToWall(PlayerActor *p);
+void PlayerKnuckles_StartClimbOverLedge(PlayerActor *);
+void PlayerKnuckles_StartWaterLookUp(PlayerActor *p);
 
-void sub_801C4A0(Player *p);
-void sub_801CFA4(Player *p);
-void sub_801D0E8(Player *p);
-void sub_801D550(Player *p);
+void PlayerKnuckles_UpdateWallClimb(PlayerActor *p);
+void PlayerKnuckles_UpdateSwimGlideAnim(PlayerActor *p);
+void PlayerKnuckles_HandleAirPunchGlideInput(PlayerActor *p);
+void PlayerKnuckles_UpdateGlideSlide(PlayerActor *p);
 
-void Player_801D1D0(Player *p); /* extern */
-void sub_8012BA4(Player *); /* extern */
-void sub_801CCB4(Player *); /* extern */
-void sub_801DC60(Player *); /* extern */
-void sub_801DD68(Player *); /* extern */
+void PlayerKnuckles_UpdateGlideMotion(PlayerActor *p); /* extern */
+void Player_RestoreStandingFromAir(PlayerActor *); /* extern */
+void PlayerKnuckles_InitGlideMotion(PlayerActor *); /* extern */
+void PlayerKnuckles_HandleSwimGlideInput(PlayerActor *); /* extern */
+void PlayerKnuckles_GlideSlideFollowFloor(PlayerActor *); /* extern */
 
 
 
-extern void sub_8015C90(Player *p, u32 param2);
-s32 sub_80210BC(Player *playerA, s16 hbIndexA, Player *playerB, s16 hbIndexB);
-extern void sub_80293E8(Player *p);
+extern void PlayerMp_BounceOffPlayer(PlayerActor *p, u32 hitFlags);
+s32 Player_CalcPlayerContact(PlayerActor *playerA, s16 hbIndexA, PlayerActor *playerB, s16 hbIndexB);
+extern void SinglePakChao_AttachToPlayer(PlayerActor *p);
 
-extern u16 gMedalTimes[][2];
-extern u16 gCameraMaxCoords[][2];
+extern u16 kGameMedalTimeThresholds[][2];
+extern u16 kCameraMapLimits[][2];
 
-#endif // GUARD_SA3_PLAYER_CALLBACKS_H
+#endif // INC_GAME_SHARED_STAGE_PLAYER_CALLBACKS_H

@@ -30,7 +30,8 @@ local function collect_world_and_act(params)
                         return w, b, idx
                     end
                 end
-                if (stage_id ~= nil and w.hub_stage == stage_id) or (level_id ~= nil and w.hub_level_id == level_id) then
+                if (stage_id ~= nil and w.hub_stage == stage_id)
+                    or (level_id ~= nil and (w.hub_level_id == level_id or w.hub_level == level_id)) then
                     return w, { name = w.name, is_hub = true }, 0
                 end
             end
@@ -54,6 +55,19 @@ local function char_display_name(char_id, fallback)
     return fallback or "SONIC"
 end
 
+local function resolve_color(hud, val, def_col)
+    if type(val) == "number" then
+        return val
+    end
+    if type(val) == "string" then
+        local hex = val:match("^#?(%x%x%x%x%x%x)$")
+        if hex then
+            return hud:rgb(tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16))
+        end
+    end
+    return def_col
+end
+
 return {
     layout = {
         banner_y = 88,
@@ -64,16 +78,11 @@ return {
         fade_in_frames = 24,
         hold_frames = 72,
         slide_out_frames = 24,
-        bg_color = "#101828",
-        band_color = "#ffffff",
-        accent_color = "#ffd028",
-        text_color = "#101828",
-        sub_text_color = "#ffffff",
     },
 
     init = function(ctx, params)
         local s = ctx.state
-        local cfg = ctx.def or {}
+        local cfg = ctx.config or {}
         local lay = cfg.layout or {}
         local world, act, act_idx = collect_world_and_act(params)
 
@@ -143,7 +152,7 @@ return {
             return
         end
         if s.custom_draw ~= nil then
-            s.custom_draw(ctx, s.world, s.act, {
+            s.custom_draw(ctx, hud, s.world, s.act, {
                 team_size = s.team_size,
                 leader_id = s.leader_id,
                 partner_id = s.partner_id,
@@ -155,13 +164,19 @@ return {
             return
         end
 
-        local ui = sa3.ui
-        if ui == nil then
+        if hud == nil then
             return
         end
-        local lay = (ctx.def and ctx.def.layout) or {}
-        local w = (hud and hud.width) or 426
-        local h = (hud and hud.height) or 240
+        local lay = (ctx.config and ctx.config.layout) or {}
+        local w = hud.width or 426
+        local h = hud.height or 240
+
+        local c_bg = resolve_color(hud, lay.bg_color, hud:rgb(16, 24, 40))
+        local c_band = resolve_color(hud, lay.band_color, hud:rgb(255, 255, 255))
+        local c_accent = resolve_color(hud, lay.accent_color, hud:rgb(255, 208, 40))
+        local c_text = resolve_color(hud, lay.text_color, hud:rgb(16, 24, 40))
+        local c_sub = resolve_color(hud, lay.sub_text_color, hud:rgb(255, 255, 255))
+        local c_black = hud:rgb(0, 0, 0)
 
         -- Slide offset in/out
         local slide_x = 0
@@ -175,32 +190,36 @@ return {
 
         -- Fullscreen backdrop during initial fade-in
         if s.timer < s.fade_in then
-            ui.fill_rect(0, 0, w, h, lay.bg_color or "#101828")
+            hud:fill_rect(0, 0, w, h, c_bg)
         end
 
-        local by = lay.banner_y or 88
-        local bh = lay.banner_h or 30
+        local bh = lay.banner_h or ((h < 200) and math.max(18, math.floor(h * 0.14)) or 30)
+        local by = lay.banner_y or math.floor((h - bh) * 0.42)
         if s.banner_img ~= nil then
-            ui.draw_image(s.banner_img, slide_x, by)
+            hud:draw_image(s.banner_img, slide_x, by)
         else
-            ui.fill_rect(slide_x, by, w, bh, lay.band_color or "#ffffff")
-            ui.draw_text(s.world_name, slide_x + math.floor(w * 0.5) - (#s.world_name * 4), by + 10, lay.text_color or "#101828")
+            hud:fill_rect(slide_x, by, w, bh, c_band)
+            local wn_w = hud:measure_text(s.world_name)
+            hud:draw_text(slide_x + math.floor((w - wn_w) * 0.5), by + math.floor((bh - 8) * 0.5), s.world_name, c_text)
         end
 
         -- Act emblem (supports act 1..N including act 4+)
-        local ay = lay.act_y or 122
-        local ax = w - (lay.act_x_offset or 44) - (#s.act_name * 8) - slide_x
+        local ay = lay.act_y or math.min(h - 28, by + bh + 4)
+        local act_w = hud:measure_text(s.act_name)
+        local act_margin = lay.act_x_offset or math.min(44, math.max(12, math.floor(w * 0.12)))
+        local ax = w - act_margin - act_w - slide_x
         if s.emblem_img ~= nil then
-            ui.draw_image(s.emblem_img, ax, ay)
+            hud:draw_image(s.emblem_img, ax, ay)
         else
-            ui.fill_rect(ax - 6, ay - 2, (#s.act_name * 8) + 12, 14, lay.accent_color or "#ffd028")
-            ui.draw_text(s.act_name, ax, ay + 2, lay.text_color or "#101828")
+            hud:fill_rect(ax - 6, ay - 2, act_w + 12, 16, c_accent)
+            hud:draw_text(ax, ay, s.act_name, c_text)
         end
 
         -- Solo or Duo character banner
-        local ty = lay.team_y or 142
-        local tx = w - 20 - (#s.team_banner * 8) - slide_x
-        ui.draw_text(s.team_banner, tx, ty, lay.sub_text_color or "#ffffff")
+        local ty = lay.team_y or math.min(h - 12, ay + 18)
+        local team_w = hud:measure_text(s.team_banner)
+        local tx = w - math.min(20, math.max(8, math.floor(w * 0.06))) - team_w - slide_x
+        hud:draw_text(tx, ty, s.team_banner, c_sub, c_black)
     end,
 
     destroy = function(ctx)

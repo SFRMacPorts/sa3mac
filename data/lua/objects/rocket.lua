@@ -1,8 +1,8 @@
 -- Rocket (Interactable 111, Toy Kingdom).
 -- 1:1 port of src/game/sa3/interactables/rocket.c.
 
-local SE_ROCKET_ACCELERATING = 0x256
-local SE_ROCKET_EXPLODING = 0x299
+local SFX_ROCKET_ACCELERATING = 0x256
+local SFX_ROCKET_EXPLODING = 0x299
 
 -- Initial star particle offsets and velocities (Q24.8): { off_x, off_y, vel_x, vel_y }
 local STAR_INIT = {
@@ -40,7 +40,7 @@ local function release_all_riders(self, targets)
         local p = targets[i]
         if p and ((self.rider_bits >> ((i - 1) * 2)) & 1) ~= 0 then
             objs.player_enter_action(p, "spring_box_launch")
-            p.move_state = p.move_state & (~0x10000020) -- clear 0x10000000 | MOVESTATE_COLLIDING_ENT
+            p.move_state = p.move_state & (~0x10000020) -- clear 0x10000000 | MOVE_FLAG_ON_ENTITY
             p:clear_colliding()
             p.speed_y_q = -4 * 256
             p.speed_x_q = 0
@@ -177,7 +177,7 @@ return {
             end
 
             if self.rider_bits ~= 0 then
-                objs.play_se(SE_ROCKET_ACCELERATING)
+                objs.play_se(SFX_ROCKET_ACCELERATING)
                 self.phase = 1
             end
 
@@ -191,7 +191,7 @@ return {
                         p.speed_x_q = 0
                     end
                 end
-                objs.stop_se(SE_ROCKET_ACCELERATING)
+                objs.stop_se(SFX_ROCKET_ACCELERATING)
                 self:despawn(true)
                 return
             end
@@ -201,7 +201,7 @@ return {
             return
         end
 
-        -- Phase 1: ascending (Task_8045F48)
+        -- Phase 1: ascending (Rocket_TaskAscend)
         self.qy = self.qy - 6 * 256
         local cur_ix = I.i(self.qx)
         local cur_iy = I.i(self.qy)
@@ -241,7 +241,7 @@ return {
                         self.rider_bits = (self.rider_bits & (~bit1)) | bit2
                     elseif (p.keys_pressed & jump_mask) ~= 0 then
                         self.rider_bits = (self.rider_bits & (~bit1)) | bit2
-                        p.move_state = p.move_state & (~0x10000028) -- 0x10000000 | COLLIDING_ENT | MOVESTATE_8
+                        p.move_state = p.move_state & (~0x10000028) -- 0x10000000 | COLLIDING_ENT | MOVE_FLAG_NO_AIR_CONTROL
                         p:clear_colliding()
                         p.speed_y_q = 0
                         p.speed_x_q = 0
@@ -266,13 +266,13 @@ return {
             release_all_riders(self, targets)
             self.star_timer = 90
             self.phase = 2
-            objs.stop_se(SE_ROCKET_ACCELERATING)
-            objs.play_se(SE_ROCKET_EXPLODING)
+            objs.stop_se(SFX_ROCKET_ACCELERATING)
+            objs.play_se(SFX_ROCKET_EXPLODING)
         end
 
         if not col.is_pt_or_screen_active(self.wx, self.wy, cur_ix - cam.x, cur_iy - cam.y) then
             release_all_riders(self, targets)
-            objs.stop_se(SE_ROCKET_ACCELERATING)
+            objs.stop_se(SFX_ROCKET_ACCELERATING)
             self:despawn(true)
             return
         end

@@ -26,7 +26,7 @@ return {
         end
 
         if not collected then
-            -- GBA CreateEntity_EmeraldInPlayground leaves me->x uninitialized when not collected.
+            -- GBA EmeraldInPlayground_Create leaves me->x uninitialized when not collected.
             self:despawn(true)
             return
         end

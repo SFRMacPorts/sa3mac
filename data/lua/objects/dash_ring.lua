@@ -2,9 +2,9 @@
 -- 1:1 GBA parity port of src/game/sa3/interactables/dash_ring.c.
 
 local TILE_WIDTH = 8
-local CLEAR_RING_FLAGS = ~(0x08000000 | 0x00040000) -- ~(MOVESTATE_IGNORE_INPUT | MOVESTATE_40000)
+local CLEAR_RING_FLAGS = ~(0x08000000 | 0x00040000) -- ~(MOVE_FLAG_IGNORE_INPUT | MOVE_FLAG_SPECIAL_LOCOMOTION)
 
--- Exact port of platform_shared.c:sub_804DC38 initial phase calculation.
+-- Exact port of platform_shared.c:PlatformShared_ComputePhase initial phase calculation.
 local function compute_initial_phase(kind, wx, wy, s0, s1, u2, u3)
     if u2 == 0 and u3 == 0 then
         return 0

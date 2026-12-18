@@ -1,43 +1,43 @@
-#ifndef GUARD_SA3_CHARACTER_SELECT_H
-#define GUARD_SA3_CHARACTER_SELECT_H
+#ifndef INC_GAME_SA3_CHARACTER_SELECT_H
+#define INC_GAME_SA3_CHARACTER_SELECT_H
 
 #include "constants/characters.h"
 #include "game/screen_fade.h"
 #include "sprite.h"
 
 typedef enum {
-    CSCI_STORY_SINGLE,
-    CSCI_STORY_COOP,
-    CSCI_2,
-    CSCI_TIME_ATTACK_RESULTS, /* Both after either Zone and Boss Time Attack */
-    CSCI_SONIC_FACTORY,
+    CHARSEL_ENTRY_STORY_SOLO,
+    CHARSEL_ENTRY_STORY_COOP,
+    CHARSEL_ENTRY_VARIANT_2,
+    CHARSEL_ENTRY_TA_RESULTS, /* Both after either ZONE_LOOP_VAR and Boss Time Attack */
+    CHARSEL_ENTRY_FACTORY,
 
-    CSCI_COUNT
-} ECharSelectCreateIndex;
+    CHARSEL_ENTRY_COUNT
+} CharSelectEntryKind;
 
 typedef struct {
-    /* 0x00 */ ScreenFade fade;
-    /* 0x0C */ s16 unkC;
-    /* 0x0E */ s8 unkE[4];
-    /* 0x12 */ u8 unk12;
-    /* 0x13 */ s8 unk13;
-    /* 0x14 */ s8 unk14;
-    /* 0x15 */ u8 unk15;
-    /* 0x16 */ u8 unk16;
-    /* 0x17 */ u8 unk17;
-    /* 0x18 */ u8 unk18;
-    /* 0x19 */ u8 unk19;
-    /* 0x1C */ Background bg1C;
-    /* 0x5C */ Background bg5C;
-    /* 0x9C */ Sprite spr9C;
-    /* 0xC4 */ Sprite sprC4;
-} SDC_EC; /* 0xEC */
+    /* 0x00 */ ScreenFadeState screenFader;
+    /* 0x0C */ s16 waitFrames;
+    /* 0x0E */ s8 peerCharacters[4];
+    /* 0x12 */ u8 displayIndex;
+    /* 0x13 */ s8 cursorIndex;
+    /* 0x14 */ s8 peerStatus;
+    /* 0x15 */ u8 reserved15;
+    /* 0x16 */ u8 readyFlag;
+    /* 0x17 */ u8 linkPhase;
+    /* 0x18 */ u8 language;
+    /* 0x19 */ u8 entryMode;
+    /* 0x1C */ BgLayerState bgBackdrop;
+    /* 0x5C */ BgLayerState bgStatus;
+    /* 0x9C */ SpriteInstance sprStatus;
+    /* 0xC4 */ SpriteInstance sprPressStart;
+} CharSelectLinkData; /* 0xEC */
 
-void CreateCharacterSelect(ECharSelectCreateIndex createIndex);
-void CreateCharacterSelectMultiplayer(SDC_EC *strcEC);
+void CharSelect_Create(CharSelectEntryKind createIndex);
+void CharSelectMp_Create(CharSelectLinkData *linkData);
 
-/* Retained for code_2.c and sio_debug_code_maybe.c until Steps 3F / 6B retire them. */
-extern const ECharacters gCharSelect_DisplayOrder[NUM_CHARACTERS];
-extern const u16 gCharacterSelectedVoices[NUM_CHARACTERS];
+/* Retained for code_2.c and multiplayer_link_lobby.c until Steps 3F / 6B retire them. */
+extern const PlayableId kCharSelectSlotCharacters[PLAYABLE_COUNT];
+extern const u16 kCharSelectConfirmVoices[PLAYABLE_COUNT];
 
-#endif /* GUARD_SA3_CHARACTER_SELECT_H */
+#endif /* INC_GAME_SA3_CHARACTER_SELECT_H */

@@ -12,7 +12,7 @@
 #include "platform/shared/platform_paths.h"
 #include "platform/shared/rom_loader.h"
 
-#define AUDIO_MANIFEST_VERSION 4
+#define AUDIO_MANIFEST_VERSION 6
 #define AUDIO_MANIFEST_FILE    ".audio_manifest"
 #define EXPECTED_ACTIVE_CUES   309
 
@@ -542,7 +542,7 @@ static void ExtractCueWorker(u32 jobIdx, void *user)
 
     {
         bool32 isLong = (cue.totalFrames > C_EXTRACTOR_SAMPLE_RATE * 5U) ? TRUE : FALSE;
-        bool32 useOgg = (cue.loops || cue.player == 0 || isLong) ? TRUE : FALSE;
+        bool32 useOgg = (cue.player == 0 || isLong) ? TRUE : FALSE;
         bool32 useStream = (cue.player == 0 || isLong) ? TRUE : FALSE;
         const char *speedUp = (cue.player == 0) ? "stretch" : NULL;
 

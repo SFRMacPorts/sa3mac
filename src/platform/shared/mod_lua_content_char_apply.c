@@ -571,7 +571,7 @@ static bool32 CharsApply(lua_State *L, const char *id, int defIdx, ContentMode m
         }
     }
     lua_pop(L, 1);
-    number = (mode == CONTENT_ADD) ? slot : ((existing >= 0 && existing < NUM_CHARACTERS) ? existing : -1);
+    number = (mode == CONTENT_ADD) ? slot : ((existing >= 0 && existing < PLAYABLE_COUNT) ? existing : -1);
 
     /* every field is there: one message lists every one that is not */
     memset(&m, 0, sizeof(m));

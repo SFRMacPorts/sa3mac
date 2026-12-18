@@ -29,7 +29,7 @@ local MS_TAG_CHARGING = 0x00400000
 local MS_TAG_CHARGED  = 0x00800000
 local MS_1000000      = 0x01000000
 
--- Entry clear mask from Player_800D880 / Player_8007368:
+-- Entry clear mask from Player_ClearTransientState / Player_StartUpTrickSonicAmy:
 -- ~(20000000 | 2000000 | 1000000 | 800000 | 200000 | 80000 | 40000 | 20000
 --   | 8000 | 4000 | 2000 | 1000 | 400 | 40 | 10 | 8 | 6) = 0xDC510BA1
 local MS_ENTRY_KEEP = 0xDC510BA1
@@ -41,10 +41,10 @@ local DPAD_UP    = 0x0040
 local DPAD_DOWN  = 0x0080
 
 -- Tag action timing constants (include/game/parameters/player.h)
-local TAG_ACTION_DELAY         = 30
-local TAG_ACTION_CHARGING_TIME = 60
+local TAG_ACTION_INPUT_WINDOW    = 30
+local TAG_ACTION_CHARGE_DURATION = 60
 
--- Common move-entry reset (Player_800D880)
+-- Common move-entry reset (Player_ClearTransientState)
 local function reset_entry(p)
     if sa3.stage.mode ~= "mp_single_pack" and band(p.move_state, MS_1000) ~= 0 then
         p:stop_sound("se_281", "se.water_run")
@@ -78,7 +78,7 @@ local function apply_phys_event(p, ev)
     end
 end
 
--- World edge clamping and death pit check (sub_8015064)
+-- World edge clamping and death pit check (Player_EnforceStageBounds)
 local function clamp_bounds_and_pit(p)
     local qx = p.x_q
     local qy = p.y_q
@@ -139,7 +139,7 @@ local function clamp_bounds_and_pit(p)
     return result
 end
 
--- Air horizontal steering (sub_8014940)
+-- Air horizontal steering (Player_ApplyAirSteering)
 local function air_steer(p)
     local accel = p.air_accel_q
     local max_spd = p.max_speed_q
@@ -174,7 +174,7 @@ local function air_steer(p)
     end
 end
 
--- Relax angle toward 0 while airborne (sub_8016EB0)
+-- Relax angle toward 0 while airborne (Player_LevelAirRotation)
 local function air_angle_relax(p)
     local a = s8(p.angle)
     if a < 0 then
@@ -191,7 +191,7 @@ local function air_angle_relax(p)
     p.angle = u8(a)
 end
 
--- Landed on an object while in an air state (sub_8017004)
+-- Landed on an object while in an air state (Player_LandOnObjectIfStanding)
 local function check_landed_on_object(p)
     if band(p.move_state, bor(MS_COLLIDING_ENT, MS_IN_AIR)) == MS_COLLIDING_ENT then
         p:land_event()
@@ -205,7 +205,7 @@ local function check_landed_on_object(p)
     end
 end
 
--- Slip off steep walls/ceilings when ground speed drops below Q(1.875) (sub_8016E00)
+-- Slip off steep walls/ceilings when ground speed drops below Q(1.875) (Player_SlipOnSteepSlope)
 local function check_steep_slip(p)
     if p.wall_lock_frames ~= 0 then
         p.wall_lock_frames = s16(p.wall_lock_frames - 1)
@@ -221,7 +221,7 @@ local function check_steep_slip(p)
     end
 end
 
--- Air animation phase stepping (sub_801350C)
+-- Air animation phase stepping (PlayerAnim_UpdateJumpPhase)
 local function air_anim_step(p)
     local step = p.anim_step
     if p:anim_is("spin_jump_a") or p:anim_is("spin_jump_b") then
@@ -268,7 +268,7 @@ local function air_anim_step(p)
     end
 end
 
--- Air trick dispatch on quick R tap (sub_800C3AC)
+-- Air trick dispatch on quick R tap (Player_TryStartAirTrick)
 local function try_air_trick(p)
     if p:can_air_trick() and band(p.move_state, MS_IN_AIR) ~= 0 and band(p.ability_bits, 0x800000) ~= 0 then
         local mv = p:bound_move("trick")
@@ -288,7 +288,7 @@ local function try_air_trick(p)
     end
 end
 
--- Release partner's tag action (sub_800BF78)
+-- Release partner's tag action (PlayerTag_ExecuteTagAction)
 local function release_tag_action(p)
     local partner = p.partner
     local in_air = band(p.move_state, MS_IN_AIR) ~= 0
@@ -301,7 +301,7 @@ local function release_tag_action(p)
     p:invoke_tag_action(in_air)
 end
 
--- Tag-action charge / release / air-trick button handler (sub_8014BC4)
+-- Tag-action charge / release / air-trick button handler (PlayerTag_HandleChargeInput)
 local function check_tag_charge_or_trick(p)
     if sa3.stage.mode == "mp_single_pack" then
         return false
@@ -315,7 +315,7 @@ local function check_tag_charge_or_trick(p)
         if band(p.move_state, MS_TAG_CHARGED) ~= 0 then
             return true
         end
-        if p.tag_delay < TAG_ACTION_DELAY then
+        if p.tag_delay < TAG_ACTION_INPUT_WINDOW then
             p.tag_delay = s16(p.tag_delay + 1)
         else
             if band(p.move_state, MS_TAG_CHARGING) == 0 then
@@ -323,7 +323,7 @@ local function check_tag_charge_or_trick(p)
             end
             p.move_state = bor(p.move_state, MS_TAG_CHARGING)
 
-            if p.tag_charge == TAG_ACTION_CHARGING_TIME then
+            if p.tag_charge == TAG_ACTION_CHARGE_DURATION then
                 p:set_boost(false)
                 p:tag_effect_advance()
 
@@ -345,7 +345,7 @@ local function check_tag_charge_or_trick(p)
         if band(p.ability_bits, 0x800000) ~= 0
             and p.flag_2c04
             and p.tag_delay ~= 0
-            and p.tag_delay < TAG_ACTION_DELAY
+            and p.tag_delay < TAG_ACTION_INPUT_WINDOW
         then
             p.flag_2c04 = false
             p.tag_delay = 0
@@ -377,7 +377,7 @@ end
 
 -- ---------- Move definitions (19 Sonic states + 3 vanilla aliases) ----------
 
--- 1. sonic.air_dash (sub_8019B4C): runs immediately on enter; redirects to homing attack if a target is locked.
+-- 1. sonic.air_dash (PlayerSonic_StartJumpDash): runs immediately on enter; redirects to homing attack if a target is locked.
 local function air_dash_enter(p)
     if p.homing_target ~= 0xFFFFFFFF then
         p:set_state("shared.homing_attack")
@@ -437,7 +437,7 @@ local move_air_dash = {
     on_update = air_dash_enter,
 }
 
--- 2. sonic.air_dash_update (sub_8019CF0)
+-- 2. sonic.air_dash_update (PlayerSonic_StateJumpDash)
 local move_air_dash_update = {
     tunables = {
         hold_frames = 20,
@@ -477,7 +477,7 @@ local move_air_dash_update = {
     end,
 }
 
--- 3. sonic.somersault / sonic.skid_attack (sub_8019FF8)
+-- 3. sonic.somersault / sonic.skid_attack (PlayerSonic_StartSomersault)
 local move_somersault = {
     slots = { "atk_neutral_a" },
     sound_events = { "ground_slide" },
@@ -503,7 +503,7 @@ local move_somersault = {
     end,
 }
 
--- 4. sonic.skid_attack_strong (sub_801A05C)
+-- 4. sonic.skid_attack_strong (PlayerSonic_StartFireSomersault)
 local move_skid_attack_strong = {
     slots = { "atk_neutral_b" },
     sound_events = { "skid_attack_strong" },
@@ -530,7 +530,7 @@ local move_skid_attack_strong = {
     end,
 }
 
--- 5. sonic.skid_attack_update (sub_8019DA0)
+-- 5. sonic.skid_attack_update (PlayerSonic_StateSomersault)
 local move_skid_attack_update = {
     no_itembox_bounce = true,
     tunables = {
@@ -585,7 +585,7 @@ local move_skid_attack_update = {
     end,
 }
 
--- 6. sonic.skid_attack_slide (sub_8019E94)
+-- 6. sonic.skid_attack_slide (PlayerSonic_StateSomersaultSlide)
 local move_skid_attack_slide = {
     tunables = {
         decel_q = 14,
@@ -637,7 +637,7 @@ local move_skid_attack_slide = {
     end,
 }
 
--- 7. sonic.skid_attack_recover (sub_801A1D4)
+-- 7. sonic.skid_attack_recover (PlayerSonic_StateSomersaultRecover)
 local move_skid_attack_recover = {
     on_update = function(p)
         if p.anim_done then
@@ -654,7 +654,7 @@ local move_skid_attack_recover = {
     end,
 }
 
--- 8. sonic.air_attack (sub_801A0C0)
+-- 8. sonic.air_attack (PlayerSonic_StartAirAttack)
 local move_air_attack = {
     slots = { "atk_air" },
     sound_events = { "air_attack" },
@@ -677,7 +677,7 @@ local move_air_attack = {
     end,
 }
 
--- 9. sonic.air_attack_update (sub_801A280)
+-- 9. sonic.air_attack_update (PlayerSonic_StateAirAttack)
 local move_air_attack_update = {
     on_update = function(p)
         air_anim_step(p)
@@ -721,7 +721,7 @@ local move_trick_up = {
     end,
 }
 
--- 11. sonic.trick_up_update (sub_8019F80)
+-- 11. sonic.trick_up_update (PlayerSonic_StateTrickUp)
 local move_trick_up_update = {
     on_update = function(p)
         if p.anim_done then
@@ -766,7 +766,7 @@ local move_bound_attack = {
     end,
 }
 
--- 13. sonic.bound_attack_update (sub_801A2DC)
+-- 13. sonic.bound_attack_update (PlayerSonic_StateBoundAttackWindup)
 local move_bound_attack_update = {
     tunables = {
         fall_speed_y = 3.0,
@@ -789,7 +789,7 @@ local move_bound_attack_update = {
     end,
 }
 
--- 14. sonic.bound_attack_fall (sub_801A330)
+-- 14. sonic.bound_attack_fall (PlayerSonic_StateBoundAttackDive)
 local move_bound_attack_fall = {
     tunables = {
         bounce_speed_y = -4.5,
@@ -812,7 +812,7 @@ local move_bound_attack_fall = {
     end,
 }
 
--- 15. sonic.bound_attack_bounce (sub_801A38C)
+-- 15. sonic.bound_attack_bounce (PlayerSonic_StateBoundAttackRebound)
 local move_bound_attack_bounce = {
     on_update = function(p)
         if not clamp_bounds_and_pit(p) then
@@ -831,7 +831,7 @@ local move_bound_attack_bounce = {
     end,
 }
 
--- 16. sonic.air_trick_up / amy.air_trick_up (Player_8007368 — Sonic & Amy up air trick)
+-- 16. sonic.air_trick_up / amy.air_trick_up (Player_StartUpTrickSonicAmy — Sonic & Amy up air trick)
 local move_air_trick_up = {
     slots = { "trick_up" },
     tunables = {
@@ -858,7 +858,7 @@ local move_air_trick_up = {
     end,
 }
 
--- 17. sonic.air_trick_up_update (Player_8007430)
+-- 17. sonic.air_trick_up_update (PlayerState_UpTrickSonicAmy)
 local move_air_trick_up_update = {
     on_update = function(p)
         if not check_tag_charge_or_trick(p) then
@@ -881,9 +881,8 @@ local move_air_trick_up_update = {
     end,
 }
 
--- 18. sonic.trick_neutral / amy.trick_neutral (sub_8019C24 — Sonic & Amy neutral air trick)
+-- 18. sonic.trick_neutral / amy.trick_neutral (Player_StartTrickSideSonicAmy — Sonic & Amy neutral air trick)
 local move_trick_neutral = {
-    slots = { "trick_side" },
     tunables = {
         boost_x = 3.0,
         max_x = 5.0,
@@ -918,14 +917,17 @@ local move_trick_neutral = {
 
         p.speed_y_q = speed_y
         p.move_state = bor(p.move_state, MS_ATTACK, MS_IN_AIR)
-        p:set_anim("trick_side")
-        p:effect("hearts_hammer_swirl")
+        local trick_slot = p:ability_slot("trick_neutral")
+        if trick_slot ~= nil then
+            p:set_anim(trick_slot)
+            p:effect("hearts_hammer_swirl")
+        end
         p:set_state("sonic.trick_neutral_update")
         p:run_state()
     end,
 }
 
--- 19. sonic.trick_neutral_update (sub_801A224)
+-- 19. sonic.trick_neutral_update (PlayerState_TrickSideSonicAmy)
 local move_trick_neutral_update = {
     on_update = function(p)
         if p.anim_done and p.anim_step == 0 then

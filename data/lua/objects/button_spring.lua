@@ -176,7 +176,7 @@ return {
             end
         end
 
-        -- sub_8033778
+        -- ButtonSpring_UpdateSprite
         if not sa3.collision.is_world_pt_active(wx, wy) then
             if p0 then spr:detach_player(p0) end
             if p1 then spr:detach_player(p1) end

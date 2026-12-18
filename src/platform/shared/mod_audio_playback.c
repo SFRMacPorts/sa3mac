@@ -298,8 +298,8 @@ Voice *ModAudioInt_VoiceOfHandle(u32 handle)
 void ModAudioInt_Positional(const Voice *v, float *pan, float *gain)
 {
     float width = (float)DISPLAY_WIDTH;
-    float dx = v->x - ((float)gCamera.x + width * 0.5f);
-    float dy = v->y - ((float)gCamera.y + (float)DISPLAY_HEIGHT * 0.5f);
+    float dx = v->x - ((float)gCameraState.x + width * 0.5f);
+    float dy = v->y - ((float)gCameraState.y + (float)DISPLAY_HEIGHT * 0.5f);
     float distance = sqrtf(dx * dx + dy * dy);
     float minD = (v->minDist > 0.0f) ? v->minDist : (width * 0.5f);
     float maxD = (v->maxDist > minD) ? v->maxDist : ((v->minDist > 0.0f) ? (v->minDist * 4.0f) : (width * 2.0f));

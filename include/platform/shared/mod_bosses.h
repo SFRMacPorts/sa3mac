@@ -23,7 +23,7 @@
 #include "lua.h"
 #include "task.h"
 
-struct Player;
+struct PlayerActor;
 
 /* Install `sa3.bosses` onto the plain `sa3` table at the top of the Lua stack. */
 void ModBosses_Install(lua_State *L);
@@ -32,15 +32,15 @@ void ModBosses_Install(lua_State *L);
 void ModBosses_Reset(void);
 
 /* Spawn a registered Lua boss by string id via Task_LuaBoss.
- * Returns the created Task*, or NULL if `id` is unknown or disabled.
+ * Returns the created TaskNode*, or NULL if `id` is unknown or disabled.
  * `phaseOut` (optional, may be NULL) mirrors the boss's phase/state byte for legacy callers. */
-struct Task *ModBosses_Spawn(const char *id, s32 worldX, s32 worldY, u8 *phaseOut);
+struct TaskNode *ModBosses_Spawn(const char *id, s32 worldX, s32 worldY, u8 *phaseOut);
 
 /* Returns TRUE if a boss with `id` is registered and enabled in `sa3.bosses`. */
 bool32 ModBosses_Has(const char *id);
 
 /* Returns TRUE if `t` is an active Task_LuaBoss task. */
-bool32 ModBosses_IsLuaTask(const struct Task *t);
+bool32 ModBosses_IsLuaTask(const struct TaskNode *t);
 
 /* Route Co-op MP Story boss sync packets to an active Task_LuaBoss safely. */
 void ModBosses_OnMpSync(u8 *data, s16 param1);
@@ -63,8 +63,9 @@ int ModBosses_ActiveCount(void);
 bool32 ModBosses_InspectActive(s32 *outX, s32 *outY, s32 *outMaceY, u8 *outWrappedY);
 bool32 ModBosses_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8], s32 *outPlatCount, s32 *outMinPlatY,
                                   s32 *outMaxPlatY, u8 *outWrappedY, bool8 *outInCombat);
-bool32 ModBosses_SetGemerlState35(struct Task *t, s32 worldX, s32 worldY, s32 vxQ, bool8 facingRight);
-bool32 ModBosses_InspectGemerl(struct Task *t, s32 *outStateId, u8 *outAtkSlot);
+bool32 ModBosses_DefeatActiveForTest(void);
+bool32 ModBosses_SetGemerlState35(struct TaskNode *t, s32 worldX, s32 worldY, s32 vxQ, bool8 facingRight);
+bool32 ModBosses_InspectGemerl(struct TaskNode *t, s32 *outStateId, u8 *outAtkSlot);
 void ModBosses_OnStageUnload(void);
 
 #endif /* GUARD_PLATFORM_SHARED_MOD_BOSSES_H */

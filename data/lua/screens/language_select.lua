@@ -9,10 +9,10 @@ local BGCNT_BG1    = 0x5E06 -- SCREENBASE(30) | CHARBASE(1) | PRIORITY(2) | 16CO
 local TM_OPT_BG0 = 349
 local TM_OPT_BG1 = 350
 
--- Authentic GBA Language Select sprites (language.c: gUnknown_080D701C..080D70FC)
-local ANIM_LANG_LABELS = 1026 -- variants 0..5 = JP, EN, DE, FR, ES, IT
-local ANIM_OUTLINE     = 1031 -- variant 5 (gUnknown_080D701C)
-local LANG_HDR_BY_LANG = {
+-- Authentic GBA Language Select sprites (language.c: kOptionsMenuCursorAnim..080D70FC)
+local ANIMATION_LANG_LABELS = 1026 -- variants 0..5 = JP, EN, DE, FR, ES, IT
+local ANIMATION_OUTLINE     = 1031 -- variant 5 (kOptionsMenuCursorAnim)
+local LANG_HDR_BY_LANG      = {
     [0] = { 1026, 6 },
     [1] = { 1075, 0 },
     [2] = { 1076, 0 },
@@ -42,6 +42,38 @@ local function play_sfx(id)
     end
 end
 
+local VANILLA_ASCII_NAMES = {
+    jp = "JAPANESE",
+    en = "ENGLISH",
+    de = "DEUTSCH",
+    fr = "FRANCAIS",
+    es = "ESPANOL",
+    it = "ITALIANO",
+}
+
+local function to_ascii_display(id, name)
+    if type(name) == "string" and name ~= "" and not name:find("[\128-\255]") then
+        return name
+    end
+    if type(id) == "string" and VANILLA_ASCII_NAMES[id] then
+        return VANILLA_ASCII_NAMES[id]
+    end
+    if type(name) == "string" and name ~= "" then
+        local out = name
+        out = out:gsub("\195\135", "C"):gsub("\195\167", "c")
+        out = out:gsub("\195\145", "N"):gsub("\195\177", "n")
+        out = out:gsub("\195[\128-\133]", "A"):gsub("\195[\160-\165]", "a")
+        out = out:gsub("\195[\136-\139]", "E"):gsub("\195[\168-\171]", "e")
+        out = out:gsub("\195[\140-\143]", "I"):gsub("\195[\172-\175]", "i")
+        out = out:gsub("\195[\146-\150]", "O"):gsub("\195[\178-\182]", "o")
+        out = out:gsub("\195[\153-\156]", "U"):gsub("\195[\185-\188]", "u")
+        if not out:find("[\128-\255]") and out ~= "" then
+            return out
+        end
+    end
+    return tostring(id or ""):upper()
+end
+
 local function load_languages()
     local list = {}
     if sa3 and sa3.languages and sa3.languages.list then
@@ -63,11 +95,11 @@ local function load_languages()
     end
     if #list == 0 then
         list = {
-            { id = "jp", name = "日本語",   fallback = "en", is_vanilla = true },
+            { id = "jp", name = "JAPANESE", fallback = "en", is_vanilla = true },
             { id = "en", name = "ENGLISH",  fallback = "en", is_vanilla = true },
             { id = "de", name = "DEUTSCH",  fallback = "en", is_vanilla = true },
-            { id = "fr", name = "FRANÇAIS", fallback = "en", is_vanilla = true },
-            { id = "es", name = "ESPAÑOL",  fallback = "en", is_vanilla = true },
+            { id = "fr", name = "FRANCAIS", fallback = "en", is_vanilla = true },
+            { id = "es", name = "ESPANOL",  fallback = "en", is_vanilla = true },
             { id = "it", name = "ITALIANO", fallback = "en", is_vanilla = true },
         }
     end
@@ -109,7 +141,7 @@ return {
         local mode = (type(params) == "table" and params.mode) or "boot"
         local is_boot = (mode == "boot")
         local has_custom = sa3.ui and sa3.ui.options_save_action and sa3.ui.options_save_action("has_custom_languages")
-        local use_custom_ui = has_custom or (mode == "options_sub") or (mode == "custom")
+        local use_custom_ui = has_custom or (mode == "custom")
 
         local cur_slot = (sa3.save and tonumber(sa3.save.language)) or 1
         if cur_slot < 0 or cur_slot > 5 then cur_slot = 1 end
@@ -151,7 +183,7 @@ return {
             fade = (is_boot and use_custom_ui) and 16 or 0,
         }
 
-        if is_boot then
+        if is_boot or (not use_custom_ui and not (sa3.screens and sa3.screens.is_open and sa3.screens.is_open("options"))) then
             if sa3.ui and sa3.ui.options_init_assets then
                 sa3.ui.options_init_assets()
             end
@@ -173,29 +205,45 @@ return {
         local st = ctx.state
         if st == nil then return end
 
-        if st.is_boot then
+        if st.is_boot or (not st.use_custom_ui and not (sa3.screens and sa3.screens.is_open and sa3.screens.is_open("options"))) then
             st.bg0_x = st.bg0_x + 0x180
             st.bg0_y = st.bg0_y - 0x180
             ctx:bg_scroll(0, st.bg0_x >> 8, st.bg0_y >> 8)
         end
 
-        -- 1:1 Vanilla GBA Language Select (boot mode without custom languages)
+        -- 1:1 Vanilla GBA Language Select (without custom languages)
         if not st.use_custom_ui then
             if sa3.input and (sa3.input.pressed("a") or sa3.input.pressed("start")) then
-                play_sfx(0x6A) -- SE_SELECT
+                play_sfx(0x6A) -- SFX_SELECT
                 if sa3.save and sa3.save.set_language then
                     sa3.save.set_language(st.slot)
                 end
                 if sa3.ui and sa3.ui.options_save_action then
                     sa3.ui.options_save_action("sync_lang_from_slot", st.slot)
                 end
-                ctx:close("none")
-                sa3.screens.open("name_entry", { mode = "boot", mode_id = 0 }, 0x101)
+                if st.is_boot then
+                    ctx:close("none")
+                    sa3.screens.open("name_entry", { mode = "boot", mode_id = 0 }, 0x101)
+                elseif st.back_screen then
+                    ctx:close(st.back_screen)
+                else
+                    ctx:close("none")
+                end
+                return
+            end
+
+            if not st.is_boot and sa3.input and sa3.input.pressed("b") then
+                play_sfx(0x6B)
+                if st.back_screen then
+                    ctx:close(st.back_screen)
+                else
+                    ctx:close("none")
+                end
                 return
             end
 
             if sa3.input and (sa3.input.repeated("up") or sa3.input.repeated("down")) then
-                play_sfx(0x6C) -- SE_DPAD_SELECT
+                play_sfx(0x6C) -- SFX_DPAD_SELECT
                 st.moved = true
                 if sa3.input.repeated("up") then
                     st.slot = (st.slot == 0) and 5 or (st.slot - 1)
@@ -211,16 +259,16 @@ return {
             local bx = 40 - bg1x
             local by = 38 - bg1y
 
-            -- Language row sprites (gUnknown_080D70CC)
+            -- Language row sprites (kLanguageSelectButtonAnims)
             for i = 0, 5 do
-                ctx:draw_gba_sprite(ANIM_LANG_LABELS, i, bx, by + i * 16, {
+                ctx:draw_gba_sprite(ANIMATION_LANG_LABELS, i, bx, by + i * 16, {
                     oam_flags = 0x40,
                     colors = (i == st.slot) and "options.row0" or "options.row1",
                     key = "lang_row_" .. i,
                 })
             end
 
-            -- Header (gUnknown_080D70FC)
+            -- Header (kLanguageSelectLabelAnims)
             -- Before first D-Pad move, boot CpuFastCopy(gOptionsBgPalette, gObjPalette) applies options.row0.
             local hdr = LANG_HDR_BY_LANG[st.slot] or LANG_HDR_BY_LANG[1]
             local hdr_opts = { oam_flags = 0, key = "lang_hdr" }
@@ -229,7 +277,7 @@ return {
             end
             ctx:draw_gba_sprite(hdr[1], hdr[2], 120 - bg1x, 26 - bg1y, hdr_opts)
 
-            -- Controls footer (gUnknown_080D70BC on boot, gUnknown_080D7024 in options)
+            -- Controls footer (kLanguageSelectCaptionAnims on boot, kOptionsControlsHintTiles in options)
             if st.is_boot then
                 local ctrl = BOOT_CTRL_BY_LANG[(st.slot == 0) and 0 or 1]
                 ctx:draw_gba_sprite(ctrl[1], ctrl[2], 120 - bg1x, 140 - bg1y, {
@@ -243,8 +291,8 @@ return {
                 })
             end
 
-            -- Outline highlight box (gUnknown_080D701C)
-            ctx:draw_gba_sprite(ANIM_OUTLINE, 5, bx - 1, by + st.slot * 16 + 1, {
+            -- Outline highlight box (kOptionsMenuCursorAnim)
+            ctx:draw_gba_sprite(ANIMATION_OUTLINE, 5, bx - 1, by + st.slot * 16 + 1, {
                 oam_flags = 0,
                 key = "lang_outline",
             })
@@ -328,9 +376,13 @@ return {
         local c_black  = rgb(0, 0, 0)
 
         local box_w = math.min(208, w - 16)
-        local box_h = 132
+        local box_h = math.min(132, h - 8)
         local box_x = (w - box_w) // 2
         local box_y = (h - box_h) // 2
+        local vis_rows = math.max(2, math.min(VISIBLE_ROWS, (box_h - 36) // ROW_HEIGHT))
+        st.scroll = math.max(0, math.min(st.scroll, math.max(0, #st.entries - vis_rows)))
+        if st.cursor - 1 < st.scroll then st.scroll = st.cursor - 1
+        elseif st.cursor > st.scroll + vis_rows then st.scroll = st.cursor - vis_rows end
 
         hud:fill_rect(box_x, box_y, box_w, box_h, c_bg, 228)
         hud:draw_rect(box_x, box_y, box_w, box_h, c_border, 255)
@@ -351,7 +403,7 @@ return {
             hud:draw_text(box_x + box_w - 16, list_y - 9, "^", { color = c_gold, outline = c_black })
         end
 
-        local last = math.min(total, st.scroll + VISIBLE_ROWS)
+        local last = math.min(total, st.scroll + vis_rows)
         for i = st.scroll + 1, last do
             local row_i = i - st.scroll - 1
             local ry = list_y + row_i * ROW_HEIGHT
@@ -361,15 +413,17 @@ return {
                 hud:fill_rect(box_x + 8, ry, box_w - 16, ROW_HEIGHT - 2, c_hi_bg, 235)
                 hud:draw_rect(box_x + 8, ry, box_w - 16, ROW_HEIGHT - 2, c_hi_bd, 255)
             end
-            local label = (sel and "> " or "  ") .. entry.name
+            local label = (sel and "> " or "  ") .. to_ascii_display(entry.id, entry.name)
             hud:draw_text(box_x + 12, ry + 3, label, { color = sel and c_gold or c_text, outline = c_black })
-            hud:draw_text(box_x + box_w - 14, ry + 3, "[" .. entry.id .. "]", {
-                color = sel and c_text or c_dim, outline = c_black, width = 64, align = "right",
-            })
+            if box_w >= 160 then
+                hud:draw_text(box_x + box_w - 14 - 64, ry + 3, "[" .. to_ascii_display(entry.id, entry.id) .. "]", {
+                    color = sel and c_text or c_dim, outline = c_black, width = 64, align = "right",
+                })
+            end
         end
 
         if last < total then
-            hud:draw_text(box_x + box_w - 16, list_y + VISIBLE_ROWS * ROW_HEIGHT - 4, "v", {
+            hud:draw_text(box_x + box_w - 16, list_y + vis_rows * ROW_HEIGHT - 4, "v", {
                 color = c_gold, outline = c_black,
             })
         end

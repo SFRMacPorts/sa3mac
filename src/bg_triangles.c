@@ -10,56 +10,56 @@
 #include "bg_triangles.h"
 
 /* No asm block needed, better for optimization */
-#define MATCH_BREAK
+#define CODEGEN_BARRIER
 
-#define IncCursor(cur, offset) (int_vcount *)(((u8 *)(cur)) + (offset))
+#define HBLANK_ROW_ADVANCE(cur, offset) (int_vcount *)(((u8 *)(cur)) + (offset))
 
 #if 0 // SA1
 #elif 0 // SA2
-const u16 gUnknown_080984F4[] = {
-    // Zone 1
+const u16 kHBlankFxPerZoneWords[] = {
+    // ZONE_LOOP_VAR 1
     0x0001,
     0x0001,
     0x2430,
     0x0000,
 
-    // Zone 2
+    // ZONE_LOOP_VAR 2
     0x0004,
     0x0024,
     0x0300,
     0x0080,
 
-    // Zone 3
+    // ZONE_LOOP_VAR 3
     0x0200,
     0x0098,
     0x2430,
     0x0000,
 
-    // Zone 4
+    // ZONE_LOOP_VAR 4
     0x0004,
     0x0024,
     0x0300,
     0x0080,
 
-    // Zone 5
+    // ZONE_LOOP_VAR 5
     0x0200,
     0x0098,
     0x2430,
     0x0000,
 
-    // Zone 6
+    // ZONE_LOOP_VAR 6
     0x0004,
     0x0024,
     0x0300,
     0x0080,
 
-    // Zone 7
+    // ZONE_LOOP_VAR 7
     0x0200,
     0x0098,
     0x2430,
     0x0000,
 
-    // Zone Extra
+    // ZONE_LOOP_VAR Extra
     0x0004,
     0x0024,
     0x0300,
@@ -75,118 +75,118 @@ const u16 gUnknown_080984F4[] = {
 typedef struct {
     s16 x;
     s16 y;
-} Unknown;
+} HBlankFxPoint;
 
-void sa2__sub_8005C54(u8 bg, u16 arg1, u16 arg2, u8 arg3, u8 arg4, s16 arg5, u16 arg6, u8 arg7, u16 arg8)
+void HBlankFx_ScaleBgVertically(u8 bg, u16 srcRowTop, u16 srcRowBottom, u8 topY, u8 bottomY, s16 qScale, u16 srcRowPivot, u8 pivotY, u16 scrollX)
 {
     s8 dir = 1;
-    s16 uArg5 = arg5;
+    s16 qScaleAbs = qScale;
     s16 dx1, dx2;
     u16 *cursor;
     u16 val;
     s16 rem;
 
-    if (arg5 == 0 || arg5 == 0x100) {
-        gFlags &= ~FLAGS_EXECUTE_HBLANK_COPY;
+    if (qScale == 0 || qScale == 0x100) {
+        gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
         return;
     }
 
-    dx1 = arg6 - arg1;
-    dx2 = arg2 - arg6;
+    dx1 = srcRowPivot - srcRowTop;
+    dx2 = srcRowBottom - srcRowPivot;
 
-    if (arg5 < 0) {
+    if (qScale < 0) {
         dir = -1;
-        uArg5 = -arg5;
-        arg2 = arg6 + dx1;
-        arg1 = arg6 - dx2;
+        qScaleAbs = -qScale;
+        srcRowBottom = srcRowPivot + dx1;
+        srcRowTop = srcRowPivot - dx2;
         dx1 ^= dx2;
         dx2 ^= dx1;
         dx1 ^= dx2;
     }
 
     {
-        s32 prod1 = ((s16)dx1 * (s16)uArg5) >> 8;
-        if (prod1 < (arg7 - arg3)) {
-            u8 endY = (s16)arg7 - (((((s16)uArg5 << 8) * (s16)dx1) << 8) >> 24);
-            cursor = &((u16 *)gBgOffsetsHBlankPrimary)[arg3 * 2];
-            val = (arg1 - arg3) & 0x1FF;
-            for (; arg3 < endY; arg3++) {
-                *cursor++ = arg8;
+        s32 prod1 = ((s16)dx1 * (s16)qScaleAbs) >> 8;
+        if (prod1 < (pivotY - topY)) {
+            u8 endY = (s16)pivotY - (((((s16)qScaleAbs << 8) * (s16)dx1) << 8) >> 24);
+            cursor = &((u16 *)gHBlankScrollFront)[topY * 2];
+            val = (srcRowTop - topY) & 0x1FF;
+            for (; topY < endY; topY++) {
+                *cursor++ = scrollX;
                 *cursor++ = val--;
             }
         }
     }
 
-    if (((s16)dx2 * (s16)uArg5) >> 8 < (arg4 - arg7)) {
-        u8 y = (s16)arg7 + (((((s16)uArg5 << 8) * (s16)dx2) << 8) >> 24);
-        u8 end = arg4;
-        arg4 = y;
-        cursor = &((u16 *)gBgOffsetsHBlankPrimary)[y * 2];
-        val = (arg2 - y) & 0x1FF;
+    if (((s16)dx2 * (s16)qScaleAbs) >> 8 < (bottomY - pivotY)) {
+        u8 y = (s16)pivotY + (((((s16)qScaleAbs << 8) * (s16)dx2) << 8) >> 24);
+        u8 end = bottomY;
+        bottomY = y;
+        cursor = &((u16 *)gHBlankScrollFront)[y * 2];
+        val = (srcRowBottom - y) & 0x1FF;
         for (; y < end; y++) {
-            *cursor++ = arg8;
+            *cursor++ = scrollX;
             *cursor++ = val--;
         }
     }
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
-    gHBlankCopyTarget = (void *)((u8 *)&REG_BG0HOFS + (bg << 2));
-    gHBlankCopySize = 4;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
+    gHBlankDmaDest = (void *)((u8 *)&REG_BG0HOFS + (bg << 2));
+    gHBlankDmaBytes = 4;
 
     {
-        s32 dy = arg7 - arg3;
+        s32 dy = pivotY - topY;
         s32 dy8;
         s32 divRes;
         s32 xBase;
         u8 y;
 
-        cursor = &((u16 *)gBgOffsetsHBlankPrimary)[arg3 * 2];
+        cursor = &((u16 *)gHBlankScrollFront)[topY * 2];
         dy8 = dy << 8;
-        divRes = ((dy << 16) / (s16)uArg5) >> 8;
+        divRes = ((dy << 16) / (s16)qScaleAbs) >> 8;
 
         if (dir != -1) {
-            xBase = arg6 - divRes;
+            xBase = srcRowPivot - divRes;
         } else {
-            xBase = arg6 + divRes;
+            xBase = srcRowPivot + divRes;
         }
 
-        val = (xBase - arg3) & 0x1FF;
-        rem = dy8 - (s16)uArg5 * divRes;
+        val = (xBase - topY) & 0x1FF;
+        rem = dy8 - (s16)qScaleAbs * divRes;
         if ((s16)rem != 0) {
             val -= dir;
-            rem = (s16)uArg5 - (s16)rem;
+            rem = (s16)qScaleAbs - (s16)rem;
         }
 
-        if ((s16)uArg5 > 256) {
-            for (y = arg3; y < arg4; y++) {
-                *cursor++ = arg8;
+        if ((s16)qScaleAbs > 256) {
+            for (y = topY; y < bottomY; y++) {
+                *cursor++ = scrollX;
                 *cursor++ = val;
                 val--;
                 rem += 256;
-                while ((s16)rem > (s16)uArg5) {
+                while ((s16)rem > (s16)qScaleAbs) {
                     val += dir;
-                    rem -= (s16)uArg5;
+                    rem -= (s16)qScaleAbs;
                 }
                 val &= 0x1FF;
             }
         } else {
             s16 step;
-            u32 d = ((u32)0x10000 / (u32)(s16)uArg5) >> 8;
+            u32 d = ((u32)0x10000 / (u32)(s16)qScaleAbs) >> 8;
             u16 d16;
             d &= 0xFF;
-            step = 256 - d * (s16)uArg5;
+            step = 256 - d * (s16)qScaleAbs;
             d16 = d - 1;
             if (dir == -1) {
                 d16 = -(((s32)d16 << 16) + 0x20000) >> 16;
             }
-            for (y = arg3; y < arg4; y++) {
-                *cursor++ = arg8;
+            for (y = topY; y < bottomY; y++) {
+                *cursor++ = scrollX;
                 *cursor++ = val;
                 val += d16;
                 rem += step;
-                while ((s16)rem > (s16)uArg5) {
+                while ((s16)rem > (s16)qScaleAbs) {
                     val += dir;
-                    rem -= (s16)uArg5;
+                    rem -= (s16)qScaleAbs;
                 }
                 val &= 0x1FF;
             }
@@ -197,28 +197,28 @@ void sa2__sub_8005C54(u8 bg, u16 arg1, u16 arg2, u8 arg3, u8 arg4, s16 arg5, u16
 static inline void WriteWinScanline(int_vcount *baseCursor, s32 y, s16 left, s16 right)
 {
     if (y >= 0 && y < (s32)DISPLAY_HEIGHT) {
-        int_vcount *row = IncCursor(baseCursor, y * gHBlankCopySize);
+        int_vcount *row = HBLANK_ROW_ADVANCE(baseCursor, y * gHBlankDmaBytes);
         row[0] = (int_vcount)CLAMP(right, 0, (s32)DISPLAY_WIDTH);
         row[1] = (int_vcount)CLAMP(left, 0, (s32)DISPLAY_WIDTH);
     }
 }
 
-void sa2__sub_8005FB4(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4)
+void HBlankFx_DrawWindowLine(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4)
 {
     int_vcount *baseCursor;
     s32 r1, r2, r4, r5, r7, r8;
     s32 y = param2;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
 
     if (bg >= 2) {
-        gHBlankCopySize = sizeof(winreg_t) * 2;
-        baseCursor = (bg & 1) ? &((int_vcount *)gBgOffsetsHBlankPrimary)[2] : &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-        gHBlankCopyTarget = (void *)&REG_WIN0H;
+        gHBlankDmaBytes = sizeof(winreg_t) * 2;
+        baseCursor = (bg & 1) ? &((int_vcount *)gHBlankScrollFront)[2] : &((int_vcount *)gHBlankScrollFront)[0];
+        gHBlankDmaDest = (void *)&REG_WIN0H;
     } else {
-        gHBlankCopySize = sizeof(winreg_t);
-        baseCursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-        gHBlankCopyTarget = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
+        gHBlankDmaBytes = sizeof(winreg_t);
+        baseCursor = &((int_vcount *)gHBlankScrollFront)[0];
+        gHBlankDmaDest = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
     }
 
     r1 = (param3 - param1);
@@ -287,22 +287,22 @@ void sa2__sub_8005FB4(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4)
     }
 }
 
-void SA2_LABEL(sub_8006228)(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4, s16 param5)
+void HBlankFx_FillWindowLeftOfLine(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4, s16 param5)
 {
     int_vcount *baseCursor;
     s32 r1, r2, r4, r5, r7, r8;
     s32 y = param2;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
 
     if (bg >= 2) {
-        gHBlankCopySize = sizeof(winreg_t) * 2;
-        baseCursor = (bg & 1) ? &((int_vcount *)gBgOffsetsHBlankPrimary)[2] : &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-        gHBlankCopyTarget = (void *)&REG_WIN0H;
+        gHBlankDmaBytes = sizeof(winreg_t) * 2;
+        baseCursor = (bg & 1) ? &((int_vcount *)gHBlankScrollFront)[2] : &((int_vcount *)gHBlankScrollFront)[0];
+        gHBlankDmaDest = (void *)&REG_WIN0H;
     } else {
-        gHBlankCopySize = sizeof(winreg_t);
-        baseCursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-        gHBlankCopyTarget = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
+        gHBlankDmaBytes = sizeof(winreg_t);
+        baseCursor = &((int_vcount *)gHBlankScrollFront)[0];
+        gHBlankDmaDest = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
     }
 
     r1 = (param3 - param1);
@@ -369,22 +369,22 @@ void SA2_LABEL(sub_8006228)(u8 bg, s16 param1, s16 param2, s16 param3, s16 param
     }
 }
 
-void SA2_LABEL(sub_80064A8)(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4, s16 param5)
+void HBlankFx_FillWindowRightOfLine(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4, s16 param5)
 {
     int_vcount *baseCursor;
     s32 r1, r2, r4, r5, r7, r8;
     s32 y = param2;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
 
     if (bg >= 2) {
-        gHBlankCopySize = sizeof(winreg_t) * 2;
-        baseCursor = (bg & 1) ? &((int_vcount *)gBgOffsetsHBlankPrimary)[2] : &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-        gHBlankCopyTarget = (void *)&REG_WIN0H;
+        gHBlankDmaBytes = sizeof(winreg_t) * 2;
+        baseCursor = (bg & 1) ? &((int_vcount *)gHBlankScrollFront)[2] : &((int_vcount *)gHBlankScrollFront)[0];
+        gHBlankDmaDest = (void *)&REG_WIN0H;
     } else {
-        gHBlankCopySize = sizeof(winreg_t);
-        baseCursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-        gHBlankCopyTarget = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
+        gHBlankDmaBytes = sizeof(winreg_t);
+        baseCursor = &((int_vcount *)gHBlankScrollFront)[0];
+        gHBlankDmaDest = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
     }
 
     r1 = (param3 - param1);
@@ -451,387 +451,387 @@ void SA2_LABEL(sub_80064A8)(u8 bg, s16 param1, s16 param2, s16 param3, s16 param
     }
 }
 
-void sa2__sub_800672C(u8 bg, TriParam1 *arg1)
+void HBlankFx_FillWindowQuad(u8 bg, HBlankFxTriangleEdges *quad)
 {
-    s16 sp0[2];
-    s16 sp4[2];
-    s16 sp8[2];
-    s16 spC[2];
-    s16 sp10[2];
-    int_vcount sp14[2];
+    s16 edgeDx[2];
+    s16 edgeDy[2];
+    s16 edgeError[2];
+    s16 edgeAbsDx2[2];
+    s16 edgeAbsDy2[2];
+    int_vcount edgeX[2];
     int_vcount *cursor;
     int_vcount y;
     int_vcount maxVal;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
 
     if (bg > 1) {
-        gHBlankCopySize = sizeof(REG_WIN0H) * 2;
+        gHBlankDmaBytes = sizeof(REG_WIN0H) * 2;
 
         if (bg & 1) {
-            cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[2];
-            gHBlankCopyTarget = (void *)&REG_WIN0H;
+            cursor = &((int_vcount *)gHBlankScrollFront)[2];
+            gHBlankDmaDest = (void *)&REG_WIN0H;
         } else {
-            cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-            gHBlankCopyTarget = (void *)&REG_WIN0H;
+            cursor = &((int_vcount *)gHBlankScrollFront)[0];
+            gHBlankDmaDest = (void *)&REG_WIN0H;
         }
     } else {
-        gHBlankCopySize = sizeof(REG_WIN0H);
-        cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankDmaBytes = sizeof(REG_WIN0H);
+        cursor = &((int_vcount *)gHBlankScrollFront)[0];
 
         if (bg & 1) {
-            gHBlankCopyTarget = (void *)&REG_WIN1H;
+            gHBlankDmaDest = (void *)&REG_WIN1H;
         } else {
-            gHBlankCopyTarget = (void *)&REG_WIN0H;
+            gHBlankDmaDest = (void *)&REG_WIN0H;
         }
     }
 
-    sp0[0] = (arg1->unk2 - arg1->unk0);
-    sp4[0] = (arg1->unk3 - arg1->unk1);
-    spC[0] = (ABS(sp0[0]) * 2);
-    sp10[0] = (ABS(sp4[0]) * 2);
-    sp0[1] = (arg1->unk4 - arg1->unk0);
-    sp4[1] = (arg1->unk5 - arg1->unk1);
-    spC[1] = (ABS(sp0[1]) * 2);
+    edgeDx[0] = (quad->leftBottomX - quad->leftTopX);
+    edgeDy[0] = (quad->leftBottomY - quad->leftTopY);
+    edgeAbsDx2[0] = (ABS(edgeDx[0]) * 2);
+    edgeAbsDy2[0] = (ABS(edgeDy[0]) * 2);
+    edgeDx[1] = (quad->rightTopX - quad->leftTopX);
+    edgeDy[1] = (quad->rightTopY - quad->leftTopY);
+    edgeAbsDx2[1] = (ABS(edgeDx[1]) * 2);
     // TODO: Fake-match (swaps [sp+0x24]/[sp+0x28] spill slots)
-    MATCH_BREAK;
-    sp10[1] = (ABS(sp4[1]) * 2);
+    CODEGEN_BARRIER;
+    edgeAbsDy2[1] = (ABS(edgeDy[1]) * 2);
 
-    sp14[1] = arg1->unk0;
-    sp14[0] = arg1->unk0;
-    y = arg1->unk1;
-    cursor = IncCursor(cursor, y * gHBlankCopySize);
-    sp8[0] = -sp4[0];
-    sp8[1] = -sp4[1];
+    edgeX[1] = quad->leftTopX;
+    edgeX[0] = quad->leftTopX;
+    y = quad->leftTopY;
+    cursor = HBLANK_ROW_ADVANCE(cursor, y * gHBlankDmaBytes);
+    edgeError[0] = -edgeDy[0];
+    edgeError[1] = -edgeDy[1];
 
-    maxVal = MIN(arg1->unk3, arg1->unk5);
+    maxVal = MIN(quad->leftBottomY, quad->rightTopY);
 
     while (y < maxVal) {
-        cursor[0] = sp14[1];
-        cursor[1] = sp14[0];
-        sp8[0] += spC[0];
-        sp8[1] += spC[1];
+        cursor[0] = edgeX[1];
+        cursor[1] = edgeX[0];
+        edgeError[0] += edgeAbsDx2[0];
+        edgeError[1] += edgeAbsDx2[1];
 
-        while (sp8[0] >= 0) {
-            if (sp0[0] > 0) {
-                sp14[0]++;
-                sp8[0] -= sp10[0];
+        while (edgeError[0] >= 0) {
+            if (edgeDx[0] > 0) {
+                edgeX[0]++;
+                edgeError[0] -= edgeAbsDy2[0];
             } else {
-                if (sp14[0] != 0)
-                    sp14[0]--;
-                sp8[0] -= sp10[0];
-                if (sp8[0] >= 0) {
-                    cursor[1] = sp14[0];
+                if (edgeX[0] != 0)
+                    edgeX[0]--;
+                edgeError[0] -= edgeAbsDy2[0];
+                if (edgeError[0] >= 0) {
+                    cursor[1] = edgeX[0];
                 }
             }
-            MATCH_BREAK;
+            CODEGEN_BARRIER;
         }
 
-        while (sp8[1] >= 0) {
-            if (sp0[1] > 0) {
-                sp14[1]++;
-                sp8[1] -= sp10[1];
-                if (sp8[1] >= 0) {
-                    cursor[0] = (sp14[1] + 1);
+        while (edgeError[1] >= 0) {
+            if (edgeDx[1] > 0) {
+                edgeX[1]++;
+                edgeError[1] -= edgeAbsDy2[1];
+                if (edgeError[1] >= 0) {
+                    cursor[0] = (edgeX[1] + 1);
                 }
             } else {
-                if (sp14[1] != 0)
-                    sp14[1]--;
-                sp8[1] -= sp10[1];
+                if (edgeX[1] != 0)
+                    edgeX[1]--;
+                edgeError[1] -= edgeAbsDy2[1];
             }
-            MATCH_BREAK;
+            CODEGEN_BARRIER;
         }
 
-        cursor = IncCursor(cursor, gHBlankCopySize);
+        cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
         y++;
     }
 
-    if (arg1->unk3 != arg1->unk5) {
-        if (maxVal == arg1->unk3) {
-            sp0[0] = arg1->unk6 - arg1->unk2;
-            sp4[0] = arg1->unk7 - arg1->unk3;
-            spC[0] = (ABS(sp0[0]) * 2);
-            sp10[0] = (ABS(sp4[0]) * 2);
-            sp8[0] = -sp4[0];
-            sp14[0] = arg1->unk2;
-            maxVal = arg1->unk5;
+    if (quad->leftBottomY != quad->rightTopY) {
+        if (maxVal == quad->leftBottomY) {
+            edgeDx[0] = quad->rightBottomX - quad->leftBottomX;
+            edgeDy[0] = quad->rightBottomY - quad->leftBottomY;
+            edgeAbsDx2[0] = (ABS(edgeDx[0]) * 2);
+            edgeAbsDy2[0] = (ABS(edgeDy[0]) * 2);
+            edgeError[0] = -edgeDy[0];
+            edgeX[0] = quad->leftBottomX;
+            maxVal = quad->rightTopY;
 
             while (y < maxVal) {
-                cursor[0] = sp14[1];
-                cursor[1] = sp14[0];
-                sp8[0] += spC[0];
-                sp8[1] += spC[1];
+                cursor[0] = edgeX[1];
+                cursor[1] = edgeX[0];
+                edgeError[0] += edgeAbsDx2[0];
+                edgeError[1] += edgeAbsDx2[1];
 
-                while (sp8[0] >= 0) {
-                    if (sp0[0] > 0) {
-                        sp14[0]++;
-                        sp8[0] -= sp10[0];
+                while (edgeError[0] >= 0) {
+                    if (edgeDx[0] > 0) {
+                        edgeX[0]++;
+                        edgeError[0] -= edgeAbsDy2[0];
                     } else {
-                        if (sp14[0] != 0)
-                            sp14[0]--;
-                        sp8[0] -= sp10[0];
-                        if (sp8[0] >= 0) {
-                            cursor[1] = sp14[0];
+                        if (edgeX[0] != 0)
+                            edgeX[0]--;
+                        edgeError[0] -= edgeAbsDy2[0];
+                        if (edgeError[0] >= 0) {
+                            cursor[1] = edgeX[0];
                         }
                     }
-                    MATCH_BREAK;
+                    CODEGEN_BARRIER;
                 }
 
-                while (sp8[1] >= 0) {
-                    if (sp0[1] > 0) {
-                        sp14[1]++;
-                        sp8[1] -= sp10[1];
-                        if (sp8[1] >= 0) {
-                            cursor[0] = (sp14[1] + 1);
+                while (edgeError[1] >= 0) {
+                    if (edgeDx[1] > 0) {
+                        edgeX[1]++;
+                        edgeError[1] -= edgeAbsDy2[1];
+                        if (edgeError[1] >= 0) {
+                            cursor[0] = (edgeX[1] + 1);
                         }
                     } else {
-                        if (sp14[1] != 0)
-                            sp14[1]--;
-                        sp8[1] -= sp10[1];
+                        if (edgeX[1] != 0)
+                            edgeX[1]--;
+                        edgeError[1] -= edgeAbsDy2[1];
                     }
-                    MATCH_BREAK;
+                    CODEGEN_BARRIER;
                 }
 
-                cursor = IncCursor(cursor, gHBlankCopySize);
+                cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
                 y++;
             }
 
-            sp0[1] = arg1->unk6 - arg1->unk4;
-            sp4[1] = arg1->unk7 - arg1->unk5;
-            spC[1] = (ABS(sp0[1]) * 2);
-            MATCH_BREAK;
-            sp10[1] = (ABS(sp4[1]) * 2);
-            sp8[1] = -sp4[1];
-            sp14[1] = arg1->unk4;
-            maxVal = arg1->unk7;
+            edgeDx[1] = quad->rightBottomX - quad->rightTopX;
+            edgeDy[1] = quad->rightBottomY - quad->rightTopY;
+            edgeAbsDx2[1] = (ABS(edgeDx[1]) * 2);
+            CODEGEN_BARRIER;
+            edgeAbsDy2[1] = (ABS(edgeDy[1]) * 2);
+            edgeError[1] = -edgeDy[1];
+            edgeX[1] = quad->rightTopX;
+            maxVal = quad->rightBottomY;
         } else {
-            sp0[1] = arg1->unk6 - arg1->unk4;
-            sp4[1] = arg1->unk7 - arg1->unk5;
-            spC[1] = (ABS(sp0[1]) * 2);
-            MATCH_BREAK;
-            sp10[1] = (ABS(sp4[1]) * 2);
-            sp8[1] = -sp4[1];
-            sp14[1] = arg1->unk4;
-            maxVal = arg1->unk3;
+            edgeDx[1] = quad->rightBottomX - quad->rightTopX;
+            edgeDy[1] = quad->rightBottomY - quad->rightTopY;
+            edgeAbsDx2[1] = (ABS(edgeDx[1]) * 2);
+            CODEGEN_BARRIER;
+            edgeAbsDy2[1] = (ABS(edgeDy[1]) * 2);
+            edgeError[1] = -edgeDy[1];
+            edgeX[1] = quad->rightTopX;
+            maxVal = quad->leftBottomY;
 
             while (y < maxVal) {
-                cursor[0] = sp14[1];
-                cursor[1] = sp14[0];
-                sp8[0] += spC[0];
-                sp8[1] += spC[1];
+                cursor[0] = edgeX[1];
+                cursor[1] = edgeX[0];
+                edgeError[0] += edgeAbsDx2[0];
+                edgeError[1] += edgeAbsDx2[1];
 
-                while (sp8[0] >= 0) {
-                    if (sp0[0] > 0) {
-                        sp14[0]++;
-                        sp8[0] -= sp10[0];
+                while (edgeError[0] >= 0) {
+                    if (edgeDx[0] > 0) {
+                        edgeX[0]++;
+                        edgeError[0] -= edgeAbsDy2[0];
                     } else {
-                        if (sp14[0] != 0)
-                            sp14[0]--;
-                        sp8[0] -= sp10[0];
-                        if (sp8[0] >= 0) {
-                            cursor[1] = sp14[0];
+                        if (edgeX[0] != 0)
+                            edgeX[0]--;
+                        edgeError[0] -= edgeAbsDy2[0];
+                        if (edgeError[0] >= 0) {
+                            cursor[1] = edgeX[0];
                         }
                     }
-                    MATCH_BREAK;
+                    CODEGEN_BARRIER;
                 }
 
-                while (sp8[1] >= 0) {
-                    if (sp0[1] > 0) {
-                        sp14[1]++;
-                        sp8[1] -= sp10[1];
-                        if (sp8[1] >= 0) {
-                            cursor[0] = (sp14[1] + 1);
+                while (edgeError[1] >= 0) {
+                    if (edgeDx[1] > 0) {
+                        edgeX[1]++;
+                        edgeError[1] -= edgeAbsDy2[1];
+                        if (edgeError[1] >= 0) {
+                            cursor[0] = (edgeX[1] + 1);
                         }
                     } else {
-                        if (sp14[1] != 0)
-                            sp14[1]--;
-                        sp8[1] -= sp10[1];
+                        if (edgeX[1] != 0)
+                            edgeX[1]--;
+                        edgeError[1] -= edgeAbsDy2[1];
                     }
-                    MATCH_BREAK;
+                    CODEGEN_BARRIER;
                 }
 
-                cursor = IncCursor(cursor, gHBlankCopySize);
+                cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
                 y++;
             }
 
-            sp0[0] = arg1->unk6 - arg1->unk2;
-            sp4[0] = arg1->unk7 - arg1->unk3;
-            spC[0] = (ABS(sp0[0]) * 2);
-            sp10[0] = (ABS(sp4[0]) * 2);
-            sp8[0] = -sp4[0];
-            sp14[0] = arg1->unk2;
-            maxVal = arg1->unk7;
+            edgeDx[0] = quad->rightBottomX - quad->leftBottomX;
+            edgeDy[0] = quad->rightBottomY - quad->leftBottomY;
+            edgeAbsDx2[0] = (ABS(edgeDx[0]) * 2);
+            edgeAbsDy2[0] = (ABS(edgeDy[0]) * 2);
+            edgeError[0] = -edgeDy[0];
+            edgeX[0] = quad->leftBottomX;
+            maxVal = quad->rightBottomY;
         }
     } else {
-        sp0[0] = arg1->unk6 - arg1->unk2;
-        sp4[0] = arg1->unk7 - arg1->unk3;
-        spC[0] = (ABS(sp0[0]) * 2);
-        sp10[0] = (ABS(sp4[0]) * 2);
-        sp8[0] = -sp4[0];
-        sp14[0] = arg1->unk2;
-        sp0[1] = arg1->unk6 - arg1->unk4;
-        sp4[1] = arg1->unk7 - arg1->unk5;
-        spC[1] = (ABS(sp0[1]) * 2);
-        MATCH_BREAK;
-        sp10[1] = (ABS(sp4[1]) * 2);
-        sp8[1] = -sp4[1];
-        sp14[1] = arg1->unk4;
-        maxVal = arg1->unk7;
+        edgeDx[0] = quad->rightBottomX - quad->leftBottomX;
+        edgeDy[0] = quad->rightBottomY - quad->leftBottomY;
+        edgeAbsDx2[0] = (ABS(edgeDx[0]) * 2);
+        edgeAbsDy2[0] = (ABS(edgeDy[0]) * 2);
+        edgeError[0] = -edgeDy[0];
+        edgeX[0] = quad->leftBottomX;
+        edgeDx[1] = quad->rightBottomX - quad->rightTopX;
+        edgeDy[1] = quad->rightBottomY - quad->rightTopY;
+        edgeAbsDx2[1] = (ABS(edgeDx[1]) * 2);
+        CODEGEN_BARRIER;
+        edgeAbsDy2[1] = (ABS(edgeDy[1]) * 2);
+        edgeError[1] = -edgeDy[1];
+        edgeX[1] = quad->rightTopX;
+        maxVal = quad->rightBottomY;
     }
 
     while (y < maxVal) {
-        cursor[0] = sp14[1];
-        cursor[1] = sp14[0];
-        sp8[0] += spC[0];
-        sp8[1] += spC[1];
+        cursor[0] = edgeX[1];
+        cursor[1] = edgeX[0];
+        edgeError[0] += edgeAbsDx2[0];
+        edgeError[1] += edgeAbsDx2[1];
 
-        while (sp8[0] >= 0) {
-            if (sp0[0] > 0) {
-                sp14[0]++;
-                sp8[0] -= sp10[0];
+        while (edgeError[0] >= 0) {
+            if (edgeDx[0] > 0) {
+                edgeX[0]++;
+                edgeError[0] -= edgeAbsDy2[0];
             } else {
-                if (sp14[0] != 0)
-                    sp14[0]--;
-                sp8[0] -= sp10[0];
-                if (sp8[0] >= 0) {
-                    cursor[1] = sp14[0];
+                if (edgeX[0] != 0)
+                    edgeX[0]--;
+                edgeError[0] -= edgeAbsDy2[0];
+                if (edgeError[0] >= 0) {
+                    cursor[1] = edgeX[0];
                 }
             }
-            MATCH_BREAK;
+            CODEGEN_BARRIER;
         }
 
-        while (sp8[1] >= 0) {
-            if (sp0[1] > 0) {
-                sp14[1]++;
-                sp8[1] -= sp10[1];
-                if (sp8[1] >= 0) {
-                    cursor[0] = (sp14[1] + 1);
+        while (edgeError[1] >= 0) {
+            if (edgeDx[1] > 0) {
+                edgeX[1]++;
+                edgeError[1] -= edgeAbsDy2[1];
+                if (edgeError[1] >= 0) {
+                    cursor[0] = (edgeX[1] + 1);
                 }
             } else {
-                if (sp14[1] != 0)
-                    sp14[1]--;
-                sp8[1] -= sp10[1];
+                if (edgeX[1] != 0)
+                    edgeX[1]--;
+                edgeError[1] -= edgeAbsDy2[1];
             }
-            MATCH_BREAK;
+            CODEGEN_BARRIER;
         }
 
-        cursor = IncCursor(cursor, gHBlankCopySize);
+        cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
         y++;
     }
 }
 
-void SA2_LABEL(sub_8006DB4)(u8 bg, int_vcount *arg1, s32 unused, s32 arg3)
+void HBlankFx_FillWindowBetweenEdgesClamped(u8 bg, int_vcount *vertexCoords, s32 unused, s32 maxX)
 {
-    s16 sp0[2];
-    s16 sp4[2] = { 1, 1 };
-    s16 sp8[2];
-    s16 spC[2] = { 0 };
-    s16 sp10[2] = { 0 };
-    int_vcount sp14[2];
+    s16 edgeDx[2];
+    s16 edgeDy[2] = { 1, 1 };
+    s16 edgeError[2];
+    s16 edgeAbsDx2[2] = { 0 };
+    s16 edgeAbsDy2[2] = { 0 };
+    int_vcount edgeX[2];
     int_vcount maxVal;
     int_vcount minVal;
     int_vcount *cursor;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
 
     if (bg >= 2) {
-        gHBlankCopySize = sizeof(winreg_t) * 2;
+        gHBlankDmaBytes = sizeof(winreg_t) * 2;
 
         if (bg & 1) {
-            cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[2];
-            gHBlankCopyTarget = (void *)&REG_WIN0H;
+            cursor = &((int_vcount *)gHBlankScrollFront)[2];
+            gHBlankDmaDest = (void *)&REG_WIN0H;
         } else {
-            cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-            gHBlankCopyTarget = (void *)&REG_WIN0H;
+            cursor = &((int_vcount *)gHBlankScrollFront)[0];
+            gHBlankDmaDest = (void *)&REG_WIN0H;
         }
     } else {
-        gHBlankCopySize = sizeof(winreg_t);
-        cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankDmaBytes = sizeof(winreg_t);
+        cursor = &((int_vcount *)gHBlankScrollFront)[0];
 
         if (bg & 1) {
-            gHBlankCopyTarget = (void *)&REG_WIN1H;
+            gHBlankDmaDest = (void *)&REG_WIN1H;
         } else {
-            gHBlankCopyTarget = (void *)&REG_WIN0H;
+            gHBlankDmaDest = (void *)&REG_WIN0H;
         }
     }
 
-    minVal = MIN(arg1[1], arg1[5]);
-    maxVal = MAX(arg1[1], arg1[5]);
+    minVal = MIN(vertexCoords[1], vertexCoords[5]);
+    maxVal = MAX(vertexCoords[1], vertexCoords[5]);
     if (maxVal > DISPLAY_HEIGHT) {
         maxVal = DISPLAY_HEIGHT;
     }
 
-    cursor = IncCursor(cursor, minVal * gHBlankCopySize);
-    sp0[0] = (arg1[2] - arg1[0]);
-    sp4[0] = (arg1[3] - arg1[1]);
-    spC[0] = (ABS(sp0[0]) * 2);
-    sp10[0] = (ABS(sp4[0]) * 2);
-    sp0[1] = (arg1[6] - arg1[4]);
-    sp4[1] = (arg1[7] - arg1[5]);
+    cursor = HBLANK_ROW_ADVANCE(cursor, minVal * gHBlankDmaBytes);
+    edgeDx[0] = (vertexCoords[2] - vertexCoords[0]);
+    edgeDy[0] = (vertexCoords[3] - vertexCoords[1]);
+    edgeAbsDx2[0] = (ABS(edgeDx[0]) * 2);
+    edgeAbsDy2[0] = (ABS(edgeDy[0]) * 2);
+    edgeDx[1] = (vertexCoords[6] - vertexCoords[4]);
+    edgeDy[1] = (vertexCoords[7] - vertexCoords[5]);
 
-    spC[1] = (ABS(sp0[1]) * 2);
-    sp10[1] = (ABS(sp4[1]) * 2);
-    sp14[0] = arg1[0];
-    sp14[1] = arg1[4];
-    sp8[0] = -sp4[0];
-    sp8[1] = -sp4[1];
+    edgeAbsDx2[1] = (ABS(edgeDx[1]) * 2);
+    edgeAbsDy2[1] = (ABS(edgeDy[1]) * 2);
+    edgeX[0] = vertexCoords[0];
+    edgeX[1] = vertexCoords[4];
+    edgeError[0] = -edgeDy[0];
+    edgeError[1] = -edgeDy[1];
 
-    if ((minVal != maxVal) && (arg1[1] < arg1[5])) {
+    if ((minVal != maxVal) && (vertexCoords[1] < vertexCoords[5])) {
         while (minVal < maxVal) {
-            cursor[0] = arg3;
-            cursor[1] = sp14[0];
-            sp8[0] += spC[0];
+            cursor[0] = maxX;
+            cursor[1] = edgeX[0];
+            edgeError[0] += edgeAbsDx2[0];
 
-            while (sp8[0] >= 0) {
-                if (sp0[0] > 0) {
-                    if (arg3 > sp14[0]) {
-                        sp14[0]++;
+            while (edgeError[0] >= 0) {
+                if (edgeDx[0] > 0) {
+                    if (maxX > edgeX[0]) {
+                        edgeX[0]++;
                     }
-                    sp8[0] -= sp10[0];
+                    edgeError[0] -= edgeAbsDy2[0];
                 } else {
-                    if (sp14[0] != 0) {
-                        sp14[0]--;
+                    if (edgeX[0] != 0) {
+                        edgeX[0]--;
                     }
 
-                    sp8[0] -= sp10[0];
-                    if (sp8[0] >= 0) {
-                        cursor[1] = sp14[0];
+                    edgeError[0] -= edgeAbsDy2[0];
+                    if (edgeError[0] >= 0) {
+                        cursor[1] = edgeX[0];
                     }
                 }
-                MATCH_BREAK;
+                CODEGEN_BARRIER;
             }
 
-            cursor = IncCursor(cursor, gHBlankCopySize);
+            cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
             minVal++;
         }
     } else {
         while (minVal < maxVal) {
-            cursor[0] = sp14[1];
+            cursor[0] = edgeX[1];
             cursor[1] = 0;
-            sp8[1] += spC[1];
-            if (sp8[1] >= 0) {
-                while (sp8[1] >= 0) {
-                    if (sp0[1] > 0) {
-                        if (arg3 > sp14[1]) {
-                            sp14[1]++;
+            edgeError[1] += edgeAbsDx2[1];
+            if (edgeError[1] >= 0) {
+                while (edgeError[1] >= 0) {
+                    if (edgeDx[1] > 0) {
+                        if (maxX > edgeX[1]) {
+                            edgeX[1]++;
                         }
 
-                        sp8[1] -= sp10[1];
-                        if (sp8[1] >= 0) {
-                            cursor[0] = (sp14[1] + 1);
+                        edgeError[1] -= edgeAbsDy2[1];
+                        if (edgeError[1] >= 0) {
+                            cursor[0] = (edgeX[1] + 1);
                         }
                     } else {
-                        if (sp14[1] != 0) {
-                            sp14[1]--;
+                        if (edgeX[1] != 0) {
+                            edgeX[1]--;
                         }
-                        sp8[1] -= sp10[1];
+                        edgeError[1] -= edgeAbsDy2[1];
                     }
 
-                    MATCH_BREAK;
+                    CODEGEN_BARRIER;
                 }
             }
 
-            cursor = IncCursor(cursor, gHBlankCopySize);
+            cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
             minVal++;
         }
     }
@@ -840,109 +840,109 @@ void SA2_LABEL(sub_8006DB4)(u8 bg, int_vcount *arg1, s32 unused, s32 arg3)
         maxVal = DISPLAY_HEIGHT;
     }
     while (minVal < maxVal) {
-        cursor[0] = sp14[1];
-        cursor[1] = sp14[0];
-        sp8[0] += spC[0];
-        sp8[1] += spC[1];
+        cursor[0] = edgeX[1];
+        cursor[1] = edgeX[0];
+        edgeError[0] += edgeAbsDx2[0];
+        edgeError[1] += edgeAbsDx2[1];
 
-        while (sp8[0] >= 0) {
-            if (sp0[0] > 0) {
-                if (arg3 > sp14[0]) {
-                    sp14[0]++;
+        while (edgeError[0] >= 0) {
+            if (edgeDx[0] > 0) {
+                if (maxX > edgeX[0]) {
+                    edgeX[0]++;
                 }
-                sp8[0] -= sp10[0];
+                edgeError[0] -= edgeAbsDy2[0];
             } else {
-                if (sp14[0] != 0) {
-                    sp14[0]--;
+                if (edgeX[0] != 0) {
+                    edgeX[0]--;
                 }
 
-                sp8[0] -= sp10[0];
-                if (sp8[0] >= 0) {
-                    cursor[1] = sp14[0];
+                edgeError[0] -= edgeAbsDy2[0];
+                if (edgeError[0] >= 0) {
+                    cursor[1] = edgeX[0];
                 }
             }
-            MATCH_BREAK;
+            CODEGEN_BARRIER;
         }
-        while (sp8[1] >= 0) {
-            if (sp0[1] > 0) {
-                if (arg3 > sp14[1]) {
-                    sp14[1]++;
+        while (edgeError[1] >= 0) {
+            if (edgeDx[1] > 0) {
+                if (maxX > edgeX[1]) {
+                    edgeX[1]++;
                 }
 
-                sp8[1] -= sp10[1];
-                if (sp8[1] >= 0) {
-                    cursor[0] = (sp14[1] + 1);
+                edgeError[1] -= edgeAbsDy2[1];
+                if (edgeError[1] >= 0) {
+                    cursor[0] = (edgeX[1] + 1);
                 }
             } else {
-                if (sp14[1] != 0) {
-                    sp14[1]--;
+                if (edgeX[1] != 0) {
+                    edgeX[1]--;
                 }
-                sp8[1] -= sp10[1];
+                edgeError[1] -= edgeAbsDy2[1];
             }
-            MATCH_BREAK;
+            CODEGEN_BARRIER;
         }
 
-        cursor = IncCursor(cursor, gHBlankCopySize);
+        cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
         minVal++;
     }
 
-    maxVal = MAX(arg1[3], arg1[7]);
+    maxVal = MAX(vertexCoords[3], vertexCoords[7]);
     if (maxVal > DISPLAY_HEIGHT) {
         maxVal = DISPLAY_HEIGHT;
     }
 
-    if (arg1[3] <= arg1[7]) {
+    if (vertexCoords[3] <= vertexCoords[7]) {
         while (minVal < maxVal) {
-            cursor[0] = sp14[1];
+            cursor[0] = edgeX[1];
             cursor[1] = 0;
-            sp8[1] += spC[1];
+            edgeError[1] += edgeAbsDx2[1];
 
-            while (sp8[1] >= 0) {
-                if (sp0[1] > 0) {
-                    if (arg3 > sp14[1]) {
-                        sp14[1]++;
+            while (edgeError[1] >= 0) {
+                if (edgeDx[1] > 0) {
+                    if (maxX > edgeX[1]) {
+                        edgeX[1]++;
                     }
-                    sp8[1] -= sp10[1];
-                    if (sp8[1] >= 0) {
-                        cursor[0] = (sp14[1] + 1);
+                    edgeError[1] -= edgeAbsDy2[1];
+                    if (edgeError[1] >= 0) {
+                        cursor[0] = (edgeX[1] + 1);
                     }
                 } else {
-                    if (sp14[1] != 0) {
-                        sp14[1]--;
+                    if (edgeX[1] != 0) {
+                        edgeX[1]--;
                     }
-                    sp8[1] -= sp10[1];
+                    edgeError[1] -= edgeAbsDy2[1];
                 }
-                MATCH_BREAK;
+                CODEGEN_BARRIER;
             }
 
-            cursor = IncCursor(cursor, gHBlankCopySize);
+            cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
             minVal++;
         }
     } else {
         while (minVal < maxVal) {
-            cursor[0] = arg3;
-            cursor[1] = sp14[0];
-            sp8[0] += spC[0];
+            cursor[0] = maxX;
+            cursor[1] = edgeX[0];
+            edgeError[0] += edgeAbsDx2[0];
 
-            while (sp8[0] >= 0) {
-                if (sp0[0] > 0) {
-                    if (arg3 > sp14[0]) {
-                        sp14[0]++;
+            while (edgeError[0] >= 0) {
+                if (edgeDx[0] > 0) {
+                    if (maxX > edgeX[0]) {
+                        edgeX[0]++;
                     }
-                    sp8[0] = (sp8[0] - sp10[0]);
+                    edgeError[0] = (edgeError[0] - edgeAbsDy2[0]);
                 } else {
-                    if (sp14[0] != 0) {
-                        sp14[0]--;
+                    if (edgeX[0] != 0) {
+                        edgeX[0]--;
                     }
-                    sp8[0] -= sp10[0];
-                    if (sp8[0] >= 0) {
-                        cursor[1] = sp14[0];
+                    edgeError[0] -= edgeAbsDy2[0];
+                    if (edgeError[0] >= 0) {
+                        cursor[1] = edgeX[0];
                     }
                 }
-                MATCH_BREAK;
+                CODEGEN_BARRIER;
             }
 
-            cursor = IncCursor(cursor, gHBlankCopySize);
+            cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
             minVal++;
         }
     }
@@ -950,220 +950,220 @@ void SA2_LABEL(sub_8006DB4)(u8 bg, int_vcount *arg1, s32 unused, s32 arg3)
 
 // When this function is called, the background layer that is
 // "lightened" by spot lights is fully lit.
-void SA2_LABEL(sub_800724C)(u8 bg, TriParam1 *arg1)
+void HBlankFx_FillWindowBetweenEdges(u8 bg, HBlankFxTriangleEdges *quad)
 {
-    s16 sp0[2];
-    s16 sp4[2] = { 1, 1 };
-    s16 sp8[2];
-    s16 spC[2] = { 0 };
-    s16 sp10[2] = { 0 };
-    int_vcount sp14[2];
+    s16 edgeDx[2];
+    s16 edgeDy[2] = { 1, 1 };
+    s16 edgeError[2];
+    s16 edgeAbsDx2[2] = { 0 };
+    s16 edgeAbsDy2[2] = { 0 };
+    int_vcount edgeX[2];
     int_vcount *cursor;
     int_vcount minVal;
     int_vcount maxVal;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
 
     if (bg >= 2) {
-        gHBlankCopySize = sizeof(REG_WIN0H) * 2;
+        gHBlankDmaBytes = sizeof(REG_WIN0H) * 2;
 
         if (bg & 1) {
-            cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[2];
-            gHBlankCopyTarget = (void *)&REG_WIN0H;
+            cursor = &((int_vcount *)gHBlankScrollFront)[2];
+            gHBlankDmaDest = (void *)&REG_WIN0H;
         } else {
-            cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-            gHBlankCopyTarget = (void *)&REG_WIN0H;
+            cursor = &((int_vcount *)gHBlankScrollFront)[0];
+            gHBlankDmaDest = (void *)&REG_WIN0H;
         }
     } else {
-        gHBlankCopySize = sizeof(REG_WIN0H);
-        cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
+        gHBlankDmaBytes = sizeof(REG_WIN0H);
+        cursor = &((int_vcount *)gHBlankScrollFront)[0];
 
         if (bg & 1) {
-            gHBlankCopyTarget = (void *)&REG_WIN1H;
+            gHBlankDmaDest = (void *)&REG_WIN1H;
         } else {
-            gHBlankCopyTarget = (void *)&REG_WIN0H;
+            gHBlankDmaDest = (void *)&REG_WIN0H;
         }
     }
 
-    minVal = MIN(arg1->unk1, arg1->unk5);
-    maxVal = MAX(arg1->unk1, arg1->unk5);
+    minVal = MIN(quad->leftTopY, quad->rightTopY);
+    maxVal = MAX(quad->leftTopY, quad->rightTopY);
 
-    cursor = IncCursor(cursor, minVal * gHBlankCopySize);
-    sp0[0] = (arg1->unk2 - arg1->unk0);
-    sp4[0] = (arg1->unk3 - arg1->unk1);
-    spC[0] = (ABS(sp0[0]) * 2);
-    sp10[0] = (ABS(sp4[0]) * 2);
-    sp0[1] = (arg1->unk6 - arg1->unk4);
-    sp4[1] = (arg1->unk7 - arg1->unk5);
+    cursor = HBLANK_ROW_ADVANCE(cursor, minVal * gHBlankDmaBytes);
+    edgeDx[0] = (quad->leftBottomX - quad->leftTopX);
+    edgeDy[0] = (quad->leftBottomY - quad->leftTopY);
+    edgeAbsDx2[0] = (ABS(edgeDx[0]) * 2);
+    edgeAbsDy2[0] = (ABS(edgeDy[0]) * 2);
+    edgeDx[1] = (quad->rightBottomX - quad->rightTopX);
+    edgeDy[1] = (quad->rightBottomY - quad->rightTopY);
 
-    spC[1] = (ABS(sp0[1]) * 2);
-    sp10[1] = (ABS(sp4[1]) * 2);
-    sp14[0] = arg1->unk0;
-    sp14[1] = arg1->unk4;
-    sp8[0] = -sp4[0];
-    sp8[1] = -sp4[1];
+    edgeAbsDx2[1] = (ABS(edgeDx[1]) * 2);
+    edgeAbsDy2[1] = (ABS(edgeDy[1]) * 2);
+    edgeX[0] = quad->leftTopX;
+    edgeX[1] = quad->rightTopX;
+    edgeError[0] = -edgeDy[0];
+    edgeError[1] = -edgeDy[1];
 
-    if ((minVal != maxVal) && (arg1->unk1 < arg1->unk5)) {
+    if ((minVal != maxVal) && (quad->leftTopY < quad->rightTopY)) {
         while (minVal < maxVal) {
             cursor[0] = DISPLAY_WIDTH;
-            cursor[1] = sp14[0];
-            sp8[0] += spC[0];
+            cursor[1] = edgeX[0];
+            edgeError[0] += edgeAbsDx2[0];
 
-            while (sp8[0] >= 0) {
-                if (sp0[0] > 0) {
-                    sp14[0]++;
-                    sp8[0] -= sp10[0];
+            while (edgeError[0] >= 0) {
+                if (edgeDx[0] > 0) {
+                    edgeX[0]++;
+                    edgeError[0] -= edgeAbsDy2[0];
                 } else {
-                    sp14[0]--;
+                    edgeX[0]--;
 
-                    sp8[0] -= sp10[0];
-                    if (sp8[0] >= 0) {
-                        cursor[1] = sp14[0];
+                    edgeError[0] -= edgeAbsDy2[0];
+                    if (edgeError[0] >= 0) {
+                        cursor[1] = edgeX[0];
                     }
                 }
-                MATCH_BREAK;
+                CODEGEN_BARRIER;
             }
 
-            cursor = IncCursor(cursor, gHBlankCopySize);
+            cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
             minVal++;
         }
     } else {
         while (minVal < maxVal) {
-            cursor[0] = sp14[1];
+            cursor[0] = edgeX[1];
             cursor[1] = 0;
-            sp8[1] += spC[1];
-            if (sp8[1] >= 0) {
-                while (sp8[1] >= 0) {
-                    if (sp0[1] > 0) {
-                        sp14[1]++;
+            edgeError[1] += edgeAbsDx2[1];
+            if (edgeError[1] >= 0) {
+                while (edgeError[1] >= 0) {
+                    if (edgeDx[1] > 0) {
+                        edgeX[1]++;
 
-                        sp8[1] -= sp10[1];
-                        if (sp8[1] >= 0) {
-                            cursor[0] = (sp14[1] + 1);
+                        edgeError[1] -= edgeAbsDy2[1];
+                        if (edgeError[1] >= 0) {
+                            cursor[0] = (edgeX[1] + 1);
                         }
                     } else {
-                        sp14[1]--;
-                        sp8[1] -= sp10[1];
+                        edgeX[1]--;
+                        edgeError[1] -= edgeAbsDy2[1];
                     }
 
-                    MATCH_BREAK;
+                    CODEGEN_BARRIER;
                 }
             }
 
-            cursor = IncCursor(cursor, gHBlankCopySize);
+            cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
             minVal++;
         }
     }
 
-    maxVal = MIN(arg1->unk3, arg1->unk7);
+    maxVal = MIN(quad->leftBottomY, quad->rightBottomY);
 
     while (minVal < maxVal) {
-        cursor[0] = sp14[1];
-        cursor[1] = sp14[0];
-        sp8[0] += spC[0];
-        sp8[1] += spC[1];
+        cursor[0] = edgeX[1];
+        cursor[1] = edgeX[0];
+        edgeError[0] += edgeAbsDx2[0];
+        edgeError[1] += edgeAbsDx2[1];
 
-        while (sp8[0] >= 0) {
-            if (sp0[0] > 0) {
-                sp14[0]++;
-                sp8[0] -= sp10[0];
+        while (edgeError[0] >= 0) {
+            if (edgeDx[0] > 0) {
+                edgeX[0]++;
+                edgeError[0] -= edgeAbsDy2[0];
             } else {
-                sp14[0]--;
+                edgeX[0]--;
 
-                sp8[0] -= sp10[0];
-                if (sp8[0] >= 0) {
-                    cursor[1] = sp14[0];
+                edgeError[0] -= edgeAbsDy2[0];
+                if (edgeError[0] >= 0) {
+                    cursor[1] = edgeX[0];
                 }
             }
-            MATCH_BREAK;
+            CODEGEN_BARRIER;
         }
 
-        while (sp8[1] >= 0) {
-            if (sp0[1] > 0) {
-                sp14[1]++;
+        while (edgeError[1] >= 0) {
+            if (edgeDx[1] > 0) {
+                edgeX[1]++;
 
-                sp8[1] -= sp10[1];
-                if (sp8[1] >= 0) {
-                    cursor[0] = (sp14[1] + 1);
+                edgeError[1] -= edgeAbsDy2[1];
+                if (edgeError[1] >= 0) {
+                    cursor[0] = (edgeX[1] + 1);
                 }
             } else {
-                sp14[1]--;
-                sp8[1] -= sp10[1];
+                edgeX[1]--;
+                edgeError[1] -= edgeAbsDy2[1];
             }
-            MATCH_BREAK;
+            CODEGEN_BARRIER;
         }
 
-        cursor = IncCursor(cursor, gHBlankCopySize);
+        cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
         minVal++;
     }
 }
 
 // TODO: param2 might be horizontal
-void sa2__sub_80075D0(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4, u16 param5)
+void HBlankFx_FillWindowCircle(u8 bg, s16 topY, s16 bottomY, s16 centerX, s16 centerY, u16 radius)
 {
     int_vcount *cursor;
-    s32 r1;
-    u32 sb = (u32)param5 * (u32)param5;
+    s32 spanEdgeX;
+    u32 radiusSq = (u32)radius * (u32)radius;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
 
     if (bg >= 2) {
-        gHBlankCopySize = sizeof(winreg_t) * 2;
-        cursor = (bg & 1) ? &((int_vcount *)gBgOffsetsHBlankPrimary)[2] : &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-        gHBlankCopyTarget = (void *)&REG_WIN0H;
+        gHBlankDmaBytes = sizeof(winreg_t) * 2;
+        cursor = (bg & 1) ? &((int_vcount *)gHBlankScrollFront)[2] : &((int_vcount *)gHBlankScrollFront)[0];
+        gHBlankDmaDest = (void *)&REG_WIN0H;
     } else {
-        gHBlankCopySize = sizeof(winreg_t);
-        cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-        gHBlankCopyTarget = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
+        gHBlankDmaBytes = sizeof(winreg_t);
+        cursor = &((int_vcount *)gHBlankScrollFront)[0];
+        gHBlankDmaDest = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
     }
 
-    r1 = param4;
-    if ((r1 - param1) > (s32)param5) {
-        param1 = param4 - param5;
+    spanEdgeX = centerY;
+    if ((spanEdgeX - topY) > (s32)radius) {
+        topY = centerY - radius;
     }
-    if ((param2 - r1) > (s32)param5) {
-        param2 = param4 + param5;
-    }
-
-    if (param1 < 0) {
-        param1 = 0;
-    }
-    if (param2 > (s16)DISPLAY_HEIGHT) {
-        param2 = DISPLAY_HEIGHT;
+    if ((bottomY - spanEdgeX) > (s32)radius) {
+        bottomY = centerY + radius;
     }
 
-    cursor = IncCursor(cursor, param1 * gHBlankCopySize);
+    if (topY < 0) {
+        topY = 0;
+    }
+    if (bottomY > (s16)DISPLAY_HEIGHT) {
+        bottomY = DISPLAY_HEIGHT;
+    }
 
-    for (; param1 < param2; param1++) {
-        s32 num = param1 - param4;
-        s32 sqrtRes = Sqrt(sb - (u32)(num * num));
+    cursor = HBLANK_ROW_ADVANCE(cursor, topY * gHBlankDmaBytes);
 
-        r1 = param3 + sqrtRes;
-        cursor[0] = (int_vcount)CLAMP(r1, 0, (s32)DISPLAY_WIDTH);
+    for (; topY < bottomY; topY++) {
+        s32 num = topY - centerY;
+        s32 sqrtRes = Sqrt(radiusSq - (u32)(num * num));
 
-        r1 = param3 - sqrtRes;
-        cursor[1] = (int_vcount)CLAMP(r1, 0, (s32)DISPLAY_WIDTH);
+        spanEdgeX = centerX + sqrtRes;
+        cursor[0] = (int_vcount)CLAMP(spanEdgeX, 0, (s32)DISPLAY_WIDTH);
 
-        cursor = IncCursor(cursor, gHBlankCopySize);
+        spanEdgeX = centerX - sqrtRes;
+        cursor[1] = (int_vcount)CLAMP(spanEdgeX, 0, (s32)DISPLAY_WIDTH);
+
+        cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
     }
 }
 
-void sa2__sub_8007738(u8 bg, int_vcount minY, int_vcount maxY, u16 param3, u8 param4, u8 param5, u16 param6, u8 param7, u8 param8,
+void HBlankFx_FillBgSineWave(u8 bg, int_vcount minY, int_vcount maxY, u16 param3, u8 param4, u8 param5, u16 param6, u8 param7, u8 param8,
                       s16 param9, s16 param10)
 {
     u16 *cursor;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
 
-    gHBlankCopyTarget = (void *)&((u8 *)&REG_BG0HOFS)[bg * 4];
-    gHBlankCopySize = 4;
+    gHBlankDmaDest = (void *)&((u8 *)&REG_BG0HOFS)[bg * 4];
+    gHBlankDmaBytes = 4;
 
-    cursor = &((u16 *)gBgOffsetsHBlankPrimary)[minY * 2];
+    cursor = &((u16 *)gHBlankScrollFront)[minY * 2];
 
     while (minY < maxY) {
-        *cursor = (((SIN(param3 & ONE_CYCLE) * param4) >> 14) + param9) & 0x1FF;
+        *cursor = (((SIN(param3 & TRIG_INDEX_MASK) * param4) >> 14) + param9) & 0x1FF;
         cursor++;
-        *cursor = (((SIN(param6 & ONE_CYCLE) * param7) >> 14) + param10) & 0x1FF;
+        *cursor = (((SIN(param6 & TRIG_INDEX_MASK) * param7) >> 14) + param10) & 0x1FF;
         cursor++;
 
         param3 += param5;
@@ -1173,16 +1173,16 @@ void sa2__sub_8007738(u8 bg, int_vcount minY, int_vcount maxY, u16 param3, u8 pa
     }
 }
 
-void sa2__sub_8007858(u8 param0, int_vcount minY, int_vcount maxY, u16 param3, u16 param4)
+void HBlankFx_RepeatBgRow(u8 param0, int_vcount minY, int_vcount maxY, u16 param3, u16 param4)
 {
     u16 *cursor;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
 
-    gHBlankCopyTarget = (void *)&((u8 *)&REG_BG0HOFS)[param0 * 4];
-    gHBlankCopySize = 4;
+    gHBlankDmaDest = (void *)&((u8 *)&REG_BG0HOFS)[param0 * 4];
+    gHBlankDmaBytes = 4;
 
-    cursor = &((u16 *)gBgOffsetsHBlankPrimary)[minY * 2];
+    cursor = &((u16 *)gHBlankScrollFront)[minY * 2];
 
     param4 = (param4 - minY) & 0x1FF;
     param3 &= 0x1FF;
@@ -1197,32 +1197,32 @@ void sa2__sub_8007858(u8 param0, int_vcount minY, int_vcount maxY, u16 param3, u
     }
 }
 
-void sa2__sub_80078D4(u8 bg, int_vcount minY, int_vcount maxY, u16 offsetEven, u16 offsetOdd)
+void HBlankFx_FillBgScroll(u8 bg, int_vcount minY, int_vcount maxY, u16 offsetEven, u16 offsetOdd)
 {
     s32 fillVal;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
 
-    gHBlankCopyTarget = (void *)&((u8 *)&REG_BG0HOFS)[bg * 4];
-    gHBlankCopySize = 4;
+    gHBlankDmaDest = (void *)&((u8 *)&REG_BG0HOFS)[bg * 4];
+    gHBlankDmaBytes = 4;
 
     if (minY < maxY) {
         fillVal = (offsetEven %= 512u) | ((offsetOdd % 512u) << 16);
 
-        DmaFill32(3, fillVal, &((u16 *)gBgOffsetsHBlankPrimary)[minY * 2], (maxY - minY) * 4);
+        DmaFill32(3, fillVal, &((u16 *)gHBlankScrollFront)[minY * 2], (maxY - minY) * 4);
     }
 }
 
-void sa2__sub_8007958(u8 bg, int_vcount minY, int_vcount maxY, s16 param3, s8 param4, u16 param5, u16 param6)
+void HBlankFx_FillBgAlternatingShift(u8 bg, int_vcount minY, int_vcount maxY, s16 param3, s8 param4, u16 param5, u16 param6)
 {
     u16 *cursor;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
 
-    gHBlankCopyTarget = (void *)&((u8 *)&REG_BG0HOFS)[bg * 4];
-    gHBlankCopySize = 4;
+    gHBlankDmaDest = (void *)&((u8 *)&REG_BG0HOFS)[bg * 4];
+    gHBlankDmaBytes = 4;
 
-    cursor = &((u16 *)gBgOffsetsHBlankPrimary)[minY * 2];
+    cursor = &((u16 *)gHBlankScrollFront)[minY * 2];
 
     while (minY < maxY) {
         *cursor = (param3 + param5) & 0x1FF;
@@ -1237,20 +1237,20 @@ void sa2__sub_8007958(u8 bg, int_vcount minY, int_vcount maxY, s16 param3, s8 pa
     }
 }
 
-void sa2__sub_8007A08(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4)
+void HBlankFx_FillWindowRect(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4)
 {
     int_vcount *cursor;
 
-    gFlags |= FLAGS_EXECUTE_HBLANK_COPY;
+    gCoreFlags |= SYS_FLAG_HBLANK_BUFFER_COPY;
 
     if (bg >= 2) {
-        gHBlankCopySize = sizeof(winreg_t) * 2;
-        cursor = (bg & 1) ? &((int_vcount *)gBgOffsetsHBlankPrimary)[2] : &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-        gHBlankCopyTarget = (void *)&REG_WIN0H;
+        gHBlankDmaBytes = sizeof(winreg_t) * 2;
+        cursor = (bg & 1) ? &((int_vcount *)gHBlankScrollFront)[2] : &((int_vcount *)gHBlankScrollFront)[0];
+        gHBlankDmaDest = (void *)&REG_WIN0H;
     } else {
-        gHBlankCopySize = sizeof(winreg_t);
-        cursor = &((int_vcount *)gBgOffsetsHBlankPrimary)[0];
-        gHBlankCopyTarget = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
+        gHBlankDmaBytes = sizeof(winreg_t);
+        cursor = &((int_vcount *)gHBlankScrollFront)[0];
+        gHBlankDmaDest = (bg & 1) ? (void *)&REG_WIN1H : (void *)&REG_WIN0H;
     }
 
     param1 = CLAMP(param1, 0, (s32)DISPLAY_WIDTH);
@@ -1258,11 +1258,11 @@ void sa2__sub_8007A08(u8 bg, s16 param1, s16 param2, s16 param3, s16 param4)
     param2 = CLAMP(param2, 0, (s32)DISPLAY_HEIGHT);
     param4 = CLAMP(param4, 0, (s32)DISPLAY_HEIGHT);
 
-    cursor = IncCursor(cursor, param2 * gHBlankCopySize);
+    cursor = HBLANK_ROW_ADVANCE(cursor, param2 * gHBlankDmaBytes);
     while (param2 < param4) {
         cursor[0] = (int_vcount)param3;
         cursor[1] = (int_vcount)param1;
-        cursor = IncCursor(cursor, gHBlankCopySize);
+        cursor = HBLANK_ROW_ADVANCE(cursor, gHBlankDmaBytes);
         param2++;
     }
 }

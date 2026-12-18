@@ -10,7 +10,7 @@
 #include "game/game.h"
 #include "game/shared/stage/player_callbacks.h"
 #include "game/shared/entities_manager.h"
-#include "game/save.h" // for DIFFICULTY_EASY
+#include "game/save.h" // for DIFFICULTY_LEVEL_RELAXED
 #include "game/sa3/stage/stage.h"
 #include "platform/shared/mod_levels.h"
 #include "platform/shared/mod_objects.h"
@@ -132,41 +132,41 @@
 #include "constants/sa2/songs.h"
 #endif
 
-#define NUM_ENEMY_DEFEAT_SCORES          5
-#define READ_START_INDEX(p, hrc, rx, ry) (*((u32 *)((((u8 *)(p)) + (((hrc) * (ry)) * (sizeof(u32)))) + ((rx) * (sizeof(u32))))))
+#define DEFEAT_SCORE_TIER_COUNT          5
+#define REGION_OFFSET_LOOKUP(p, hrc, rx, ry) (*((u32 *)((((u8 *)(p)) + (((hrc) * (ry)) * (sizeof(u32)))) + ((rx) * (sizeof(u32))))))
 
-typedef struct Task *(*StagePreInitFunc)(void);
+typedef struct TaskNode *(*StageTaskFactory)(void);
 
-typedef struct Range {
-    CamCoord xLow, yLow;
-    CamCoord xHigh, yHigh;
-} Range;
+typedef struct SpawnBounds {
+    CameraPosInt boundLeft, boundTop;
+    CameraPosInt boundRight, boundBottom;
+} SpawnBounds;
 
-typedef struct EntitiesStruct {
-    /* 0x00 */ u16 currentRegionX;
-    /* 0x02 */ u16 currentRegionY;
-    /* 0x04 */ u32 regionsX; // number of regions of current map on X-axis
-    /* 0x08 */ u32 regionsY; // number of regions of current map on Y-axis
-    /* 0x0C */ MapEntity *me;
-    /* 0x10 */ MapEntity *me2;
-    /* 0x14 */ MapEntity_Itembox *me3;
-    /* 0x18 */ s32 entityIdInRegion;
+typedef struct SpawnScanState {
+    /* 0x00 */ u16 regionColumn;
+    /* 0x02 */ u16 regionRow;
+    /* 0x04 */ u32 columnCount; // number of regions of current map on X-axis
+    /* 0x08 */ u32 rowCount; // number of regions of current map on Y-axis
+    /* 0x0C */ EntityPlacement *entryA;
+    /* 0x10 */ EntityPlacement *entryB;
+    /* 0x14 */ EntityPlacementIndexed *entryC;
+    /* 0x18 */ s32 entityOrdinal;
     /* 0x1C */ s32 worldX;
     /* 0x20 */ s32 worldY;
-    /* 0x24 */ Range range1;
-    /* 0x34 */ Range range2;
+    /* 0x24 */ SpawnBounds spawnRangeA;
+    /* 0x34 */ SpawnBounds spawnRangeB;
 
     // NOTE: These point to an offset table in the respective entity data.
     //       The offsets point to each camera region's entities block.
     //       The table size is defined by the decompressed entity data.
     //
     // TODO: Add reference to and improve this explanation!
-    /* 0x44 */ u32 *enemies;
-    /* 0x48 */ u32 *interactables; // aka "gimmicks"
-    /* 0x4C */ u32 *items;
-} EntitiesStruct; /* 0x50 */
+    /* 0x44 */ u32 *enemyOffsets;
+    /* 0x48 */ u32 *gimmickOffsets; // aka "gimmicks"
+    /* 0x4C */ u32 *itemOffsets;
+} SpawnScanState; /* 0x50 */
 
-/* Vanilla MapEntity.index -> Lua enemy id mapping (data/lua/enemies/<id>.lua). */
+/* Vanilla EntityPlacement.index -> Lua enemy id mapping (data/lua/enemies/<id>.lua). */
 static const char *const kEnemyLuaIds[] = {
     /* 000 */ "spinner",
     /* 001 */ "akatento",
@@ -204,9 +204,9 @@ static const char *const kEnemyLuaIds[] = {
     /* 033 */ "muukaden",
 };
 
-const u8 gUnknown_080CF104[] = { 3, 5, 9, 17, 26, 30, 31, 255, 255 };
+const u8 kEntitiesManagerEasyOmittedEnemyByZone[] = { 3, 5, 9, 17, 26, 30, 31, 255, 255 };
 
-/* Explicit MapEntity.index -> Lua object id mapping (data/lua/objects/<id>.lua).
+/* Explicit EntityPlacement.index -> Lua object id mapping (data/lua/objects/<id>.lua).
  * All 145 SP interactables, 25 MP interactables, and itemboxes dispatch unconditionally to Lua. */
 typedef struct {
     const char *id;
@@ -390,41 +390,41 @@ static const InteractableLuaMap kInteractableLuaMapMP[] = {
     /* 024 */ { "mp_chao", NULL, NULL },
 };
 
-static void SpawnInteractableEntity(const InteractableLuaMap *map, size_t mapCount, MapEntity *me,
+static void SpawnInteractableEntity(const InteractableLuaMap *map, size_t mapCount, EntityPlacement *me,
                                     u16 regionX, u16 regionY, u8 entityId, bool32 isMp)
 {
     u8 idx = me->index;
     if (idx < mapCount) {
         const InteractableLuaMap *entry = &map[idx];
         if (entry->id != NULL) {
-            struct Task *t = (entry->variantKey == NULL && !isMp && entityId == 0)
+            struct TaskNode *t = (entry->variantKey == NULL && !isMp && entityId == 0)
                 ? ModObjects_SpawnFromMapEntity(entry->id, me, regionX, regionY, me->x)
                 : ModObjects_SpawnFromMapEntityEx(entry->id, me, regionX, regionY, me->x, entityId, entry->variantKey,
                                                   entry->variantVal, isMp);
             if (t == NULL) {
-                SET_MAP_ENTITY_INITIALIZED(me);
+                MARK_PLACEMENT_SPAWNED(me);
             }
         }
     }
 }
 
-void Task_EntitiesManagerInit(void);
-void InitEntityBlock_Interactables(u16 param0, EntitiesStruct *es);
-void InitEntityBlock_Enemies(u16 param0, EntitiesStruct *es);
-void InitEntityBlock_Items(u16 param0, EntitiesStruct *es);
-void InitEntityBlock_InteractablesSinglePakMP(u16 param0, EntitiesStruct *es);
-void SpawnMapEntities(void);
+void EntitiesManager_TaskStreamEntities(void);
+void EntitiesManager_LoadInteractableBlock(u16 useRange2, SpawnScanState *es);
+void EntitiesManager_LoadEnemyBlock(u16 useRange2, SpawnScanState *es);
+void EntitiesManager_LoadItemBlock(u16 useRange2, SpawnScanState *es);
+void EntitiesManager_LoadInteractableBlockSinglePak(u16 useRange2, SpawnScanState *es);
+void EntitiesManager_SpawnRegionEntities(void);
 
-extern const RLCompressed *const gSpritePosData_interactables[NUM_LEVEL_IDS];
-extern const RLCompressed *const gSpritePosData_itemboxes[NUM_LEVEL_IDS];
-extern const RLCompressed *const gSpritePosData_enemies[NUM_LEVEL_IDS];
-extern const RLCompressed gUnk_singlepak_rl_data[];
-extern const u8 gUnknown_0203F000[];
+extern const RunLengthBlob *const kEntitiesInteractablePlacementsByLevel[LEVEL_ID_COUNT];
+extern const RunLengthBlob *const kEntitiesItemBoxPlacementsByLevel[LEVEL_ID_COUNT];
+extern const RunLengthBlob *const kEntitiesEnemyPlacementsByLevel[LEVEL_ID_COUNT];
+extern const RunLengthBlob kEntitiesManagerSinglePakLayout[];
+extern const u8 gEntitiesManagerDecompBuf[];
 
 #if 0
-static void TaskDestructor_EntitiesManager(struct Task *);
+static void TaskDestructor_EntitiesManager(struct TaskNode *);
 
-const RLCompressed *const gSpritePosData_interactables[NUM_LEVEL_IDS] = {
+const RunLengthBlob *const kEntitiesInteractablePlacementsByLevel[LEVEL_ID_COUNT] = {
     (void *)&zone1_act1_interactables,
     (void *)&zone1_act2_interactables,
     (void *)&zone1_boss_interactables,
@@ -468,7 +468,7 @@ const RLCompressed *const gSpritePosData_interactables[NUM_LEVEL_IDS] = {
     NULL,
 };
 
-const RLCompressed *const gSpritePosData_itemboxes[] = {
+const RunLengthBlob *const kEntitiesItemBoxPlacementsByLevel[] = {
     (void *)&zone1_act1_itemboxes,
     (void *)&zone1_act2_itemboxes,
     (void *)&zone1_boss_itemboxes,
@@ -511,7 +511,7 @@ const RLCompressed *const gSpritePosData_itemboxes[] = {
     NULL,
     NULL,
 };
-const RLCompressed *const gSpritePosData_enemies[] = {
+const RunLengthBlob *const kEntitiesEnemyPlacementsByLevel[] = {
     (void *)&zone1_act1_enemies,
     (void *)&zone1_act2_enemies,
     (void *)&zone1_boss_enemies,
@@ -555,10 +555,10 @@ const RLCompressed *const gSpritePosData_enemies[] = {
     NULL,
 };
 
-const MapEntityInit gSpriteInits_Interactables[] = {
+const MapEntitySpawner kEntitiesManagerGimmickSpawners[] = {
     CreateEntity_Toggle_PlayerLayer,
     CreateEntity_Toggle_PlayerLayer,
-    CreateEntity_Platform,
+    MovingPlatform_Create,
     CreateEntity_Spring_Normal_Up,
     CreateEntity_Spring_Normal_Down,
     CreateEntity_Spring_Normal_Right,
@@ -567,27 +567,27 @@ const MapEntityInit gSpriteInits_Interactables[] = {
     CreateEntity_Spring_Big_UpRight,
     CreateEntity_Spring_Big_DownRight,
     CreateEntity_Spring_Big_DownLeft,
-    CreateEntity_Spring_Small_UpRight,
-    CreateEntity_Spring_Small_UpLeft,
+    Spring_CreateSmallUpRight,
+    Spring_CreateSmallUpLeft,
     CreateEntity_PlatformThin,
     CreateEntity_Decoration,
-    CreateEntity_Ramp,
-    CreateEntity_Booster,
+    Ramp_Create,
+    Booster_Create,
     CreateEntity_InclineRamp,
     CreateEntity_BouncySpring,
-    CreateEntity_PlatformCrumbling,
-    CreateEntity_RotatingHandle,
+    PlatformCrumbling_Create,
+    RotatingHandle_Create,
     CreateEntity_GappedLoop_Start,
     CreateEntity_GappedLoop_End,
-    CreateEntity_Spikes_Up,
-    CreateEntity_Spikes_Down,
+    Spikes_CreateUp,
+    Spikes_CreateDown,
     CreateEntity_Spikes_LeftRight,
     CreateEntity_Spikes_LeftRight,
-    CreateEntity_Spikes_HidingUp,
-    CreateEntity_Spikes_HidingDown,
+    Spikes_CreateHidingUp,
+    Spikes_CreateHidingDown,
     CreateEntity_Corkscrew_Start,
     CreateEntity_Corkscrew_End,
-    CreateEntity_BouncyBar,
+    BouncyBar_Create,
     CreateEntity_GrindRail_Start,
     CreateEntity_GrindRail_StartAir,
     CreateEntity_GrindRail_EndGround,
@@ -599,7 +599,7 @@ const MapEntityInit gSpriteInits_Interactables[] = {
     CreateEntity_Corkscrew3D_Start,
     CreateEntity_Corkscrew3D_End,
     CreateEntity_StageGoal,
-    CreateEntity_Checkpoint,
+    Checkpoint_Create,
     CreateEntity_CeilingSlope,
     CreateEntity_Toggle_Checkpoint,
     CreateEntity_Toggle_StageGoal,
@@ -650,7 +650,7 @@ const MapEntityInit gSpriteInits_Interactables[] = {
     CreateEntity_Launcher_Left_GDown,
     CreateEntity_Launcher_Right_GDown,
     CreateEntity_Cannon,
-    CreateEntity_Pole,
+    Pole_Create,
     CreateEntity_IronBall,
     CreateEntity_FlyingHandle,
     CreateEntity_SpeedingPlatform,
@@ -664,19 +664,19 @@ const MapEntityInit gSpriteInits_Interactables[] = {
     CreateEntity_Interactable105,
 };
 
-const MapEntityInit gSpriteInits_Enemies[] = {
-    CreateEntity_Mon,      CreateEntity_Kiki,     CreateEntity_Buzzer,       CreateEntity_Gohla,      CreateEntity_KuraKura,
+const MapEntitySpawner kEntitiesManagerEnemySpawners[] = {
+    CreateEntity_Mon,      CreateEntity_Kiki,     Buzzer_Create,       CreateEntity_Gohla,      CreateEntity_KuraKura,
     CreateEntity_Kubinaga, CreateEntity_PikoPiko, CreateEntity_Bell,         CreateEntity_Yado,       CreateEntity_Circus,
-    CreateEntity_Koura,    CreateEntity_Madillo,  CreateEntity_Straw,        CreateEntity_Hammerhead, CreateEntity_Spinner,
+    CreateEntity_Koura,    CreateEntity_Madillo,  CreateEntity_Straw,        CreateEntity_Hammerhead, Spinner_Create,
     CreateEntity_Mouse,    CreateEntity_Pen,      CreateEntity_GejiGeji,     CreateEntity_Balloon,    CreateEntity_Flickey,
     CreateEntity_Kyura,    CreateEntity_Star,     CreateEntity_BulletBuzzer,
 };
 
-const u16 enemyDefeatScores[NUM_ENEMY_DEFEAT_SCORES] = {
+const u16 enemyDefeatScores[DEFEAT_SCORE_TIER_COUNT] = {
     100, 200, 400, 800, 1000,
 };
 
-const MapEntityInit gSpriteInits_CollectRingsInteractables[] = {
+const MapEntitySpawner gSpriteInits_CollectRingsInteractables[] = {
     CreateEntity_Toggle_PlayerLayer,
     CreateEntity_Toggle_PlayerLayer,
     CreateEntity_Spring_Normal_Up,
@@ -687,15 +687,15 @@ const MapEntityInit gSpriteInits_CollectRingsInteractables[] = {
     CreateEntity_Spring_Big_UpRight,
     CreateEntity_Spring_Big_DownLeft,
     CreateEntity_Spring_Big_DownRight,
-    CreateEntity_Spring_Small_UpLeft,
-    CreateEntity_Spring_Small_UpRight,
-    CreateEntity_Ramp,
-    CreateEntity_Spikes_Up,
-    CreateEntity_Spikes_Up,
-    CreateEntity_Spikes_Up,
-    CreateEntity_Spikes_Up,
-    CreateEntity_Spikes_Up,
-    CreateEntity_Spikes_Up,
+    Spring_CreateSmallUpLeft,
+    Spring_CreateSmallUpRight,
+    Ramp_Create,
+    Spikes_CreateUp,
+    Spikes_CreateUp,
+    Spikes_CreateUp,
+    Spikes_CreateUp,
+    Spikes_CreateUp,
+    Spikes_CreateUp,
     CreateEntity_GrindRail_Start,
     CreateEntity_GrindRail_StartAir,
     CreateEntity_GrindRail_EndGround,
@@ -709,572 +709,572 @@ const MapEntityInit gSpriteInits_CollectRingsInteractables[] = {
 };
 #endif
 
-static void TaskDestructor_EntitiesManager(struct Task *t)
+static void TaskDestructor_EntitiesManager(struct TaskNode *t)
 {
-    EntitiesManager *em = TASK_DATA(t);
-    if (em->interactables != NULL) {
-        EwramFree(em->interactables);
-        em->interactables = NULL;
+    EntitiesStreamState *em = TASK_PAYLOAD(t);
+    if (em->interactableMap != NULL) {
+        EwramHeap_Release(em->interactableMap);
+        em->interactableMap = NULL;
     }
-    if (em->items != NULL) {
-        EwramFree(em->items);
-        em->items = NULL;
+    if (em->itemMap != NULL) {
+        EwramHeap_Release(em->itemMap);
+        em->itemMap = NULL;
     }
-    if (em->enemies != NULL) {
-        EwramFree(em->enemies);
-        em->enemies = NULL;
+    if (em->enemyMap != NULL) {
+        EwramHeap_Release(em->enemyMap);
+        em->enemyMap = NULL;
     }
-    if (gStageData.taskEntitiesManager == t) {
-        gStageData.taskEntitiesManager = NULL;
+    if (gStageData.entitiesTask == t) {
+        gStageData.entitiesTask = NULL;
     }
 }
 
-void CreateStageEntitiesManager(void)
+void EntitiesManager_Spawn(void)
 {
     void *decompBuf;
-    struct Task *t;
-    EntitiesManager *em;
-    if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-        t = TaskCreate(Task_EntitiesManagerInit, sizeof(EntitiesManager), 0x2000, 0, TaskDestructor_EntitiesManager);
+    struct TaskNode *t;
+    EntitiesStreamState *em;
+    if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
+        t = Tasks_Spawn(EntitiesManager_TaskStreamEntities, sizeof(EntitiesStreamState), 0x2000, 0, TaskDestructor_EntitiesManager);
     } else
     {
-        t = TaskCreate(Task_EntitiesManagerInit, sizeof(EntitiesManager), 0x2000, 0, NULL);
+        t = Tasks_Spawn(EntitiesManager_TaskStreamEntities, sizeof(EntitiesStreamState), 0x2000, 0, NULL);
     }
 
-    em = TASK_DATA(t);
+    em = TASK_PAYLOAD(t);
 
-    if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-        s16 level = CURRENT_LEVEL;
-        const RLCompressed *interactables = (const RLCompressed *)ModLevel_ResolveInteractables(level);
-        const RLCompressed *itemboxes = (const RLCompressed *)ModLevel_ResolveItemboxes(level);
-        const RLCompressed *enemies = (const RLCompressed *)ModLevel_ResolveEnemies(level);
+    if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
+        s16 level = ACTIVE_LEVEL_ID;
+        const RunLengthBlob *interactables = (const RunLengthBlob *)ModLevel_ResolveInteractables(level);
+        const RunLengthBlob *itemboxes = (const RunLengthBlob *)ModLevel_ResolveItemboxes(level);
+        const RunLengthBlob *enemies = (const RunLengthBlob *)ModLevel_ResolveEnemies(level);
 
         if (interactables != NULL) {
-            decompBuf = EwramMalloc(interactables->size);
-            memcpy(decompBuf, (const u8 *)interactables + 4, interactables->size);
-            em->interactables = decompBuf;
+            decompBuf = EwramHeap_Acquire(interactables->byteCount);
+            memcpy(decompBuf, (const u8 *)interactables + 4, interactables->byteCount);
+            em->interactableMap = decompBuf;
         } else {
-            em->interactables = NULL;
+            em->interactableMap = NULL;
         }
 
         if (itemboxes != NULL) {
-            decompBuf = EwramMalloc(itemboxes->size);
-            memcpy(decompBuf, (const u8 *)itemboxes + 4, itemboxes->size);
-            em->items = decompBuf;
+            decompBuf = EwramHeap_Acquire(itemboxes->byteCount);
+            memcpy(decompBuf, (const u8 *)itemboxes + 4, itemboxes->byteCount);
+            em->itemMap = decompBuf;
         } else {
-            em->items = NULL;
+            em->itemMap = NULL;
         }
 
         if (enemies != NULL) {
-            decompBuf = EwramMalloc(enemies->size);
-            memcpy(decompBuf, (const u8 *)enemies + 4, enemies->size);
-            em->enemies = decompBuf;
+            decompBuf = EwramHeap_Acquire(enemies->byteCount);
+            memcpy(decompBuf, (const u8 *)enemies + 4, enemies->byteCount);
+            em->enemyMap = decompBuf;
         } else {
-            em->enemies = NULL;
+            em->enemyMap = NULL;
         }
 
-        em->preInit = NULL;
+        em->setupTask = NULL;
 
     } else {
-        const u8 *src = (const u8 *)gUnk_singlepak_rl_data;
+        const u8 *src = (const u8 *)kEntitiesManagerSinglePakLayout;
         u32 spSize = (u32)(src[1] | (src[2] << 8) | (src[3] << 16));
-        decompBuf = (void *)gUnknown_0203F000;
+        decompBuf = (void *)gEntitiesManagerDecompBuf;
         memcpy(decompBuf, src + 4, spSize);
-        em->interactables = decompBuf;
+        em->interactableMap = decompBuf;
     }
 
-    em->prevCamX = gCamera.x;
-    em->prevCamY = gCamera.y;
+    em->lastCamX = gCameraState.x;
+    em->lastCamY = gCameraState.y;
     em->prevDisplayWidth = DISPLAY_WIDTH;
     em->prevDisplayHeight = DISPLAY_HEIGHT;
-    em->SA2_LABEL(unk14) = 1;
-    ENT_MGR_TASK = t;
+    em->needsFullSpawn = 1;
+    ENTITIES_MANAGER_REF = t;
 }
 
-void Task_EntitiesManagerInit(void)
+void EntitiesManager_TaskStreamEntities(void)
 {
 
-    if (!(0x1 & gStageData.stageFlags)) {
-        EntitiesManager *em = TASK_DATA(gCurTask);
-        EntitiesStruct es;
+    if (!(0x1 & gStageData.stageStatusBits)) {
+        EntitiesStreamState *em = TASK_PAYLOAD(gRunningTask);
+        SpawnScanState es;
 
-        if (em->SA2_LABEL(unk14) == 0) {
+        if (em->needsFullSpawn == 0) {
             if (DISPLAY_WIDTH > em->prevDisplayWidth || DISPLAY_HEIGHT > em->prevDisplayHeight) {
-                SpawnMapEntities();
+                EntitiesManager_SpawnRegionEntities();
                 return;
             }
-            if (ABS(gCamera.x - em->prevCamX) > 248) {
-                SpawnMapEntities();
-                return;
-            }
-
-            if (ABS(gCamera.y - em->prevCamY) > 208) {
-                SpawnMapEntities();
+            if (ABS(gCameraState.x - em->lastCamX) > 248) {
+                EntitiesManager_SpawnRegionEntities();
                 return;
             }
 
-            const u32 *header = (em->interactables != NULL) ? (const u32 *)em->interactables
-                              : (em->enemies != NULL)       ? (const u32 *)em->enemies
-                                                            : (const u32 *)em->items;
+            if (ABS(gCameraState.y - em->lastCamY) > 208) {
+                EntitiesManager_SpawnRegionEntities();
+                return;
+            }
+
+            const u32 *header = (em->interactableMap != NULL) ? (const u32 *)em->interactableMap
+                              : (em->enemyMap != NULL)       ? (const u32 *)em->enemyMap
+                                                            : (const u32 *)em->itemMap;
             if (header == NULL) {
-                em->prevCamX = gCamera.x;
-                em->prevCamY = gCamera.y;
+                em->lastCamX = gCameraState.x;
+                em->lastCamY = gCameraState.y;
                 em->prevDisplayWidth = DISPLAY_WIDTH;
                 em->prevDisplayHeight = DISPLAY_HEIGHT;
                 return;
             }
-            es.regionsX = (u16)header[1];
-            es.regionsY = (u16)header[2];
-            es.interactables = (em->interactables != NULL) ? ((u32 *)em->interactables + 3) : NULL;
-            es.enemies = (em->enemies != NULL) ? ((u32 *)em->enemies + 3) : NULL;
-            es.items = (em->items != NULL) ? ((u32 *)em->items + 3) : NULL;
+            es.columnCount = (u16)header[1];
+            es.rowCount = (u16)header[2];
+            es.gimmickOffsets = (em->interactableMap != NULL) ? ((u32 *)em->interactableMap + 3) : NULL;
+            es.enemyOffsets = (em->enemyMap != NULL) ? ((u32 *)em->enemyMap + 3) : NULL;
+            es.itemOffsets = (em->itemMap != NULL) ? ((u32 *)em->itemMap + 3) : NULL;
 
-            if (gCamera.x > em->prevCamX) {
-                es.range1.xLow = em->prevCamX + (DISPLAY_WIDTH + 128);
-                es.range1.xHigh = gCamera.x + (DISPLAY_WIDTH + 128);
+            if (gCameraState.x > em->lastCamX) {
+                es.spawnRangeA.boundLeft = em->lastCamX + (DISPLAY_WIDTH + 128);
+                es.spawnRangeA.boundRight = gCameraState.x + (DISPLAY_WIDTH + 128);
             } else {
-                es.range1.xLow = gCamera.x - 128;
-                es.range1.xHigh = em->prevCamX - 128;
+                es.spawnRangeA.boundLeft = gCameraState.x - 128;
+                es.spawnRangeA.boundRight = em->lastCamX - 128;
             }
         }
 
-        if (em->SA2_LABEL(unk14) != 0) {
-            SpawnMapEntities();
+        if (em->needsFullSpawn != 0) {
+            EntitiesManager_SpawnRegionEntities();
         } else {
-            es.range1.yLow = gCamera.y - 128;
-            es.range1.yHigh = gCamera.y + (DISPLAY_HEIGHT + 128);
-            if (gCamera.y > em->prevCamY) {
-                es.range2.yLow = em->prevCamY + (DISPLAY_HEIGHT + 128);
-                es.range2.yHigh = gCamera.y + (DISPLAY_HEIGHT + 128);
+            es.spawnRangeA.boundTop = gCameraState.y - 128;
+            es.spawnRangeA.boundBottom = gCameraState.y + (DISPLAY_HEIGHT + 128);
+            if (gCameraState.y > em->lastCamY) {
+                es.spawnRangeB.boundTop = em->lastCamY + (DISPLAY_HEIGHT + 128);
+                es.spawnRangeB.boundBottom = gCameraState.y + (DISPLAY_HEIGHT + 128);
             } else {
-                es.range2.yLow = gCamera.y - 128;
-                es.range2.yHigh = em->prevCamY - 128;
+                es.spawnRangeB.boundTop = gCameraState.y - 128;
+                es.spawnRangeB.boundBottom = em->lastCamY - 128;
             }
-            es.range2.xLow = gCamera.x - 128;
-            es.range2.xHigh = gCamera.x + (DISPLAY_WIDTH + 128);
-            if (es.range1.xLow < 0) {
-                es.range1.xLow = 0;
+            es.spawnRangeB.boundLeft = gCameraState.x - 128;
+            es.spawnRangeB.boundRight = gCameraState.x + (DISPLAY_WIDTH + 128);
+            if (es.spawnRangeA.boundLeft < 0) {
+                es.spawnRangeA.boundLeft = 0;
             }
-            if (es.range1.yLow < 0) {
-                es.range1.yLow = 0;
+            if (es.spawnRangeA.boundTop < 0) {
+                es.spawnRangeA.boundTop = 0;
             }
-            if (es.range1.xHigh < 0) {
-                es.range1.xHigh = 0;
+            if (es.spawnRangeA.boundRight < 0) {
+                es.spawnRangeA.boundRight = 0;
             }
-            if (es.range1.yHigh < 0) {
-                es.range1.yHigh = 0;
+            if (es.spawnRangeA.boundBottom < 0) {
+                es.spawnRangeA.boundBottom = 0;
             }
-            if ((unsigned)es.range1.xLow >= (es.regionsX << 8)) {
-                es.range1.xLow = (es.regionsX << 8) - 1;
+            if ((unsigned)es.spawnRangeA.boundLeft >= (es.columnCount << 8)) {
+                es.spawnRangeA.boundLeft = (es.columnCount << 8) - 1;
             }
-            if ((unsigned)es.range1.yLow >= (es.regionsY << 8)) {
-                es.range1.yLow = (es.regionsY << 8) - 1;
+            if ((unsigned)es.spawnRangeA.boundTop >= (es.rowCount << 8)) {
+                es.spawnRangeA.boundTop = (es.rowCount << 8) - 1;
             }
-            if ((unsigned)es.range1.xHigh >= (es.regionsX << 8)) {
-                es.range1.xHigh = (es.regionsX << 8) - 1;
+            if ((unsigned)es.spawnRangeA.boundRight >= (es.columnCount << 8)) {
+                es.spawnRangeA.boundRight = (es.columnCount << 8) - 1;
             }
-            if ((unsigned)es.range1.yHigh >= (es.regionsY << 8)) {
-                es.range1.yHigh = (es.regionsY << 8) - 1;
+            if ((unsigned)es.spawnRangeA.boundBottom >= (es.rowCount << 8)) {
+                es.spawnRangeA.boundBottom = (es.rowCount << 8) - 1;
             }
 
-            if (es.range2.xLow < 0) {
-                es.range2.xLow = 0;
+            if (es.spawnRangeB.boundLeft < 0) {
+                es.spawnRangeB.boundLeft = 0;
             }
-            if (es.range2.yLow < 0) {
-                es.range2.yLow = 0;
+            if (es.spawnRangeB.boundTop < 0) {
+                es.spawnRangeB.boundTop = 0;
             }
-            if (es.range2.xHigh < 0) {
-                es.range2.xHigh = 0;
+            if (es.spawnRangeB.boundRight < 0) {
+                es.spawnRangeB.boundRight = 0;
             }
-            if (es.range2.yHigh < 0) {
-                es.range2.yHigh = 0;
+            if (es.spawnRangeB.boundBottom < 0) {
+                es.spawnRangeB.boundBottom = 0;
             }
-            if ((unsigned)es.range2.xLow >= (es.regionsX << 8)) {
-                es.range2.xLow = (es.regionsX << 8) - 1;
+            if ((unsigned)es.spawnRangeB.boundLeft >= (es.columnCount << 8)) {
+                es.spawnRangeB.boundLeft = (es.columnCount << 8) - 1;
             }
-            if ((unsigned)es.range2.yLow >= (es.regionsY << 8)) {
-                es.range2.yLow = (es.regionsY << 8) - 1;
+            if ((unsigned)es.spawnRangeB.boundTop >= (es.rowCount << 8)) {
+                es.spawnRangeB.boundTop = (es.rowCount << 8) - 1;
             }
-            if ((unsigned)es.range2.xHigh >= (es.regionsX << 8)) {
-                es.range2.xHigh = (es.regionsX << 8) - 1;
+            if ((unsigned)es.spawnRangeB.boundRight >= (es.columnCount << 8)) {
+                es.spawnRangeB.boundRight = (es.columnCount << 8) - 1;
             }
-            if ((unsigned)es.range2.yHigh >= (es.regionsY << 8)) {
-                es.range2.yHigh = (es.regionsY << 8) - 1;
+            if ((unsigned)es.spawnRangeB.boundBottom >= (es.rowCount << 8)) {
+                es.spawnRangeB.boundBottom = (es.rowCount << 8) - 1;
             }
-            if ((gCamera.x != em->prevCamX) && (es.range1.xLow != es.range1.xHigh) && (es.range1.yLow != es.range1.yHigh)) {
-                es.currentRegionY = (u16)I(es.range1.yLow);
-                while ((Q(es.currentRegionY) < es.range1.yHigh) && (es.currentRegionY < es.regionsY)) {
-                    es.currentRegionX = (u16)I(es.range1.xLow);
-                    while ((Q(es.currentRegionX) < es.range1.xHigh) && (es.currentRegionX < es.regionsX)) {
-                        if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-                            if (es.interactables != NULL)
-                                InitEntityBlock_Interactables(0, &es);
-                            if (es.enemies != NULL)
-                                InitEntityBlock_Enemies(0, &es);
-                            if (es.items != NULL)
-                                InitEntityBlock_Items(0, &es);
-                        } else if (es.interactables != NULL) {
-                            InitEntityBlock_InteractablesSinglePakMP(0, &es);
+            if ((gCameraState.x != em->lastCamX) && (es.spawnRangeA.boundLeft != es.spawnRangeA.boundRight) && (es.spawnRangeA.boundTop != es.spawnRangeA.boundBottom)) {
+                es.regionRow = (u16)I(es.spawnRangeA.boundTop);
+                while ((Q(es.regionRow) < es.spawnRangeA.boundBottom) && (es.regionRow < es.rowCount)) {
+                    es.regionColumn = (u16)I(es.spawnRangeA.boundLeft);
+                    while ((Q(es.regionColumn) < es.spawnRangeA.boundRight) && (es.regionColumn < es.columnCount)) {
+                        if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
+                            if (es.gimmickOffsets != NULL)
+                                EntitiesManager_LoadInteractableBlock(0, &es);
+                            if (es.enemyOffsets != NULL)
+                                EntitiesManager_LoadEnemyBlock(0, &es);
+                            if (es.itemOffsets != NULL)
+                                EntitiesManager_LoadItemBlock(0, &es);
+                        } else if (es.gimmickOffsets != NULL) {
+                            EntitiesManager_LoadInteractableBlockSinglePak(0, &es);
                         }
-                        es.currentRegionX++;
+                        es.regionColumn++;
                     }
-                    es.currentRegionY++;
+                    es.regionRow++;
                 }
             }
-            if ((gCamera.y != em->prevCamY) && (es.range2.yLow != es.range2.yHigh) && (es.range2.xLow != es.range2.xHigh)) {
-                es.currentRegionY = (u16)I(es.range2.yLow);
-                while ((Q(es.currentRegionY) < es.range2.yHigh) && (es.currentRegionY < es.regionsY)) {
-                    es.currentRegionX = (u16)I(es.range2.xLow);
-                    while ((Q(es.currentRegionX) < es.range2.xHigh) && (es.currentRegionX < es.regionsX)) {
-                        if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-                            if (es.interactables != NULL)
-                                InitEntityBlock_Interactables(1, &es);
-                            if (es.enemies != NULL)
-                                InitEntityBlock_Enemies(1, &es);
-                            if (es.items != NULL)
-                                InitEntityBlock_Items(1, &es);
-                        } else if (es.interactables != NULL) {
-                            InitEntityBlock_InteractablesSinglePakMP(1, &es);
+            if ((gCameraState.y != em->lastCamY) && (es.spawnRangeB.boundTop != es.spawnRangeB.boundBottom) && (es.spawnRangeB.boundLeft != es.spawnRangeB.boundRight)) {
+                es.regionRow = (u16)I(es.spawnRangeB.boundTop);
+                while ((Q(es.regionRow) < es.spawnRangeB.boundBottom) && (es.regionRow < es.rowCount)) {
+                    es.regionColumn = (u16)I(es.spawnRangeB.boundLeft);
+                    while ((Q(es.regionColumn) < es.spawnRangeB.boundRight) && (es.regionColumn < es.columnCount)) {
+                        if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
+                            if (es.gimmickOffsets != NULL)
+                                EntitiesManager_LoadInteractableBlock(1, &es);
+                            if (es.enemyOffsets != NULL)
+                                EntitiesManager_LoadEnemyBlock(1, &es);
+                            if (es.itemOffsets != NULL)
+                                EntitiesManager_LoadItemBlock(1, &es);
+                        } else if (es.gimmickOffsets != NULL) {
+                            EntitiesManager_LoadInteractableBlockSinglePak(1, &es);
                         }
-                        es.currentRegionX++;
+                        es.regionColumn++;
                     }
-                    es.currentRegionY++;
+                    es.regionRow++;
                 }
             }
-            em->prevCamX = gCamera.x;
-            em->prevCamY = gCamera.y;
+            em->lastCamX = gCameraState.x;
+            em->lastCamY = gCameraState.y;
             em->prevDisplayWidth = DISPLAY_WIDTH;
             em->prevDisplayHeight = DISPLAY_HEIGHT;
         }
     }
 }
 
-void SpawnMapEntities()
+void EntitiesManager_SpawnRegionEntities()
 {
-    EntitiesStruct es;
+    SpawnScanState es;
 
-    if (!(1 & gStageData.stageFlags)) {
-        EntitiesManager *em = TASK_DATA(gCurTask);
-        const u32 *header = (em->interactables != NULL) ? (const u32 *)em->interactables
-                          : (em->enemies != NULL)       ? (const u32 *)em->enemies
-                                                        : (const u32 *)em->items;
+    if (!(1 & gStageData.stageStatusBits)) {
+        EntitiesStreamState *em = TASK_PAYLOAD(gRunningTask);
+        const u32 *header = (em->interactableMap != NULL) ? (const u32 *)em->interactableMap
+                          : (em->enemyMap != NULL)       ? (const u32 *)em->enemyMap
+                                                        : (const u32 *)em->itemMap;
         if (header == NULL) {
-            em->prevCamX = gCamera.x;
-            em->prevCamY = gCamera.y;
+            em->lastCamX = gCameraState.x;
+            em->lastCamY = gCameraState.y;
             em->prevDisplayWidth = DISPLAY_WIDTH;
             em->prevDisplayHeight = DISPLAY_HEIGHT;
-            em->SA2_LABEL(unk14) = 0;
-            gCurTask->main = Task_EntitiesManagerInit;
+            em->needsFullSpawn = 0;
+            gRunningTask->entryFn = EntitiesManager_TaskStreamEntities;
             return;
         }
-        es.regionsX = (u16)header[1];
-        es.regionsY = (u16)header[2];
-        es.interactables = (em->interactables != NULL) ? ((u32 *)em->interactables + 3) : NULL;
-        es.enemies = (em->enemies != NULL) ? ((u32 *)em->enemies + 3) : NULL;
-        es.items = (em->items != NULL) ? ((u32 *)em->items + 3) : NULL;
+        es.columnCount = (u16)header[1];
+        es.rowCount = (u16)header[2];
+        es.gimmickOffsets = (em->interactableMap != NULL) ? ((u32 *)em->interactableMap + 3) : NULL;
+        es.enemyOffsets = (em->enemyMap != NULL) ? ((u32 *)em->enemyMap + 3) : NULL;
+        es.itemOffsets = (em->itemMap != NULL) ? ((u32 *)em->itemMap + 3) : NULL;
 
-        es.range2.xLow = gCamera.x - 128;
-        es.range2.xHigh = gCamera.x + (DISPLAY_WIDTH + 128);
-        es.range2.yLow = gCamera.y - 128;
-        es.range2.yHigh = gCamera.y + (DISPLAY_HEIGHT + 128);
-        if (es.range2.xLow < 0) {
-            es.range2.xLow = 0;
+        es.spawnRangeB.boundLeft = gCameraState.x - 128;
+        es.spawnRangeB.boundRight = gCameraState.x + (DISPLAY_WIDTH + 128);
+        es.spawnRangeB.boundTop = gCameraState.y - 128;
+        es.spawnRangeB.boundBottom = gCameraState.y + (DISPLAY_HEIGHT + 128);
+        if (es.spawnRangeB.boundLeft < 0) {
+            es.spawnRangeB.boundLeft = 0;
         }
-        if (es.range2.yLow < 0) {
-            es.range2.yLow = 0;
+        if (es.spawnRangeB.boundTop < 0) {
+            es.spawnRangeB.boundTop = 0;
         }
-        if (es.range2.xHigh < 0) {
-            es.range2.xHigh = 0;
+        if (es.spawnRangeB.boundRight < 0) {
+            es.spawnRangeB.boundRight = 0;
         }
-        if (es.range2.yHigh < 0) {
-            es.range2.yHigh = 0;
-        }
-
-        if (es.range2.xLow >= (es.regionsX << 8)) {
-            es.range2.xLow = (es.regionsX << 8) - 1;
-        }
-        if (es.range2.yLow >= (es.regionsY << 8)) {
-            es.range2.yLow = (es.regionsY << 8) - 1;
-        }
-        if (es.range2.xHigh >= (es.regionsX << 8)) {
-            es.range2.xHigh = (es.regionsX << 8) - 1;
-        }
-        if (es.range2.yHigh >= (es.regionsY << 8)) {
-            es.range2.yHigh = (es.regionsY << 8) - 1;
+        if (es.spawnRangeB.boundBottom < 0) {
+            es.spawnRangeB.boundBottom = 0;
         }
 
-        es.currentRegionY = I(es.range2.yLow);
-        while ((Q(es.currentRegionY) < es.range2.yHigh) && (es.currentRegionY < es.regionsY)) {
-            es.currentRegionX = I(es.range2.xLow);
-            while ((Q(es.currentRegionX) < es.range2.xHigh) && (es.currentRegionX < es.regionsX)) {
-                if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-                    if (es.interactables != NULL)
-                        InitEntityBlock_Interactables(1, (void *)&es);
-                    if (es.enemies != NULL)
-                        InitEntityBlock_Enemies(1, &es);
-                    if (es.items != NULL)
-                        InitEntityBlock_Items(1, &es);
-                } else if (es.interactables != NULL) {
-                    InitEntityBlock_InteractablesSinglePakMP(1, &es);
+        if (es.spawnRangeB.boundLeft >= (es.columnCount << 8)) {
+            es.spawnRangeB.boundLeft = (es.columnCount << 8) - 1;
+        }
+        if (es.spawnRangeB.boundTop >= (es.rowCount << 8)) {
+            es.spawnRangeB.boundTop = (es.rowCount << 8) - 1;
+        }
+        if (es.spawnRangeB.boundRight >= (es.columnCount << 8)) {
+            es.spawnRangeB.boundRight = (es.columnCount << 8) - 1;
+        }
+        if (es.spawnRangeB.boundBottom >= (es.rowCount << 8)) {
+            es.spawnRangeB.boundBottom = (es.rowCount << 8) - 1;
+        }
+
+        es.regionRow = I(es.spawnRangeB.boundTop);
+        while ((Q(es.regionRow) < es.spawnRangeB.boundBottom) && (es.regionRow < es.rowCount)) {
+            es.regionColumn = I(es.spawnRangeB.boundLeft);
+            while ((Q(es.regionColumn) < es.spawnRangeB.boundRight) && (es.regionColumn < es.columnCount)) {
+                if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
+                    if (es.gimmickOffsets != NULL)
+                        EntitiesManager_LoadInteractableBlock(1, (void *)&es);
+                    if (es.enemyOffsets != NULL)
+                        EntitiesManager_LoadEnemyBlock(1, &es);
+                    if (es.itemOffsets != NULL)
+                        EntitiesManager_LoadItemBlock(1, &es);
+                } else if (es.gimmickOffsets != NULL) {
+                    EntitiesManager_LoadInteractableBlockSinglePak(1, &es);
                 }
-                es.currentRegionX++;
+                es.regionColumn++;
             }
-            es.currentRegionY++;
+            es.regionRow++;
         }
-        em->prevCamX = gCamera.x;
-        em->prevCamY = gCamera.y;
+        em->lastCamX = gCameraState.x;
+        em->lastCamY = gCameraState.y;
         em->prevDisplayWidth = DISPLAY_WIDTH;
         em->prevDisplayHeight = DISPLAY_HEIGHT;
-        em->SA2_LABEL(unk14) = 0;
-        gCurTask->main = Task_EntitiesManagerInit;
+        em->needsFullSpawn = 0;
+        gRunningTask->entryFn = EntitiesManager_TaskStreamEntities;
     }
 }
 
-void InitEntityBlock_Interactables(u16 param0, EntitiesStruct *es)
+void EntitiesManager_LoadInteractableBlock(u16 useRange2, SpawnScanState *es)
 {
     s32 worldX, worldY;
-    MapEntity *me;
-    Range *range;
+    EntityPlacement *me;
+    SpawnBounds *range;
     u32 i;
 
-    range = &es->range2;
-    if (param0 == 0) {
-        range = &es->range1;
+    range = &es->spawnRangeB;
+    if (useRange2 == 0) {
+        range = &es->spawnRangeA;
     }
 
-    es->entityIdInRegion = READ_START_INDEX(es->interactables, es->regionsX, es->currentRegionX, es->currentRegionY);
-    if (es->entityIdInRegion != 0) {
-        es->me = (MapEntity *)(((u8 *)es->interactables) + (es->entityIdInRegion - 8));
+    es->entityOrdinal = REGION_OFFSET_LOOKUP(es->gimmickOffsets, es->columnCount, es->regionColumn, es->regionRow);
+    if (es->entityOrdinal != 0) {
+        es->entryA = (EntityPlacement *)(((u8 *)es->gimmickOffsets) + (es->entityOrdinal - 8));
 
-        for (es->entityIdInRegion = 0; (s8)es->me->x != -1; es->entityIdInRegion++) {
-            if ((s8)es->me->x < -2) {
-                es->me++;
+        for (es->entityOrdinal = 0; (s8)es->entryA->x != -1; es->entityOrdinal++) {
+            if ((s8)es->entryA->x < -2) {
+                es->entryA++;
                 continue;
             }
-            es->worldX = TO_WORLD_POS(es->me->x, es->currentRegionX);
-            es->worldY = TO_WORLD_POS(es->me->y, es->currentRegionY);
-            if ((es->worldX >= range->xLow) && (es->worldX <= range->xHigh) && (es->worldY >= range->yLow)
-                && (es->worldY <= range->yHigh)) {
-                SpawnInteractableEntity(kInteractableLuaMapSP, ARRAY_COUNT(kInteractableLuaMapSP), es->me,
-                                        es->currentRegionX, es->currentRegionY, (u8)es->entityIdInRegion, FALSE);
+            es->worldX = WORLD_FROM_REGION_TILE(es->entryA->x, es->regionColumn);
+            es->worldY = WORLD_FROM_REGION_TILE(es->entryA->y, es->regionRow);
+            if ((es->worldX >= range->boundLeft) && (es->worldX <= range->boundRight) && (es->worldY >= range->boundTop)
+                && (es->worldY <= range->boundBottom)) {
+                SpawnInteractableEntity(kInteractableLuaMapSP, ARRAY_COUNT(kInteractableLuaMapSP), es->entryA,
+                                        es->regionColumn, es->regionRow, (u8)es->entityOrdinal, FALSE);
             }
 
-            es->me++;
+            es->entryA++;
         }
     }
 }
 
-void InitEntityBlock_Enemies(u16 param0, EntitiesStruct *es)
+void EntitiesManager_LoadEnemyBlock(u16 useRange2, SpawnScanState *es)
 {
     s32 worldX, worldY;
-    MapEntity *me;
-    Range *range;
+    EntityPlacement *me;
+    SpawnBounds *range;
     u32 i;
 
-    if (CURRENT_GAME_MODE == GAME_MODE_CREDITS_DEMO) {
+    if (ACTIVE_PLAY_MODE == GAME_MODE_CREDITS_DEMO) {
         return;
     }
 
-    range = &es->range2;
-    if (param0 == 0) {
-        range = &es->range1;
+    range = &es->spawnRangeB;
+    if (useRange2 == 0) {
+        range = &es->spawnRangeA;
     }
 
-    es->entityIdInRegion = READ_START_INDEX(es->enemies, es->regionsX, es->currentRegionX, es->currentRegionY);
-    if (es->entityIdInRegion != 0) {
-        es->me2 = (MapEntity *)(((u8 *)es->enemies) + (es->entityIdInRegion - 8));
+    es->entityOrdinal = REGION_OFFSET_LOOKUP(es->enemyOffsets, es->columnCount, es->regionColumn, es->regionRow);
+    if (es->entityOrdinal != 0) {
+        es->entryB = (EntityPlacement *)(((u8 *)es->enemyOffsets) + (es->entityOrdinal - 8));
 
-        for (es->entityIdInRegion = 0; (s8)es->me2->x != -1;) {
-            if ((s8)es->me2->x < -2) {
-                es->me2++;
-                es->entityIdInRegion++;
+        for (es->entityOrdinal = 0; (s8)es->entryB->x != -1;) {
+            if ((s8)es->entryB->x < -2) {
+                es->entryB++;
+                es->entityOrdinal++;
                 continue;
             }
-            es->worldX = TO_WORLD_POS(es->me2->x, es->currentRegionX);
-            es->worldY = TO_WORLD_POS(es->me2->y, es->currentRegionY);
-            if ((es->worldX >= range->xLow) && (es->worldX <= range->xHigh) && (es->worldY >= range->yLow)
-                && (es->worldY <= range->yHigh)) {
+            es->worldX = WORLD_FROM_REGION_TILE(es->entryB->x, es->regionColumn);
+            es->worldY = WORLD_FROM_REGION_TILE(es->entryB->y, es->regionRow);
+            if ((es->worldX >= range->boundLeft) && (es->worldX <= range->boundRight) && (es->worldY >= range->boundTop)
+                && (es->worldY <= range->boundBottom)) {
 
                 // TODO: Use difficulty macros!
-                if ((CURRENT_GAME_MODE == GAME_MODE_SINGLE_PLAYER || CURRENT_GAME_MODE == GAME_MODE_MP_STORY_COOP)
-                    && (gStageData.act == ACT_1 || gStageData.act == ACT_2 || gStageData.act == ACT_3)
-                    && (gStageData.difficulty == DIFFICULTY_EASY) && (gUnknown_080CF104[gStageData.zone] == es->me2->index)) {
-                    SET_MAP_ENTITY_INITIALIZED(es->me2);
-                    es->me2++;
-                    es->entityIdInRegion++;
+                if ((ACTIVE_PLAY_MODE == PLAY_MODE_SOLO || ACTIVE_PLAY_MODE == GAME_MODE_MP_STORY_COOP)
+                    && (gStageData.act == ACT_SLOT_STAGE_1 || gStageData.act == ACT_SLOT_STAGE_2 || gStageData.act == ACT_SLOT_STAGE_3)
+                    && (gStageData.difficulty == DIFFICULTY_LEVEL_RELAXED) && (kEntitiesManagerEasyOmittedEnemyByZone[gStageData.zone] == es->entryB->index)) {
+                    MARK_PLACEMENT_SPAWNED(es->entryB);
+                    es->entryB++;
+                    es->entityOrdinal++;
                     continue;
                 } else {
-                    u8 eidx = es->me2->index;
+                    u8 eidx = es->entryB->index;
                     if (eidx < ARRAY_COUNT(kEnemyLuaIds)) {
-                        if (ModEnemies_Spawn(kEnemyLuaIds[eidx], es->me2, es->currentRegionX, es->currentRegionY,
-                                             (u8)es->entityIdInRegion)
+                        if (ModEnemies_Spawn(kEnemyLuaIds[eidx], es->entryB, es->regionColumn, es->regionRow,
+                                             (u8)es->entityOrdinal)
                             == NULL) {
-                            SET_MAP_ENTITY_INITIALIZED(es->me2);
+                            MARK_PLACEMENT_SPAWNED(es->entryB);
                         }
                     }
                 }
             }
 
-            es->me2++;
-            es->entityIdInRegion++;
+            es->entryB++;
+            es->entityOrdinal++;
         }
     }
 }
 
-void InitEntityBlock_Items(u16 param0, EntitiesStruct *es)
+void EntitiesManager_LoadItemBlock(u16 useRange2, SpawnScanState *es)
 {
     s32 worldX, worldY;
-    MapEntity *me;
-    Range *range;
+    EntityPlacement *me;
+    SpawnBounds *range;
     u32 i;
 
-    range = &es->range2;
-    if (param0 == 0) {
-        range = &es->range1;
+    range = &es->spawnRangeB;
+    if (useRange2 == 0) {
+        range = &es->spawnRangeA;
     }
 
-    es->entityIdInRegion = READ_START_INDEX(es->items, es->regionsX, es->currentRegionX, es->currentRegionY);
-    if (es->entityIdInRegion != 0) {
-        es->me3 = (MapEntity_Itembox *)(((u8 *)es->items) + (es->entityIdInRegion - 8));
+    es->entityOrdinal = REGION_OFFSET_LOOKUP(es->itemOffsets, es->columnCount, es->regionColumn, es->regionRow);
+    if (es->entityOrdinal != 0) {
+        es->entryC = (EntityPlacementIndexed *)(((u8 *)es->itemOffsets) + (es->entityOrdinal - 8));
 
-        for (es->entityIdInRegion = 0; (s8)es->me3->x != -1; es->entityIdInRegion++) {
-            if ((s8)es->me3->x < -2) {
-                es->me3++;
+        for (es->entityOrdinal = 0; (s8)es->entryC->x != -1; es->entityOrdinal++) {
+            if ((s8)es->entryC->x < -2) {
+                es->entryC++;
                 continue;
             }
-            es->worldX = TO_WORLD_POS(es->me3->x, es->currentRegionX);
-            es->worldY = TO_WORLD_POS(es->me3->y, es->currentRegionY);
-            if ((es->worldX >= range->xLow) && (es->worldX <= range->xHigh) && (es->worldY >= range->yLow)
-                && (es->worldY <= range->yHigh)) {
-                if (ModObjects_SpawnFromItemBox("itembox", es->me3, es->currentRegionX, es->currentRegionY, es->me3->x,
-                                                (u8)es->entityIdInRegion)
+            es->worldX = WORLD_FROM_REGION_TILE(es->entryC->x, es->regionColumn);
+            es->worldY = WORLD_FROM_REGION_TILE(es->entryC->y, es->regionRow);
+            if ((es->worldX >= range->boundLeft) && (es->worldX <= range->boundRight) && (es->worldY >= range->boundTop)
+                && (es->worldY <= range->boundBottom)) {
+                if (ModObjects_SpawnFromItemBox("itembox", es->entryC, es->regionColumn, es->regionRow, es->entryC->x,
+                                                (u8)es->entityOrdinal)
                     == NULL) {
-                    SET_MAP_ENTITY_INITIALIZED(es->me3);
+                    MARK_PLACEMENT_SPAWNED(es->entryC);
                 }
             }
 
-            es->me3++;
+            es->entryC++;
         }
     }
 }
 
-void InitEntityBlock_InteractablesSinglePakMP(u16 param0, EntitiesStruct *es)
+void EntitiesManager_LoadInteractableBlockSinglePak(u16 useRange2, SpawnScanState *es)
 {
     s32 worldX, worldY;
-    MapEntity *me;
-    Range *range;
+    EntityPlacement *me;
+    SpawnBounds *range;
     u32 i;
 
-    range = &es->range2;
-    if (param0 == 0) {
-        range = &es->range1;
+    range = &es->spawnRangeB;
+    if (useRange2 == 0) {
+        range = &es->spawnRangeA;
     }
 
-    es->entityIdInRegion = READ_START_INDEX(es->interactables, es->regionsX, es->currentRegionX, es->currentRegionY);
-    if (es->entityIdInRegion != 0) {
-        es->me = (MapEntity *)(((u8 *)es->interactables) + (es->entityIdInRegion - 8));
+    es->entityOrdinal = REGION_OFFSET_LOOKUP(es->gimmickOffsets, es->columnCount, es->regionColumn, es->regionRow);
+    if (es->entityOrdinal != 0) {
+        es->entryA = (EntityPlacement *)(((u8 *)es->gimmickOffsets) + (es->entityOrdinal - 8));
 
-        for (es->entityIdInRegion = 0; (s8)es->me->x != -1; es->entityIdInRegion++) {
-            if ((s8)es->me->x < -2) {
-                es->me++;
+        for (es->entityOrdinal = 0; (s8)es->entryA->x != -1; es->entityOrdinal++) {
+            if ((s8)es->entryA->x < -2) {
+                es->entryA++;
                 continue;
             }
-            es->worldX = TO_WORLD_POS(es->me->x, es->currentRegionX);
-            es->worldY = TO_WORLD_POS(es->me->y, es->currentRegionY);
-            if ((es->worldX >= range->xLow) && (es->worldX <= range->xHigh) && (es->worldY >= range->yLow)
-                && (es->worldY <= range->yHigh)) {
+            es->worldX = WORLD_FROM_REGION_TILE(es->entryA->x, es->regionColumn);
+            es->worldY = WORLD_FROM_REGION_TILE(es->entryA->y, es->regionRow);
+            if ((es->worldX >= range->boundLeft) && (es->worldX <= range->boundRight) && (es->worldY >= range->boundTop)
+                && (es->worldY <= range->boundBottom)) {
                 SpawnInteractableEntity(kInteractableLuaMapMP, ARRAY_COUNT(kInteractableLuaMapMP),
-                                        es->me, es->currentRegionX, es->currentRegionY, (u8)es->entityIdInRegion, TRUE);
+                                        es->entryA, es->regionColumn, es->regionRow, (u8)es->entityOrdinal, TRUE);
             }
 
-            es->me++;
+            es->entryA++;
         }
     }
 }
 
-bool32 sub_802C080(Player *p)
+bool32 EntitiesManager_IsPlayerOutOfLocalPlay(PlayerActor *p)
 {
-    s32 temp_r1;
+    s32 unusedScratch;
 
-    if (!(p->moveState & (MOVESTATE_10000000 | MOVESTATE_1000000 | MOVESTATE_200 | MOVESTATE_DEAD))
-        && (gStageData.unk4 != 6 && gStageData.unk4 != 7 && gStageData.unk4 != 8)
-        && ((p->charFlags.someIndex == 1) || (p->charFlags.someIndex == 2) || (p->charFlags.someIndex == 4))
-        && (p->callback != Player_800D944)) {
+    if (!(p->moveState & (MOVE_FLAG_OBJECT_CONTROLLED | MOVE_FLAG_TAG_SUMMONED | MOVE_FLAG_EXITING_ACT | MOVE_FLAG_DEAD))
+        && (gStageData.stageState != STAGE_STATE_RESULTS && gStageData.stageState != STAGE_STATE_GAME_OVER && gStageData.stageState != STAGE_STATE_WARPING)
+        && ((p->identityBits.inputSource == 1) || (p->identityBits.inputSource == 2) || (p->identityBits.inputSource == 4))
+        && (p->stateFn != PlayerState_GoalVictoryPose)) {
         return FALSE;
     }
     return TRUE;
 }
 
-bool32 sub_802C0D4(Player *p)
+bool32 EntitiesManager_IsPlayerIntangible(PlayerActor *p)
 {
-    if (!(p->moveState & (MOVESTATE_10000000 | MOVESTATE_1000000 | MOVESTATE_DEAD)) && (p->callback != Player_800D944)) {
+    if (!(p->moveState & (MOVE_FLAG_OBJECT_CONTROLLED | MOVE_FLAG_TAG_SUMMONED | MOVE_FLAG_DEAD)) && (p->stateFn != PlayerState_GoalVictoryPose)) {
         return FALSE;
     }
     return TRUE;
 }
 
-void DestroyStageEntitiesManager(void)
+void EntitiesManager_Teardown(void)
 {
-    if (gStageData.taskEntitiesManager) {
-        if (CURRENT_GAME_MODE != GAME_MODE_MP_SINGLE_PACK) {
-            EntitiesManager *em = TASK_DATA(gStageData.taskEntitiesManager);
-            EwramFree(em->interactables);
-            EwramFree(em->items);
-            EwramFree(em->enemies);
-            em->interactables = NULL;
-            em->items = NULL;
-            em->enemies = NULL;
-            TaskDestroy(gStageData.taskEntitiesManager);
-            gStageData.taskEntitiesManager = NULL;
+    if (gStageData.entitiesTask) {
+        if (ACTIVE_PLAY_MODE != PLAY_MODE_MP_ONE_CART) {
+            EntitiesStreamState *em = TASK_PAYLOAD(gStageData.entitiesTask);
+            EwramHeap_Release(em->interactableMap);
+            EwramHeap_Release(em->itemMap);
+            EwramHeap_Release(em->enemyMap);
+            em->interactableMap = NULL;
+            em->itemMap = NULL;
+            em->enemyMap = NULL;
+            Tasks_Kill(gStageData.entitiesTask);
+            gStageData.entitiesTask = NULL;
 
-            //            TasksDestroyAll();
-            PAUSE_BACKGROUNDS_QUEUE();
-            gBgSpritesCount = 0;
-            PAUSE_GRAPHICS_QUEUE();
+            //            TASKS_DESTROY_EVERY();
+            BG_UPDATE_QUEUE_STALL();
+            gBgSpriteListCount = 0;
+            VRAM_COPY_QUEUE_STALL();
         } else {
-            gStageData.taskEntitiesManager = NULL;
+            gStageData.entitiesTask = NULL;
         }
     }
 }
 
-bool32 sub_802C140(s32 worldX, s32 worldY, s32 screenX, s32 screenY)
+bool32 EntitiesManager_IsWorldOrScreenPtActive(s32 worldX, s32 worldY, s32 screenX, s32 screenY)
 {
-    worldX = worldX - gCamera.x;
-    worldY = worldY - gCamera.y;
+    worldX = worldX - gCameraState.x;
+    worldY = worldY - gCameraState.y;
 
     // NOTE: worldX/worldY are screen-coordinates now!
 
-    if (IS_OUT_OF_RANGE_3(worldX, worldY, 128, 128) && IS_OUT_OF_RANGE_3(screenX, screenY, 128, 128)) {
+    if (OFFSCREEN_RADII_XY_LOWBIAS(worldX, worldY, 128, 128) && OFFSCREEN_RADII_XY_LOWBIAS(screenX, screenY, 128, 128)) {
         return FALSE;
     }
     return TRUE;
 }
 
-bool32 IsWorldPtActive(s32 worldX, s32 worldY)
+bool32 EntitiesManager_IsWorldPosInRange(s32 worldX, s32 worldY)
 {
-    worldX = worldX - gCamera.x;
-    worldY = worldY - gCamera.y;
+    worldX = worldX - gCameraState.x;
+    worldY = worldY - gCameraState.y;
 
     // NOTE: worldX/worldY are screen-coordinates now!
 
-    if (IS_OUT_OF_RANGE_3(worldX, worldY, 128, 128)) {
+    if (OFFSCREEN_RADII_XY_LOWBIAS(worldX, worldY, 128, 128)) {
         return FALSE;
     }
     return TRUE;
 }
 
-bool32 IsScreenPtActive128px(s32 screenX, s32 screenY)
+bool32 EntitiesManager_IsScreenPosInWideMargin(s32 screenX, s32 screenY)
 {
-    if (IS_OUT_OF_RANGE_3(screenX, screenY, 128, 128)) {
+    if (OFFSCREEN_RADII_XY_LOWBIAS(screenX, screenY, 128, 128)) {
         return FALSE;
     }
 
     return TRUE;
 }
 
-u32 IsScreenPtActive32px(s32 screenX, s32 screenY)
+u32 EntitiesManager_IsScreenPosInNarrowMargin(s32 screenX, s32 screenY)
 {
-    if (IS_OUT_OF_RANGE_3(screenX, screenY, 32, 32)) {
+    if (OFFSCREEN_RADII_XY_LOWBIAS(screenX, screenY, 32, 32)) {
         return FALSE;
     }
 

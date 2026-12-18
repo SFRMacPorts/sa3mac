@@ -2,94 +2,98 @@
 #include "core.h"
 #include "constants/animations.h"
 #include "game/notification_text.h"
-#include "game/save.h" // NUM_LANGUAGES
+#include "game/save.h" // LANG_COUNT
 
-extern u16 **gNotificationTexts[NUM_LANGUAGES];
+extern u16 **kNotifStringsByLang[LANG_COUNT];
 
-void sub_80236C8(Sprite *s, u8 textId, NotificationText *notifText)
+void NotificationText_Init(SpriteInstance *s, u8 textId, NotifTextState *notifText)
 {
     u8 lang;
     u16 **text;
 
     notifText->s = s;
-    notifText->unkA = 8;
-    notifText->unk12 = 40;
-    notifText->unk14 = 40;
-    notifText->unkF = 40;
-    notifText->unk10 = 40;
-    notifText->unkD = 0;
-    notifText->unkE = 0;
-    notifText->unk5 = 0;
-    notifText->unk6 = 0;
-    notifText->unk8 = 0;
-    notifText->unkC = 0;
-    notifText->unk1C = 0;
-    notifText->unk1A = 0;
-    notifText->unk1D = 0;
-    notifText->unk1E = 0;
-    notifText->unk1F = 0;
+    notifText->charDelay = 8;
+    notifText->cursorX = 40;
+    notifText->cursorY = 40;
+    notifText->lineStartX = 40;
+    notifText->reserved10 = 40;
+    notifText->homeX = 40;
+    notifText->scrollSpeedX = 0;
+    notifText->scrollSpeedY = 0;
+    notifText->textPos = 0;
+    notifText->glyphCount = 0;
+    notifText->charTimer = 0;
+    notifText->glyphOffsetY = 0;
+    notifText->waitingForInput = 0;
+    notifText->reserved1A = 0;
+    notifText->slideDirection = 0;
+    notifText->slideFramesLeft = 0;
+    notifText->ignoreInput = 0;
 
-    lang = MIN(LOADED_SAVE->language, NUM_LANGUAGES - 1);
-    text = gNotificationTexts[lang];
-    notifText->text = text[textId];
+    lang = MIN(ACTIVE_SAVE_PTR->language, LANG_COUNT - 1);
+    text = kNotifStringsByLang[lang];
+    notifText->messageChars = text[textId];
 }
 
 // Result: TRUE if reached end of text
-bool32 sub_8023734(NotificationText *chaoEwramData)
+bool32 NotificationText_Update(NotifTextState *notifText)
 {
-    Sprite *s;
-    const StageNotifChar *charData;
+    SpriteInstance *s;
+    const NotifGlyphInfo *charData;
     u32 textChar;
     s32 index;
 
-    chaoEwramData->unk1C = 0;
-    if (chaoEwramData->unk5 != 0) {
-        textChar = chaoEwramData->text[chaoEwramData->unk5 - 1];
+    notifText->waitingForInput = 0;
+    if (notifText->textPos != 0) {
+        textChar = notifText->messageChars[notifText->textPos - 1];
         if (textChar == 0x154 || textChar == 0x155) {
-            if (!(1 & gPressedKeys) && !(1 & chaoEwramData->unk1F)) {
-                chaoEwramData->unk1C = 1;
+            if (!(1 & gKeysDown) && !(1 & notifText->ignoreInput)) {
+                notifText->waitingForInput = 1;
                 return FALSE;
             }
             if (textChar != 0x154) {
                 return TRUE;
             }
-            chaoEwramData->unk8 = chaoEwramData->unkA - 2;
-            chaoEwramData->unk6 = 0;
-            chaoEwramData->unkC = 0;
-            chaoEwramData->unk12 = 0x28;
-            chaoEwramData->unk14 = 0x28;
+            notifText->charTimer = notifText->charDelay - 2;
+            notifText->glyphCount = 0;
+            notifText->glyphOffsetY = 0;
+            notifText->cursorX = 0x28;
+            notifText->cursorY = 0x28;
         }
     }
 
-    chaoEwramData->unk8 += 2;
-    if ((A_BUTTON & gInput) && !(1 & chaoEwramData->unk1F)) {
-        chaoEwramData->unk8 += 2;
+    notifText->charTimer += 2;
+    if ((A_BUTTON & gHeldKeys) && !(1 & notifText->ignoreInput)) {
+        notifText->charTimer += 2;
     }
 
-    if (chaoEwramData->unk8 >= (u32)chaoEwramData->unkA) {
-        chaoEwramData->unk8 -= chaoEwramData->unkA;
-        chaoEwramData->unk5 += 1;
-        textChar = chaoEwramData->text[chaoEwramData->unk5 - 1];
+    if (notifText->charTimer >= (u32)notifText->charDelay) {
+        notifText->charTimer -= notifText->charDelay;
+        notifText->textPos += 1;
+        textChar = notifText->messageChars[notifText->textPos - 1];
         if (textChar < 0x151) {
-            if (chaoEwramData->unk6 != 0) {
-                s = &chaoEwramData->sprites2C[chaoEwramData->unk6 - 1];
-                s->x = (u16)chaoEwramData->unk16;
-                s->y = (u16)chaoEwramData->unk18;
+            if (notifText->glyphCount != 0) {
+                s = &notifText->glyphs[notifText->glyphCount - 1];
+                s->x = (u16)notifText->lastGlyphX;
+                s->y = (u16)notifText->lastGlyphY;
             }
-            charData = &gNotificationTextFont[textChar];
-            s = &chaoEwramData->sprites2C[chaoEwramData->unk6];
-            if ((s16)chaoEwramData->unk12 != 0x28) {
-                chaoEwramData->unk12 += charData->unk3;
+            if (notifText->glyphCount >= ARRAY_COUNT(notifText->glyphs)) {
+                return FALSE;
             }
-            chaoEwramData->unk1E = 4;
-            s->anim = charData->anim;
-            s->variant = charData->pattern;
-            s->x = chaoEwramData->unk12;
-            s->y = (s8)chaoEwramData->unkC + chaoEwramData->unk14;
-            chaoEwramData->unk16 = s->x;
-            chaoEwramData->unk18 = s->y;
+            charData = &kNotifGlyphMetrics[textChar];
+            s = &notifText->glyphs[notifText->glyphCount];
+            if ((s16)notifText->cursorX != 0x28) {
+                notifText->cursorX += charData->advanceBefore;
+            }
+            notifText->slideFramesLeft = 4;
+            s->animId = charData->glyphAnimId;
+            s->variant = charData->glyphVariant;
+            s->x = notifText->cursorX;
+            s->y = (s8)notifText->glyphOffsetY + notifText->cursorY;
+            notifText->lastGlyphX = s->x;
+            notifText->lastGlyphY = s->y;
 
-            switch (chaoEwramData->unk1D) {
+            switch (notifText->slideDirection) {
                 case 0:
                     break;
                 case 1:
@@ -103,61 +107,61 @@ bool32 sub_8023734(NotificationText *chaoEwramData)
                     break;
             }
 
-            s->oamFlags = 0;
-            s->animCursor = 0;
-            s->qAnimDelay = 0;
-            s->prevVariant = -1;
-            s->animSpeed = 0x10;
-            s->hitboxes[0].index = -1;
+            s->oamOrderBits = 0;
+            s->scriptPos = 0;
+            s->qFrameTimer = 0;
+            s->lastVariantId = -1;
+            s->playbackRate = 0x10;
+            s->hitboxSlots[0].index = -1;
             s->frameFlags = 0;
-            UpdateSpriteAnimation(s);
-            chaoEwramData->unk12 += gNotificationTextFont[textChar].unk4;
-            chaoEwramData->unk6 += 1;
+            SpriteAnim_Step(s);
+            notifText->cursorX += kNotifGlyphMetrics[textChar].advanceAfter;
+            notifText->glyphCount += 1;
         } else {
-            chaoEwramData->unk8 += (chaoEwramData->unkA - 2);
+            notifText->charTimer += (notifText->charDelay - 2);
 
             switch (textChar) {
                 case 0x151:
-                    chaoEwramData->unk5 += 1;
-                    textChar = chaoEwramData->text[chaoEwramData->unk5 - 1];
-                    chaoEwramData->unk12 += textChar;
+                    notifText->textPos += 1;
+                    textChar = notifText->messageChars[notifText->textPos - 1];
+                    notifText->cursorX += textChar;
                     break;
                 case 0x152:
-                    chaoEwramData->unk5 += 1;
-                    textChar = chaoEwramData->text[chaoEwramData->unk5 - 1];
+                    notifText->textPos += 1;
+                    textChar = notifText->messageChars[notifText->textPos - 1];
                     if (textChar <= 2U) {
                         textChar = 2;
                     }
-                    chaoEwramData->unk8 = 0;
-                    chaoEwramData->unkA = textChar;
+                    notifText->charTimer = 0;
+                    notifText->charDelay = textChar;
                     break;
                 case 0x153:
-                    chaoEwramData->unk12 = (u16)(s8)chaoEwramData->unkF;
-                    chaoEwramData->unk14 += 0x10;
+                    notifText->cursorX = notifText->homeX;
+                    notifText->cursorY += 0x10;
                     break;
                 case 0x154:
                     break;
                 case 0x156:
-                    chaoEwramData->unk5 += 1;
-                    textChar = chaoEwramData->text[chaoEwramData->unk5 - 1];
-                    chaoEwramData->unkC = textChar;
+                    notifText->textPos += 1;
+                    textChar = notifText->messageChars[notifText->textPos - 1];
+                    notifText->glyphOffsetY = textChar;
                     break;
                 case 0x157:
-                    chaoEwramData->unk5 += 1;
-                    textChar = chaoEwramData->text[chaoEwramData->unk5 - 1];
-                    chaoEwramData->unk1A = textChar;
+                    notifText->textPos += 1;
+                    textChar = notifText->messageChars[notifText->textPos - 1];
+                    notifText->reserved1A = textChar;
                     break;
                 case 0x159:
-                    chaoEwramData->unk1D = 0;
+                    notifText->slideDirection = 0;
                     break;
                 case 0x15A:
-                    chaoEwramData->unk1D = 1;
+                    notifText->slideDirection = 1;
                     break;
                 case 0x15B:
-                    chaoEwramData->unk1D = 2;
+                    notifText->slideDirection = 2;
                     break;
                 case 0x15C:
-                    chaoEwramData->unk1D = 3;
+                    notifText->slideDirection = 3;
                     break;
             }
         }
@@ -166,56 +170,56 @@ bool32 sub_8023734(NotificationText *chaoEwramData)
     return FALSE;
 }
 
-void sub_80239A8(NotificationText *chaoEwramData)
+void NotificationText_Draw(NotifTextState *notifText)
 {
-    Sprite *sprUnk = chaoEwramData->s;
-    u8 var_r6 = chaoEwramData->unk6;
-    Sprite *s;
+    SpriteInstance *promptSprite = notifText->s;
+    u8 settledGlyphs = notifText->glyphCount;
+    SpriteInstance *s;
     u8 i;
 
-    if (var_r6 != 0) {
-        if (chaoEwramData->unk1E != 0) {
-            var_r6 -= 1;
+    if (settledGlyphs != 0) {
+        if (notifText->slideFramesLeft != 0) {
+            settledGlyphs -= 1;
         }
 
-        for (i = 0; i < var_r6; i++) {
-            s = &chaoEwramData->sprites2C[i];
-            s->x += chaoEwramData->unkD;
-            s->y += chaoEwramData->unkE;
-            DisplaySprite(s);
+        for (i = 0; i < settledGlyphs; i++) {
+            s = &notifText->glyphs[i];
+            s->x += notifText->scrollSpeedX;
+            s->y += notifText->scrollSpeedY;
+            SpriteDraw_Emit(s);
         }
 
-        if (chaoEwramData->unk1E > 0) {
-            chaoEwramData->unk1E--;
+        if (notifText->slideFramesLeft > 0) {
+            notifText->slideFramesLeft--;
 
-            switch (chaoEwramData->unk1D) {
+            switch (notifText->slideDirection) {
                 case 0:
-                    s = &chaoEwramData->sprites2C[i];
-                    DisplaySprite(s);
+                    s = &notifText->glyphs[i];
+                    SpriteDraw_Emit(s);
                     break;
                 case 1:
-                    s = &chaoEwramData->sprites2C[i];
+                    s = &notifText->glyphs[i];
                     s->y += 2;
-                    DisplaySprite(s);
+                    SpriteDraw_Emit(s);
                     break;
                 case 2:
-                    s = &chaoEwramData->sprites2C[i];
+                    s = &notifText->glyphs[i];
                     s->y -= 2;
-                    DisplaySprite(s);
+                    SpriteDraw_Emit(s);
                     break;
                 case 3:
-                    s = &chaoEwramData->sprites2C[i];
+                    s = &notifText->glyphs[i];
                     s->x += 2;
-                    DisplaySprite(s);
+                    SpriteDraw_Emit(s);
                     break;
             }
         }
     }
 
-    if ((chaoEwramData->unk1C != 0) && (sprUnk != NULL)) {
-        sprUnk->x = chaoEwramData->unk12 + 0xA;
-        sprUnk->y = chaoEwramData->unk14;
-        UpdateSpriteAnimation(sprUnk);
-        DisplaySprite(sprUnk);
+    if ((notifText->waitingForInput != 0) && (promptSprite != NULL)) {
+        promptSprite->x = notifText->cursorX + 0xA;
+        promptSprite->y = notifText->cursorY;
+        SpriteAnim_Step(promptSprite);
+        SpriteDraw_Emit(promptSprite);
     }
 }

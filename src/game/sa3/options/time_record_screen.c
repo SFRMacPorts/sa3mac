@@ -11,16 +11,16 @@
 #include "platform/shared/mod_lua_screens.h"
 #include "platform/shared/video_config.h"
 
-void CreateTimeRecordScreen(u8 arg0)
+void TimeRecord_Create(u8 entryMode)
 {
-    const char *mode = (arg0 == 2 || arg0 == 4) ? "boss" : "act";
+    const char *mode = (entryMode == 2 || entryMode == 4) ? "boss" : "act";
     ModEvent_Screen("time_records");
     VideoConfig_SetInGameplayStage(FALSE);
     DmaFill32(3, 0, BG_CHAR_ADDR_FROM_BGCNT(2), 0x40);
-    ModLuaScreens_OpenSimple("time_record", mode, (int)arg0, 0x101U, NULL);
+    ModLuaScreens_OpenSimple("time_record", mode, (int)entryMode, 0x101U, NULL);
 }
 
-/* Legacy table symbols referenced by data_portable.c (gUnknown_080D8B4C). */
-void sub_809508C(void) { }
-void sub_809514C(void) { }
-void sub_80951B0(void) { }
+/* Legacy table symbols referenced by data_portable.c (kTimeRecordEntryTasks). */
+void TimeRecord_TaskFadeInTitle(void) { }
+void TimeRecord_TaskInitActList(void) { }
+void TimeRecord_TaskInitBossList(void) { }

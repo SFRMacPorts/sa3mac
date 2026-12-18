@@ -81,7 +81,7 @@ return {
             slot = 0,
             world_id = "toy_kingdom",
             stage_id = "toy_kingdom.special",
-            level_index = 31,
+            level_index = -1,
             warp_id = 0,
             action = "special_stage",
             is_unlocked = function(save)

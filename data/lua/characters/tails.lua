@@ -91,6 +91,9 @@ return {
         edge_forward = "tails.edge_forward", -- teetering on an edge, facing it
         edge_backward = "tails.edge_backward", -- teetering on an edge, back to it
         breathe = "tails.breathe", -- breathing an air bubble
+        piggy_back = "sonic.piggy_back", -- riding piggyback on a flying partner (Tails' tag action; no tails.piggy_back in ROM)
+        hanging = "sonic.hanging", -- hanging from a carrying partner (no tails.hanging in ROM)
+        hanging_turn = "sonic.hanging_turn", -- hanging while the carrying partner turns (no tails.hanging_turn in ROM)
         command_cheese = "tails.command_cheese", -- lent Cheese, standing (Cream's tag action) (shared.cheese_lent_ground)
         command_cheese_air = "tails.command_cheese_air", -- lent Cheese, running (shared.cheese_lent_ground)
         command_cheese_air_2 = "tails.command_cheese_air_2", -- lent Cheese, in the air (shared.cheese_lent_air)

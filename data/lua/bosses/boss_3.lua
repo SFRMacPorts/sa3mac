@@ -20,7 +20,7 @@ local LEG_EXT_MIN_Q = 0x4800 -- 72px
 local LEG_EXT_MAX_Q = 0x8000 -- 128px
 local LEG_OFFSET_X = 37
 
--- gUnknown_080D584C[lives] (Q24.8 pixels/frame)
+-- kBoss3WalkSpeedByLives[lives] (Q24.8 pixels/frame)
 local SPEED_BY_HP_Q = {
     [1] = 0x0300,
     [2] = 0x0200,
@@ -32,7 +32,7 @@ local SPEED_BY_HP_Q = {
     [8] = 0x0100,
 }
 
--- gUnknown_080D5870 (defeat bounce velocities)
+-- kBoss3DefeatBounceSpeeds (defeat bounce velocities)
 local DEFEAT_BOUNCE_VY_Q = { -q(8), -q(6), -q(4), -q(3) }
 
 local LEG_PART_NAMES = {
@@ -188,7 +188,7 @@ local function update_all_parts(self)
         if fl then fl:set_offset(-LEG_OFFSET_X, ankle_y) end
         if fr then fr:set_offset(LEG_OFFSET_X, ankle_y) end
 
-        -- 4 telescoping screws per leg (matching sub_806D568)
+        -- 4 telescoping screws per leg (matching Boss3_LayoutParts)
         local y_incr = math.floor((self.q_leg_ext - q(28)) / 4) + 1
         local sy_q = q(disc_y + 12)
         for i = 1, 4 do
@@ -251,7 +251,7 @@ local function detach_leg_parts(self)
     end
 end
 
--- Exact sub_80044CC(Player *p) in Zone 3 (player.c:580-585: qSpeedAirX = 0, qSpeedAirY = 0!)
+-- Exact Player_ReboundFromEnemyHit(Player *p) in Zone 3 (player.c:580-585: qSpeedAirX = 0, qSpeedAirY = 0!)
 local function bounce_player_zone3(p)
     if not p then
         return
@@ -259,14 +259,14 @@ local function bounce_player_zone3(p)
     p.move_state = bor(p.move_state or 0, 0x4000)
     if p.in_air then
         p.speed_x_q = 0
-        p.speed_y_q = 0 -- Zone 3 special case in sub_80044CC!
+        p.speed_y_q = 0 -- Zone 3 special case in Player_ReboundFromEnemyHit!
         p.move_state = bor(band(p.move_state, 0xDDFFFFBF), 0x00000006)
         p:set_anim("spin_jump_a")
         p:set_state("shared.airborne_update")
     end
 end
 
--- Exact sub_806D840(EggFoot *boss, u8 playerIndex) (boss_3.c:466-537)
+-- Exact Boss3_CollidePlayer(EggFoot *boss, u8 playerIndex) (boss_3.c:466-537)
 local function check_combat_collision(self, players)
     local cx = to_i(self.q_x)
     local cy = to_i(self.q_y)
@@ -275,44 +275,51 @@ local function check_combat_collision(self, players)
     local hx2 = cx + COCKPIT_HURTBOX[3]
     local hy2 = cy + COCKPIT_HURTBOX[4]
 
-    if sa3.objects and sa3.objects.cheese_register_target then
-        sa3.objects.cheese_register_target(cx, cy)
-    end
-
     local hit = false
     local hit_player = nil
 
-    if (self.hurt_timer or 0) == 0 and (self.hp or 0) > 0 then
-        local _, via_cheese = self:check_attack_overlap(hx1, hy1, hx2, hy2)
-        if via_cheese then
-            hit = true
+    if (self.unk24_4 or 0) == 0 then
+        self:register_homing_target(cx, cy)
+
+        if (self.hurt_timer or 0) == 0 and (self.hp or 0) > 0 then
+            local _, via_cheese = self:check_attack_overlap(hx1, hy1, hx2, hy2)
+            if via_cheese then
+                hit = true
+            end
         end
     end
 
     for pi = 1, #players do
         local p = players[pi]
         if p and p.interactive and not p.dead then
-            local ax1, ay1, ax2, ay2 = p:box("attack")
-            if ax1 ~= nil and boxes_overlap(ax1, ay1, ax2, ay2, hx1, hy1, hx2, hy2) then
-                -- sub_8020874 top-hit check (boss_3.c:498-505)
-                local px = to_i(p.x_q)
-                local py = to_i(p.y_q)
-                local mid_x = cx
-                local mid_y = cy + math.floor((COCKPIT_HURTBOX[2] + COCKPIT_HURTBOX[4]) / 2) -- cy + 14
-                local dx_pen = (mid_x <= px) and (hx2 - ax1) or (hx1 - ax2)
-                if mid_y <= py then
-                    local dy_pen = hy2 - ay1
-                    if math.abs(dx_pen) >= math.abs(dy_pen + 2) then
-                        local new_y = math.min(q(self.origin_y - 7), p.y_q + q(4 + dy_pen))
-                        p.y_q = new_y
-                        p.speed_y_q = 0
+            if (self.unk24_4 or 0) == 0 then
+                local ax1, ay1, ax2, ay2 = p:box("attack")
+                if ax1 ~= nil and boxes_overlap(ax1, ay1, ax2, ay2, hx1, hy1, hx2, hy2) then
+                    -- Player_GetSpriteHitboxContact top-hit check (boss_3.c:498-505)
+                    local px = to_i(p.x_q)
+                    local py = to_i(p.y_q)
+                    local mid_x = cx
+                    local mid_y = cy + math.floor((COCKPIT_HURTBOX[2] + COCKPIT_HURTBOX[4]) / 2) -- cy + 14
+                    local dx_pen = (mid_x <= px) and (hx2 - ax1) or (hx1 - ax2)
+                    if mid_y <= py then
+                        local dy_pen = hy2 - ay1
+                        if math.abs(dx_pen) >= math.abs(dy_pen + 2) then
+                            local new_y = math.min(q(self.origin_y - 7), p.y_q + q(4 + dy_pen))
+                            p.y_q = new_y
+                            p.speed_y_q = 0
+                        end
                     end
+                    if (self.hurt_timer or 0) == 0 then
+                        bounce_player_zone3(p)
+                    end
+                    hit = true
+                    hit_player = hit_player or p
                 end
-                if (self.hurt_timer or 0) == 0 then
-                    bounce_player_zone3(p)
+            else
+                local bx1, by1, bx2, by2 = p:box("hurtbox")
+                if bx1 ~= nil and boxes_overlap(bx1, by1, bx2, by2, hx1, hy1, hx2, hy2) then
+                    self:hurt_player(p)
                 end
-                hit = true
-                hit_player = hit_player or p
             end
 
             -- Shockwave projectile hitboxes (boss_3.c:514-525)
@@ -434,9 +441,7 @@ local function tick_defeat(self)
     end
 
     if self.defeat_stage == "wait" then
-        if self.hurt_timer > 0 then
-            self.hurt_timer = self.hurt_timer - 1
-        else
+        if self.hurt_timer <= 0 then
             set_eggman_variant(self, 3) -- defeated face
             self.defeat_bounce_idx = 1
             self.q_vy = DEFEAT_BOUNCE_VY_Q[1]
@@ -454,7 +459,7 @@ local function tick_defeat(self)
             local r = rand32() % 48
             local ox_q = asr(r * gcos(ang), 6)
             local oy_q = asr(r * gsin(ang), 6)
-            spawn_explosion(self, to_i(self.q_x + ox_q), to_i(self.q_y + oy_q), 20)
+            escape.spawn_effect_particle(self, 7, to_i(self.q_x + ox_q), to_i(self.q_y + oy_q), 0x400, ang, 20, 0x80)
         end
         if (self.defeat_timer % 64) == 0 then
             self:play_sound("se.boss_explosion")
@@ -462,7 +467,7 @@ local function tick_defeat(self)
 
         if (self.q_y + q(16)) >= self.q_floor_y then
             self.q_y = self.q_floor_y - q(16)
-            self:screen_shake(0x800, 0x20, 0x18)
+            self:screen_shake(0x800, 0x20, 0, -1, 0x91)
             self:play_sound("se.boss_3.laser")
             self.defeat_bounce_idx = self.defeat_bounce_idx + 1
             if self.defeat_bounce_idx > #DEFEAT_BOUNCE_VY_Q then
@@ -480,8 +485,9 @@ local function tick_defeat(self)
             local ox_q = asr(r * gcos(ang), 6)
             local oy = asr(r * gsin(ang), 14)
             local cam_y = (sa3.camera and sa3.camera.y) or 0
-            local half_h = math.floor(((sa3.camera and sa3.camera.view_height) or 160) / 2)
-            spawn_explosion(self, to_i(self.q_x + ox_q), cam_y + half_h + oy, 30)
+            local vh = (sa3.camera and sa3.camera.view_height) or 160
+            local center_y = (vh == 160) and (cam_y + 80) or (((sa3.camera and sa3.camera.max_y) or 216) - 80)
+            escape.spawn_effect_particle(self, 7, to_i(self.q_x + ox_q), center_y + oy, 0x200, ang, 30, 0)
         end
         if (self.defeat_delay % 64) == 0 then
             self:play_sound("se.boss_explosion")
@@ -503,8 +509,7 @@ local function tick_defeat(self)
             local bx = to_i(self.q_x)
             local by = to_i(self.q_y)
             for i = 0, 7 do
-                local a = (i / 8.0) * TWO_PI
-                spawn_explosion(self, bx + math.cos(a) * 24.0, by + math.sin(a) * 24.0, 30)
+                escape.spawn_effect_particle(self, 7, bx, by, 0x200, i * 128, 30, 0)
             end
             self:hide_all_parts()
             self:play_sound("se.boss_explosion")
@@ -517,8 +522,7 @@ local function tick_defeat(self)
             local bx = to_i(self.q_x)
             local by = to_i(self.q_y)
             for i = 0, 7 do
-                local a = (i / 8.0) * TWO_PI
-                spawn_explosion(self, bx + math.cos(a) * 24.0, by + math.sin(a) * 24.0, 30)
+                escape.spawn_effect_particle(self, 7, bx, by, 0x200, i * 128, 30, 0)
             end
             self.defeat_delay = 10
             self.defeat_stage = "post_blink_2"
@@ -526,17 +530,20 @@ local function tick_defeat(self)
     elseif self.defeat_stage == "post_blink_2" then
         self.defeat_delay = self.defeat_delay - 1
         if self.defeat_delay <= 0 then
-            local floor_lvl_y = (sa3.camera and sa3.camera.max_level_y and sa3.camera.max_level_y > 0)
-                and sa3.camera.max_level_y or (self.origin_y + 16)
+            -- Match GBA boss_3.c:262-266 (Boss3_TaskDefeatedRelease):
+            -- gCamera.maxY is locked to the boss trigger's bottom (216 = self.origin_y + 32),
+            -- NOT gCameraMaxCoords[ZONE_3_BOSS][1] (288)!
+            local floor_cam_y = (sa3.camera and sa3.camera.max_y and sa3.camera.max_y > 0)
+                and sa3.camera.max_y or (self.origin_y + 32)
             self.x = to_i(self.q_x)
-            self.y = floor_lvl_y - 50
+            self.y = floor_cam_y - 50
             self.defeat_stage = "escape"
             escape.start_escape(self, {
                 zone = 3,
-                explode_frames = 20,
-                flee_frames = 90,
+                exact_c = true,
+                use_world_exit = true,
                 gemerl_ox = 0,
-                gemerl_oy = 13, -- (floorY - 37) - (floorY - 50)
+                gemerl_oy = 13, -- (gCamera.maxY - 37) - (gCamera.maxY - 50)
                 unlock_add_x = 480,
             })
             return
@@ -587,6 +594,7 @@ local def = {
         self.q_leg_vel = 0x200
         self.patrol_dir = 0
         self.hurt_timer = 0
+        self.unk24_4 = 0
         self.flash_qdelay = 0
         self.flash_phase = false
         self.flash_applied = nil
@@ -603,8 +611,8 @@ local def = {
 
         self:lock_arena(self.arena_min_x, self.arena_max_x)
 
-        -- 16 articulated parts matching gUnknown_080D57CC[0..15]
-        -- [0] Cockpit (spiked top attack box; hurtbox checked manually via sub_806D840)
+        -- 16 articulated parts matching kBoss3PartDefs[0..15]
+        -- [0] Cockpit (spiked top attack box; hurtbox checked manually via Boss3_CollidePlayer)
         self:add_part("cockpit", {
             anim = "boss_3_cockpit",
             variant = 0,
@@ -765,14 +773,14 @@ local def = {
             update_all_parts(self)
             return
 
-        -- === INTRO SEQUENCE (sub_806DD34) ===
+        -- === INTRO SEQUENCE (Boss3_UpdateIntroDrop) ===
         elseif st == "intro_drop" then
             self.q_vy = math.min(0x400, self.q_vy + 0x20)
             self.q_y = self.q_y + self.q_vy
             self.q_leg_ext = math.min(LEG_EXT_MAX_Q, self.q_leg_ext + self.q_leg_vel)
             if (self.q_y + 0x800 + self.q_leg_ext) >= self.q_floor_y then
                 self.q_y = self.q_normal_land_y - self.q_leg_ext
-                self:screen_shake(0x800, 0x20, 0x20)
+                self:screen_shake(0x800, 0x20, 0, -1, 0x91)
                 self:play_sound("se.boss_3.laser")
                 self.q_leg_vel = -0x200
                 self.state = "intro_compress"
@@ -856,6 +864,7 @@ local def = {
         elseif st == "ceiling_wait" then
             self.delay = self.delay - 1
             if self.delay <= 0 then
+                self.unk24_4 = 0
                 local spd_q = SPEED_BY_HP_Q[self.hp] or 0x100
                 self.q_vx = (self.patrol_dir ~= 0) and spd_q or -spd_q
                 self.patrol_dir = 1 - self.patrol_dir
@@ -916,7 +925,7 @@ local def = {
             self.q_leg_ext = math.min(LEG_EXT_MAX_Q, self.q_leg_ext + self.q_leg_vel)
             if (self.q_y + 0x800 + self.q_leg_ext) >= self.q_floor_y then
                 self.q_y = self.q_normal_land_y - self.q_leg_ext
-                self:screen_shake(0x800, 0x20, 0x20)
+                self:screen_shake(0x800, 0x20, 0, -1, 0x91)
                 self:play_sound("se.boss_3.laser")
                 self.q_leg_vel = -0x200
                 self.state = "normal_compress"
@@ -959,7 +968,7 @@ local def = {
             self.q_leg_ext = math.min(LEG_EXT_MAX_Q, self.q_leg_ext + self.q_leg_vel)
             if (self.q_y + 0x800 + self.q_leg_ext) >= (self.q_floor_y + 0x400) then
                 self.q_y = self.q_shock_land_y - self.q_leg_ext
-                self:screen_shake(0x800, 0x20, 0x20)
+                self:screen_shake(0x800, 0x20, 0, -1, 0x91)
                 self:play_sound("se.boss_3.laser")
                 start_ground_shockwaves(self)
                 self.q_leg_vel = -0x200

@@ -3,12 +3,12 @@
 
 local I = sa3.int
 
-local DPAD_UP        = 0x0040
-local DPAD_DOWN      = 0x0080
-local MS_1000000     = 0x01000000
-local MS_10000000    = 0x10000000
-local MS_PULL_FLAGS  = 0x30000002 -- MOVESTATE_20000000 | MOVESTATE_10000000 | MOVESTATE_2
-local ACT_HUB        = 2
+local DPAD_UP           = 0x0040
+local DPAD_DOWN         = 0x0080
+local MS_1000000        = 0x01000000
+local MS_10000000       = 0x10000000
+local MS_PULL_FLAGS     = 0x30000002 -- MOVE_FLAG_NO_PLAYER_BUMP | MOVE_FLAG_OBJECT_CONTROLLED | MOVE_FLAG_SPINNING
+local ACT_SLOT_HUB_AREA = 2
 
 local function update_and_display(self)
     local wx, wy = self.world_x, self.world_y
@@ -53,7 +53,7 @@ return {
             end
             local unlocked_zones = (sa3.save and sa3.save.unlocked_zones) or 1
             if (unlocked_zones - 1) < target_zone then
-                -- GBA CreateEntity_ZoneWarp: does not mark initialized when locked.
+                -- GBA ZoneWarp_Create: does not mark initialized when locked.
                 self:despawn(true)
                 return
             end
@@ -97,11 +97,14 @@ return {
                 sa3.hubs.enter_portal(self.hub_id, self.portal_id, 0)
                 return
             end
-            local dest_lvl = sa3.stage.level_id(self.target_zone, ACT_HUB)
+            local dest_lvl = sa3.stage.level_id(self.target_zone, ACT_SLOT_HUB_AREA)
             sa3.objects.set_stage_field("next_map_index", dest_lvl)
             sa3.objects.set_stage_field("unkc", 0)
-            sa3.objects.stop_all_se()
-            sa3.stage.warp(dest_lvl, 0)
+            if (sa3.stage.game_mode or 0) >= 5 then
+                sa3.objects.mp_notify_stage_warp(dest_lvl, 0, 0)
+            end
+            sa3.objects.teardown_stage_for_warp()
+            sa3.objects.show_zone_name(self.target_zone, 0, 0, true)
             return
         end
 

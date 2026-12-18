@@ -81,7 +81,7 @@ return {
             slot = 0,
             world_id = "ocean_base",
             stage_id = "ocean_base.special",
-            level_index = 21,
+            level_index = -1,
             warp_id = 0,
             action = "special_stage",
             is_unlocked = function(save)

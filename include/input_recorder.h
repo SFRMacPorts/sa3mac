@@ -1,24 +1,24 @@
-#ifndef GUARD_INPUT_RECORDER_H
-#define GUARD_INPUT_RECORDER_H
+#ifndef INC_INPUT_RECORDER_H
+#define INC_INPUT_RECORDER_H
 
 #include "global.h"
 
-#define RECORDER_DISABLED 0
-#define RECORDER_RECORD   1
+#define INPUT_TAPE_IDLE    0
+#define INPUT_TAPE_WRITING 1
 
 // Maybe `RECORDER_PLAY`
-#define RECORDER_PLAYBACK 2
+#define INPUT_TAPE_READING 2
 
-struct InputRecorder {
-    /* 0x00 */ s32 playbackHead;
-    /* 0x04 */ s32 recordHead;
+struct InputTapeState {
+    /* 0x00 */ s32 readPos;
+    /* 0x04 */ s32 writePos;
     /* 0x08 */ u8 mode;
 };
 
-void InputRecorderResetRecordHead(void);
-void InputRecorderResetPlaybackHead(void);
-void InputRecorderLoadTape(void);
-u16 InputRecorderRead(void);
-void InputRecorderWrite(u16);
+void InputTape_RewindRecord(void);
+void InputTape_RewindPlayback(void);
+void InputTape_LoadPlayback(void);
+u16 InputTape_ReadNext(void);
+void InputTape_Append(u16);
 
 #endif // INPUT_RECORDER_H

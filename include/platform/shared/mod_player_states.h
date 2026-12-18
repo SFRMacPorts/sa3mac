@@ -3,14 +3,14 @@
 
 #include "global.h"
 
-struct Player;
+struct PlayerActor;
 typedef struct lua_State lua_State;
 
-/* One player state: a function the engine stores in Player.callback. */
+/* One player state: a function the engine stores in PlayerActor.callback. */
 typedef struct {
     const char *symbol; /* engine symbol; always valid as a state name */
     const char *alias;  /* readable name once the state has been identified, else NULL */
-    void (*fn)(struct Player *);
+    void (*fn)(struct PlayerActor *);
     const char *sources; /* stage objects that put a player into this state ("" = player code only) */
     const char *about;   /* what the state is, from the code it was named from */
 } ModPlayerState;
@@ -21,32 +21,32 @@ extern const int gModPlayerStateCount;
 
 /* By alias or symbol; NULL if there is no such state. */
 const ModPlayerState *ModPlayerState_Find(const char *name);
-const ModPlayerState *ModPlayerState_Of(void (*fn)(struct Player *));
+const ModPlayerState *ModPlayerState_Of(void (*fn)(struct PlayerActor *));
 /* The name mods see: the alias when there is one, else the symbol. */
 const char *ModPlayerState_Name(const ModPlayerState *state);
 
 /* Step 3C: Named vanilla moves & Lua-defined player states (mod_lua_states.c) */
-void Player_LuaStateTrampoline(struct Player *p);
+void Player_LuaStateTrampoline(struct PlayerActor *p);
 /* R8: the active Lua state's `sounds` (engine events), or NULL when no Lua state is active. */
 struct ModSoundTable;
-const struct ModSoundTable *ModPlayerState_ActiveSounds(const struct Player *p);
+const struct ModSoundTable *ModPlayerState_ActiveSounds(const struct PlayerActor *p);
 /* The active Lua state's entry for one of its own events ("enter", "exit", "loop" or a name of
  * its `sounds` that is no engine event): MOD_SOUND_ABSENT, 0 (silence) or a cue. */
-s32 ModPlayerState_NamedSound(const struct Player *p, const char *name);
-void ModPlayerState_OnCallbackChanged(struct Player *p, void (*newCb)(struct Player *));
-const char *ModPlayerState_ActiveName(const struct Player *p);
-bool32 ModPlayerState_IsActive(const struct Player *p, const char *id);
+s32 ModPlayerState_NamedSound(const struct PlayerActor *p, const char *name);
+void ModPlayerState_OnCallbackChanged(struct PlayerActor *p, void (*newCb)(struct PlayerActor *));
+const char *ModPlayerState_ActiveName(const struct PlayerActor *p);
+bool32 ModPlayerState_IsActive(const struct PlayerActor *p, const char *id);
 bool32 ModPlayerState_CanResolve(const char *nameOrMoveId);
-bool32 ModPlayerState_Enter(struct Player *p, const char *nameOrMoveId);
+bool32 ModPlayerState_Enter(struct PlayerActor *p, const char *nameOrMoveId);
 /* Step 3C4: move tunables & character tuning lookup (checks character `tuning` then move `tunables`). */
 struct ModTunable;
-const struct ModTunable *ModPlayerState_GetTunable(const struct Player *p, const char *path);
+const struct ModTunable *ModPlayerState_GetTunable(const struct PlayerActor *p, const char *path);
 /* Pushes the resolved tunable onto L (preserving integer/float/bool) and returns TRUE, or pushes
  * nothing and returns FALSE when not found. */
-bool32 ModPlayerState_PushTunable(lua_State *L, const struct Player *p, const char *path);
+bool32 ModPlayerState_PushTunable(lua_State *L, const struct PlayerActor *p, const char *path);
 /* Step 3C4 Item 7: move-driven itembox bounce skip & breakable-wall damage tier (1..3). */
-bool32 ModPlayerState_NoItemBoxBounce(const struct Player *p);
-s16 ModPlayerState_BreakTier(const struct Player *p);
+bool32 ModPlayerState_NoItemBoxBounce(const struct PlayerActor *p);
+s16 ModPlayerState_BreakTier(const struct PlayerActor *p);
 void ModPlayerState_Reset(void);
 /* Step 3C3: a Lua move's own sound events (`sound_events`, ModAudio_AddPlayerEvent indices) and
  * effect slots (`effects`, ModChar_AddEffect indices); a character whose abilities bind the move

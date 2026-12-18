@@ -49,6 +49,19 @@ local function play_cue(cue)
     end
 end
 
+local function resolve_color(hud, val, def_col)
+    if type(val) == "number" then
+        return val
+    end
+    if type(val) == "string" then
+        local hex = val:match("^#?(%x%x%x%x%x%x)$")
+        if hex then
+            return hud:rgb(tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16))
+        end
+    end
+    return def_col
+end
+
 return {
     layout = {
         visible_worlds = 6,
@@ -57,11 +70,6 @@ return {
         list_y = 44,
         row_h = 24,
         act_x = 186,
-        bg_color = "#121a2e",
-        panel_color = "#1f2d4d",
-        highlight_color = "#ffd028",
-        text_color = "#ffffff",
-        dim_color = "#96adc9",
     },
 
     sounds = {
@@ -83,7 +91,7 @@ return {
         s.on_select = params and params.on_select or nil
         s.on_cancel = params and params.on_cancel or nil
 
-        local snd = (ctx.def and ctx.def.sounds) or {}
+        local snd = (ctx.config and ctx.config.sounds) or {}
         if sa3.audio ~= nil and sa3.audio.music ~= nil and sa3.audio.music.play ~= nil and snd.music then
             sa3.audio.music.play(snd.music)
         end
@@ -95,10 +103,16 @@ return {
         if inp == nil then
             return
         end
-        local lay = (ctx.def and ctx.def.layout) or {}
-        local snd = (ctx.def and ctx.def.sounds) or {}
-        local max_vis_w = lay.visible_worlds or 6
-        local max_vis_a = lay.visible_acts or 5
+        local lay = (ctx.config and ctx.config.layout) or {}
+        local snd = (ctx.config and ctx.config.sounds) or {}
+        local _, vh = 426, 240
+        if ctx.viewport then _, vh = ctx:viewport() end
+        local ly = lay.list_y or ((vh < 200) and 28 or 44)
+        local rh = lay.row_h or ((vh < 200) and 18 or 24)
+        local fit_w = math.max(2, (vh - ly - 10) // rh)
+        local fit_a = math.max(2, (vh - ly - 30) // rh)
+        local max_vis_w = math.min(lay.visible_worlds or 6, fit_w)
+        local max_vis_a = math.min(lay.visible_acts or 5, fit_a)
 
         if inp.action_pressed("cancel") then
             play_cue(snd.cancel)
@@ -171,53 +185,72 @@ return {
     end,
 
     draw = function(ctx, hud)
-        local ui = sa3.ui
-        if ui == nil then
+        if hud == nil then
             return
         end
         local s = ctx.state
-        local lay = (ctx.def and ctx.def.layout) or {}
-        local w = (hud and hud.width) or 426
-        local h = (hud and hud.height) or 240
-        local max_vis_w = lay.visible_worlds or 6
-        local max_vis_a = lay.visible_acts or 5
-        local lx = lay.list_x or 16
-        local ly = lay.list_y or 44
-        local rh = lay.row_h or 24
-        local ax = lay.act_x or 186
+        local lay = (ctx.config and ctx.config.layout) or {}
+        local w = hud.width or 426
+        local h = hud.height or 240
+        local compact = (w < 340 or h < 200)
+        local lx = lay.list_x or (compact and 8 or 16)
+        local ly = lay.list_y or ((h < 200) and 28 or 44)
+        local rh = lay.row_h or ((h < 200) and 18 or 24)
+        local fit_w = math.max(2, (h - ly - 10) // rh)
+        local fit_a = math.max(2, (h - ly - 30) // rh)
+        local max_vis_w = math.min(lay.visible_worlds or 6, fit_w)
+        local max_vis_a = math.min(lay.visible_acts or 5, fit_a)
+        local ax = lay.act_x or math.max(lx + 96, math.floor(w * 0.48))
 
-        ui.fill_rect(0, 0, w, h, lay.bg_color or "#121a2e")
+        local c_bg = resolve_color(hud, lay.bg_color, hud:rgb(18, 26, 46))
+        local c_panel = resolve_color(hud, lay.panel_color, hud:rgb(31, 45, 77))
+        local c_hi = resolve_color(hud, lay.highlight_color, hud:rgb(255, 208, 40))
+        local c_text = resolve_color(hud, lay.text_color, hud:rgb(255, 255, 255))
+        local c_dim = resolve_color(hud, lay.dim_color, hud:rgb(150, 173, 201))
+        local c_black = hud:rgb(0, 0, 0)
+
+        hud:fill_rect(0, 0, w, h, c_bg)
         local title = (s.mode == "boss") and "BOSS COURSE SELECT" or "COURSE SELECT"
-        ui.draw_text(title, lx, 14, lay.highlight_color or "#ffd028")
+        hud:draw_text(lx, compact and 8 or 14, title, c_hi, c_black)
 
-        ui.fill_rect(lx - 4, ly - 4, ax - lx - 12, max_vis_w * rh + 8, lay.panel_color or "#1f2d4d")
+        local left_w = math.max(60, ax - lx - 8)
+        hud:fill_rect(lx - 4, ly - 4, left_w, max_vis_w * rh + 8, c_panel)
+        local max_w_chars = math.max(6, (left_w - 8) // 6)
         for row = 0, max_vis_w - 1 do
             local wi = s.world_scroll + row + 1
             local entry = s.worlds[wi]
             if entry ~= nil then
                 local y = ly + row * rh
-                local col = (wi == s.world_idx) and (lay.highlight_color or "#ffd028") or (lay.text_color or "#ffffff")
+                local col = (wi == s.world_idx) and c_hi or c_text
                 local prefix = (wi == s.world_idx and s.focus == "worlds") and "> " or "  "
-                ui.draw_text(prefix .. entry.name, lx, y + 6, col)
+                local label = prefix .. entry.name
+                if #label > max_w_chars then label = label:sub(1, max_w_chars) end
+                hud:draw_text(lx, y + math.max(2, (rh - 10) // 2), label, col, c_black)
             end
         end
 
         local cur_w = s.worlds[s.world_idx]
-        ui.fill_rect(ax - 4, ly - 4, w - ax - 12, max_vis_a * rh + 32, lay.panel_color or "#1f2d4d")
+        local right_w = math.max(60, w - ax - (compact and 4 or 12))
+        hud:fill_rect(ax - 4, ly - 4, right_w, max_vis_a * rh + (compact and 22 or 32), c_panel)
         if cur_w ~= nil then
-            ui.draw_text(cur_w.name, ax + 4, ly + 2, lay.highlight_color or "#ffd028")
+            local hdr = cur_w.name
+            local max_r_chars = math.max(6, (right_w - 8) // 6)
+            if #hdr > max_r_chars then hdr = hdr:sub(1, max_r_chars) end
+            hud:draw_text(ax + 4, ly + 2, hdr, c_hi, c_black)
             for row = 0, max_vis_a - 1 do
                 local ai = s.act_scroll + row + 1
                 local st = cur_w.entries[ai]
                 if st ~= nil then
-                    local y = ly + 22 + row * rh
-                    local col = (ai == s.act_idx and s.focus == "acts")
-                        and (lay.highlight_color or "#ffd028")
-                        or (lay.text_color or "#ffffff")
+                    local y = ly + (compact and 16 or 22) + row * rh
+                    local col = (ai == s.act_idx and s.focus == "acts") and c_hi or c_text
                     local prefix = (ai == s.act_idx and s.focus == "acts") and "> " or "  "
-                    local tag = (st.team_size == 1) and "[SOLO]" or "[DUO]"
-                    ui.draw_text(prefix .. st.name, ax + 4, y + 4, col)
-                    ui.draw_text(tag, w - 68, y + 4, lay.dim_color or "#96adc9")
+                    local tag = compact and ((st.team_size == 1) and "[1]" or "[2]") or ((st.team_size == 1) and "[SOLO]" or "[DUO]")
+                    local tag_w = (#tag) * 6 + 6
+                    local act_label = prefix .. st.name
+                    local max_a_chars = math.max(4, (right_w - tag_w - 8) // 6)
+                    if #act_label > max_a_chars then act_label = act_label:sub(1, max_a_chars) end
+                    hud:draw_text(ax + 4, y + math.max(2, (rh - 10) // 2), act_label, col, c_black)
+                    hud:draw_text(ax + right_w - tag_w - 2, y + math.max(2, (rh - 10) // 2), tag, c_dim, c_black)
                 end
             end
         end

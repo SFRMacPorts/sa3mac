@@ -1,7 +1,7 @@
 -- Launch Ramp (SP 043, MP 012).
 -- 1:1 GBA parity port of src/game/sa3/interactables/ramp.c.
 
--- 40-pixel ramp surface height offsets (gUnknown_080CF51C, 0-indexed 0..39).
+-- 40-pixel ramp surface height offsets (kRampSurfaceHeights, 0-indexed 0..39).
 local RAMP_HEIGHTS = {
     [0]  = 6,   [1]  = 6,   [2]  = 6,   [3]  = 6,   [4]  = 6,
     [5]  = 6,   [6]  = 6,   [7]  = 6,   [8]  = 5,   [9]  = 5,
@@ -13,7 +13,7 @@ local RAMP_HEIGHTS = {
     [35] = -14, [36] = -15, [37] = -16, [38] = -17, [39] = -18,
 }
 
--- 6 launch velocity pairs (gUnknown_080CF56C, 0-indexed 0..5).
+-- 6 launch velocity pairs (kRampLaunchSpeeds, 0-indexed 0..5).
 local LAUNCH_VECS = {
     [0] = { 128, -128 },
     [1] = { 256, -192 },
@@ -193,7 +193,7 @@ return {
             end
         end
 
-        -- sub_80321D8
+        -- Ramp_Display
         if not sa3.collision.is_world_pt_active(wx, wy) then
             if p0 then spr:detach_player(p0) end
             if p1 then spr:detach_player(p1) end

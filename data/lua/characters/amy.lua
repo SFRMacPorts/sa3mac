@@ -79,9 +79,11 @@ return {
         breathe = "amy.breathe", -- breathing an air bubble
         piggy_back = "amy.piggy_back", -- riding piggyback on a flying partner (Tails' tag action)
         hanging = "amy.hanging", -- hanging from a carrying partner
+        hanging_turn = "amy.hanging_turn", -- hanging while the carrying partner turns
         command_cheese = "amy.command_cheese", -- lent Cheese, standing (Cream's tag action) (shared.cheese_lent_ground)
         command_cheese_air = "amy.command_cheese_air", -- lent Cheese, running (shared.cheese_lent_ground)
         command_cheese_air_2 = "amy.command_cheese_air_2", -- lent Cheese, in the air (shared.cheese_lent_air)
+        upper_spin = "sonic.upper_spin", -- spun up by a partner (no amy.upper_spin in ROM)
         hit = "amy.hit", -- hurt, knocked back
         died = "amy.died", -- dying
         jump = "amy.jump", -- a plain (uncurled) jump

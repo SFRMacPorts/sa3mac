@@ -2,7 +2,7 @@
 #include "core.h"
 #include "platform/shared/mod_bosses.h"
 
-Task *CreateEggCube(u8 *bossPhase, s32 worldX, s32 worldY)
+TaskNode *Boss4_Create(u8 *bossPhase, s32 worldX, s32 worldY)
 {
     (void)worldX;
     if (ModBosses_Has("boss_4")) {
