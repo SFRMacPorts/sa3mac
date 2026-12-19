@@ -7,7 +7,7 @@
 --            mus.ending_a_copy) -> chains to ending_pre_credits (mode = 1).
 --   1..6   : True Ending CG stills slideshow (TM 313..318; mode 6 pans BG0 X 0..120 -> sepia TM_319)
 --            -> opens credits (mode = 1, ending_kind = "true").
---   11..19 : True Ending post-credits Cream & Gemerl epilogue (TM 292, anims 1490/1491 5-pose
+--   11..19 : True Ending post-credits Cream & Gemerl epilogue (black backdrop, anims 1490/1491 5-pose
 --            walk-in & departure -> TM 320 "THE END" -> credits_hint(1/2) or title(1)).
 --   20+    : Normal Ending (<7 Emeralds) post-credits Eggman/Gemerl cliffhanger (TM 299 + TM 300,
 --            mus.message, WIN0/WIN1 reveal, anims 1489 & 1483..1488 -> credits_hint(1/2) or title(1)).
@@ -20,18 +20,18 @@ local DISPCNT_BG1_ON  = 0x0200
 local DISPCNT_BG2_ON  = 0x0400
 local DISPCNT_OBJ_ON  = 0x1000
 local DISPCNT_WIN0_ON = 0x2000
+local DISPCNT_WIN1_ON = 0x4000
 
 local BGCNT_SLIDE       = 0x5C81 -- TXT512x256 | SCREENBASE(28) | 256COLOR | PRIORITY(1)
 local BGCNT_THE_END     = 0x4E07 -- TXT512x256 | SCREENBASE(14) | CHARBASE(1) | PRIORITY(3)
 local BGCNT_CLIFF_BG1   = 0x0681 -- SCREENBASE(6)  | CHARBASE(0) | 256COLOR | PRIORITY(1) (TM_299)
-local BGCNT_CLIFF_BG2   = 0x5880 -- TXT512x256 | SCREENBASE(24) | CHARBASE(2) | 256COLOR | PRIORITY(0) (TM_300)
+local BGCNT_CLIFF_BG2   = 0x5888 -- TXT512x256 | SCREENBASE(24) | CHARBASE(2) | 256COLOR | PRIORITY(0) (TM_300)
 
 local BLDCNT_NONE         = 0x0000
 local BLDCNT_LIGHTEN_ALL  = 0x3FBF
 local BLDCNT_DARKEN_ALL   = 0x3FFF
 local BLDCNT_THE_END_FADE = 0x01C1
 
-local TM_EPILOGUE_BG  = 292
 local TM_CLIFF_SKY    = 299
 local TM_CLIFF_EG     = 300
 local TM_TRUE_SEPIA   = 319
@@ -40,7 +40,8 @@ local TM_THE_END      = 320
 local ANIMATION_EPILOGUE_GEMERL = 1490
 local ANIMATION_EPILOGUE_CREAM  = 1491
 local ANIMATION_CLIFF_EGG_GEM   = 1489
-local ANIMATION_TO_BE_CONT_SUB  = 1484 -- var 1
+local ANIMATION_TO_BE_CONT      = 1483 -- + language (kCreditsLanguageAnims)
+local ANIMATION_TO_BE_CONT_SUB  = 1484 -- var 1 (kCreditsCaptionAnim)
 
 -- kCreditsWipeTargets & kCreditsWipeSpeeds (WIN0 shutter wipe over TM_309)
 local SHUTTER_TARGETS = { 80, 120, 80, 120, 0 }
@@ -361,9 +362,9 @@ local function update_true_epilogue(ctx, st, ox, oy)
         return
     end
 
-    ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
+    -- CreditsGemerlCream_Create loads no background: the two play on the black backdrop.
+    ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
     ctx:set_win(0, ox, ox + 240, oy, oy + 160, 0x3F3F, 0x0000)
-    ctx:bg_scroll(0, (-ox) % 256, (-oy) % 256)
 
     if st.total_frame >= 60 and is_skip_pressed() then
         stop_music()
@@ -469,129 +470,157 @@ local function update_true_epilogue(ctx, st, ox, oy)
     })
 end
 
-local function update_cliffhanger(ctx, st, ox, oy)
-    -- CreditsEndScreen_Create Normal Ending (<7 Emeralds) Eggman & Gemerl cliffhanger
-    ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG1_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
-    local top = oy + math.floor(st.win_top)
-    local bot = oy + math.floor(st.win_bot)
-    ctx:set_win(0, ox, ox + 240, top, math.max(top, bot), 0x3F3F, 0x0000)
+local function cliff_draw_frame(ctx, st, ox, oy)
+    -- CreditsEndScreen_DrawFrame: Eggman & Gemerl (kCreditsTitleAnims = anim 1489, variants 0 & 1)
+    local y = oy + (st.q_frame_y >> 8)
+    ctx:draw_gba_sprite(ANIMATION_CLIFF_EGG_GEM, 0, ox + 180, y, { key = "cliff_egg", priority = 1, oam_flags = 0x040 })
+    ctx:draw_gba_sprite(ANIMATION_CLIFF_EGG_GEM, 1, ox + 180, y, { key = "cliff_gemerl", priority = 1, oam_flags = 0x040 })
+end
 
-    ctx:bg_scroll(1, (-ox) % 256, (-oy) % 256)
-    ctx:bg_scroll(2, (-ox) % 512, (math.floor(st.bg2_y) - oy) % 256)
-
-    if st.total_frame >= 60 and is_skip_pressed() then
-        stop_music()
-        finish_to_hints_or_title(ctx, st)
-        return
+local function cliff_draw_label(ctx, st, ox, oy)
+    -- CreditsEndScreen_DrawLabel: kCreditsLanguageAnims[lang] (anims 1483..1488) + kCreditsCaptionAnim (1484 var 1)
+    local lang = st.language
+    local y = oy + 130
+    if lang ~= 0 then y = y - 4 end
+    ctx:draw_gba_sprite(ANIMATION_TO_BE_CONT + lang, 0, ox + 120, y, { key = "cliff_text", priority = 0, oam_flags = 0x000 })
+    if lang ~= 0 then
+        ctx:draw_gba_sprite(ANIMATION_TO_BE_CONT_SUB, 1, ox + 120, oy + 140, { key = "cliff_sub", priority = 0, oam_flags = 0x000 })
     end
+end
 
-    if st.cliff_phase == "open" then
-        local done = 0
-        if st.win_top > 48 then
-            st.win_top = math.max(48, st.win_top - 1)
-        else
-            done = done + 1
+local function update_cliffhanger(ctx, st, ox, oy)
+    -- CreditsEndScreen_* (normal ending with <7 Emeralds): Eggman & Gemerl epilogue.
+    -- WIN0 is the horizontal BG band, WIN1 covers the screen and only lets sprites through.
+    ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG1_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_ON
+        | DISPCNT_WIN0_ON | DISPCNT_WIN1_ON)
+
+    local phase = st.cliff_phase
+    if phase == "open" then
+        local ready = 0
+        if st.q_win_top >= 0x3000 then
+            st.q_win_top = st.q_win_top - 0x100
+            if st.q_win_top <= 0x3000 then
+                st.q_win_top = 0x3000
+                ready = 1
+            end
         end
-        if st.win_bot < 64 then
-            st.win_bot = math.min(64, st.win_bot + 2)
-        else
-            done = done + 1
+        if st.q_win_bot <= 0x4000 then
+            st.q_win_bot = st.q_win_bot + 0x200
+            if st.q_win_bot >= 0x4000 then
+                st.q_win_bot = 0x4000
+                ready = ready + 1
+            end
         end
-        if st.fade_y > 0 then
-            st.fade_y = math.max(0, st.fade_y - 1)
+        if st.fade ~= 0 then
+            st.fade = st.q_fade >> 8
+            st.q_fade = st.q_fade - 0x100
         else
-            done = done + 1
+            ready = ready + 1
         end
-        ctx:set_blend(BLDCNT_DARKEN_ALL, 0, math.floor(st.fade_y))
-        if done >= 3 then
+        st.bldcnt, st.winin = 0x00C2, 0x1137
+        if ready == 3 then
+            st.bldcnt, st.winin = 0x00F0, 0x3017
+            st.fade, st.q_fade, st.cliff_timer = 0, 0, 0
             st.cliff_phase = "scroll_sky"
-            st.cliff_timer = 0
-            st.fade_y = 0
         end
-        return
-    elseif st.cliff_phase == "scroll_sky" then
-        if st.bg2_y < 0 then
-            st.bg2_y = math.min(0, st.bg2_y + 2)
+    elseif phase == "scroll_sky" then
+        if st.q_bg2_y < 0 then
+            st.q_bg2_y = math.min(0, st.q_bg2_y + 0x200)
+        end
+        if st.fade <= 15 then
+            st.q_fade = st.q_fade + 0x80
+            st.fade = st.q_fade >> 8
         end
         st.cliff_timer = st.cliff_timer + 1
         if st.cliff_timer > 150 then
-            st.cliff_phase = "rise_chars"
             st.cliff_timer = 0
-            st.fade_y = 16
+            st.bldcnt, st.winin = 0x00D0, 0x3017
+            st.fade, st.q_fade = 16, 0x1000
+            st.cliff_phase = "rise_chars"
         end
-    elseif st.cliff_phase == "rise_chars" then
-        if st.chars_y > 112 then
-            st.chars_y = math.max(112, st.chars_y - 1.5)
+    elseif phase == "rise_chars" then
+        cliff_draw_frame(ctx, st, ox, oy)
+        local arrived = false
+        if st.q_frame_y >= 0x7000 then
+            st.q_frame_y = st.q_frame_y - 0x180
+            if st.q_frame_y <= 0x7000 then
+                st.q_frame_y = 0x7000
+                arrived = true
+            end
+        end
+        if arrived then
+            st.cliff_timer = st.cliff_timer + 1
+            if st.cliff_timer > 60 then
+                st.cliff_timer = 0
+                st.cliff_phase = "label_in"
+            end
+        end
+    elseif phase == "label_in" then
+        cliff_draw_frame(ctx, st, ox, oy)
+        cliff_draw_label(ctx, st, ox, oy)
+        if st.fade ~= 0 then
+            st.q_fade = st.q_fade - 0x100
+            st.fade = st.q_fade >> 8
         else
             st.cliff_timer = st.cliff_timer + 1
             if st.cliff_timer > 60 then
-                st.cliff_phase = "text_reveal"
                 st.cliff_timer = 0
+                st.q_fade = 0
+                st.cliff_phase = "hold"
             end
         end
-    elseif st.cliff_phase == "text_reveal" then
-        if st.fade_y > 0 then
-            st.fade_y = math.max(0, st.fade_y - 1)
-        else
-            st.cliff_timer = st.cliff_timer + 1
-            if st.cliff_timer > 180 then
-                st.cliff_phase = "close"
-                st.cliff_timer = 0
-            end
-        end
-    elseif st.cliff_phase == "close" then
-        if st.win_top < 80 then
-            st.win_top = math.min(80, st.win_top + 1)
-        end
-        if st.win_bot > 0 then
-            st.win_bot = math.max(0, st.win_bot - 2)
-        end
-        if st.win_top >= 80 and st.win_bot <= 0 then
-            st.cliff_phase = "wait_end"
+    elseif phase == "hold" then
+        cliff_draw_frame(ctx, st, ox, oy)
+        cliff_draw_label(ctx, st, ox, oy)
+        st.cliff_timer = st.cliff_timer + 1
+        if st.cliff_timer > 180 then
             st.cliff_timer = 0
+            st.cliff_phase = "fade_out"
         end
-    elseif st.cliff_phase == "wait_end" then
+    elseif phase == "fade_out" then
+        cliff_draw_frame(ctx, st, ox, oy)
+        cliff_draw_label(ctx, st, ox, oy)
+        if st.fade < 16 then
+            st.fade = st.q_fade >> 8
+            st.q_fade = st.q_fade + 0x100
+        else
+            st.winin = 0x0017
+            st.fade = 16
+            st.cliff_phase = "close"
+        end
+    elseif phase == "close" then
+        cliff_draw_frame(ctx, st, ox, oy)
+        cliff_draw_label(ctx, st, ox, oy)
+        local done = 0
+        if st.q_win_top < 0x5000 then
+            st.q_win_top = math.min(0x5000, st.q_win_top + 0x100)
+        end
+        if st.q_win_top >= 0x5000 then done = done + 1 end
+        if st.q_win_bot > 0 then
+            st.q_win_bot = math.max(0, st.q_win_bot - 0x200)
+        end
+        if st.q_win_bot <= 0 then done = done + 1 end
+        if done == 2 then
+            st.cliff_timer = 0
+            st.cliff_phase = "wait_end"
+        end
+    elseif phase == "wait_end" then
         st.cliff_timer = st.cliff_timer + 1
         if st.cliff_timer >= 180 then
             finish_to_hints_or_title(ctx, st)
             return
         end
-        return
     end
 
-    -- Draw Eggman & Gemerl silhouettes (`1489`, vars 0 & 1)
-    if st.cliff_phase == "rise_chars" or st.cliff_phase == "text_reveal" or st.cliff_phase == "close" then
-        ctx:draw_gba_sprite(ANIMATION_CLIFF_EGG_GEM, 0, ox + 180, oy + math.floor(st.chars_y), {
-            key = "cliff_egg",
-            priority = 0,
-            oam_flags = 0x040,
-        })
-        ctx:draw_gba_sprite(ANIMATION_CLIFF_EGG_GEM, 1, ox + 180, oy + math.floor(st.chars_y), {
-            key = "cliff_gemerl",
-            priority = 0,
-            oam_flags = 0x040,
-        })
-    end
-
-    -- Draw "TO BE CONTINUED..." caption (`1483 + lang`) + subtitle (`1484` var 1)
-    if st.cliff_phase == "text_reveal" or st.cliff_phase == "close" then
-        local lang = (sa3 and sa3.save and sa3.save.language) or 1
-        if lang < 0 or lang > 5 then lang = 1 end
-        local text_anim = 1483 + lang
-        local ty = 130 - ((lang ~= 0) and 4 or 0)
-        ctx:draw_gba_sprite(text_anim, 0, ox + 120, oy + ty, {
-            key = "cliff_text",
-            priority = 0,
-            oam_flags = 0x000,
-        })
-        if lang ~= 0 then
-            ctx:draw_gba_sprite(ANIMATION_TO_BE_CONT_SUB, 1, ox + 120, oy + 140, {
-                key = "cliff_sub",
-                priority = 0,
-                oam_flags = 0x000,
-            })
-        end
-    end
+    -- The GBA band is WIN0V = (top, bottom); while top > bottom the band is still shut.
+    local top = st.q_win_top >> 8
+    local bot = st.q_win_bot >> 8
+    if bot < top then bot = top end
+    ctx:set_win(0, ox, ox + 240, oy + top, oy + bot, st.winin, 0x0000)
+    ctx:set_win(1, ox, ox + 240, oy, oy + 160)
+    ctx:set_blend(st.bldcnt, 0x001F, st.fade)
+    ctx:bg_scroll(1, (-ox) % 256, (-oy) % 256)
+    ctx:bg_scroll(2, (-ox) % 512, ((st.q_bg2_y >> 8) - oy) % 256)
 end
 
 return {
@@ -652,13 +681,18 @@ return {
             ep_pose = 0,
             cream_x = -100,
             gemerl_x = -50,
-            -- Cliffhanger fields:
+            -- Cliffhanger fields (CreditsEndScreenState, Q8 fixed point):
             cliff_phase = "open",
             cliff_timer = 0,
-            win_top = 64,
-            win_bot = 32,
-            bg2_y = -100,
-            chars_y = 160,
+            language = 1,
+            q_win_top = 0x4000,
+            q_win_bot = 0x2000,
+            q_bg2_y = -100 * 256,
+            q_frame_y = 160 * 256,
+            q_fade = 0x1000,
+            fade = 16,
+            bldcnt = 0x00C2,
+            winin = 0x1137,
             total_frame = 0,
             skip_all = false,
             vw = vw,
@@ -679,24 +713,25 @@ return {
                 play_music("mus.ending_a", true)
             end
         elseif kind == "epilogue" then
-            ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
+            ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
             ctx:bg_clear_tilemap(0, 0, 0x40)
-            ctx:set_bgcnt(0, BGCNT_SLIDE)
-            ctx:bg_load_tilemap(0, TM_EPILOGUE_BG, 0x0000, 0xE000, 4, 32, 32)
             if ctx.set_bg_color then ctx:set_bg_color(0, 0) end
             ctx:set_blend(BLDCNT_DARKEN_ALL, 0, 16)
-            play_music("mus.ending_b", true)
+            -- No music starts here on the GBA: the ending track is still playing unless the
+            -- credits were skipped, which fades it out.
         elseif kind == "cliffhanger" then
+            local lang = (sa3 and sa3.save and tonumber(sa3.save.language)) or 1
+            if lang < 0 or lang > 5 then lang = 1 end
+            ctx.state.language = lang
             if ctx.stop_all_audio then ctx:stop_all_audio() end
-            ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG1_ON | DISPCNT_BG2_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
-            ctx:bg_clear_tilemap(1, 0, 0x40)
-            ctx:bg_clear_tilemap(2, 0, 0x40)
+            ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_WIN0_ON | DISPCNT_WIN1_ON)
+            for bg = 0, 3 do ctx:bg_clear_tilemap(bg, 0, 0x40) end
             ctx:set_bgcnt(2, BGCNT_CLIFF_BG2)
             ctx:bg_load_tilemap(2, TM_CLIFF_EG, 0x8000, 0xC000, 6, 32, 32)
             ctx:set_bgcnt(1, BGCNT_CLIFF_BG1)
             ctx:bg_load_tilemap(1, TM_CLIFF_SKY, 0x0000, 0x3000, 5, 32, 32)
             if ctx.set_bg_color then ctx:set_bg_color(0, 0) end
-            ctx:set_blend(BLDCNT_DARKEN_ALL, 0, 16)
+            ctx:set_blend(0x00C2, 0x001F, 16)
             play_music("mus.message", true)
         end
     end,

@@ -169,9 +169,9 @@ local FLASH_TIMINGS_2 = { 0, 10, 10, 30, 30, 60, 120, 120 } -- kCreditsSpotlight
 -- kCreditsSpawnDelays & kCreditsSpawnPositions (14 orbiting sparkles)
 local SPARKLE_INTERVALS = { 20, 30, 20, 10, 40, 60, 20, 50, 5, 30, 5, 10, 30, 15, 50 }
 local SPARKLE_SPAWN = {
-    { -30, -1 }, { -30, -1 }, { -20, -1 }, { -20, -1 }, { 260, -1 },
-    { -20, -1 }, { 250, -1 }, { -10, -1 }, {  70, -1 }, { -10, -1 },
-    { 180, -1 }, { -20, -1 }, { 120, -1 }, {  -5, -1 }, { 200, -1 },
+    { -30, -30 }, { -20, -20 }, { 260, -20 }, { 250, -10 }, {  70, -10 },
+    { 180, -20 }, { 120,  -5 }, { 200, -35 }, { -20, -70 }, { 260, -60 },
+    { 260, -60 }, {  80, -15 }, { 250, -15 }, { -10, -30 }, { -60, -30 },
 }
 local SPARKLE_TARGETS = {
     { 20, 30 }, { 180, 10 }, { 130, 40 }, { 90, 10 }, { 160, 50 },
@@ -261,10 +261,18 @@ local function resolve_char_poses(char_id)
     return nil
 end
 
+-- The cutscene's effects all play on the GBA's third effect player, so starting one cuts off
+-- whichever was sounding: this is what ends the looping rumble when the warp effect begins.
+local SCENE_CUES = { "se.cutscene_flash", "se.cutscene_rumble", "se.cutscene_warp", "se.photo_camera" }
+
 local function play_cue(cue)
-    if sa3 and sa3.audio and sa3.audio.play then
-        sa3.audio.play(cue)
+    if not (sa3 and sa3.audio and sa3.audio.play) then return end
+    if sa3.audio.stop then
+        for _, other in ipairs(SCENE_CUES) do
+            sa3.audio.stop(other)
+        end
     end
+    sa3.audio.play(cue)
 end
 
 local function current_music()
@@ -407,8 +415,9 @@ local function finish_to_next(ctx, st)
     end
 end
 
-local function spawn_sparkle(st, idx)
-    local sp = SPARKLE_SPAWN[idx] or { -20, -1 }
+local function spawn_sparkle(st, idx, x, y)
+    local sp = SPARKLE_SPAWN[idx] or { -20, -20 }
+    if x then sp = { x, y } end
     local tg = SPARKLE_TARGETS[idx] or { 120, 40 }
     st.sparkles[#st.sparkles + 1] = {
         idx = idx,
@@ -617,352 +626,873 @@ local function draw_actors_and_pillars(ctx, st, ox, oy)
     end
 end
 
-local function update_normal_mode(ctx, st, ox, oy)
-    -- Step 1..15 Normal Altar narrative -> Tornado photo -> TM_307 color -> TM_308 sepia -> credits(0).
-    if st.sub_scene == "photo" then
-        ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_WIN0_ON)
-        ctx:set_win(0, ox, ox + 240, oy, oy + 160, 0x3F3F, 0x0000)
-        ctx:bg_scroll(0, (-ox) % 256, (-oy) % 256)
+-- ---------------------------------------------------------------------------------------------
+-- Normal ending: CreditsPreCutscene_Create(0) and the tasks it spawns, in GBA task order
+-- (players, altar floor, bench roster, spark, spotlight, flyers, Tornado camera).
+-- Positions are Q8 fixed point like the original; `n.step` is the shared scene step.
+-- ---------------------------------------------------------------------------------------------
 
-        st.sub_timer = st.sub_timer + 1
-        if st.sub_phase == "wait_flash" then
-            ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, 16)
-            if st.sub_timer >= 90 then
-                st.sub_phase = "fade_in"
-                st.sub_timer = 0
+local ORDER_IDS = { [0] = "sonic", [1] = "tails", [2] = "knuckles", [3] = "cream", [4] = "amy" }
+local TIMELINE_DURATIONS = { [0] = 60, 30, 30, 0, 30, 0, 60, 0 }   -- kCreditsTimelineDurations
+local ALTAR_SPEEDS = { 0x100, 0x200, 0x210, 0x210, 0x210, 0x200, 0x100 } -- CreditsAltar_AdvanceX by step
+local ALTAR_ROW_SPRITES = { [0] = { 0, false }, { 3, false }, { 2, true }, { 3, true } } -- { variant of 985, alt palette }
+local FLYER_DELAYS = { [0] = 20, 30, 20, 10, 40, 60, 20, 50, 5, 30, 5, 10, 30, 15, 50 } -- kCreditsSpawnDelays
+local PLAYER_SHOCK_FRAMES = 45  -- length of the one-shot surprise pose (anim 5)
+local CAMERA_FLASH_FRAMES = 18  -- length of the Tornado camera flash (anim 1479 variant 2)
+
+local function fx(q)
+    return q // 256
+end
+
+local function n_scroll_y(n)
+    return n.roster and fx(n.roster.scroll_y) or 0
+end
+
+local function n_set_player_anims(n, anim)
+    for _, p in ipairs(n.players) do
+        p.anim = anim
+        if anim <= 5 then
+            p.flip = (p.order == 2 or p.order == 3) and n.step > 7
+        else
+            p.flip = (p == n.players[2]) and p.order == 3 and anim == 7
+        end
+    end
+    n.cheese_anim = anim
+    n.cheese_flip = anim < 4 and n.step > 7
+end
+
+local function n_draw_players(ctx, n, ox, oy)
+    for i, p in ipairs(n.players) do
+        local x, y = fx(p.x), fx(p.y)
+        if p.order == 3 then
+            local ch = VANILLA_POSES.cheese[n.cheese_anim] or VANILLA_POSES.cheese[0]
+            local cx, cy = x, y
+            if n.step < 9 then cx, cy = x + 18, y - 15 end
+            ctx:draw_gba_sprite(ch[1], ch[2], ox + cx, oy + cy, {
+                key = "pre_p_cheese", flip_h = n.cheese_flip, priority = 0, oam_flags = 0x280,
+            })
+        end
+        -- Knuckles and Cream idle facing the altar once the walk-in is over.
+        if n.step > 5 and n.step < 9 and p.anim == 0 and (p.order == 2 or p.order == 3) then
+            p.flip = true
+        end
+        local pair = p.poses[p.anim] or p.poses[0]
+        ctx:draw_gba_sprite(pair[1], pair[2], ox + x, oy + y, {
+            key = "pre_p_" .. i, flip_h = p.flip, priority = 0, oam_flags = 0x40 * i,
+        })
+    end
+end
+
+local function n_move_to_mark(p, speed)
+    local target = NORMAL_X[p.order] * 256
+    if p.x < target then
+        p.flip = true
+        p.x = math.min(target, p.x + speed)
+    elseif p.x > target then
+        p.flip = false
+        p.x = math.max(target, p.x - speed)
+    end
+    return p.x == target
+end
+
+local function n_settle_players(n)
+    n.rise = math.max(0, n.rise - 0x40)
+    local y = n.rise + 120 * 256 - n_scroll_y(n) * 256
+    n.players[1].y, n.players[2].y = y, y
+end
+
+-- CreditsRoster_*: the three characters that were not picked, standing on the altar ground (BG1).
+local function n_create_roster(n)
+    local slots = {}
+    for order = 0, 4 do
+        if order ~= n.players[1].order and order ~= n.players[2].order then
+            slots[#slots + 1] = {
+                order = order,
+                poses = VANILLA_POSES[ORDER_IDS[order]],
+                x = (NORMAL_X[order] + 4) * 256,
+                y = 0,
+                flip = true,
+            }
+        end
+    end
+    n.roster = {
+        task = "scroll_in",
+        slots = slots,
+        anim = 0,
+        anim_set = false,
+        cheese_flip = true,
+        scroll_x = 240 * 256,
+        scroll_y = 0,
+        offset_y = 0,
+        level = 0,
+        init = false,
+    }
+    local r = n.reg
+    r.win0_on, r.wrap0 = true, false
+    r.win0 = { 0, 240, 0, 160 }
+    r.winin, r.winout = 0x003F, 0x001F
+    r.bldcnt, r.fade = 0x3FFF, 0
+end
+
+local function n_roster_set_anim(n, anim)
+    local ro = n.roster
+    ro.anim, ro.anim_set = anim, true
+    ro.cheese_flip = false
+    for _, s in ipairs(ro.slots) do
+        s.flip = (anim ~= 3 and anim ~= 4) and (s.order == 2 or s.order == 3)
+    end
+end
+
+local function n_draw_roster(ctx, n, ox, oy, settle_facing)
+    local ro = n.roster
+    local sx = fx(ro.scroll_x)
+    local pose = UNSEL_MAP[ro.anim] or 0
+    local oam = (n.step > 12) and 0x040 or 0x240
+    for i, s in ipairs(ro.slots) do
+        local x, y = fx(s.x) - sx, fx(s.y) + 120
+        if s.order == 3 then
+            local ch = VANILLA_POSES.cheese[pose] or VANILLA_POSES.cheese[0]
+            local cx, cy = x, y
+            if ro.anim == 0 or ro.anim == 5 then cx, cy = x + 18, y - 15 end
+            ctx:draw_gba_sprite(ch[1], ch[2], ox + cx, oy + cy, {
+                key = "pre_r_cheese", flip_h = ro.cheese_flip, priority = 0, oam_flags = 0x280,
+            })
+        end
+        -- Sonic, Tails and Amy turn to face the altar once the walk-in is over.
+        if settle_facing and n.step > 5 and n.step < 9 and ro.anim == 0
+            and (s.order == 0 or s.order == 1 or s.order == 4) then
+            s.flip = false
+        end
+        local pair = s.poses[pose] or s.poses[0]
+        ctx:draw_gba_sprite(pair[1], pair[2], ox + x, oy + y, {
+            key = "pre_r_" .. i, flip_h = s.flip, priority = ro.anim_set and 1 or 0, oam_flags = oam,
+        })
+    end
+end
+
+local function n_roster_place_slots(ro)
+    for _, s in ipairs(ro.slots) do
+        s.y = -ro.scroll_y + ro.offset_y
+    end
+end
+
+-- The beam column (x 95..138) is WIN1 on the GBA while WIN0 wraps around it.
+local function n_roster_column_windows(n, winin, bldcnt)
+    local r = n.reg
+    r.win0_on, r.win1_on, r.wrap0 = true, true, true
+    r.win1 = { 95, 139, 0, 160 }
+    r.winin = winin
+    r.winout = r.winout | 0x1F
+    r.bldcnt = bldcnt
+end
+
+local function n_update_roster(ctx, n, ox, oy)
+    local ro = n.roster
+    local r = n.reg
+    local task = ro.task
+    if task == "scroll_in" then
+        n_draw_roster(ctx, n, ox, oy, true)
+        if ro.scroll_x > 0x400 then
+            if n.step == 6 then
+                ro.scroll_x = ro.scroll_x - 0x200
+            elseif n.step == 7 then
+                ro.scroll_x = ro.scroll_x - 0x100
+            elseif n.step <= 5 then
+                ro.scroll_x = ro.scroll_x - 0x210
             end
-        elseif st.sub_phase == "fade_in" then
-            local bldy = math.max(0, 16 - (st.sub_timer // 4))
-            ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, bldy)
-            if bldy == 0 then
-                st.sub_phase = "hold"
-                st.sub_timer = 0
+            if ro.scroll_x < 0x400 then ro.scroll_x = 0x400 end
+        end
+        if n.step == 9 then
+            n_roster_set_anim(n, 1)
+            ro.task = "start_pose"
+        end
+    elseif task == "start_pose" then
+        n_draw_roster(ctx, n, ox, oy)
+        n_roster_set_anim(n, 2)
+        ro.task = "wait_step10"
+    elseif task == "wait_step10" then
+        n_draw_roster(ctx, n, ox, oy)
+        if n.step == 10 then ro.task = "wait_step11" end
+    elseif task == "wait_step11" then
+        n_draw_roster(ctx, n, ox, oy)
+        if n.step == 11 then ro.task = "scroll_up" end
+    elseif task == "scroll_up" then
+        n_draw_roster(ctx, n, ox, oy)
+        local done = ro.scroll_y <= -52 * 256
+        if not done then
+            ro.scroll_y = math.max(-52 * 256, ro.scroll_y - 0x40)
+            done = ro.scroll_y <= -52 * 256
+        end
+        ro.offset_y = ro.offset_y + 0x20
+        n_roster_place_slots(ro)
+        if done and n.step == 12 then
+            ro.init = false
+            ro.task = "fade_dark"
+        end
+    elseif task == "fade_dark" then
+        if not ro.init then
+            n_roster_column_windows(n, 0x1E3F, 0x3FBF)
+            r.fade = 0
+            ro.level = 0
+            ro.init = true
+            play_cue("se.cutscene_warp")
+        end
+        if r.fade < 16 then
+            r.fade = fx(ro.level)
+            ro.level = ro.level + 0x100
+        else
+            r.fade = 16
+            ro.task = "blend_in"
+        end
+    elseif task == "blend_in" then
+        if ro.init then
+            n_roster_column_windows(n, 0x3E00, 0x2042)
+            r.fade = 0
+            ro.level = 0
+            ro.init = false
+        end
+        local idx = fx(ro.level)
+        if idx < #ALTAR_ALPHA_RAMP then
+            r.alpha = ALTAR_ALPHA_RAMP[idx + 1]
+            ro.level = ro.level + 0x200
+        else
+            ro.level = 0x1000
+            ro.task = "swap_palette"
+        end
+    elseif task == "swap_palette" then
+        apply_dark_altar_palette(ctx)
+        n.step = 13
+        ro.task = "blend_out"
+    elseif task == "blend_out" then
+        if not ro.init then
+            n_roster_column_windows(n, 0x3E00, 0x2042)
+            r.fade = 0
+            ro.init = true
+        end
+        local idx = fx(ro.level)
+        if idx ~= 0 then
+            r.alpha = ALTAR_ALPHA_RAMP[idx + 1]
+            ro.level = ro.level - 0x200
+        else
+            ro.level = 0
+            ro.task = "fade_from_dark"
+        end
+    elseif task == "fade_from_dark" then
+        if ro.init then
+            n_roster_column_windows(n, 0x1E3F, 0x3FBF)
+            r.fade = 16
+            ro.level = 0x1000
+            ro.init = false
+        end
+        if r.fade ~= 0 then
+            ro.level = ro.level - 0x200
+            r.fade = fx(ro.level)
+        else
+            n_roster_set_anim(n, 3)
+            n.step = 14
+            ro.task = "scroll_down"
+        end
+    elseif task == "scroll_down" then
+        n_draw_roster(ctx, n, ox, oy)
+        ro.scroll_y = math.min(0, ro.scroll_y + 0x40)
+        ro.offset_y = math.max(0, ro.offset_y - 0x40)
+        n_roster_place_slots(ro)
+        if ro.scroll_y >= 0 then
+            n.step = 15
+            ro.task = "wait_step16"
+        end
+    elseif task == "wait_step16" then
+        n_draw_roster(ctx, n, ox, oy)
+        if n.step == 16 then ro.task = "choose_exit" end
+    elseif task == "choose_exit" then
+        n_draw_roster(ctx, n, ox, oy)
+        if n.step == 18 then
+            n_roster_set_anim(n, 4)
+            ro.task = "wait_exit"
+        end
+    else
+        n_draw_roster(ctx, n, ox, oy)
+    end
+end
+
+-- CreditsAltar_*: the floor strip the team walks along and the four altar pedestals.
+local function n_draw_altar_row(ctx, n, ox, oy)
+    local a = n.altar
+    local result, px = 0, 8
+    for column = 0, 15 do
+        if a.x > 240 * 256 and fx(a.x - 240 * 256) > 15 then
+            a.x = a.x - 16 * 256
+            a.columns = a.columns + 1
+        end
+        local tile = a.columns + column
+        if tile > 32 then
+            result = 2
+            if column ~= 0 then
+                result = 1
+                if n.step < 4 then n.step = 4 end
             end
-        elseif st.sub_phase == "hold" then
-            ctx:set_blend(BLDCNT_NONE, 0, 0)
-            if st.sub_timer >= 180 then
-                st.sub_phase = "sepia_fade"
-                st.sub_timer = 0
-                ctx:bg_load_tilemap(0, TM_PHOTO_SEPIA, 0x0000, 0xB000, 4, 32, 32)
-                ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, 8)
-            end
-        elseif st.sub_phase == "sepia_fade" then
-            -- Gentle reveal into sepia group photo before Credits start.
-            local bldy = math.max(0, 8 - (st.sub_timer // 12))
-            ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, bldy)
-            if st.sub_timer >= 140 then
-                finish_to_next(ctx, st)
+            if column == 5 and n.step <= 5 then n.step = 6 end
+            break
+        end
+        local code = PILLAR_SEGS[tile + 1] or 0
+        local flip = code > 3
+        if flip then code = code - 4 end
+        ctx:draw_gba_sprite(985, ALTAR_ROW_SPRITES[code][1], ox + fx(a.x) - px, oy + fx(a.y), {
+            key = "pre_floor_" .. column, flip_h = flip, priority = 0, oam_flags = 0x500,
+        })
+        px = px + 16
+    end
+    return result, px
+end
+
+local function n_draw_altar_strips(ctx, n, ox, oy, origin_x)
+    local a = n.altar
+    for i = 0, 3 do
+        ctx:draw_gba_sprite(a.strip_anim, 0, ox + fx(a.x) - origin_x - 24 - 60 * i, oy + fx(a.y) - 3, {
+            key = "pre_strip_" .. i, priority = 0, oam_flags = 0x500,
+        })
+    end
+end
+
+local function n_update_altar(ctx, n, ox, oy)
+    local a = n.altar
+    local task = a.task
+    if task == "run" then
+        local result, px = n_draw_altar_row(ctx, n, ox, oy)
+        if result ~= 0 then
+            n_draw_altar_strips(ctx, n, ox, oy, px)
+            if result == 2 then
+                a.timer = 0
+                a.task = "hold"
                 return
             end
+        end
+        local speed = ALTAR_SPEEDS[n.step]
+        if speed then a.x = a.x + speed end
+    elseif task == "hold" then
+        n_draw_altar_strips(ctx, n, ox, oy, 6)
+        if n.step > 7 then
+            a.timer = a.timer + 1
+            if a.timer > 0x77 then
+                a.timer = 0
+                n.step = 9
+                a.task = "wait_exit"
+            end
+        end
+    elseif task == "wait_exit" then
+        n_draw_altar_strips(ctx, n, ox, oy, 6)
+        if n.step == 11 then a.task = "rise" end
+    elseif task == "rise" then
+        if n.step <= 11 then
+            a.y = a.rise + 0x9620 - n_scroll_y(n) * 256
+            a.rise = a.rise + 0x20
+        end
+        if n.step > 12 then
+            a.strip_anim = 998
+            a.task = "settle"
+            return
+        end
+        n_draw_altar_strips(ctx, n, ox, oy, 6)
+    elseif task == "settle" then
+        if n.step == 14 then
+            a.rise = math.max(0, a.rise - 0x40)
+            a.y = a.rise - n_scroll_y(n) * 256 + 0x9800
+        else
+            a.y = 0x9800 - n_scroll_y(n) * 256
+        end
+        n_draw_altar_strips(ctx, n, ox, oy, 6)
+    end
+end
+
+-- CreditsSpotlight_* kind 0: a one pixel wide WIN0 streak shooting up through the beam.
+local function n_spawn_streak(n)
+    local r = n.reg
+    local offset = math.random(0, 15)
+    r.win0_on, r.wrap0 = true, false
+    r.winin = r.winin | ((math.random(0, 1) == 1) and 0x3C or 0x3E)
+    r.winout = r.winout | 0x1F
+    n.streak = {
+        left = 115 + ((math.random(0, 1) == 1) and offset or -offset),
+        top = (27 - n_scroll_y(n)) * 256,
+        height = 42 * 256,
+    }
+end
+
+local function n_update_streak(n)
+    local s = n.streak
+    local r = n.reg
+    if not s then
+        if not r.wrap0 then r.win0 = nil end
+        return
+    end
+    if s.top ~= 0 then
+        s.top = math.max(0, s.top - 5 * 256)
+    else
+        s.height = s.height - 5 * 256
+    end
+    if fx(s.top + s.height) <= 0 then
+        n.streak = nil
+        r.win0 = nil
+        return
+    end
+    r.win0 = { s.left, s.left + 1, fx(s.top), fx(s.top) + fx(s.height) }
+end
+
+-- CreditsSpotlight_* kind 1: white flashes, then the WIN1 light beam over the altar.
+local function n_spot_write_beam(n)
+    local sp = n.spot
+    sp.height = (90 - n_scroll_y(n)) * 256 - sp.top
+    n.reg.win1 = { fx(sp.left), fx(sp.left) + fx(sp.width), fx(sp.top), fx(sp.top) + fx(sp.height) }
+end
+
+local function n_create_spot(n)
+    local r = n.reg
+    n.spot = { task = "flash", phase = 0, timer = 0, left = 0, top = 0, width = 240 * 256, height = 160 * 256 }
+    r.win1_on = true
+    r.win1 = { 0, 240, 0, 160 }
+    r.winin = 0x3F00
+    r.winout = r.winout | 0x1F
+    r.bldcnt, r.fade = 0x3FBF, 0
+end
+
+local function n_update_spot(n)
+    local sp = n.spot
+    local r = n.reg
+    local task = sp.task
+    if task == "flash" then
+        if sp.phase > 4 then
+            sp.width, sp.left, sp.top = 0x500, 0x7100, 0
+            r.bldcnt, r.fade, r.alpha = 0x3F7F, 0, 0x081F
+            r.winin = 0x3F3E
+            n.step = 11
+            play_cue("se.cutscene_rumble")
+            sp.task = "track"
+            return
+        end
+        sp.timer = sp.timer + 1
+        if sp.timer >= FLASH_TIMINGS_1[sp.phase + 1] then
+            sp.phase = sp.phase + 1
+            sp.timer = 0
+            r.fade = 15
+        else
+            r.fade = 0
+        end
+        if not n.streak then n_spawn_streak(n) end
+    elseif task == "track" then
+        if sp.left <= 0x5E00 then
+            sp.left = 0x5E00
+            sp.timer = 0
+            sp.task = "hold"
+            return
+        end
+        sp.left = sp.left - 0x10
+        if sp.left < 0x5E00 then
+            sp.left = 0x5E00
+            sp.timer = 0
+            sp.task = "hold"
+            return
+        end
+        sp.width = (0x7300 - sp.left) * 2 + 0x200
+        if not n.streak then n_spawn_streak(n) end
+        n_spot_write_beam(n)
+    elseif task == "hold" then
+        if sp.timer <= 120 then
+            sp.timer = sp.timer + 1
+            n_spot_write_beam(n)
+            if sp.timer == 120 then n.step = 12 end
+        end
+        if n.step == 14 then sp.task = "reset" end
+    elseif task == "reset" then
+        r.win0_on, r.wrap0, r.win0 = false, false, nil
+        sp.left, sp.top = 0x5E00, 0
+        sp.width = (0x7300 - sp.left) * 2 + 0x200
+        r.bldcnt, r.fade, r.alpha = 0x3F7F, 0, 0x081F
+        r.winin = 0x3F3E
+        n_spot_write_beam(n)
+        sp.task = "track_wait"
+    elseif task == "track_wait" then
+        n_spot_write_beam(n)
+        if n.step == 15 then
+            sp.phase, sp.timer = 0, 0
+            sp.task = "pulse"
+        end
+    elseif task == "pulse" then
+        if sp.left >= 0x7300 or sp.left + 0x10 > 0x72FF then
+            sp.left, sp.width = 0x7300, 0
+        else
+            sp.left = sp.left + 0x10
+            sp.width = (0x7300 - sp.left) * 2 + 0x200
+        end
+        sp.timer = sp.timer + 1
+        if sp.timer >= FLASH_TIMINGS_2[sp.phase + 1] and not n.streak then
+            n_spawn_streak(n)
+            sp.timer = 0
+            sp.phase = sp.phase + 1
+            if sp.phase == 8 then
+                n.step = 16
+                sp.task = "done"
+                return
+            end
+        end
+        n_spot_write_beam(n)
+    end
+end
+
+-- CreditsSpark_* / CreditsRiser_*: the flickering orb where the beam lands and the sparks rising from it.
+local function n_update_spark(ctx, n, ox, oy)
+    local s = n.spark
+    local scroll = n_scroll_y(n)
+    if s.task == "flicker" then
+        if (s.timer & 3) ~= 0 then
+            ctx:draw_gba_sprite(1481, 0, ox + 115, oy + 0x5D - scroll, {
+                key = "pre_orb", priority = 0, oam_flags = 0x280,
+            })
+        end
+        if n.step == 16 then
+            s.task = "idle"
+        else
+            s.timer = s.timer + 1
+            if not n.spot and s.timer == 180 then
+                n_create_spot(n)
+            end
+            if s.timer >= math.random(0, 31) + 196 then
+                s.timer = 181
+                s.next_riser = (s.next_riser % 8) + 1
+                s.risers[s.next_riser] = { x = 95 + math.random(0, 31), y = 70, variant = math.random(0, 1) }
+            end
+        end
+    end
+    for slot = 1, 8 do
+        local rs = s.risers[slot]
+        if rs then
+            ctx:draw_gba_sprite(1310, rs.variant, ox + rs.x, oy + rs.y - scroll, {
+                key = "pre_riser_" .. slot, priority = 0, oam_flags = 0x280,
+            })
+            rs.y = rs.y - 1
+            if rs.y < -20 then s.risers[slot] = nil end
+        end
+    end
+end
+
+-- CreditsHover_*: the Tornado flies in and takes the group photo.
+local function n_update_hover(ctx, n, ox, oy)
+    local h = n.hover
+    local r = n.reg
+    if h.task ~= "flash" then
+        if h.x < 30 * 256 then
+            h.x = math.min(30 * 256, h.x + 0x100)
+            if h.x < 30 * 256 and h.y > 40 * 256 then
+                h.y = math.max(40 * 256, h.y - 0x40)
+            end
+        end
+    end
+    ctx:draw_gba_sprite(1479, h.variant, ox + fx(h.x), oy + fx(h.y), {
+        key = "pre_tornado", priority = 0, oam_flags = 0x040,
+    })
+    h.timer = h.timer + 1
+    if h.task == "move_in" then
+        if h.timer == 120 then n.step = 18 end
+        if h.timer > 179 then
+            h.variant, h.timer = 1, 0
+            h.task = "pose"
+        end
+    elseif h.task == "pose" then
+        if h.timer >= 30 then
+            h.variant, h.timer = 2, 0
+            h.task = "flash"
+        end
+    elseif h.timer >= CAMERA_FLASH_FRAMES then
+        if not h.init then
+            r.win0_on, r.wrap0 = true, false
+            r.win0 = { 0, 240, 0, 160 }
+            n.streak = nil
+            r.winin = 0x3FFF
+            r.winout = r.winout | 0x1F
+            r.bldcnt, r.fade = 0x3FBF, 0
+            h.level = 0
+            h.init = true
+            play_cue("se.photo_camera")
+        end
+        if r.fade < 16 then
+            h.level = h.level + 0x100
+            r.fade = fx(h.level)
+        else
+            r.fade = 16
+            n.step = 22
+        end
+    end
+end
+
+local function n_update_players(ctx, n, ox, oy)
+    local lead, partner = n.players[1], n.players[2]
+    local task = n.task
+    n_draw_players(ctx, n, ox, oy)
+    if task == "walk_in" then
+        if n.step == 6 then
+            lead.x = lead.x + 0x100
+            partner.x = partner.x + 0x100
+        end
+        n.timer = n.timer + 1
+        if n.timer >= TIMELINE_DURATIONS[n.timeline] then
+            n.timer = 0
+            n.timeline = n.step + 1
+            n.step = n.timeline
+            local anim = NORMAL_POSE_SEQ[n.timeline + 1]
+            n_set_player_anims(n, anim)
+            if anim == 3 then
+                n.task = "wait_roster"
+            elseif n.step == 7 then
+                n.task = "move_to_marks"
+            end
+        end
+    elseif task == "wait_roster" then
+        if n.step == 4 then
+            n_create_roster(n)
+            n.step = 5
+        end
+        if n.step == 6 then
+            n.timer = 0
+            n.timeline = n.timeline + 1
+            n_set_player_anims(n, 2)
+            n.task = "walk_in"
+        end
+    elseif task == "move_to_marks" then
+        n.timer = n.timer + 1
+        local arrived = 0
+        for i, p in ipairs(n.players) do
+            if n_move_to_mark(p, (i == 1) and 0x200 or 0x100) then
+                if p.anim ~= 0 then
+                    p.anim = 0
+                    p.flip = (p.order == 2 or p.order == 3)
+                end
+                arrived = arrived + 1
+            end
+        end
+        if arrived == 2 then
+            n_set_player_anims(n, 0)
+            n.timeline = n.timeline + 1
+            n.task = "hold_step8"
+        end
+    elseif task == "hold_step8" then
+        if n.timer <= 179 then
+            n.timer = n.timer + 1
+            if n.timer == 180 then n.step = 8 end
+        end
+        if n.step == 9 then
+            n.timer = 0
+            n_set_player_anims(n, 4)
+            n.task = "set_pose"
+        end
+    elseif task == "set_pose" then
+        n_set_player_anims(n, 5)
+        n.pose_timer = 0
+        n.task = "wait_players_done"
+    elseif task == "wait_players_done" then
+        n.pose_timer = n.pose_timer + 1
+        if n.pose_timer >= PLAYER_SHOCK_FRAMES then
+            n.step = 10
+            n.spark = { task = "flicker", timer = 0, risers = {}, next_riser = 0 }
+            play_cue("se.cutscene_flash")
+            n.task = "wait_step11"
+        end
+    elseif task == "wait_step11" then
+        if n.step == 11 then n.task = "float" end
+    elseif task == "float" then
+        if n.step == 11 then
+            local y = n.rise + 0x7820 - n_scroll_y(n) * 256
+            n.rise = n.rise + 0x20
+            lead.y, partner.y = y, y
+        end
+        if n.step == 13 then
+            n.timer = 0
+            n.flyer_slot = 0
+            spawn_sparkle(n, 1, -20, -90)
+            n.task = "spawn_flyers"
+        end
+    elseif task == "spawn_flyers" then
+        if n.step == 14 then n_settle_players(n) end
+        n.timer = n.timer + 1
+        if n.timer > FLYER_DELAYS[n.flyer_slot] then
+            n.flyer_slot = n.flyer_slot + 1
+            spawn_sparkle(n, n.flyer_slot + 1)
+            if n.flyer_slot > 13 then
+                n_set_player_anims(n, 6)
+                n.task = "settle"
+            end
+        end
+    elseif task == "settle" then
+        if n.step == 14 then n_settle_players(n) end
+        if n.step == 16 then n.task = "wait_step18" end
+    elseif task == "wait_step18" then
+        if n.timer < 480 then
+            n.timer = n.timer + 1
+            if n.timer == 480 then
+                n.hover = { task = "move_in", x = -50 * 256, y = 60 * 256, variant = 0, timer = 0 }
+            end
+        end
+        if n.step == 18 then
+            n_set_player_anims(n, 7)
+            n.task = "wait_finish"
+        end
+    end
+end
+
+local function n_apply_registers(ctx, n, ox, oy)
+    local r = n.reg
+    local disp = DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_OBJ_ON
+    if n.roster then disp = disp | DISPCNT_BG1_ON end
+
+    local function rect_ok(w)
+        return w and w[2] > w[1] and w[4] > w[3]
+    end
+
+    local bldcnt = r.bldcnt
+    if r.wrap0 then
+        -- GBA: WIN0 wraps around the beam column and WIN1 is the column. Without wrapping windows
+        -- the column becomes WIN0 and everything around it WINOUT.
+        local column = (r.winin >> 8) & 0x3F
+        local around = r.winin & 0x3F
+        local w = r.win1
+        disp = disp | DISPCNT_WIN0_ON
+        ctx:set_win(0, ox + math.max(95, w[1]), ox + math.min(138, w[2]), oy + w[3], oy + w[4],
+            column | (column << 8), around)
+    else
+        local win0 = r.win0_on and rect_ok(r.win0) and r.win0 or nil
+        local win1 = r.win1_on and rect_ok(r.win1) and r.win1 or nil
+        if win0 then
+            disp = disp | DISPCNT_WIN0_ON
+            ctx:set_win(0, ox + win0[1], ox + win0[2], oy + win0[3], oy + win0[4], r.winin, r.winout)
+        end
+        if win1 then
+            disp = disp | DISPCNT_WIN1_ON
+            ctx:set_win(1, ox + win1[1], ox + win1[2], oy + win1[3], oy + win1[4], r.winin, r.winout)
+        end
+        if not win0 and not win1 then
+            -- Both windows are empty: everything shows through WINOUT, which has no colour effects.
+            bldcnt = BLDCNT_NONE
+        end
+    end
+    ctx:set_dispcnt(disp)
+    ctx:set_blend(bldcnt, r.alpha, r.fade)
+
+    ctx:bg_scroll(0, (8 - ox) % 256, (48 - oy) % 512)
+    if n.roster then
+        ctx:bg_scroll(1, (fx(n.roster.scroll_x) - ox) % 512, (fx(n.roster.scroll_y) + 80 - oy) % 256)
+    end
+end
+
+-- CreditsBackdrop_* / CreditsPaletteFade_*: the developed group photo, then its sepia version.
+local function n_update_photo(ctx, n, ox, oy)
+    local ph = n.photo
+    ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_WIN0_ON)
+    ctx:set_win(0, ox, ox + 240, oy, oy + 160, 0x3F3F, 0x0000)
+    ctx:bg_scroll(0, (-ox) % 256, (-oy) % 256)
+    ph.timer = ph.timer + 1
+    if ph.phase == "wait" then
+        ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, 16)
+        if ph.timer >= 120 then
+            ph.phase, ph.level = "fade_in", 0x1000
+        end
+    elseif ph.phase == "fade_in" then
+        ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, fx(ph.level))
+        if fx(ph.level) == 0 then
+            ph.phase, ph.timer = "hold", 0
+        else
+            ph.level = ph.level - 0x20
+        end
+    elseif ph.phase == "hold" then
+        ctx:set_blend(BLDCNT_NONE, 0, 0)
+        if ph.timer > 179 then
+            ph.phase, ph.timer = "sepia", 0
+            ctx:bg_load_tilemap(0, TM_PHOTO_SEPIA, 0x0000, 0xB000, 4, 32, 32)
+        end
+    else
+        -- The GBA cross-fades the palette to sepia in 16 steps, 11 frames apart.
+        ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, math.max(0, 8 - ph.timer // 11))
+        if ph.timer >= 16 * 11 then
+            return true
+        end
+    end
+    return false
+end
+
+local function new_normal_state(ctx)
+    local leader_id, partner_id = "sonic", "tails"
+    if ctx.team_chars then
+        local l, p = ctx:team_chars()
+        if type(l) == "string" and l ~= "" then leader_id = l end
+        if type(p) == "string" and p ~= "" then partner_id = p end
+    end
+    local lead_order, partner_order = CHAR_TO_LUT[leader_id], CHAR_TO_LUT[partner_id]
+    if not lead_order or not partner_order or lead_order == partner_order then
+        -- Like the GBA, an unknown team takes Sonic's and Tails' marks.
+        lead_order, partner_order = 0, 1
+        if leader_id == partner_id then leader_id, partner_id = "sonic", "tails" end
+    end
+    local function player(id, order, x)
+        return {
+            order = order,
+            poses = resolve_char_poses(id) or VANILLA_POSES[ORDER_IDS[order]],
+            x = x * 256,
+            y = 120 * 256,
+            anim = 0,
+            flip = false,
+        }
+    end
+    return {
+        step = 0,
+        task = "walk_in",
+        timer = 0,
+        timeline = 0,
+        rise = 0,
+        cheese_anim = 0,
+        cheese_flip = false,
+        players = { player(leader_id, lead_order, 100), player(partner_id, partner_order, 132) },
+        altar = { task = "run", x = 160 * 256, y = 150 * 256, columns = 0, rise = 0, timer = 0, strip_anim = 959 },
+        sparkles = {},
+        reg = {
+            win0_on = true, win1_on = false, wrap0 = false,
+            win0 = { 0, 240, 0, 160 }, win1 = nil,
+            winin = 0x003F, winout = 0x001F,
+            bldcnt = 0x3FFF, alpha = 0, fade = 0,
+        },
+    }
+end
+
+local function update_normal_mode(ctx, st, ox, oy)
+    local n = st.n
+    if n.photo then
+        if n_update_photo(ctx, n, ox, oy) then
+            finish_to_next(ctx, st)
         end
         return
     end
 
-    -- Altar BG scrolls
-    local sky_x = (8 + (st.frame // 10)) % 256
-    ctx:bg_scroll(0, (sky_x - ox) % 256, (48 - oy) % 512)
-    ctx:bg_scroll(1, (st.bg1_x - ox) % 512, (80 + st.bg1_y - oy) % 256)
-
-    -- Default windowing: clip cleanly to 240x160 viewport (or beam/crack WIN0/WIN1)
-    if st.beam_state == "alpha_open" then
-        ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON | DISPCNT_WIN1_ON)
-        local alpha = ALTAR_ALPHA_RAMP[clamp(st.beam_step, 1, #ALTAR_ALPHA_RAMP)]
-        ctx:set_blend(BLDCNT_ALPHA_BG1, alpha, 0)
-        ctx:set_win(0, ox + 95, ox + 138, oy, oy + 159, 0x3E3E, 0x0000)
-        ctx:set_win(1, ox + 95, ox + 139, oy, oy + 160)
-        st.beam_step = st.beam_step + 2
-        if st.beam_step > #ALTAR_ALPHA_RAMP then
-            st.beam_state = "cracked_fade_in"
-            st.beam_step = 32
-            apply_dark_altar_palette(ctx)
-            st.crystals_visible = true
-            st.scene_step = 13
-        end
-    elseif st.beam_state == "cracked_fade_in" then
-        ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
-        ctx:set_win(0, ox, ox + 240, oy, oy + 160, 0x3F3F, 0x0000)
-        st.beam_step = math.max(0, st.beam_step - 2)
-        ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, st.beam_step // 2)
-        if st.beam_step == 0 then
-            st.beam_state = "beam_expand"
-            st.beam_timer = 0
-            st.beam_left = 113
-            st.beam_right = 118
-            st.scene_step = 11
-            play_cue("se.cutscene_rumble")
-            st.pillar_rising = false
-            -- Update unselected friends to shock pose
-            for i = 1, #st.cast do
-                local a = st.cast[i]
-                if a.role == "friend" then a.pose = UNSEL_MAP[3] end
-            end
-        end
-    elseif st.beam_state == "beam_expand" then
-        ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON | DISPCNT_WIN1_ON)
-        ctx:set_win(0, ox, ox + 240, oy, oy + 160, 0x3F3F, 0x0000)
-        ctx:set_win(1, ox + st.beam_left, ox + st.beam_right, oy, oy + math.max(1, 90 - st.bg1_y), 0x3F3E, 0x0000)
-        ctx:set_blend(BLDCNT_ALPHA_BEAM, 0x081F, 0)
-        st.beam_timer = st.beam_timer + 1
-        if st.beam_left > 94 then
-            st.beam_left = math.max(94, st.beam_left - 1)
-            st.beam_right = st.beam_left + (115 - st.beam_left) * 2 + 2
-        elseif st.beam_timer >= 120 then
-            st.scene_step = 12
-        end
-    else
-        ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
-        ctx:set_win(0, ox, ox + 240, oy, oy + 160, 0x3F3F, 0x0000)
+    n_update_players(ctx, n, ox, oy)
+    n_update_altar(ctx, n, ox, oy)
+    if n.roster then n_update_roster(ctx, n, ox, oy) end
+    if n.spark then n_update_spark(ctx, n, ox, oy) end
+    if n.spot then
+        n_update_spot(n)
+        n_update_streak(n)
     end
-
-    -- Lightning flashes
-    if st.lightning_active then
-        st.lightning_flash_timer = st.lightning_flash_timer - 1
-        if st.lightning_flash_timer <= 0 then
-            st.lightning_flash_timer = 18 + ((st.frame * 7) % 14)
-            st.lightning_x = 115 + (((st.frame * 13) % 31) - 15)
-            st.lightning_y = 27 - st.bg1_y
-            st.lightning_variant = (st.lightning_variant + 1) % 2
-        end
-        if st.beam_state == "flash_white" then
-            st.beam_timer = st.beam_timer + 1
-            local target = FLASH_TIMINGS_1[st.beam_step] or 5
-            if st.beam_timer >= target then
-                st.beam_step = st.beam_step + 1
-                st.beam_timer = 0
-                ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, 15)
-                if st.beam_step > #FLASH_TIMINGS_1 then
-                    st.beam_state = "alpha_open"
-                    st.beam_step = 1
-                    play_cue("se.cutscene_warp")
-                end
-            else
-                ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, 0)
-            end
-        elseif st.beam_state == "closing_flashes" then
-            st.beam_timer = st.beam_timer + 1
-            local target = FLASH_TIMINGS_2[st.beam_step] or 30
-            if st.beam_timer >= target then
-                st.beam_timer = 0
-                st.beam_step = st.beam_step + 1
-                ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, 12)
-                if st.beam_step >= 8 then
-                    st.lightning_active = false
-                    st.beam_state = "none"
-                    st.scene_step = 16
-                    ctx:set_blend(BLDCNT_NONE, 0, 0)
-                end
-            else
-                ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, 0)
-            end
-        end
+    update_sparkles(n)
+    for i = 1, #n.sparkles do
+        local sp = n.sparkles[i]
+        ctx:draw_gba_sprite(1480, 0, ox + math.floor(sp.x), oy + math.floor(sp.y), {
+            key = "pre_spark_" .. i, flip_h = (sp.dir > 0), priority = 0, oam_flags = 0x200,
+        })
     end
+    if n.hover then n_update_hover(ctx, n, ox, oy) end
+    n_apply_registers(ctx, n, ox, oy)
 
-    -- P1 / P2 & Camera state machine (`scene_step`)
-    if st.scene_step <= 5 then
-        local dur = NORMAL_DURATIONS[st.seq_idx] or 30
-        st.seq_timer = st.seq_timer + 1
-        if st.seq_timer >= dur then
-            st.seq_timer = 0
-            st.seq_idx = st.seq_idx + 1
-            st.scene_step = st.seq_idx - 1
-            local pose = NORMAL_POSE_SEQ[st.seq_idx] or 0
-            for i = 1, 2 do
-                if st.cast[i] then st.cast[i].pose = pose end
-            end
-            if pose == 3 and not st.friends_spawned then
-                st.friends_spawned = true
-                st.pillar_active = true
-                st.pillar_rising = true
-                st.crystals_visible = false
-                st.scene_step = 5
-                for i = 1, 2 do
-                    if st.cast[i] then st.cast[i].pose = 2 end
-                end
-            end
-        end
-    elseif st.scene_step == 6 then
-        -- P1/P2 walk right +1 px/f while BG1 pans 240 -> 4 and pillar segments scroll in.
-        for i = 1, 2 do
-            if st.cast[i] then
-                st.cast[i].x = st.cast[i].x + 1
-            end
-        end
-        st.bg1_x = math.max(4, st.bg1_x - 2)
-        st.seq_timer = st.seq_timer + 1
-        if st.seq_timer >= 60 then
-            st.seq_timer = 0
-            st.scene_step = 7
-        end
-    elseif st.scene_step == 7 then
-        -- P1/P2 run back to their Altar slots (NORMAL_X).
-        st.bg1_x = math.max(4, st.bg1_x - 1)
-        local arrived = 0
-        for i = 1, 2 do
-            local a = st.cast[i]
-            if a then
-                if a.x < a.target_x then
-                    a.flip_h = true
-                    a.x = math.min(a.target_x, a.x + 2)
-                elseif a.x > a.target_x then
-                    a.flip_h = false
-                    a.x = math.max(a.target_x, a.x - 2)
-                else
-                    a.pose = 0
-                    if a.lut == 2 or a.lut == 3 then a.flip_h = true else a.flip_h = false end
-                    arrived = arrived + 1
-                end
-            else
-                arrived = arrived + 1
-            end
-        end
-        if arrived >= 2 then
-            st.scene_step = 8
-            st.seq_timer = 0
-        end
-    elseif st.scene_step == 8 then
-        st.seq_timer = st.seq_timer + 1
-        if st.seq_timer >= 180 then
-            st.scene_step = 9
-            st.seq_timer = 0
-            for i = 1, #st.cast do
-                local a = st.cast[i]
-                a.pose = (a.role == "friend") and UNSEL_MAP[1] or 4
-            end
-        end
-    elseif st.scene_step == 9 then
-        st.seq_timer = st.seq_timer + 1
-        if st.seq_timer >= 30 then
-            st.scene_step = 10
-            st.seq_timer = 0
-            for i = 1, #st.cast do
-                local a = st.cast[i]
-                a.pose = (a.role == "friend") and UNSEL_MAP[2] or 5
-            end
-            st.lightning_active = true
-            st.beam_state = "flash_white"
-            st.beam_step = 1
-            st.beam_timer = 0
-            play_cue("se.cutscene_flash")
-        end
-    elseif st.scene_step == 11 then
-        st.pillar_float_q = st.pillar_float_q + 0.125
-        for i = 1, 2 do
-            if st.cast[i] then
-                st.cast[i].y = 120 + st.pillar_float_q - st.bg1_y
-            end
-        end
-        st.pillar_y = 152 + st.pillar_float_q - st.bg1_y
-    elseif st.scene_step == 12 then
-        -- Pan camera down (bg1_y: 0 -> -52) as emerald pillars hover.
-        if st.bg1_y > -52 then
-            st.bg1_y = math.max(-52, st.bg1_y - 0.5)
-            st.friend_dy = st.friend_dy + 0.25
-        else
-            st.scene_step = 13
-            st.seq_timer = 0
-            st.sparkle_idx = 1
-            st.sparkle_timer = 0
-            spawn_sparkle(st, 1)
-        end
-        st.pillar_y = 152 - st.bg1_y
-    elseif st.scene_step == 13 or st.scene_step == 14 then
-        -- Pan camera back up (bg1_y: -52 -> 0) and spawn 14 sparkles.
-        if st.bg1_y < 0 then
-            st.bg1_y = math.min(0, st.bg1_y + 0.5)
-            st.friend_dy = math.max(0, st.friend_dy - 0.5)
-        elseif st.scene_step == 13 then
-            st.scene_step = 14
-            st.beam_state = "closing_flashes"
-            st.beam_step = 1
-            st.beam_timer = 0
-        end
-        st.pillar_y = 152 - st.bg1_y
-        for i = 1, 2 do
-            if st.cast[i] then
-                st.cast[i].y = 120 - st.bg1_y
-            end
-        end
-        st.sparkle_timer = st.sparkle_timer + 1
-        local nxt_int = SPARKLE_INTERVALS[st.sparkle_idx] or 30
-        if st.sparkle_idx < 14 and st.sparkle_timer >= nxt_int then
-            st.sparkle_timer = 0
-            st.sparkle_idx = st.sparkle_idx + 1
-            spawn_sparkle(st, st.sparkle_idx)
-        elseif st.sparkle_idx >= 14 then
-            for i = 1, 2 do
-                if st.cast[i] then st.cast[i].pose = 6 end
-            end
-            st.scene_step = 16
-            st.seq_timer = 0
-        end
-    elseif st.scene_step == 16 then
-        st.seq_timer = st.seq_timer + 1
-        if st.seq_timer == 240 then
-            for i = 1, 2 do
-                if st.cast[i] then st.cast[i].pose = 7 end
-            end
-        elseif st.seq_timer >= 360 and not st.tornado_photo then
-            st.tornado_photo = { x = -50, y = 60, variant = 0, timer = 0, flash = 0 }
-        end
-        if st.tornado_photo then
-            local tp = st.tornado_photo
-            if tp.x < 30 then
-                tp.x = math.min(30, tp.x + 1)
-            end
-            if tp.y > 40 then
-                tp.y = math.max(40, tp.y - 0.25)
-            end
-            tp.timer = tp.timer + 1
-            if tp.timer == 120 then
-                for i = 1, #st.cast do
-                    local a = st.cast[i]
-                    if a.role == "friend" then a.pose = UNSEL_MAP[4] end
-                end
-            elseif tp.timer == 180 then
-                tp.variant = 1
-            elseif tp.timer == 210 then
-                tp.variant = 2
-                play_cue("se.photo_camera")
-            elseif tp.timer >= 228 then
-                tp.flash = tp.flash + 1
-                local bldy = math.min(16, tp.flash)
-                ctx:set_blend(BLDCNT_LIGHTEN_ALL, 0, bldy)
-                if bldy >= 16 then
-                    st.sub_scene = "photo"
-                    st.sub_phase = "wait_flash"
-                    st.sub_timer = 0
-                    st.sparkles = {}
-                    st.tornado_photo = nil
-                    st.pillar_active = false
-                    ctx:set_bgcnt(0, BGCNT_PHOTO)
-                    ctx:bg_load_tilemap(0, TM_PHOTO_COLOR, 0x0000, 0xB000, 4, 32, 32)
-                    return
-                end
-            end
-        end
+    if n.step == 22 then
+        -- CreditsBackdrop_Create: everything is white now, swap in the group photo.
+        n.photo = { phase = "wait", timer = 0, level = 0x1000 }
+        if ctx.clear_hblank_copy then ctx:clear_hblank_copy() end
+        ctx:set_bgcnt(0, BGCNT_PHOTO)
+        ctx:bg_load_tilemap(0, TM_PHOTO_COLOR, 0x0000, 0xB000, 4, 32, 32)
     end
-
-    -- Pillar segments slide in until complete
-    if st.pillar_rising then
-        if st.pillar_x > 240 then
-            local rem = math.floor(st.pillar_x - 240)
-            if rem > 15 then
-                st.pillar_x = st.pillar_x - 16
-                st.pillar_seg_offset = st.pillar_seg_offset + 1
-            end
-        end
-        local spd = (st.scene_step == 6 or st.scene_step == 2 or st.scene_step == 3 or st.scene_step == 4 or st.scene_step == 5) and 2.0625 or 1.0
-        st.pillar_x = st.pillar_x + spd
-        if st.pillar_seg_offset + 15 > 32 and st.pillar_rising then
-            -- All segments placed; keep crystals visible
-            st.crystals_visible = true
-            st.pillar_rising = false
-            st.pillar_x = 240
-        end
-    end
-
-    update_sparkles(st)
-    draw_actors_and_pillars(ctx, st, ox, oy)
 end
 
 local function update_true_mode(ctx, st, ox, oy)
@@ -1188,6 +1718,9 @@ return {
             done = false,
         }
         ctx.state = st
+        if not is_true then
+            st.n = new_normal_state(ctx)
+        end
 
         if is_true then
             if current_music() ~= "mus.ending_a_copy" then
@@ -1199,7 +1732,9 @@ return {
             play_music("mus.credits_epilogue", true)
         end
 
-        ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
+        local dispcnt = DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON
+        if is_true then dispcnt = dispcnt | DISPCNT_BG1_ON end
+        ctx:set_dispcnt(dispcnt)
         ctx:set_bgcnt(0, BGCNT_SKY)
         ctx:set_bgcnt(1, BGCNT_ALTAR)
         ctx:bg_clear_tilemap(0, 0, 0x40)
@@ -1225,11 +1760,6 @@ return {
         end
         local ox = (vw - 240) // 2
         local oy = (vh - 160) // 2
-
-        if st.frame >= 24 and is_start_pressed() then
-            finish_to_next(ctx, st)
-            return
-        end
 
         if st.is_true then
             update_true_mode(ctx, st, ox, oy)

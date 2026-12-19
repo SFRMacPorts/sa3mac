@@ -60,6 +60,8 @@ bool32 ModStageFx_OnBgScroll(s32 camX, s32 camY);
 
 /* Fires `on_draw_bg(canvas)` / `on_draw_fg(canvas)` during presentation. */
 void ModStageFx_OnDrawBg(u16 *fb, int w, int h);
+/* TRUE when the active stage has an on_draw_bg handler (else drawing for it can be skipped). */
+bool32 ModStageFx_HasDrawBg(void);
 void ModStageFx_OnDrawFg(u16 *fb, int w, int h);
 
 /* Fires `on_unload(stage)` and releases COW tile buffers and dynamic water ranges. */

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs every headless check against a game binary (default ./sa3.sdl) and reports pass / fail.
+# Runs every headless check against a game binary (default ./sa3) and reports pass / fail.
 # With a sanitizer build (sa3_asan.sdl) any AddressSanitizer or UndefinedBehaviorSanitizer
 # report that is not in tests/ubsan.supp fails the check.
 #
@@ -13,7 +13,7 @@
 set -u
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-BIN="${1:-./sa3.sdl}"
+BIN="${1:-./sa3}"
 [ $# -gt 0 ] && shift
 [ -x "$BIN" ] || { echo "run_checks: $BIN not built"; exit 2; }
 BIN_ABS="$(cd "$(dirname "$BIN")" && pwd)/$(basename "$BIN")"

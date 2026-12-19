@@ -10,7 +10,7 @@ local DISPCNT_WIN0_ON = 0x2000
 
 local BGCNT_PHOTO_NORMAL = 0x1681 -- SCREENBASE(22) | CHARBASE(0) | 256COLOR | PRIORITY(1) (TM_308)
 local BGCNT_PHOTO_TRUE   = 0x5C81 -- TXT512x256 | SCREENBASE(28) | CHARBASE(0) | 256COLOR | PRIORITY(1) (TM_319)
-local BGCNT_SEGA         = 0x1683 -- SCREENBASE(22) | CHARBASE(1) | 256COLOR | PRIORITY(3) (TM_321)
+local BGCNT_SEGA         = 0x5687 -- TXT512x256 | SCREENBASE(22) | CHARBASE(1) | 256COLOR | PRIORITY(3) (TM_321)
 
 local TM_PHOTO_NORMAL_SEPIA = 308
 local TM_PHOTO_TRUE_SEPIA   = 319
@@ -289,6 +289,15 @@ local function play_music(cue)
     end
 end
 
+local ENDING_MUSIC = { ["mus.credits_epilogue"] = true, ["mus.ending_a_copy"] = true }
+
+local function current_music()
+    if sa3 and sa3.audio and sa3.audio.music and sa3.audio.music.current then
+        return sa3.audio.music.current()
+    end
+    return nil
+end
+
 local function fade_out_audio()
     if sa3 and sa3.audio and sa3.audio.music and sa3.audio.music.stop then
         sa3.audio.music.stop(16)
@@ -484,8 +493,11 @@ return {
         ctx:bg_load_tilemap(0, tm, 0x0000, is_true and 0xE000 or 0xB000, 4, tx, 32)
         ctx:set_blend(BLDCNT_OBJ_FADE, 0xFF00, 0)
 
+        -- The GBA starts no music here: the ending cutscene's track (BGM_PRE_CREDITS or
+        -- BGM_ENDING_A_COPY) simply carries on through the roll. The definition's own music
+        -- is only for credits opened without that cutscene.
         local music = (def and def.music) or "mus.staff_credits"
-        if type(music) == "string" and music ~= "" then
+        if not ENDING_MUSIC[current_music()] and type(music) == "string" and music ~= "" then
             play_music(music)
         end
     end,
@@ -570,9 +582,10 @@ return {
             if st.hblank_vh ~= vh or st.hblank_oy ~= oy then
                 st.hblank_vh = vh
                 st.hblank_oy = oy
-                if ctx.set_hblank_copy then
-                    ctx:set_hblank_copy("bldalpha", build_hblank_table(vh, oy))
-                end
+                st.hblank_table = build_hblank_table(vh, oy)
+            end
+            if ctx.set_hblank_copy then
+                ctx:set_hblank_copy("bldalpha", st.hblank_table)
             end
             ctx:set_blend(BLDCNT_OBJ_FADE, 0xFF00, 0)
 

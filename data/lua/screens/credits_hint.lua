@@ -3,14 +3,14 @@
 --
 -- Modes:
 --   0 : All 7 Emeralds / Extra Zone unlock notice (from Special Stage).
---       Plays se.cutscene_chime, waits >= 120 frames + A, fades out, warps to hub.
+--       Waits >= 120 frames + A, fades out, warps to hub.
 --   1 : Normal Ending clear notice (TM 328..333 by language).
 --       Sets unlock_flags |= 1 + saves; if all 28 gold medals collected and
 --       bit 2 not yet set, chains to credits_hint(2), else returns to title.
 --   2 : All-medals / Special Stage Select unlocked notice (TM 322..327 by language).
 --       Sets unlock_flags |= 2 + saves, returns to title.
 --   3 : Main Menu unlock hint (TM 335..340 by language).
---       Plays se.cutscene_whoosh, waits A, returns to main_menu(3, 1).
+--       Waits A, returns to main_menu(3, 1).
 
 local DISPCNT_MODE_0 = 0x0000
 local DISPCNT_OBJ_1D = 0x0040
@@ -238,13 +238,6 @@ return {
 
         ctx:set_blend(BLDCNT_DARKEN_ALL, 0, 16)
 
-        if mode == 0 then
-            play_cue("se.cutscene_chime")
-        elseif mode == 3 then
-            play_cue("se.cutscene_whoosh")
-        else
-            play_cue("mus.message")
-        end
     end,
 
     update = function(ctx)
@@ -288,6 +281,10 @@ return {
             st.phase_frame = st.phase_frame + 1
             if st.phase_frame >= FADE_FRAMES then
                 ctx:set_blend(BLDCNT_NONE, 0, 0)
+                -- CreditsEndBg: once faded in, everything still sounding is cut and the notice
+                -- jingle plays (SFX_CREDITS_SCENE_E for the menu hint, SFX_CREDITS_SCENE_F otherwise).
+                if ctx.stop_all_audio then ctx:stop_all_audio() end
+                play_cue(st.mode == 3 and "se.cutscene_whoosh" or "se.cutscene_chime")
                 st.phase = "wait"
                 st.phase_frame = 0
             end

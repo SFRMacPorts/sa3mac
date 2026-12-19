@@ -151,3 +151,6 @@ mods/*.zip
 dist/
 *.dmg
 PLAN.md
+
+# macOS native executable
+/sa3

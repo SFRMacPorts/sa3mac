@@ -94,6 +94,7 @@
 #include "platform/shared/mod_audio.h"
 #include "platform/shared/mod_internal.h"
 #include "lib/m4a/m4a.h"
+#include "metal_render.h"
 
 #ifndef TILE_WIDTH
 #define TILE_WIDTH 8
@@ -127,9 +128,9 @@ static ALIGNED(256) uint16_t bgImage[MAX_DISPLAY_WIDTH * MAX_DISPLAY_HEIGHT];
 static ALIGNED(256) uint32_t sWorldRgba[MAX_DISPLAY_WIDTH * MAX_DISPLAY_HEIGHT];
 static ALIGNED(256) uint32_t sHudRgba[MAX_DISPLAY_WIDTH * MAX_DISPLAY_HEIGHT];
 static ALIGNED(256) uint32_t sBgRgba[MAX_DISPLAY_WIDTH * MAX_DISPLAY_HEIGHT];
-static int sBgWidth = BG_NATIVE_WIDTH;
-static int sBgHeight = BG_NATIVE_HEIGHT;
-static bool sBgNativeMode = false;
+int sBgWidth = BG_NATIVE_WIDTH;
+int sBgHeight = BG_NATIVE_HEIGHT;
+bool sBgNativeMode = false;
 static int sBgTexWidth = 0;
 static int sBgTexHeight = 0;
 static uint16_t sWorldAdditiveColor[MAX_DISPLAY_WIDTH * MAX_DISPLAY_HEIGHT];
@@ -163,6 +164,11 @@ SDL_Renderer *sdlRenderer;
 SDL_Texture *sdlTexture;
 static SDL_Texture *sdlHudTexture = NULL;
 static SDL_Texture *sdlBgTexture = NULL;
+/* the in-engine menu and the box view, drawn by the CPU over the GPU's world */
+static SDL_Texture *sdlUiTexture = NULL;
+static int sUiTexW = 0, sUiTexH = 0;
+static bool sHasUiOverlay = false;
+static uint32_t sUiRgba[MAX_DISPLAY_WIDTH * MAX_DISPLAY_HEIGHT];
 static bool sHasSeparateBg = false;
 #define INITIAL_VIDEO_SCALE 2
 unsigned int videoScale = INITIAL_VIDEO_SCALE;
@@ -176,6 +182,18 @@ bool isRunning = true;
 bool paused = false;
 bool stepOneFrame = false;
 bool headless = false;
+
+/* Whether frames are drawn by the GPU renderer: always in normal play. A headless run keeps the software
+ * renderer unless SA3_HEADLESS_GPU=1 asks for the GPU's frames, read back, to compare the two. */
+static bool GpuMode(void)
+{
+    static int headlessGpu = -1;
+    if (headlessGpu < 0) {
+        const char *e = getenv("SA3_HEADLESS_GPU");
+        headlessGpu = (e != NULL && e[0] == '1') ? 1 : 0;
+    }
+    return !headless || headlessGpu == 1;
+}
 static bool sHeadlessRender = false;
 static bool sHeadlessTestVideo = false;
 static bool sHeadlessTestZoom = false;
@@ -1261,6 +1279,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "metal"); /* the GPU renderer draws on SDL's Metal device */
     sdlRenderer = SDL_CreateRenderer(sdlWindow, -1, gUserSettings.vsync ? SDL_RENDERER_PRESENTVSYNC : 0);
     if (sdlRenderer == NULL) {
         fprintf(stderr, "Renderer could not be created! SDL_Error: %s\n", SDL_GetError());
@@ -1336,7 +1355,19 @@ static bool ComposeHudOverlay(void)
     bool has = false;
     memset(hudAlpha, 255, (size_t)gBaseDisplayWidth * gBaseDisplayHeight);
     UiDraw_BindAlphaPlane(hudImage, hudAlpha);
-    if (VideoConfig_IsHudOverlayActive()) {
+    if (headless && GpuMode()) {
+        /* the GPU renderer's HUD sprites, read back */
+        if (GpuReadbackHud(sHudRgba, gBaseDisplayWidth, gBaseDisplayHeight)) {
+            size_t n = (size_t)gBaseDisplayWidth * gBaseDisplayHeight;
+            for (size_t k = 0; k < n; k++) {
+                uint32_t c = sHudRgba[k];
+                uint32_t al = c >> 24;
+                hudImage[k] = (al != 0) ? (uint16_t)(0x8000u | ((c >> 3) & 0x1F) | (((c >> 11) & 0x1F) << 5) | (((c >> 19) & 0x1F) << 10)) : 0;
+                hudAlpha[k] = (al != 0) ? (u8)al : 255;
+            }
+            has = true;
+        }
+    } else if (headless && VideoConfig_IsHudOverlayActive()) {
         has = DrawHudOverlay(hudImage, gBaseDisplayWidth, gBaseDisplayHeight);
     }
     if (gInGameplayStage) {
@@ -2727,6 +2758,13 @@ static int RunHeadlessTourStep(u16 *outKeys)
             exit(1);
         }
         sTourStop = 0;
+        /* HEADLESS_TOUR_FROM / HEADLESS_TOUR_TO: only these stops (to look at a few; never for the reference) */
+        if (getenv("HEADLESS_TOUR_FROM") != NULL) {
+            sTourStop = CLAMP(atoi(getenv("HEADLESS_TOUR_FROM")), 0, sTourStopCount - 1);
+        }
+        if (getenv("HEADLESS_TOUR_TO") != NULL) {
+            sTourStopCount = CLAMP(atoi(getenv("HEADLESS_TOUR_TO")) + 1, sTourStop + 1, sTourStopCount);
+        }
         sTourTime = 0;
         sTourNextDump = 0;
     }
@@ -12878,7 +12916,7 @@ static ModEnabledSnapshot sCbSaved;
 /* ---- the stage's terrain, read through the engine ---- */
 
 /* A solid pixel on one layer (one-way floors left out); outside the stage is solid. */
-static bool32 CharBoxes_SolidIn(s32 x, s32 y, u32 layer)
+bool32 CharBoxes_SolidIn(s32 x, s32 y, u32 layer)
 {
     u8 rot = 0;
     s32 h;
@@ -20138,7 +20176,7 @@ void VBlankIntrWait(void)
                     || sHeadlessFrameCount == 995 || sHeadlessFrameCount == 1100)) {
                 char pngPath[512];
                 snprintf(pngPath, sizeof(pngPath), "%s/frame_%04d.png", sHeadlessDumpDir, sHeadlessFrameCount);
-                if (sHasSeparateBg) {
+                if (sHasSeparateBg || GpuMode()) {
                     DumpCompositeRgbaPng(pngPath, gDisplayWidth, gDisplayHeight, hasHudOverlay);
                 } else {
                     DumpFramePng(pngPath, gameImage, gDisplayWidth, gDisplayHeight, hasHudOverlay);
@@ -20352,7 +20390,17 @@ void VBlankIntrWait(void)
         SDL_Rect worldDstRect;
         Platform_GetWorldDstRect(&worldDstRect);
         SDL_RenderClear(sdlRenderer);
-        if (sHasSeparateBg && sdlBgTexture != NULL) {
+        if (!headless) {
+            /* the GPU's world, the CPU's menu overlay, the GPU's HUD sprites, the CPU's HUD canvas */
+            GpuPresentWorld(&worldDstRect);
+            if (sHasUiOverlay && sdlUiTexture != NULL) {
+                SDL_RenderCopy(sdlRenderer, sdlUiTexture, NULL, &worldDstRect);
+            }
+            GpuPresentHud();
+            if (sHasHudOverlay && sdlHudTexture != NULL) {
+                SDL_RenderCopy(sdlRenderer, sdlHudTexture, NULL, NULL);
+            }
+        } else if (sHasSeparateBg && sdlBgTexture != NULL) {
             if (sBgNativeMode) {
                 SDL_RenderCopy(sdlRenderer, sdlBgTexture, NULL, &worldDstRect);
             } else {
@@ -20361,9 +20409,11 @@ void VBlankIntrWait(void)
                 SDL_RenderCopy(sdlRenderer, sdlBgTexture, &bgSrcRect, &worldDstRect);
             }
         }
-        SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, &worldDstRect);
-        if (sHasHudOverlay && sdlHudTexture != NULL) {
-            SDL_RenderCopy(sdlRenderer, sdlHudTexture, NULL, NULL);
+        if (headless) {
+            SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, &worldDstRect);
+            if (sHasHudOverlay && sdlHudTexture != NULL) {
+                SDL_RenderCopy(sdlRenderer, sdlHudTexture, NULL, NULL);
+            }
         }
         OverlayMenu_Render(sdlRenderer, gBaseDisplayWidth, gBaseDisplayHeight, &worldDstRect);
         SDL_SetRenderDrawBlendMode(sdlRenderer, SDL_BLENDMODE_NONE);
@@ -21212,7 +21262,7 @@ void SoftReset(u32 resetFlags) { }
 
 void SoftResetExram(u32 resetFlags) { }
 
-static const uint16_t bgMapSizes[][2] = {
+const uint16_t bgMapSizes[4][2] = {
     { 32, 32 },
     { 64, 32 },
     { 32, 64 },
@@ -21239,13 +21289,6 @@ static inline uint32_t Bgr555ToAbgr8888(uint16_t c, uint8_t a)
     return ((uint32_t)a << 24) | (b8 << 16) | (g8 << 8) | r8;
 }
 
-typedef struct {
-    bool active;
-    const uint8_t *src;
-    uintptr_t dst;
-    u32 size;
-    u16 control;
-} BgHdmaSnapshot;
 
 /* Whether a scrolled layer position (screen pixel + scroll, before wrapping) is outside a layer's crop rectangle. */
 static inline bool BgLayerCropsX(const BgPictureRuntimeOpts *rt, s64 x)
@@ -21947,16 +21990,6 @@ enum {
  * own colours), its look, the underwater colours below the water line and the colour-setting
  * filter. Kept per entry and recomputed when anything that decides them changes.
  */
-typedef struct {
-    u32 stamp;
-    u32 picture;
-    u16 list, look, stateLook, underwaterColors, underwaterLook;
-    u8 water, masked;
-    bool hasTrue;
-    u16 c555[256];
-    u32 rgba[256];
-    u8 isTrue[256];
-} SpriteColors;
 
 static SpriteColors sSpriteColors[OAM_ENTRY_COUNT];
 static u32 sSpriteColorStamp = 1;
@@ -21968,7 +22001,7 @@ static inline u16 MaskRgbMap(u16 c)
 
 /* The underwater choice for one colour list: the sprite's own list to swap to and look to put on top
  * (either or both), else its list's underwater list, else the zone's water look. */
-static void SpriteWaterChoice(u16 underwaterColors, u16 underwaterLook, u16 list, u16 *outList, u16 *outLook)
+void SpriteWaterChoice(u16 underwaterColors, u16 underwaterLook, u16 list, u16 *outList, u16 *outLook)
 {
     *outList = list;
     *outLook = LOOK_NONE;
@@ -21991,7 +22024,7 @@ static void SpriteWaterChoice(u16 underwaterColors, u16 underwaterLook, u16 list
 }
 
 /* One colour through the looks and the filter: its 15-bit form and, where 15 bits lose something, rgba. */
-static inline bool SpriteColorThrough(u32 rgba, u16 c555, bool exact555, const u16 looks[3], bool masked, u16 *out555, u32 *outRgba)
+bool SpriteColorThrough(u32 rgba, u16 c555, bool exact555, const u16 looks[3], bool masked, u16 *out555, u32 *outRgba)
 {
     for (int k = 0; k < 3; k++) {
         if (looks[k] == LOOK_NONE) {
@@ -22062,7 +22095,7 @@ static u16 SpriteListFor(const OamPicture *op, const Picture *p, u16 *outStateLo
     return COLORS_NONE;
 }
 
-static const SpriteColors *SpriteColorsFor(int i, const Picture *p, bool allowWater)
+const SpriteColors *SpriteColorsFor(int i, const Picture *p, bool allowWater)
 {
     const OamPicture *op = &gOamHwExtPic[i];
     SpriteColors *sc = &sSpriteColors[i];
@@ -22788,7 +22821,7 @@ static u8 ComputeActiveParallaxMask(void)
     return mask;
 }
 
-static void StepBgHdmaLine(const BgHdmaSnapshot *snap, const uint8_t **srcPtr, uint16_t curHofs[4], uint16_t curVofs[4])
+void StepBgHdmaLine(const BgHdmaSnapshot *snap, const uint8_t **srcPtr, uint16_t curHofs[4], uint16_t curVofs[4])
 {
     const uint8_t *src = *srcPtr;
     uintptr_t dst = snap->dst;
@@ -22971,6 +23004,10 @@ static void BoxViewPlot(uint16_t *pixels, int x, int y, u16 c555)
     if (x < 0 || y < 0 || x >= DISPLAY_WIDTH || y >= DISPLAY_HEIGHT) {
         return;
     }
+    if (GpuMode()) {
+        GpuUiOverlay()[y * DISPLAY_WIDTH + x] = (u16)(c555 | 0x8000u);
+        return;
+    }
     if (sHasSeparateBg) {
         sWorldRgba[y * DISPLAY_WIDTH + x] = Bgr555ToAbgr8888(c555, 255);
     } else {
@@ -23009,6 +23046,28 @@ static void DrawBoxView(uint16_t *pixels)
     }
 }
 
+/* A headless run on the GPU renderer: the frame is drawn now and read back, opaque, into sWorldRgba and pixels. */
+static void DrawFrameGpuReadback(uint16_t *pixels)
+{
+    size_t n = (size_t)DISPLAY_WIDTH * DISPLAY_HEIGHT;
+    if (!headless) {
+        return;
+    }
+    GpuRenderFrame();
+    if (!GpuReadbackWorld(sWorldRgba, DISPLAY_WIDTH, DISPLAY_HEIGHT)) {
+        fprintf(stderr, "[GPU] headless readback failed\n");
+        exit(1);
+    }
+    for (size_t k = 0; k < n; k++) {
+        uint32_t c = sWorldRgba[k] | 0xFF000000u;
+        if (sHasUiOverlay && GpuUiOverlay()[k] != 0) {
+            c = Bgr555ToAbgr8888(GpuUiOverlay()[k] & 0x7FFFu, 255);
+        }
+        sWorldRgba[k] = c;
+        pixels[k] = (uint16_t)(((c >> 3) & 0x1F) | (((c >> 11) & 0x1F) << 5) | (((c >> 19) & 0x1F) << 10));
+    }
+}
+
 static void DrawFrame(uint16_t *pixels)
 {
     int i;
@@ -23025,6 +23084,7 @@ static void DrawFrame(uint16_t *pixels)
     bool hasAdditive = false;
 
     sSpriteColorStamp++;
+    sHasUiOverlay = false;
     if (sWorldTrueAny) {
         memset(sWorldTrue, 0, sizeof(sWorldTrue));
         sWorldTrueAny = false;
@@ -23036,6 +23096,13 @@ static void DrawFrame(uint16_t *pixels)
         sBgWidth = BG_NATIVE_WIDTH;
         sBgHeight = BG_NATIVE_HEIGHT;
         gSpriteUnderwaterNow = FALSE;
+        if (GpuMode()) {
+            GpuBeginFrame(false, 0);
+            GpuSetBlank();
+            OverlayMenu_RenderInEngine(GpuUiOverlay(), DISPLAY_WIDTH, DISPLAY_HEIGHT);
+            DrawFrameGpuReadback(pixels);
+            return;
+        }
         for (size_t k = 0; k < (size_t)DISPLAY_WIDTH * DISPLAY_HEIGHT; k++) {
             pixels[k] = 0xFFFFu;
         }
@@ -23107,6 +23174,9 @@ static void DrawFrame(uint16_t *pixels)
         }
     }
 
+    if (GpuMode()) {
+        GpuBeginFrame(sHasSeparateBg, activeParallaxMask);
+    }
     s32 bg2RefX = SignExtend28(REG_BG2X);
     s32 bg2RefY = SignExtend28(REG_BG2Y);
     s32 bg3RefX = SignExtend28(REG_BG3X);
@@ -23133,15 +23203,20 @@ static void DrawFrame(uint16_t *pixels)
             }
         }
 
-        if (sHasSeparateBg) {
-            sWorldAdditiveBldAlpha[i] = REG_BLDALPHA;
+        if (GpuMode()) {
+            /* normal play: the line's state is recorded for the GPU renderer, nothing is drawn here */
+            GpuRecordWorldLine(i, bg2RefX, bg2RefY, bg3RefX, bg3RefY);
         } else {
-            // Render the backdrop color before the each individual scanline.
-            // HBlank interrupt code could have changed it inbetween lines.
-            memsetu16(scanlines[i], *(uint16_t *)PLTT, DISPLAY_WIDTH);
+            if (sHasSeparateBg) {
+                sWorldAdditiveBldAlpha[i] = REG_BLDALPHA;
+            } else {
+                // Render the backdrop color before the each individual scanline.
+                // HBlank interrupt code could have changed it inbetween lines.
+                memsetu16(scanlines[i], *(uint16_t *)PLTT, DISPLAY_WIDTH);
+            }
+            DrawScanline(scanlines[i], i, bg2RefX, bg2RefY, bg3RefX, bg3RefY, activeParallaxMask, sHasSeparateBg,
+                         &sWorldRgba[i * DISPLAY_WIDTH], &sWorldAdditiveColor[i * DISPLAY_WIDTH], &hasAdditive);
         }
-        DrawScanline(scanlines[i], i, bg2RefX, bg2RefY, bg3RefX, bg3RefY, activeParallaxMask, sHasSeparateBg,
-                     &sWorldRgba[i * DISPLAY_WIDTH], &sWorldAdditiveColor[i * DISPLAY_WIDTH], &hasAdditive);
 
         bg2RefX += (s16)REG_BG2PB;
         bg2RefY += (s16)REG_BG2PD;
@@ -23198,6 +23273,25 @@ static void DrawFrame(uint16_t *pixels)
 
     if (bgHdma.active) {
         DMAList[0].control = bgHdma.control;
+    }
+
+    if (GpuMode()) {
+        if (sHasSeparateBg) {
+            GpuRecordBgPass(activeParallaxMask, plttBeforeWater, plttAfterWater, vcountWaterLine, initHofs, initVofs, &bgHdma);
+        }
+        /* the in-engine menu and the box view are drawn by the CPU into one overlay the GPU draws over the world */
+        bool menu = OverlayMenu_IsEmbeddedButtonConfig() || OverlayMenu_IsEmbeddedDisplayConfig() || OverlayMenu_IsEmbeddedModsConfig();
+        if (menu || gBoxViewOn) {
+            memset(GpuUiOverlay(), 0, (size_t)DISPLAY_WIDTH * DISPLAY_HEIGHT * sizeof(uint16_t));
+            DrawBoxView(NULL);
+            OverlayMenu_RenderInEngine(GpuUiOverlay(), DISPLAY_WIDTH, DISPLAY_HEIGHT);
+            sHasUiOverlay = true;
+        } else {
+            OverlayMenu_RenderInEngine(GpuUiOverlay(), DISPLAY_WIDTH, DISPLAY_HEIGHT);
+        }
+        gSpriteUnderwaterNow = FALSE;
+        DrawFrameGpuReadback(pixels);
+        return;
     }
 
     if (sHasSeparateBg) {
@@ -23299,8 +23393,54 @@ static bool DrawHudOverlay(uint16_t *pixels, u16 hudW, u16 hudH)
     return true;
 }
 
+/* Normal play: the frame is recorded by DrawFrame and drawn by the GPU; the CPU only draws the menu and HUD canvases. */
+static void VDrawGpu(void)
+{
+    DrawFrame(gameImage);
+    GpuRenderFrame();
+    if (sHasUiOverlay) {
+        if (sdlUiTexture == NULL || sUiTexW != DISPLAY_WIDTH || sUiTexH != DISPLAY_HEIGHT) {
+            if (sdlUiTexture != NULL) {
+                SDL_DestroyTexture(sdlUiTexture);
+            }
+            sdlUiTexture = SDL_CreateTexture(sdlRenderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+            if (sdlUiTexture != NULL) {
+                SDL_SetTextureBlendMode(sdlUiTexture, SDL_BLENDMODE_BLEND);
+                SDL_SetTextureScaleMode(sdlUiTexture, SDL_ScaleModeNearest);
+            }
+            sUiTexW = DISPLAY_WIDTH;
+            sUiTexH = DISPLAY_HEIGHT;
+        }
+        if (sdlUiTexture != NULL) {
+            const uint16_t *ui = GpuUiOverlay();
+            size_t n = (size_t)DISPLAY_WIDTH * DISPLAY_HEIGHT;
+            for (size_t k = 0; k < n; k++) {
+                sUiRgba[k] = (ui[k] != 0) ? Bgr555ToAbgr8888(ui[k] & 0x7FFFu, 255) : 0;
+            }
+            SDL_UpdateTexture(sdlUiTexture, NULL, sUiRgba, DISPLAY_WIDTH * sizeof(uint32_t));
+        }
+    }
+    sHasHudOverlay = false;
+    if (sdlHudTexture != NULL) {
+        sHasHudOverlay = ComposeHudOverlay();
+        if (sHasHudOverlay) {
+            size_t hudPixels = (size_t)gBaseDisplayWidth * gBaseDisplayHeight;
+            for (size_t i = 0; i < hudPixels; i++) {
+                uint16_t c = hudImage[i];
+                sHudRgba[i] = (c & 0x8000u) ? ((Bgr555ToAbgr8888(c & 0x7FFFu, 255) & 0x00FFFFFFu) | ((uint32_t)hudAlpha[i] << 24)) : 0;
+            }
+            SDL_UpdateTexture(sdlHudTexture, NULL, sHudRgba, gBaseDisplayWidth * sizeof(uint32_t));
+        }
+    }
+    REG_VCOUNT = DISPLAY_HEIGHT + 1; // prep for being in VBlank period
+}
+
 void VDraw(SDL_Texture *texture)
 {
+    if (!headless) {
+        VDrawGpu();
+        return;
+    }
     size_t worldPixels = (size_t)DISPLAY_WIDTH * DISPLAY_HEIGHT;
     memset(gameImage, 0, worldPixels * sizeof(uint16_t));
     DrawFrame(gameImage);

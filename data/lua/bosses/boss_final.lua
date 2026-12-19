@@ -3705,7 +3705,9 @@ local def = {
 
     on_despawn = function(self)
         release_boss_held_players()
-        remove_orb_ghosts(self)
+        -- The boss is already inactive here, so its parts can no longer be removed by name;
+        -- they are destroyed along with it. Only the bookkeeping needs clearing.
+        self.orb_ghosts = {}
         self:stop_sound("se.final_boss.attack_1")
         self.hurt_anim_timer = 0
         set_bg0_flash_state(self, false)

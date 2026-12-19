@@ -1989,6 +1989,15 @@ bool32 ModStageFx_OnBgScroll(s32 camX, s32 camY)
     return ok;
 }
 
+bool32 ModStageFx_HasDrawBg(void)
+{
+    if (ModLua_State() == NULL || !SFX_OK(sActiveStageFxIdx)) {
+        return FALSE;
+    }
+    StageFxDef *d = SFX_AT(sActiveStageFxIdx);
+    return (!d->disabled && d->onDrawBgRef != LUA_NOREF) ? TRUE : FALSE;
+}
+
 void ModStageFx_OnDrawBg(u16 *fb, int w, int h)
 {
     lua_State *L = ModLua_State();

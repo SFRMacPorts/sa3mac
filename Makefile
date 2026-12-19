@@ -2,8 +2,8 @@
 # sa3mac - native macOS (SDL2) build of Sonic Advance 3.
 #
 # This is the only supported target: there is no GBA / Windows / Linux build.
-#   make            build ./sa3.sdl
-#   make DEBUG=1    unoptimised build with debug info (./sa3_debug.sdl)
+#   make            build ./sa3 (arm64, macOS 13+, Metal)
+#   make DEBUG=1    unoptimised build with debug info (./sa3_debug)
 #   make tidy       remove build outputs and extracted data
 #   make clean      tidy + clean the host tools
 #
@@ -26,9 +26,9 @@ ROOT_DIR := "$(shell dirname "$(realpath $(firstword $(MAKEFILE_LIST)))")"
 
 DEBUG ?= 0
 # Sanitizer builds, each in its own object directory:
-#   make asan   -> sa3_asan.sdl   AddressSanitizer + UndefinedBehaviorSanitizer (SANITIZE=asan)
-#   make ubsan  -> sa3_ubsan.sdl  UndefinedBehaviorSanitizer only              (SANITIZE=ubsan)
-#   make tsan   -> sa3_tsan.sdl   ThreadSanitizer                              (SANITIZE=tsan)
+#   make asan   -> sa3_asan       AddressSanitizer + UndefinedBehaviorSanitizer (SANITIZE=asan)
+#   make ubsan  -> sa3_ubsan      UndefinedBehaviorSanitizer only              (SANITIZE=ubsan)
+#   make tsan   -> sa3_tsan       ThreadSanitizer                              (SANITIZE=tsan)
 SANITIZE ?= 0
 
 BUILD_NAME := sa3
@@ -42,7 +42,8 @@ ifneq ($(SANITIZE),0)
   BUILD_NAME := $(BUILD_NAME)_$(SANITIZE)
 endif
 
-export MACOSX_DEPLOYMENT_TARGET := 11
+export MACOSX_DEPLOYMENT_TARGET := 13
+ARCH_FLAGS := -arch arm64
 
 ### TOOLCHAIN ###
 
@@ -62,7 +63,7 @@ TOOLDIRS := $(dir $(wildcard tools/*/Makefile))
 ### FILES ###
 
 OBJ_DIR := build/sdl/$(BUILD_NAME)
-ROM     := $(BUILD_NAME).sdl
+ROM     := $(BUILD_NAME)
 ELF     := $(ROM).elf
 MAP     := $(ROM).map
 
@@ -86,7 +87,11 @@ EXT_C_SRCS   := $(wildcard $(EXT_LUA_DIR)/*.c) ext/stb/sa3_vorbis.c
 EXT_C_OBJS   := $(patsubst ext/%.c,$(EXT_BUILDDIR)/%.o,$(EXT_C_SRCS))
 EXT_CFLAGS   := -DLUA_USE_C89 -iquote $(EXT_LUA_DIR)
 
-OBJS     := $(C_OBJS) $(EXT_C_OBJS)
+# The Metal renderer (Objective-C only where Metal needs it)
+M_SRCS := $(shell find $(C_SUBDIR) -name "*.m")
+M_OBJS := $(patsubst $(C_SUBDIR)/%.m,$(C_BUILDDIR)/%.mo,$(M_SRCS))
+
+OBJS     := $(C_OBJS) $(M_OBJS) $(EXT_C_OBJS)
 OBJS_REL := $(patsubst $(OBJ_DIR)/%,%,$(OBJS))
 
 DEFAULT_MOD_ZIPS := mods/100_percent_save.zip mods/all_chao.zip
@@ -116,14 +121,14 @@ endif
 
 CPPFLAGS := $(INCLUDE_CPP_ARGS) $(shell sdl2-config --cflags) $(LIBPNG_CFLAGS) $(VORBIS_CFLAGS) $(EXT_CFLAGS) -D DEBUG=$(DEBUG)
 # -fwrapv: the game's fixed-point and RNG arithmetic relies on 32-bit two's-complement wraparound
-CFLAGS   := -Wimplicit -Wparentheses -Werror -Wstrict-overflow=1 -Wno-parentheses-equality -Wno-unused-value -fwrapv -x c -S
+CFLAGS   := $(ARCH_FLAGS) -Wimplicit -Wparentheses -Werror -Wstrict-overflow=1 -Wno-parentheses-equality -Wno-unused-value -fwrapv -x c -S
 ifeq ($(DEBUG),1)
   CFLAGS += -g3 -O0
 else
   CFLAGS += -O2
 endif
 
-LIBS := $(shell sdl2-config --libs) $(LIBPNG_LIBS) $(VORBIS_LIBS) -framework CoreAudio -lz -lm
+LIBS := $(shell sdl2-config --libs) $(LIBPNG_LIBS) $(VORBIS_LIBS) -framework CoreAudio -framework Metal -framework QuartzCore -framework Cocoa -lz -lm
 
 SANITIZE_FLAGS :=
 ifneq ($(SANITIZE),0)
@@ -186,13 +191,13 @@ check:
 	@scripts/run_checks.sh ./$(ROM)
 
 check-asan: asan
-	@scripts/run_checks.sh ./sa3_asan.sdl
+	@scripts/run_checks.sh ./sa3_asan
 
 check-ubsan: ubsan
-	@scripts/run_checks.sh ./sa3_ubsan.sdl
+	@scripts/run_checks.sh ./sa3_ubsan
 
 check-tsan: tsan
-	@scripts/run_checks.sh ./sa3_tsan.sdl AUDIOTHREAD
+	@scripts/run_checks.sh ./sa3_tsan AUDIOTHREAD
 
 extract: tools
 	@$(PYTHON) scripts/extract_assets.py --all --assets-dir $(EXTRACTED_ASSETS_DIR)
@@ -213,14 +218,14 @@ clean-tools:
 tidy:
 	@find build -mindepth 1 -maxdepth 1 ! -name 'audio_audit*' -exec $(RM) -r {} + 2>/dev/null || true
 	$(RM) -r extracted vanilla
-	$(RM) $(BUILD_NAME)*.elf $(BUILD_NAME)*.map $(BUILD_NAME)*.sdl
+	$(RM) $(BUILD_NAME)*.elf $(BUILD_NAME)*.map $(BUILD_NAME)*.sdl $(BUILD_NAME)
 
 #### RECIPES ####
 
 $(ELF): $(OBJS)
 	@echo "$(CC) -Wl,-map,$(MAP) <objects> <lib> -o $@"
 	@touch $(ROOT_DIR)/$(MAP)
-	@cd $(OBJ_DIR) && $(CC) $(SANITIZE_FLAGS) -Wl,-map,$(ROOT_DIR)/$(MAP) $(OBJS_REL) $(LIBS) -o $(ROOT_DIR)/$@
+	@cd $(OBJ_DIR) && $(CC) $(ARCH_FLAGS) $(SANITIZE_FLAGS) -Wl,-map,$(ROOT_DIR)/$(MAP) $(OBJS_REL) $(LIBS) -o $(ROOT_DIR)/$@
 
 default_mods: $(DEFAULT_MOD_ZIPS)
 
@@ -245,7 +250,13 @@ $(C_BUILDDIR)/%.o: $(C_SUBDIR)/%.c
 	@mkdir -p $(dir $@)
 	@$(CPP) $(CPPFLAGS) $< -o $(C_BUILDDIR)/$*.i
 	@$(PREPROC) $(C_BUILDDIR)/$*.i sdl "" | $(CC) $(CFLAGS) -o $(C_BUILDDIR)/$*.s -
-	@$(AS) $(C_BUILDDIR)/$*.s -o $@
+	@$(AS) $(ARCH_FLAGS) $(C_BUILDDIR)/$*.s -o $@
+
+# Objective-C (the Metal renderer): compiled directly, no preproc pass
+$(C_BUILDDIR)/%.mo: $(C_SUBDIR)/%.m
+	@echo "$(CC) <objc flags> -o $@ $<"
+	@mkdir -p $(dir $@)
+	@$(CC) $(ARCH_FLAGS) -x objective-c -fobjc-arc $(CPPFLAGS) $(if $(filter 1,$(DEBUG)),-g3 -O0,-O2) -fwrapv $(SANITIZE_FLAGS) -Wall -Wno-unused-function -c $< -o $@
 
 # Scan the src dependencies to determine if any dependent files have changed
 $(C_BUILDDIR)/%.d: $(C_SUBDIR)/%.c
