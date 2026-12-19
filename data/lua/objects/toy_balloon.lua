@@ -22,7 +22,7 @@ return {
         self.wx = math.floor(self.x)
         self.wy = math.floor(self.y)
         self.color_variant = (u4 >> 6) & 0x3
-        self.destruct_delay = 0
+        self.pop_countdown = 0
         self.popped = false
 
         self.spr = self:add_sprite({
@@ -54,11 +54,11 @@ return {
                     else
                         p:set_state("spring_launch")
                     end
-                    p.unk_a4 = 0
+                    p.gimmick_arg = 0
                     spr.anim = "toy_balloon_popped"
                     spr.variant = self.color_variant
                     self.popped = true
-                    self.destruct_delay = -10
+                    self.pop_countdown = -10
                     objs.play_se(SFX_MINECART_DESTROYED)
                 end
             end
@@ -69,9 +69,9 @@ return {
             return
         end
 
-        if self.destruct_delay < 0 then
-            self.destruct_delay = self.destruct_delay + 1
-            if self.destruct_delay == 0 then
+        if self.pop_countdown < 0 then
+            self.pop_countdown = self.pop_countdown + 1
+            if self.pop_countdown == 0 then
                 self:despawn(true)
                 return
             end

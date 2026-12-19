@@ -3,7 +3,7 @@
 
 local LAUNCH_SPEED_Q = 1920 -- Q(7.5)
 
--- sWindupOffsets[11] (0-indexed)
+-- kBouncyBarCoilOffsets[11] (0-indexed)
 local WINDUP_OFFSETS = {
     [0] = 0, [1] = 0, [2] = 0,
     [3] = 4, [4] = 4, [5] = 4,
@@ -36,7 +36,7 @@ return {
         self.is_x_flipped = (u4 & 1) ~= 0
         self.launching = false
         self.timer = 0
-        self.active_player = nil
+        self.launch_target = nil
 
         self.sprite = self:add_sprite({
             anim = cfg.anim or "bouncy_bar",
@@ -60,7 +60,7 @@ return {
             if not update_sprite(self, wx, wy) then
                 return
             end
-            local ap = self.active_player
+            local ap = self.launch_target
             if not ap
                 or not sa3.objects.player_is_state(ap, "bouncy_bar_hang_held")
                 or not sa3.collision.is_player_active(ap)
@@ -85,7 +85,7 @@ return {
             return
         end
 
-        -- Task_BouncyBarIdle
+        -- BouncyBar_TaskIdle
         if self.timer > 0 then
             self.timer = self.timer - 1
         end
@@ -100,7 +100,7 @@ return {
                     and sa3.collision.is_player_active(p)
                     and not sa3.objects.player_is_state(p, "mp_warp_item_wait")
                     and not sa3.objects.player_is_state(p, "mp_teleport_wait")
-                    and (self.active_player ~= p or self.timer == 0)
+                    and (self.launch_target ~= p or self.timer == 0)
                 then
                     if spr:collide_player(p, 0, 0, wx, wy) then
                         if spr.variant == 0 then
@@ -115,7 +115,7 @@ return {
                         end
                         p.y_q = (wy + 20) * 256
                         p:set_state("bouncy_bar_hang")
-                        self.active_player = p
+                        self.launch_target = p
                         self.timer = 0
                         self.launching = true
                         sa3.objects.player_play_song(p, cfg.sound or "se.bouncy_bar")

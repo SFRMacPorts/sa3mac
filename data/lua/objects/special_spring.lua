@@ -79,7 +79,7 @@ return {
                             end
                             self.sprite.variant = 2
                             sa3.objects.play_se("se.special_spring")
-                            sa3.objects.set_stage_field("unk4", 4)
+                            sa3.objects.set_stage_field("stage_state", 4)
                         else
                             local q_dy = I.s16(I.shl(I.band(mask, 0x00FF), 8))
                             p.y_q = p.y_q + q_dy

@@ -341,7 +341,7 @@ static const struct {
     u8 gate;
     u8 arg;
 } kExtraSlots[] = {
-    { MOD_SLOT_LANDING_TAG_ACTION, GATE_ALL, 0 },  /* the tag-action jump's landing (sub_8012AC4) */
+    { MOD_SLOT_LANDING_TAG_ACTION, GATE_ALL, 0 },  /* the tag-action jump's landing (PlayerAnim_UpdateJumpPhase) */
     { MOD_SLOT_HANGING_TURN, GATE_ALL, 0 },        /* hanging turn while carried by flying partner */
     { MOD_SLOT_THROW, GATE_ALL, 0 },               /* thrown by a partner (Knuckles' tag action) */
     { MOD_SLOT_GLIDING_ATOP, GATE_ALL, 0 },        /* riding a gliding partner */

@@ -17,7 +17,7 @@
  *   - const void *kEntitiesEnemyPlacementsByLevel[73]
  *   - const u8 *kRingsLayoutByLevel[73]
  *   - const PointU16 *kStageRespawnPointsByLevel[73]
- *   - const void *kStageUiCourseGoalByLevel[73]       (Strc_80D1874 goal progress endpoints)
+ *   - const void *kStageUiCourseGoalByLevel[73]       (StageUiCourseGoal goal progress endpoints)
  *   - const void *kEntitiesManagerSinglePakLayout      (single-pak MP interactables buffer)
  *   - const void *kSinglePakVsLevelResourceSet[3]
  *   - const void *kSinglePakVsLobbyTilemaps[9]

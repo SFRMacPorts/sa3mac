@@ -375,7 +375,7 @@ local function init_gameplay_scene(st, ss)
     st.char_info = char_info
     st.tornado_anims = build_tornado_anims(char_info)
 
-    -- Player state (matches Arg2Task8)
+    -- Player state (matches SpecialStagePlayerState)
     local hud_icon = (char_info and char_info.hud_icon) or { anim = 154, variant = 0 }
     local idle_anim = st.tornado_anims[0]
     local p_spr = ss:sprite(idle_anim.anim, idle_anim.variant, {
@@ -421,7 +421,7 @@ local function init_gameplay_scene(st, ss)
         emerald_icon_spr = emerald_icon_spr,
     }
 
-    -- Tornado state (matches Arg2TaskC)
+    -- Tornado state (matches SpecialStageCameraState)
     st.tornado = {
         x = 512 << 16,
         y = 100 << 16,
@@ -450,7 +450,7 @@ local function init_gameplay_scene(st, ss)
         end
     end
 
-    -- Shared object template sprites (matches Arg2Task4)
+    -- Shared object template sprites (matches SpecialStageObjectLayer)
     st.obj_sprites = {
         ring       = ss:sprite(ANIMATION_RING, 0, { frame_flags = SF_PRIO_3, oam_order = 14 }),
         ring5      = ss:sprite(ANIMATION_RING, 5, { frame_flags = SF_PRIO_3, oam_order = 14 }),
@@ -477,7 +477,7 @@ local function init_gameplay_scene(st, ss)
         st.explosions[i] = { x = 0, y = 0, z = 0, timer = 0 }
     end
 
-    -- HUD & banners (matches SpStage2A4)
+    -- HUD & banners (matches SpecialStageHudLayer)
     local rh, rt, ro = split_digits(st.rings_required)
     st.hud = {
         cur_digits = {
@@ -910,12 +910,12 @@ local function render_player_intro(st, ss, cx, vh)
     local b_off = asr((asr((t.x - p.x) * 5, 17) * sin_r) * 4, 16)
     local ry = b_off + asr(p.alt_y, 8)
 
-    local sp4 = t.x - p.x
+    local depth_delta = t.x - p.x
     local scale_q8 = asr(t.scale, 8) & 0xFFFF
     local r2 = asr(scale_q8 * 0x1C00, 16)
     rx = rx + asr(r2 * sin_r, 14)
     ry = (ry + 0x18) - asr(r2 * cos_r, 14)
-    local r4 = asr(sp4, 16)
+    local r4 = asr(depth_delta, 16)
     rx = rx + asr(r4 * cos_r, 12) - asr(r4 * 9, 1)
     ry = ry + asr(r4 * sin_r, 14) + (vh - 160)
 
@@ -1530,7 +1530,7 @@ local function update_and_render_hud(st, ss, vw, vh, cx, cy, paused)
     local x_off = cx - 120
     local y_off = cdiv(vh - 160, 2)
 
-    -- Ring counter digits (`SpecialStageHud_DisplayCounter` + `UpdateRingCounterSprites`)
+    -- Ring counter digits (`SpecialStageHud_DisplayCounter` + `SpecialStageHud_UpdateRingCounter`)
     local ch, ct, co = split_digits(st.rings)
     local rh, rt, ro = split_digits(st.rings_required)
     local cur_vals = { ch, ct, co }
@@ -1952,7 +1952,7 @@ return {
         st.timer = 0
         st.won = false
 
-        -- Initial Mode 2 register state + "SPECIAL STAGE" splash (`SpecialStage_InitDisplay` + `Task_InitSpecialStageTxtAndMusic`)
+        -- Initial Mode 2 register state + "SPECIAL STAGE" splash (`SpecialStage_InitDisplay` + `SpecialStage_TaskShowTitle`)
         ss:set_mode(DISPCNT_MODE2)
         ss:set_bgcnt(2, BGCNT_FLOOR)
         ss:set_bgcnt(3, BGCNT_TORNADO)

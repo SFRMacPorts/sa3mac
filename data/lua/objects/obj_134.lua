@@ -1,5 +1,5 @@
 -- Interactable 134 (horizontal spinning barrel hang trigger).
--- 1:1 port of src/game/sa3/interactables/134.c.
+-- 1:1 port of src/game/sa3/interactables/bar_slide.c.
 
 local SFX_BAR_SLIDE = 0x25F
 

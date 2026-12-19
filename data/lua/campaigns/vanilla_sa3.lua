@@ -189,7 +189,7 @@ return {
         return self:has_all_collectibles(save, "chaos_emeralds")
     end,
 
-    -- Extra Boss (Nonaggression / Super Sonic) unlock predicate (replaces hardcoded C MetExtraBossEnableConditions).
+    -- Extra Boss (Nonaggression / Super Sonic) unlock predicate (replaces hardcoded C ExtraBoss_MeetsEnableConditions).
     -- Requires Sonic as leader (or any leader if Sonic is disabled by a mod), all 7 Chaos Emeralds,
     -- all enabled vanilla characters unlocked, and Normal Ending story flag (0x10).
     extra_boss_unlocked = function(self, save, leader_id)

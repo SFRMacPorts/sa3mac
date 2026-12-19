@@ -1050,7 +1050,7 @@ void PauseMenu_Create(void)
 
     mode = (menuKind == 1) ? "time_attack" : ((menuKind == 2) ? "minimal" : "normal");
     initInput = (u16)(3 & gHeldKeys);
-    /* Priority MUST be < 0xFFFFU (TaskMainDummy2->priority) so Tasks_Spawn links it,
+    /* Priority MUST be < 0xFFFFU (Tasks_IdleMainB->priority) so Tasks_Spawn links it,
      * and after pause screen (0xFFFCU) so unpause cleanup & config exit run same-frame. */
     bt = Tasks_Spawn(Task_PauseLuaBridge, 0U, 0xFFFDU, TASK_RUNS_WHILE_PAUSED, TaskDestructor_PauseLuaBridge);
     if (bt != NULL) {

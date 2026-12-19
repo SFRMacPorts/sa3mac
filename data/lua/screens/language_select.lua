@@ -9,7 +9,7 @@ local BGCNT_BG1    = 0x5E06 -- SCREENBASE(30) | CHARBASE(1) | PRIORITY(2) | 16CO
 local TM_OPT_BG0 = 349
 local TM_OPT_BG1 = 350
 
--- Authentic GBA Language Select sprites (language.c: kOptionsMenuCursorAnim..080D70FC)
+-- Authentic GBA Language Select sprites (language.c: kOptionsMenuCursorAnim..kLanguageSelectLabelAnims)
 local ANIMATION_LANG_LABELS = 1026 -- variants 0..5 = JP, EN, DE, FR, ES, IT
 local ANIMATION_OUTLINE     = 1031 -- variant 5 (kOptionsMenuCursorAnim)
 local LANG_HDR_BY_LANG      = {
@@ -269,7 +269,7 @@ return {
             end
 
             -- Header (kLanguageSelectLabelAnims)
-            -- Before first D-Pad move, boot CpuFastCopy(gOptionsBgPalette, gObjPalette) applies options.row0.
+            -- Before first D-Pad move, boot CpuFastCopy(kOptionsMenuBackdropPalette, gObjPaletteShadow) applies options.row0.
             local hdr = LANG_HDR_BY_LANG[st.slot] or LANG_HDR_BY_LANG[1]
             local hdr_opts = { oam_flags = 0, key = "lang_hdr" }
             if st.is_boot and not st.moved then

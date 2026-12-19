@@ -1,4 +1,4 @@
--- GekoGeko (id "gekogeko") — hopping frog badnik with tongue attack.
+-- GekoGekoBadnik (id "gekogeko") — hopping frog badnik with tongue attack.
 -- Ported from src/game/sa3/enemies/gekogeko.c.
 
 local function detect_player(self)

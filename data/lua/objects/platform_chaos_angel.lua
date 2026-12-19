@@ -27,9 +27,9 @@ return {
         self.world_y = iy
         self.q_x = ix * 256
         self.q_y = iy * 256
-        self.unk40 = 0
-        self.unk42 = 0
-        self.unk43 = 1
+        self.q_fall_speed = 0
+        self.shake_step = 0
+        self.shake_amplitude = 1
 
         self.spr = self:add_sprite({
             anim = props.anim or "fall_platform_ca",
@@ -45,25 +45,25 @@ return {
         local spr = self.spr
         local r9 = 0
 
-        if OBJ.get_stage_field("unk4") ~= 4 and (self.unk42 & 0x10) ~= 0 then
-            local idx = self.unk42 & 7
-            self.unk42 = ((self.unk42 + 1) & 0xF) | 0x10
-            if (self.unk42 & 0xF) == 0 then
-                self.unk43 = (self.unk43 + 6) & 0xFF
+        if OBJ.get_stage_field("stage_state") ~= 4 and (self.shake_step & 0x10) ~= 0 then
+            local idx = self.shake_step & 7
+            self.shake_step = ((self.shake_step + 1) & 0xF) | 0x10
+            if (self.shake_step & 0xF) == 0 then
+                self.shake_amplitude = (self.shake_amplitude + 6) & 0xFF
             end
-            if self.unk43 > 32 then
-                self.unk43 = 32
+            if self.shake_amplitude > 32 then
+                self.shake_amplitude = 32
             end
 
-            self.unk40 = I.s16(self.unk40 + (self.unk43 // 4))
+            self.q_fall_speed = I.s16(self.q_fall_speed + (self.shake_amplitude // 4))
 
             local off = SHAKE_OFFSETS[idx + 1]
-            local scale = self.unk43 * 16
-            local temp1 = I.s16(off[1] * scale)
-            local temp2 = I.s16(off[2] * scale)
+            local scale = self.shake_amplitude * 16
+            local q_shake_x = I.s16(off[1] * scale)
+            local q_shake_y = I.s16(off[2] * scale)
 
-            r9 = I.s16(r9 + temp2 + self.unk40)
-            self.q_x = self.world_x * 256 + temp1
+            r9 = I.s16(r9 + q_shake_y + self.q_fall_speed)
+            self.q_x = self.world_x * 256 + q_shake_x
             self.q_y = self.q_y + r9
         end
 
@@ -88,7 +88,7 @@ return {
                 if (res & 0x10000) ~= 0 then
                     p.y_q = p.y_q + I.s16(res << 8)
                     p.speed_y_q = 0
-                    self.unk42 = self.unk42 | 0x10
+                    self.shake_step = self.shake_step | 0x10
                 end
             end
         end

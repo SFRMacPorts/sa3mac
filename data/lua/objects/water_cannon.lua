@@ -58,8 +58,8 @@ return {
                 and not objs.player_is_state(p, "spin_launch_rise")
                 and not objs.player_is_state(p, "spin_launch_rise_update") then
                 if col.is_player_interactive(p) and spr:collide_player(p, 2, 0, wx, wy) then
-                    p.q_unk70 = wx * 256
-                    p.q_unk74 = wy * 256
+                    p.anchor_x_q = wx * 256
+                    p.anchor_y_q = wy * 256
                     p:set_state("water_cannon")
                     objs.player_reset_move_fx(p)
 

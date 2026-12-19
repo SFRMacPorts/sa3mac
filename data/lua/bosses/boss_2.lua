@@ -22,7 +22,7 @@ local BODY_HIT_HALF = 28 -- 0x1C in boss_2.c
 local INVULN_FRAMES = 122 -- 0x7A in boss_2.c
 local BUTTON_DURATION = 600 -- 10 * 60 frames (me.d.uData[0] = 10 in boss_2.c:476)
 
--- Exact boss_2_eggman hurtboxes (hitboxes[0]) per variant + TransformSprite origin {17, 41}
+-- Exact boss_2_eggman hurtboxes (hitboxSlots[0]) per variant + SpriteXform_Apply origin {17, 41}
 local EGGMAN_ORIGIN_X = 17
 local EGGMAN_ORIGIN_Y = 41
 local EGGMAN_W = 32
@@ -136,9 +136,9 @@ local function play_wheel_sound(self)
     self:play_sound("se.boss_2.attack")
 end
 
--- Exact GBA TransformSprite(sprEggman, tf) world anchor + Boss2_CheckPlayerAttack (+0x11, +0x29) shift
+-- Exact GBA SpriteXform_Apply(sprEggman, tf) world anchor + Boss2_CheckPlayerAttack (+0x11, +0x29) shift
 local function get_eggman_hit_origin(self)
-    local rot = band(asr(self.unk2C, 4), 0x3FF)
+    local rot = band(asr(self.q_spin_angle, 4), 0x3FF)
     local q_dir_x = gcos24_8(rot)
     local q_dir_y = gsin24_8(rot)
     local dx_off = EGGMAN_ORIGIN_X - math.floor(EGGMAN_W / 2) -- 17 - 16 = 1
@@ -151,7 +151,7 @@ local function get_eggman_hit_origin(self)
 end
 
 local function update_wheel_visuals(self)
-    local angle1024 = band(asr(self.unk2C, 4), 0x3FF)
+    local angle1024 = band(asr(self.q_spin_angle, 4), 0x3FF)
     local deg = (angle1024 * 360.0) / 1024.0
     self.wheel_angle = deg
 
@@ -169,7 +169,7 @@ local function update_wheel_visuals(self)
     end
 end
 
--- Exact CreateBoss2Entrance / CreateBoss2Exit Y = gCamera.maxY - 80 + I(unkC) (boss_2.c:500, 622)
+-- Exact Boss2Entrance_Create / Boss2Exit_Create Y = gCameraState.maxY - 80 + I(qOffsetY) (boss_2.c:500, 622)
 local function update_walls(self)
     local base_y = self.arena_floor_y - 80
     local ent = self:get_part("entrance_wall")
@@ -216,19 +216,19 @@ end
 local function pick_roll_dir(self)
     local r = band(asr(rand32(), 8), 1)
     self.roll_dir = (r == 1) and 1 or -1
-    self.unk40 = (self.hp == 1) and -0x700 or -0x100
+    self.q_drift_x = (self.hp == 1) and -0x700 or -0x100
 end
 
 -- Port of Boss2_SpinBackward / Boss2_SpinForward / Boss2_UpdateSpin (wheel spin integration)
 local function step_wheel_spin(self, sign)
     local shift = 5
     local boost = 0
-    if self.unk14 > 0 then
+    if self.hit_spin_timer > 0 then
         shift = 7
-        self.unk14 = self.unk14 - 1
+        self.hit_spin_timer = self.hit_spin_timer - 1
     end
-    local avx = math.abs(self.unk38)
-    local avy = math.abs(self.unk3C)
+    local avx = math.abs(self.q_vel_x)
+    local avy = math.abs(self.q_vel_y)
     if (avx >= 500 and avx < 800) or (avy >= 500 and avy < 800) then
         boost = 2
     elseif (avx >= 800 and avx < 1100) or (avy >= 800 and avy < 1100) then
@@ -242,64 +242,64 @@ local function step_wheel_spin(self, sign)
     if sign < 0 then
         -- Boss2_SpinBackward
         if s == 0 then
-            if self.unk38 > -0x80 then mult = boost + 1
-            elseif self.unk38 >= -0xFF then mult = boost + 2
+            if self.q_vel_x > -0x80 then mult = boost + 1
+            elseif self.q_vel_x >= -0xFF then mult = boost + 2
             else mult = boost + 3 end
         elseif s == 1 then
-            if self.unk38 <= 0x7F then mult = boost + 1
-            elseif self.unk38 <= 0xFF then mult = boost + 2
+            if self.q_vel_x <= 0x7F then mult = boost + 1
+            elseif self.q_vel_x <= 0xFF then mult = boost + 2
             else mult = boost + 3 end
         elseif s == 2 then
-            if self.unk3C > -0x80 then mult = boost + 1
-            elseif self.unk3C > -0x100 and self.unk38 <= -0x80 then mult = boost + 2
+            if self.q_vel_y > -0x80 then mult = boost + 1
+            elseif self.q_vel_y > -0x100 and self.q_vel_x <= -0x80 then mult = boost + 2
             else mult = boost + 3 end
         else
-            if self.unk3C < 0x80 then mult = boost + 1
-            elseif self.unk3C <= 0xFF and self.unk38 > 0x7F then mult = boost + 2
+            if self.q_vel_y < 0x80 then mult = boost + 1
+            elseif self.q_vel_y <= 0xFF and self.q_vel_x > 0x7F then mult = boost + 2
             else mult = boost + 3 end
         end
-        local next_c = u16(self.unk2C - shl(mult, shift))
+        local next_c = u16(self.q_spin_angle - shl(mult, shift))
         if next_c > 0x3FF0 then
             next_c = 0x3FF0
         end
-        self.unk2C = next_c
+        self.q_spin_angle = next_c
     else
         -- Boss2_SpinForward
         if s == 0 then
-            if self.unk38 < 0x80 then mult = boost + 1
-            elseif self.unk38 < 0x100 then mult = boost + 2
+            if self.q_vel_x < 0x80 then mult = boost + 1
+            elseif self.q_vel_x < 0x100 then mult = boost + 2
             else mult = boost + 3 end
         elseif s == 1 then
-            if self.unk38 > -0x80 then mult = boost + 1
-            elseif self.unk38 >= -0xFF then mult = boost + 2
+            if self.q_vel_x > -0x80 then mult = boost + 1
+            elseif self.q_vel_x >= -0xFF then mult = boost + 2
             else mult = boost + 3 end
         elseif s == 2 then
-            if self.unk3C < 0x80 then mult = boost + 1
-            elseif self.unk3C < 0x100 then mult = boost + 2
+            if self.q_vel_y < 0x80 then mult = boost + 1
+            elseif self.q_vel_y < 0x100 then mult = boost + 2
             else mult = boost + 3 end
         else
-            if self.unk3C > -0x80 then mult = boost + 1
-            elseif self.unk3C >= -0xFF then mult = boost + 2
+            if self.q_vel_y > -0x80 then mult = boost + 1
+            elseif self.q_vel_y >= -0xFF then mult = boost + 2
             else mult = boost + 3 end
         end
-        local next_c = u16(self.unk2C + shl(mult, shift))
+        local next_c = u16(self.q_spin_angle + shl(mult, shift))
         if next_c > 0x3FF0 then
             next_c = 0
         end
-        self.unk2C = next_c
+        self.q_spin_angle = next_c
     end
 end
 
 local function update_wheel_spin(self)
     local s = self.surface
     if s == 1 then
-        step_wheel_spin(self, (self.unk38 > 0) and -1 or 1)
+        step_wheel_spin(self, (self.q_vel_x > 0) and -1 or 1)
     elseif s == 0 then
-        step_wheel_spin(self, (self.unk38 > 0) and 1 or -1)
+        step_wheel_spin(self, (self.q_vel_x > 0) and 1 or -1)
     elseif s == 2 then
-        step_wheel_spin(self, (self.unk3C > 0) and 1 or -1)
+        step_wheel_spin(self, (self.q_vel_y > 0) and 1 or -1)
     elseif s == 3 then
-        step_wheel_spin(self, (self.unk3C > 0) and -1 or 1)
+        step_wheel_spin(self, (self.q_vel_y > 0) and -1 or 1)
     end
 end
 
@@ -342,7 +342,7 @@ end
 -- Port of Boss2_ProbeSurface and Boss2_ResolveRightWallContact..Boss2_ResolveFloorContact (terrain-probed perimeter roll)
 local function probe_perimeter_surface(self)
     local result = 0
-    local idx = band(self.unk1F * 4, 0x3FF)
+    local idx = band(self.probe_angle * 4, 0x3FF)
     local sinVal = -gsin24_8(idx)
     local cosVal = gcos24_8(idx)
     local qwx = self.q_x + sinVal * 38
@@ -350,113 +350,113 @@ local function probe_perimeter_surface(self)
     local px = to_i(qwx)
     local py = to_i(qwy)
 
-    if band(self.unk1E + 0x60, 0xFF) <= 0x3F then
+    if band(self.surface_angle + 0x60, 0xFF) <= 0x3F then
         -- Boss2_ResolveRightWallContact: right wall
-        local d1, a1 = probe_wall(px, py, "right", self.unk1E)
+        local d1, a1 = probe_wall(px, py, "right", self.surface_angle)
         local d0, a0 = probe_wall(px - 8, py, "right", a1)
-        self.unk1E = a0
+        self.surface_angle = a0
         local d = (d0 > d1) and d1 or d0
-        if self.unk1E == 0x80 then self.unk1E = 0 end
-        if self.unk1E == 0 then self.unk1E = 0xA0 end
+        if self.surface_angle == 0x80 then self.surface_angle = 0 end
+        if self.surface_angle == 0 then self.surface_angle = 0xA0 end
         if self.surface == 0 then
             self.roll_dir = 1
-            self.unk44 = -self.unk40
-            self.unk3C = -self.unk38
+            self.q_drift_y = -self.q_drift_x
+            self.q_vel_y = -self.q_vel_x
         elseif self.surface == 1 then
             self.roll_dir = -1
-            self.unk44 = self.unk40
-            self.unk3C = self.unk38
+            self.q_drift_y = self.q_drift_x
+            self.q_vel_y = self.q_vel_x
         end
         if self.hp ~= 1 then
-            self.unk44 = self.unk44 + 2
+            self.q_drift_y = self.q_drift_y + 2
         end
-        self.roll_dir = (self.unk3C > 0) and -1 or 1
-        self.unk38 = 0
-        self.unk40 = 0
+        self.roll_dir = (self.q_vel_y > 0) and -1 or 1
+        self.q_vel_x = 0
+        self.q_drift_x = 0
         self.surface = 3
         self.q_x = self.q_x + shl(d, 8)
-    elseif band(self.unk1E - 0x60, 0xFF) <= 0x3F then
+    elseif band(self.surface_angle - 0x60, 0xFF) <= 0x3F then
         -- Boss2_ResolveCeilingContact: ceiling
-        local d, a = probe_wall(py, px, "up", self.unk1E)
-        self.unk1E = a
-        if self.unk1E == 0 then self.unk1E = 160 end
+        local d, a = probe_wall(py, px, "up", self.surface_angle)
+        self.surface_angle = a
+        if self.surface_angle == 0 then self.surface_angle = 160 end
         if self.surface == 2 then
             self.roll_dir = -1
-            self.unk40 = -self.unk44
-            self.unk38 = -self.unk3C
+            self.q_drift_x = -self.q_drift_y
+            self.q_vel_x = -self.q_vel_y
         elseif self.surface == 3 then
             self.roll_dir = 1
-            self.unk40 = self.unk44
-            self.unk38 = self.unk3C
+            self.q_drift_x = self.q_drift_y
+            self.q_vel_x = self.q_vel_y
         end
         if self.hp ~= 1 then
             if self.roll_dir < 0 then
-                self.unk40 = self.unk40 - 2
+                self.q_drift_x = self.q_drift_x - 2
             else
-                self.unk40 = self.unk40 + 2
+                self.q_drift_x = self.q_drift_x + 2
             end
         end
-        self.unk44 = 0
-        self.unk3C = 0
+        self.q_drift_y = 0
+        self.q_vel_y = 0
         self.surface = 1
         self.q_y = self.q_y - shl(d, 8)
     else
-        local t = band(self.unk1E - 32, 0xFF)
+        local t = band(self.surface_angle - 32, 0xFF)
         if t < 64 then
             -- Boss2_ResolveLeftWallContact: left wall
-            local d, a = probe_wall(px, py, "left", self.unk1E)
-            self.unk1E = a
-            if self.unk1E == 0 then self.unk1E = 0x40 end
+            local d, a = probe_wall(px, py, "left", self.surface_angle)
+            self.surface_angle = a
+            if self.surface_angle == 0 then self.surface_angle = 0x40 end
             if self.surface == 0 then
                 self.roll_dir = -1
-                self.unk44 = self.unk40
-                self.unk3C = self.unk38
+                self.q_drift_y = self.q_drift_x
+                self.q_vel_y = self.q_vel_x
             elseif self.surface == 1 then
                 self.roll_dir = 1
-                self.unk44 = -self.unk40
-                self.unk3C = -self.unk38
+                self.q_drift_y = -self.q_drift_x
+                self.q_vel_y = -self.q_vel_x
             end
             if self.hp ~= 1 then
-                self.unk44 = self.unk44 + 2
+                self.q_drift_y = self.q_drift_y + 2
             end
-            self.roll_dir = (self.unk3C > 0) and 1 or -1
-            self.unk38 = 0
-            self.unk40 = 0
+            self.roll_dir = (self.q_vel_y > 0) and 1 or -1
+            self.q_vel_x = 0
+            self.q_drift_x = 0
             self.surface = 2
             self.q_x = self.q_x - shl(d, 8)
         elseif t >= 192 then
             -- Boss2_ResolveFloorContact: floor
-            local d, a = probe_wall(py, px, "down", self.unk1E)
-            self.unk1E = a
-            if self.unk1E == 0x80 then self.unk1E = 0 end
+            local d, a = probe_wall(py, px, "down", self.surface_angle)
+            self.surface_angle = a
+            if self.surface_angle == 0x80 then self.surface_angle = 0 end
             if self.surface == 2 then
                 self.roll_dir = 1
-                self.unk40 = self.unk44
-                self.unk38 = self.unk3C
+                self.q_drift_x = self.q_drift_y
+                self.q_vel_x = self.q_vel_y
             elseif self.surface == 3 then
                 self.roll_dir = -1
-                self.unk40 = -self.unk44
-                self.unk38 = -self.unk3C
+                self.q_drift_x = -self.q_drift_y
+                self.q_vel_x = -self.q_vel_y
             end
             if self.hp ~= 1 then
                 if self.roll_dir < 0 then
-                    self.unk40 = self.unk40 + 2
+                    self.q_drift_x = self.q_drift_x + 2
                 else
-                    self.unk40 = self.unk40 - 2
+                    self.q_drift_x = self.q_drift_x - 2
                 end
             end
-            if math.abs(self.unk40) <= 0 then
+            if math.abs(self.q_drift_x) <= 0 then
                 if self.hp ~= 1 then
                     if self.roll_dir < 0 then
-                        self.unk40 = self.unk40 + 2
+                        self.q_drift_x = self.q_drift_x + 2
                     else
-                        self.unk40 = self.unk40 - 2
+                        self.q_drift_x = self.q_drift_x - 2
                     end
                 end
                 result = 1
             end
-            self.unk3C = 0
-            self.unk44 = 0
+            self.q_vel_y = 0
+            self.q_drift_y = 0
             self.surface = 0
             self.q_y = self.q_y + shl(d, 8)
         end
@@ -464,7 +464,7 @@ local function probe_perimeter_surface(self)
     return result
 end
 
--- Exact Boss2_BouncePlayerOff(Player *p) radial bounce (boss_2.c:1145-1190)
+-- Exact Boss2_BouncePlayerOff(PlayerActor *p) radial bounce (boss_2.c:1145-1190)
 local function bounce_boss2_gba(self, p)
     if not p or not p.in_air then
         return
@@ -535,11 +535,11 @@ local function check_combat_collision(self, players)
 
     local boss_hit = false
     local hit_player = nil
-    local unk26 = 1
-    local unk27 = 1
+    local hit_side_x = 1
+    local hit_side_y = 1
 
     if (self.hurt_timer or 0) == 0 and (self.hp or 0) > 0 then
-        -- Cheese collision (Badnik_IsHitByCheese / IsCollidingWithCheese)
+        -- Cheese collision (Badnik_IsHitByCheese / BossCommon_IsCheeseColliding)
         local _, via_cheese = self:check_attack_overlap(hx1, hy1, hx2, hy2)
         if via_cheese then
             boss_hit = true
@@ -551,8 +551,8 @@ local function check_combat_collision(self, players)
             if p and p.interactive and not p.dead then
                 local ax1, ay1, ax2, ay2 = p:box("attack")
                 if ax1 ~= nil and boxes_overlap(ax1, ay1, ax2, ay2, hx1, hy1, hx2, hy2) then
-                    unk26 = (to_i(p.x_q) < ex) and 1 or -1
-                    unk27 = (to_i(p.y_q) < ey) and 1 or -1
+                    hit_side_x = (to_i(p.x_q) < ex) and 1 or -1
+                    hit_side_y = (to_i(p.y_q) < ey) and 1 or -1
                     bounce_boss2_gba(self, p)
                     boss_hit = true
                     hit_player = hit_player or p
@@ -562,8 +562,8 @@ local function check_combat_collision(self, players)
                         if not p.invincible then
                             self:hurt_player(p)
                         else
-                            unk26 = (to_i(p.x_q) < ex) and 1 or -1
-                            unk27 = (to_i(p.y_q) < ey) and 1 or -1
+                            hit_side_x = (to_i(p.x_q) < ex) and 1 or -1
+                            hit_side_y = (to_i(p.y_q) < ey) and 1 or -1
                             bounce_boss2_gba(self, p)
                             boss_hit = true
                             hit_player = hit_player or p
@@ -575,8 +575,8 @@ local function check_combat_collision(self, players)
     end
 
     if boss_hit then
-        self.hit_unk26 = unk26
-        self.hit_unk27 = unk27
+        self.hit_side_x = hit_side_x
+        self.hit_side_y = hit_side_y
         self:damage(1, hit_player, "eggman")
         return
     end
@@ -728,12 +728,12 @@ local function tick_defeat(self)
         if cur_y <= target_y then
             self.q_y = q(target_y)
             self.q_x = q(snap_cx)
-            self.unk44 = 0
-            self.unk40 = 0
-            self.unk38 = 0x200
-            self.unk3C = 0
+            self.q_drift_y = 0
+            self.q_drift_x = 0
+            self.q_vel_x = 0x200
+            self.q_vel_y = 0
             self.roll_dir = 1
-            self.unk2A = 0
+            self.bounce_count = 0
             self.debris_idx = 0
             self.defeat_sub = 0
             self.defeat_bursts = 0
@@ -746,12 +746,12 @@ local function tick_defeat(self)
             if next_y < target_y then
                 self.q_y = q(target_y)
                 self.q_x = q(snap_cx)
-                self.unk44 = 0
-                self.unk40 = 0
-                self.unk38 = 0x200
-                self.unk3C = 0
+                self.q_drift_y = 0
+                self.q_drift_x = 0
+                self.q_vel_x = 0x200
+                self.q_vel_y = 0
                 self.roll_dir = 1
-                self.unk2A = 0
+                self.bounce_count = 0
                 self.debris_idx = 0
                 self.defeat_sub = 0
                 self.defeat_bursts = 0
@@ -781,11 +781,11 @@ local function tick_defeat(self)
         end
     elseif self.defeat_stage == "fall_bounce" then
         -- Boss2_TaskDefeatedBounce: spin wheel (u16 wrap + clamp 0x3FF0), bounce off walls, spawn flying rods, bounce on floor
-        local next_c = u16(self.unk2C - 0xE0)
+        local next_c = u16(self.q_spin_angle - 0xE0)
         if next_c > 0x3FF0 then
             next_c = 0x3FF0
         end
-        self.unk2C = next_c
+        self.q_spin_angle = next_c
 
         self.defeat_sub = self.defeat_sub + 1
         local need = DEFEAT_DEBRIS_DELAYS[self.debris_idx + 1] or 5
@@ -801,29 +801,29 @@ local function tick_defeat(self)
 
         local wx = to_i(self.q_x)
         local wy = to_i(self.q_y)
-        -- Boss2_BounceOffScreenEdges: GBA bounced off gCamera.x..gCamera.x+240 (which equaled the 400px arena walls);
+        -- Boss2_BounceOffScreenEdges: GBA bounced off gCameraState.x..gCameraState.x+240 (which equaled the 400px arena walls);
         -- clamp to arena_min_x..arena_max_x so widescreen/zoomed cameras cannot let him clip past the exit wall.
         if wy > 10 then
             if (wx - 30) < self.arena_min_x then
-                self.unk38 = math.abs(self.unk38)
+                self.q_vel_x = math.abs(self.q_vel_x)
                 self:screen_shake(0x800, 0x20, 0, -1, 0x51)
             elseif (wx + 30) > self.arena_max_x then
-                self.unk38 = -math.abs(self.unk38)
+                self.q_vel_x = -math.abs(self.q_vel_x)
                 self:screen_shake(0x800, 0x20, 0, -1, 0x51)
             end
-            self.unk38 = self.unk38 + self.unk40
-            self.q_x = self.q_x + self.unk38
+            self.q_vel_x = self.q_vel_x + self.q_drift_x
+            self.q_x = self.q_x + self.q_vel_x
         end
 
         if self.sub_bounce_up then
             -- Boss2_TaskDefeatedFall / Boss2_StepFall
-            if self.unk3C >= 0 then
+            if self.q_vel_y >= 0 then
                 self.sub_bounce_up = false
             else
-                self.unk44 = self.unk44 + self.roll_dir * 4
-                self.unk3C = self.unk3C + self.unk44
-                self.q_y = self.q_y + self.unk3C
-                if self.unk3C >= 0 then
+                self.q_drift_y = self.q_drift_y + self.roll_dir * 4
+                self.q_vel_y = self.q_vel_y + self.q_drift_y
+                self.q_y = self.q_y + self.q_vel_y
+                if self.q_vel_y >= 0 then
                     self.sub_bounce_up = false
                 end
             end
@@ -831,25 +831,25 @@ local function tick_defeat(self)
             -- Boss2_StepBounceFall
             local cur_y = to_i(self.q_y)
             if (cur_y - self.arena_ceil_y) > 20 and (self.arena_floor_y - (cur_y + 48)) < -1 then
-                local temp_r0 = self.arena_floor_y - (cur_y + 48)
-                self.q_y = self.q_y + q(temp_r0)
+                local penetration = self.arena_floor_y - (cur_y + 48)
+                self.q_y = self.q_y + q(penetration)
                 self.roll_dir = 1
-                local val = DEFEAT_BOUNCE_VYS[self.unk2A + 1] or 0
-                self.unk3C = -q(val)
-                self.unk44 = 0
-                if self.unk2A < 4 then
-                    self.unk2A = self.unk2A + 1
+                local val = DEFEAT_BOUNCE_VYS[self.bounce_count + 1] or 0
+                self.q_vel_y = -q(val)
+                self.q_drift_y = 0
+                if self.bounce_count < 4 then
+                    self.bounce_count = self.bounce_count + 1
                 end
                 self:screen_shake(0x800, 0x20, 0, -1, 0x91)
-                if self.unk3C ~= 0 then
+                if self.q_vel_y ~= 0 then
                     self.sub_bounce_up = true
                 else
-                    local idx = band(self.unk1F * 4, 0x3FF)
+                    local idx = band(self.probe_angle * 4, 0x3FF)
                     local sinVal = -gsin24_8(idx)
                     local cosVal = gcos24_8(idx)
                     local spx = to_i(self.q_x + sinVal * 38)
                     local spy = to_i(self.q_y + cosVal * 38)
-                    local snap_d = probe_wall(spy, spx, "down", self.unk1E)
+                    local snap_d = probe_wall(spy, spx, "down", self.surface_angle)
                     self.q_y = self.q_y + q(snap_d)
 
                     self.defeat_stage = "final_expl"
@@ -863,9 +863,9 @@ local function tick_defeat(self)
                     self:screen_shake(0x800, 0x20, 0, -1, 0x51)
                 end
             else
-                self.unk44 = self.unk44 + self.roll_dir * 4
-                self.unk3C = math.min(0x600, self.unk3C + self.unk44)
-                self.q_y = self.q_y + self.unk3C
+                self.q_drift_y = self.q_drift_y + self.roll_dir * 4
+                self.q_vel_y = math.min(0x600, self.q_vel_y + self.q_drift_y)
+                self.q_y = self.q_y + self.q_vel_y
             end
         end
     elseif self.defeat_stage == "final_expl" then
@@ -886,7 +886,7 @@ local function tick_defeat(self)
         end
     elseif self.defeat_stage == "open_exit" then
         if self.wall_state == 4 then
-            -- Boss2_TaskReleasePlayers: restore player layers to 1 (PLAYER_LAYER__BACK) when exit wall opens
+            -- Boss2_TaskReleasePlayers: restore player layers to 1 (PLAYER_PLANE_BACK) when exit wall opens
             for i = 1, #players do
                 if players[i] and players[i].layer ~= nil then
                     players[i].layer = 1
@@ -951,21 +951,21 @@ local def = {
             self.hp = 6
         end
 
-        -- Exact GBA CreateEggWheeler initial state (boss_2.c:220-260)
+        -- Exact GBA Boss2_Create initial state (boss_2.c:220-260)
         self.q_x = q(self.origin_x + 154) -- 0x5DA00 = 1498
         self.q_y = q(self.origin_y - 156) -- 0xDC00  = 220
         self.x = self.q_x / 256.0
         self.y = self.q_y / 256.0
-        self.unk2C = 0x17C0
+        self.q_spin_angle = 0x17C0
         self.surface = 3
         self.roll_dir = 1
-        self.unk1E = 0
-        self.unk1F = 0
-        self.unk38 = 0
-        self.unk3C = 0
-        self.unk40 = -0x100
-        self.unk44 = 0
-        self.unk14 = 0
+        self.surface_angle = 0
+        self.probe_angle = 0
+        self.q_vel_x = 0
+        self.q_vel_y = 0
+        self.q_drift_x = -0x100
+        self.q_drift_y = 0
+        self.hit_spin_timer = 0
         self.boost_timer = 0
         self.hurt_timer = 0
         self.flash_qdelay = 0
@@ -1084,7 +1084,7 @@ local def = {
                         oam_order = 22,
                         priority = 1,
                     })
-                    self.unk1E = 0xC0
+                    self.surface_angle = 0xC0
                     self.state = "intro_layer_swap"
                     self.timer = 0
                 end
@@ -1104,22 +1104,22 @@ local def = {
 
         elseif self.state == "intro_roll" then
             -- Boss2_TaskRollIntoPlace: terrain-probed entry along ceiling/right-wall to center floor
-            self.q_x = self.q_x + self.unk38
-            self.q_y = self.q_y + self.unk3C
+            self.q_x = self.q_x + self.q_vel_x
+            self.q_y = self.q_y + self.q_vel_y
             probe_perimeter_surface(self)
             update_wheel_spin(self)
-            local a4 = band(self.unk1E * 4, 0x3FF)
-            self.unk38 = asr(gcos(a4), 9) + self.unk40
-            self.unk3C = asr(gsin(a4), 9) + self.unk44
-            self.unk1F = self.unk1E
-            if math.abs(self.unk38) < 2 and self.unk1E < 2 then
+            local a4 = band(self.surface_angle * 4, 0x3FF)
+            self.q_vel_x = asr(gcos(a4), 9) + self.q_drift_x
+            self.q_vel_y = asr(gsin(a4), 9) + self.q_drift_y
+            self.probe_angle = self.surface_angle
+            if math.abs(self.q_vel_x) < 2 and self.surface_angle < 2 then
                 self.roll_dir = -1
                 self.surface = 0
-                self.unk40 = 0x80
-                self.unk44 = 0
-                self.unk38 = 0
-                self.unk3C = 0
-                self.unk2C = 0
+                self.q_drift_x = 0x80
+                self.q_drift_y = 0
+                self.q_vel_x = 0
+                self.q_vel_y = 0
+                self.q_spin_angle = 0
                 self.timer = 0
                 self.eggman_anim_timer = 36
                 local eggman = self:get_part("eggman")
@@ -1131,7 +1131,7 @@ local def = {
             end
 
         elseif self.state == "intro_taunt" then
-            -- Boss2_TaskIntroPause: 61 frames (if ++unk2E > 0x3C)
+            -- Boss2_TaskIntroPause: 61 frames (if ++phaseTimer > 0x3C)
             if self.timer > 60 then
                 local eggman = self:get_part("eggman")
                 if eggman then
@@ -1157,37 +1157,37 @@ local def = {
                 end
             end
             if trigger_zero then
-                self.unk38 = 0x1F4
-                self.unk40 = asr(self.unk40, 1)
-                self.unk3C = 0x1F4
-                self.unk44 = asr(self.unk44, 1)
+                self.q_vel_x = 0x1F4
+                self.q_drift_x = asr(self.q_drift_x, 1)
+                self.q_vel_y = 0x1F4
+                self.q_drift_y = asr(self.q_drift_y, 1)
             end
 
-            self.q_x = self.q_x + self.unk38
-            self.q_y = self.q_y + self.unk3C
+            self.q_x = self.q_x + self.q_vel_x
+            self.q_y = self.q_y + self.q_vel_y
             local res = probe_perimeter_surface(self)
 
-            local a4 = band(self.unk1E * 4, 0x3FF)
+            local a4 = band(self.surface_angle * 4, 0x3FF)
             if self.hp == 1 then
-                self.unk38 = asr(gcos(a4), 7)
-                self.unk3C = asr(gsin(a4), 7)
+                self.q_vel_x = asr(gcos(a4), 7)
+                self.q_vel_y = asr(gsin(a4), 7)
             else
-                self.unk38 = asr(gcos(a4), 8)
-                self.unk3C = asr(gsin(a4), 8)
+                self.q_vel_x = asr(gcos(a4), 8)
+                self.q_vel_y = asr(gsin(a4), 8)
             end
-            self.unk3C = self.unk3C + self.unk44
-            self.unk38 = self.unk38 + self.unk40
+            self.q_vel_y = self.q_vel_y + self.q_drift_y
+            self.q_vel_x = self.q_vel_x + self.q_drift_x
 
             if self.boost_timer ~= 0 then
-                if self.unk40 < 0 then
-                    self.unk38 = self.unk38 + 0x200
-                elseif self.unk40 > 0 then
-                    self.unk38 = self.unk38 - 0x200
+                if self.q_drift_x < 0 then
+                    self.q_vel_x = self.q_vel_x + 0x200
+                elseif self.q_drift_x > 0 then
+                    self.q_vel_x = self.q_vel_x - 0x200
                 end
-                if self.unk44 < 0 then
-                    self.unk3C = self.unk3C + 0x200
-                elseif self.unk44 > 0 then
-                    self.unk3C = self.unk3C - 0x200
+                if self.q_drift_y < 0 then
+                    self.q_vel_y = self.q_vel_y + 0x200
+                elseif self.q_drift_y > 0 then
+                    self.q_vel_y = self.q_vel_y - 0x200
                 end
             end
 
@@ -1197,7 +1197,7 @@ local def = {
             end
 
             update_wheel_spin(self)
-            self.unk1F = self.unk1E
+            self.probe_angle = self.surface_angle
 
             if res ~= 0 then
                 pick_roll_dir(self)
@@ -1244,33 +1244,33 @@ local def = {
         self.flash_phase = false
         apply_hit_flash(self, true)
         self.eggman_anim_timer = 24
-        self.unk14 = 0x3C
+        self.hit_spin_timer = 0x3C
 
         local boost = 0x480
         local s = self.surface
-        local u26 = self.hit_unk26 or ((player and to_i(player.x_q) < to_i(self.q_x)) and 1 or -1)
-        local u27 = self.hit_unk27 or ((player and to_i(player.y_q) < to_i(self.q_y)) and 1 or -1)
-        self.unk38 = 0
-        self.unk3C = 0
-        self.unk40 = 0
-        self.unk44 = 0
+        local side_x = self.hit_side_x or ((player and to_i(player.x_q) < to_i(self.q_x)) and 1 or -1)
+        local side_y = self.hit_side_y or ((player and to_i(player.y_q) < to_i(self.q_y)) and 1 or -1)
+        self.q_vel_x = 0
+        self.q_vel_y = 0
+        self.q_drift_x = 0
+        self.q_drift_y = 0
         if s == 0 then
-            if u26 > 0 then
-                self.roll_dir = 1; self.unk40 = boost
+            if side_x > 0 then
+                self.roll_dir = 1; self.q_drift_x = boost
             else
-                self.roll_dir = -1; self.unk40 = -boost
+                self.roll_dir = -1; self.q_drift_x = -boost
             end
         elseif s == 1 then
-            if u26 < 0 then
-                self.roll_dir = 1; self.unk40 = -boost
+            if side_x < 0 then
+                self.roll_dir = 1; self.q_drift_x = -boost
             else
-                self.roll_dir = -1; self.unk40 = boost
+                self.roll_dir = -1; self.q_drift_x = boost
             end
         elseif s == 3 or s == 2 then
-            if u27 < 0 then
-                self.roll_dir = 1; self.unk44 = -boost
+            if side_y < 0 then
+                self.roll_dir = 1; self.q_drift_y = -boost
             else
-                self.roll_dir = -1; self.unk44 = boost
+                self.roll_dir = -1; self.q_drift_y = boost
             end
         end
 

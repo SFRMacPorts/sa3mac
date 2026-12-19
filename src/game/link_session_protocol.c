@@ -876,16 +876,16 @@ u16 MpLobby_ResolveSlotClaims(void)
     s16 i;
 
     for (i = 0; i < 4; i++) {
-        u8 *sendUnkF = send->menuChoice.slotCharacters;
-        u8 *ptr = &sendUnkF[i];
+        u8 *sendSlotCharacters = send->menuChoice.slotCharacters;
+        u8 *ptr = &sendSlotCharacters[i];
         if (*ptr != 0xFF) {
             claimedCharMask |= 1 << *ptr;
         }
     }
 
     for (i = 0; i < 4; i++) {
-        u8 *sendUnkF = send->menuChoice.slotCharacters;
-        u8 *unkAC = gLinkLobbyPeerCharacters;
+        u8 *sendSlotCharacters = send->menuChoice.slotCharacters;
+        u8 *peerCharacters = gLinkLobbyPeerCharacters;
         u32 mask = 0xFF;
         if ((activeMask >> i) & 1) {
             union LinkPacketBlock *recv;
@@ -899,15 +899,15 @@ u16 MpLobby_ResolveSlotClaims(void)
             slot = recv->handshake.slotIndex;
             rxPacketId = recv->handshake.packetId;
             if (rxPacketId == 0x6604 || rxPacketId == 0x6608) {
-                u8 *dst = &unkAC[slot];
-                u8 *dst2 = &sendUnkF[slot];
+                u8 *dst = &peerCharacters[slot];
+                u8 *dst2 = &sendSlotCharacters[slot];
                 u8 *src = &recv->menuChoice.slotCharacters[slot];
                 *dst2 = *src;
                 *dst = mask & *src;
             } else {
                 u8 *ptr = &recv->menuChoice.slotCharacters[slot];
                 if (*ptr == 0xFF) {
-                    u8 *dst2 = &sendUnkF[slot];
+                    u8 *dst2 = &sendSlotCharacters[slot];
                     *dst2 |= mask;
                 } else {
                     u8 val = *ptr;
@@ -917,8 +917,8 @@ u16 MpLobby_ResolveSlotClaims(void)
                         u8 *dst;
                         u8 *dst2;
                         conflictBits |= 1 << slot;
-                        dst = &unkAC[slot];
-                        dst2 = &sendUnkF[slot];
+                        dst = &peerCharacters[slot];
+                        dst2 = &sendSlotCharacters[slot];
                         *dst2 = val;
                         *dst = mask & *ptr;
                     }
@@ -1052,12 +1052,12 @@ s16 MpLobby_ClientPollSlotResult(u16 cursorChar)
             union LinkPacketBlock *recv = &gLinkSioInbox[0];
             if (recv->handshake.packetId == 0x6603 || recv->handshake.packetId == 0x6604) {
                 for (i = 0; i < 4; i++) {
-                    u8 *unkAC = gLinkLobbyPeerCharacters;
-                    u8 *sendUnkF = send->menuChoice.slotCharacters;
+                    u8 *peerCharacters = gLinkLobbyPeerCharacters;
+                    u8 *sendSlotCharacters = send->menuChoice.slotCharacters;
                     u8 *recvUnkF = recv->menuChoice.slotCharacters;
                     u32 mask = 0xFF;
-                    u8 *dst = &unkAC[i];
-                    u8 *dst2 = &sendUnkF[i];
+                    u8 *dst = &peerCharacters[i];
+                    u8 *dst2 = &sendSlotCharacters[i];
                     u8 *src = &recvUnkF[i];
                     *dst2 = *src;
                     *dst = mask & *src;
@@ -1384,12 +1384,12 @@ s16 MpLobby_ClientPollTeamResult(u16 cursorChar)
             union LinkPacketBlock *recv = &gLinkSioInbox[0];
             if (recv->handshake.packetId == 0x6607 || recv->handshake.packetId == 0x6608) {
                 for (i = 0; i < 4; i++) {
-                    u8 *unkAC = gLinkLobbyPeerCharacters;
-                    u8 *sendUnkF = send->menuChoice.slotCharacters;
+                    u8 *peerCharacters = gLinkLobbyPeerCharacters;
+                    u8 *sendSlotCharacters = send->menuChoice.slotCharacters;
                     u8 *recvUnkF = recv->menuChoice.slotCharacters;
                     u32 mask = 0xFF;
-                    u8 *dst = &unkAC[i];
-                    u8 *dst2 = &sendUnkF[i];
+                    u8 *dst = &peerCharacters[i];
+                    u8 *dst2 = &sendSlotCharacters[i];
                     u8 *src = &recvUnkF[i];
                     *dst2 = *src;
                     *dst = mask & *src;

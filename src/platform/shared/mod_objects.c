@@ -1684,7 +1684,7 @@ static void Task_LuaObjectMain(void)
         return;
     }
 
-    /* Region / viewport culling (matches GBA UpdateSprite -> EntitiesManager_IsWorldPosInRange / EntitiesManager_IsWorldOrScreenPtActive order). */
+    /* Region / viewport culling (same order as the GBA objects' sprite updates: EntitiesManager_IsWorldPosInRange, then EntitiesManager_IsWorldOrScreenPtActive). */
     if (inst->selfRef != LUA_NOREF) {
         lua_rawgeti(L, LUA_REGISTRYINDEX, inst->selfRef);
         int selfIdx = lua_gettop(L);
@@ -3511,7 +3511,7 @@ static int Objects_SaveIfDirtyL(lua_State *L)
 
 /* ---- NotifTextState userdata wrapper (Chao / Omochao localized sprite-font) ---- */
 
-#define MT_NOTIF_TEXT "sa3.NotificationText"
+#define MT_NOTIF_TEXT "sa3.NotifTextState"
 
 typedef struct {
     NotifTextState nt;
@@ -3523,7 +3523,7 @@ static LuaNotifText *CheckNotifText(lua_State *L, int idx)
 {
     LuaNotifText *u = (LuaNotifText *)luaL_checkudata(L, idx, MT_NOTIF_TEXT);
     if (!u->valid) {
-        luaL_error(L, "NotificationText has been destroyed");
+        luaL_error(L, "NotifTextState has been destroyed");
     }
     return u;
 }
@@ -3778,21 +3778,21 @@ static int Objects_GetStageFieldL(lua_State *L)
     const char *k = luaL_checkstring(L, 1);
     lua_Integer idx = luaL_optinteger(L, 2, 0);
 
-    if (strcmp(k, "unk4") == 0) {
+    if (strcmp(k, "stage_state") == 0) {
         lua_pushinteger(L, gStageData.stageState);
-    } else if (strcmp(k, "unk5") == 0) {
+    } else if (strcmp(k, "vs_outcomes") == 0) {
         lua_pushinteger(L, gStageData.vsOutcomes);
-    } else if (strcmp(k, "unkc") == 0) {
+    } else if (strcmp(k, "next_warp_id") == 0) {
         lua_pushinteger(L, gStageData.nextWarpId);
-    } else if (strcmp(k, "unk21") == 0) {
+    } else if (strcmp(k, "last_checkpoint_id") == 0) {
         lua_pushinteger(L, gStageData.lastCheckpointId);
-    } else if (strcmp(k, "unk85") == 0) {
+    } else if (strcmp(k, "hud_hidden") == 0) {
         lua_pushinteger(L, gStageData.hudHidden);
-    } else if (strcmp(k, "unk86") == 0) {
+    } else if (strcmp(k, "special_key_variant") == 0) {
         lua_pushinteger(L, gStageData.specialKeyVariant);
-    } else if (strcmp(k, "unk8c") == 0) {
+    } else if (strcmp(k, "bonus_capsule_score") == 0) {
         lua_pushinteger(L, gStageData.bonusCapsuleScore);
-    } else if (strcmp(k, "unk8f") == 0) {
+    } else if (strcmp(k, "item_box_claimed") == 0) {
         lua_pushinteger(L, gStageData.itemBoxClaimed);
     } else if (strcmp(k, "bonus_enemies_defeated") == 0) {
         lua_pushinteger(L, gBonusGameDefeatedCount);
@@ -3804,13 +3804,13 @@ static int Objects_GetStageFieldL(lua_State *L)
         lua_pushinteger(L, gMpLinkSyncSession.itemSetBit);
     } else if (strcmp(k, "mp_chao_group") == 0) {
         lua_pushinteger(L, gMpLinkSyncSession.characterChoice);
-    } else if (strcmp(k, "unkb9") == 0) {
+    } else if (strcmp(k, "pause_owner_mask") == 0) {
         lua_pushinteger(L, gStageData.pauseOwnerMask);
-    } else if (strcmp(k, "unkbc") == 0) {
+    } else if (strcmp(k, "intro_obj_flags") == 0) {
         lua_pushinteger(L, gStageData.introObjFlags);
-    } else if (strcmp(k, "unkbd") == 0) {
+    } else if (strcmp(k, "arena_recheck_pending") == 0) {
         lua_pushinteger(L, gStageData.arenaRecheckPending);
-    } else if (strcmp(k, "unkbe") == 0) {
+    } else if (strcmp(k, "bonus_games_played") == 0) {
         if (idx < 0 || idx >= (lua_Integer)ARRAY_COUNT(gStageData.bonusGamesPlayed)) return luaL_argerror(L, 2, "index out of range 0..6");
         lua_pushinteger(L, gStageData.bonusGamesPlayed[idx]);
     } else if (strcmp(k, "spring_timer_bits") == 0) {
@@ -3823,16 +3823,16 @@ static int Objects_GetStageFieldL(lua_State *L)
     } else if (strcmp(k, "platform_timer") == 0) {
         if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 2, "timer index out of range 0..7");
         lua_pushinteger(L, gStageData.platformCountdowns[idx]);
-    } else if (strcmp(k, "unk4e") == 0) {
+    } else if (strcmp(k, "wheel_raise_levels") == 0) {
         if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 2, "index out of range 0..7");
         lua_pushinteger(L, gStageData.wheelRaiseLevels[idx]);
-    } else if (strcmp(k, "unk5e") == 0) {
+    } else if (strcmp(k, "wheel_platform_levels") == 0) {
         if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 2, "index out of range 0..7");
         lua_pushinteger(L, gStageData.wheelPlatformLevels[idx]);
-    } else if (strcmp(k, "unk6e") == 0) {
+    } else if (strcmp(k, "wheel_drain_speeds") == 0) {
         if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 2, "index out of range 0..7");
         lua_pushinteger(L, gStageData.wheelDrainSpeeds[idx]);
-    } else if (strcmp(k, "flag_sp_key") == 0) {
+    } else if (strcmp(k, "act_sp_key_taken") == 0) {
         lua_pushinteger(L, gStageData.actSpKeyTaken);
     } else if (strcmp(k, "next_map_index") == 0) {
         lua_pushinteger(L, gStageData.nextMapIndex);
@@ -3858,29 +3858,29 @@ static int Objects_SetStageFieldL(lua_State *L)
     lua_Integer val = luaL_checkinteger(L, 2);
     lua_Integer idx = luaL_optinteger(L, 3, 0);
 
-    if (strcmp(k, "unk4") == 0) {
+    if (strcmp(k, "stage_state") == 0) {
         gStageData.stageState = (u8)val;
-    } else if (strcmp(k, "unk5") == 0) {
+    } else if (strcmp(k, "vs_outcomes") == 0) {
         gStageData.vsOutcomes = (u8)val;
-    } else if (strcmp(k, "unkc") == 0) {
+    } else if (strcmp(k, "next_warp_id") == 0) {
         gStageData.nextWarpId = (u8)val;
-    } else if (strcmp(k, "unk21") == 0) {
+    } else if (strcmp(k, "last_checkpoint_id") == 0) {
         gStageData.lastCheckpointId = (u8)val;
-    } else if (strcmp(k, "unk85") == 0) {
+    } else if (strcmp(k, "hud_hidden") == 0) {
         gStageData.hudHidden = (u8)val;
-    } else if (strcmp(k, "unk86") == 0) {
+    } else if (strcmp(k, "special_key_variant") == 0) {
         gStageData.specialKeyVariant = (u8)val;
-    } else if (strcmp(k, "unk8c") == 0) {
+    } else if (strcmp(k, "bonus_capsule_score") == 0) {
         gStageData.bonusCapsuleScore = (u16)val;
     } else if (strcmp(k, "bonus_enemies_defeated") == 0) {
         gBonusGameDefeatedCount = (u8)val;
-    } else if (strcmp(k, "unkb9") == 0) {
+    } else if (strcmp(k, "pause_owner_mask") == 0) {
         gStageData.pauseOwnerMask = (u8)val;
-    } else if (strcmp(k, "unkbc") == 0) {
+    } else if (strcmp(k, "intro_obj_flags") == 0) {
         gStageData.introObjFlags = (u8)val;
-    } else if (strcmp(k, "unkbd") == 0) {
+    } else if (strcmp(k, "arena_recheck_pending") == 0) {
         gStageData.arenaRecheckPending = (u8)val;
-    } else if (strcmp(k, "unkbe") == 0) {
+    } else if (strcmp(k, "bonus_games_played") == 0) {
         if (idx < 0 || idx >= (lua_Integer)ARRAY_COUNT(gStageData.bonusGamesPlayed)) return luaL_argerror(L, 3, "index out of range 0..6");
         gStageData.bonusGamesPlayed[idx] = (u8)val;
     } else if (strcmp(k, "spring_timer_bits") == 0) {
@@ -3893,16 +3893,16 @@ static int Objects_SetStageFieldL(lua_State *L)
     } else if (strcmp(k, "platform_timer") == 0) {
         if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 3, "timer index out of range 0..7");
         gStageData.platformCountdowns[idx] = (u16)val;
-    } else if (strcmp(k, "unk4e") == 0) {
+    } else if (strcmp(k, "wheel_raise_levels") == 0) {
         if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 3, "index out of range 0..7");
         gStageData.wheelRaiseLevels[idx] = (s16)val;
-    } else if (strcmp(k, "unk5e") == 0) {
+    } else if (strcmp(k, "wheel_platform_levels") == 0) {
         if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 3, "index out of range 0..7");
         gStageData.wheelPlatformLevels[idx] = (s16)val;
-    } else if (strcmp(k, "unk6e") == 0) {
+    } else if (strcmp(k, "wheel_drain_speeds") == 0) {
         if (idx < 0 || idx >= STAGE_TIMER_SLOTS) return luaL_argerror(L, 3, "index out of range 0..7");
         gStageData.wheelDrainSpeeds[idx] = (s16)val;
-    } else if (strcmp(k, "flag_sp_key") == 0) {
+    } else if (strcmp(k, "act_sp_key_taken") == 0) {
         gStageData.actSpKeyTaken = (u8)val;
     } else if (strcmp(k, "next_map_index") == 0) {
         gStageData.nextMapIndex = (u16)val;
@@ -4174,23 +4174,23 @@ bool32 ModObjects_PlayerGet(lua_State *L, struct PlayerActor *p, const char *k)
         lua_pushboolean(L, !EntitiesManager_IsPlayerOutOfLocalPlay(p) ? 1 : 0);
         return TRUE;
     }
-    if (strcmp(k, "unk2c_02") == 0) {
+    if (strcmp(k, "slide_zone_contact") == 0) {
         lua_pushinteger(L, (lua_Integer)p->identityBits.slideZoneContact);
         return TRUE;
     }
-    if (strcmp(k, "unk2c_40") == 0) {
+    if (strcmp(k, "hide_limbs_once") == 0) {
         lua_pushinteger(L, (lua_Integer)p->identityBits.hideLimbsOnce);
         return TRUE;
     }
-    if (strcmp(k, "anim2") == 0) {
+    if (strcmp(k, "anim_index") == 0) {
         lua_pushinteger(L, (lua_Integer)p->identityBits.animIndex);
         return TRUE;
     }
-    if (strcmp(k, "state0_other") == 0) {
+    if (strcmp(k, "state_mode") == 0) {
         lua_pushinteger(L, (lua_Integer)p->identityBits.stateMode);
         return TRUE;
     }
-    if (strcmp(k, "sub_high_bit") == 0) {
+    if (strcmp(k, "state_extra_bit") == 0) {
         lua_pushinteger(L, (lua_Integer)p->identityBits.stateExtraBit);
         return TRUE;
     }
@@ -4259,23 +4259,23 @@ bool32 ModObjects_PlayerSet(lua_State *L, struct PlayerActor *p, const char *k)
         }
         return TRUE;
     }
-    if (strcmp(k, "unk2c_02") == 0) {
+    if (strcmp(k, "slide_zone_contact") == 0) {
         p->identityBits.slideZoneContact = (u8)(luaL_checkinteger(L, 3) & 1);
         return TRUE;
     }
-    if (strcmp(k, "unk2c_40") == 0) {
+    if (strcmp(k, "hide_limbs_once") == 0) {
         p->identityBits.hideLimbsOnce = (u8)(luaL_checkinteger(L, 3) & 1);
         return TRUE;
     }
-    if (strcmp(k, "anim2") == 0) {
+    if (strcmp(k, "anim_index") == 0) {
         p->identityBits.animIndex = (s16)luaL_checkinteger(L, 3);
         return TRUE;
     }
-    if (strcmp(k, "state0_other") == 0) {
+    if (strcmp(k, "state_mode") == 0) {
         p->identityBits.stateMode = (u8)(luaL_checkinteger(L, 3) & 7);
         return TRUE;
     }
-    if (strcmp(k, "sub_high_bit") == 0) {
+    if (strcmp(k, "state_extra_bit") == 0) {
         p->identityBits.stateExtraBit = (u8)(luaL_checkinteger(L, 3) & 1);
         return TRUE;
     }

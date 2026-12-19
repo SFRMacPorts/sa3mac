@@ -68,7 +68,7 @@ local TAG_ACTION_CHARGE_DURATION = 60
 
 local HOMING_NO_TARGET = 0xFFFFFFFF
 
--- Per-player start Y for partner hop-to-leader (replaces Player.qUnkF0).
+-- Per-player start Y for partner hop-to-leader (replaces PlayerActor.qTagJoinStartY).
 local hop_start_y = {}
 
 local function is_mp_single_pack()
@@ -86,10 +86,10 @@ local function reset_move_entry(p)
         p:stop_sound("water_run", "se.water_run")
     end
     p.move_state = band(p.move_state, MS_ENTRY_KEEP)
-    p.flag0 = false
-    p.flags_61 = 0
-    p.b99 = 0
-    p.b9a = 0
+    p.reserved_2b_bit5 = false
+    p.air_action_phase = 0
+    p.reserved_99 = 0
+    p.reserved_9a = 0
     p.cam_offset_y_q = 0
 end
 
@@ -219,8 +219,8 @@ local function tag_charge_check(p)
             end
         end
     else
-        if band(p.ability_bits, 0x800000) ~= 0 and p.flag_2c04 and p.tag_delay ~= 0 and p.tag_delay < TAG_ACTION_INPUT_WINDOW then
-            p.flag_2c04 = false
+        if band(p.ability_bits, 0x800000) ~= 0 and p.launched_into_air and p.tag_delay ~= 0 and p.tag_delay < TAG_ACTION_INPUT_WINDOW then
+            p.launched_into_air = false
             p.tag_delay = 0
             air_trick_check(p)
         else
@@ -284,7 +284,7 @@ local function bounds_check(p)
     local qx = p.x_q
     local qy = p.y_q
     local died = false
-    local min_x, min_y, max_x, max_y = sa3.camera.bounds()
+    local min_x, min_y, max_x, max_y = sa3.camera.player_bounds()
 
     if p:below_stage() then
         p.move_state = bor(p.move_state, MS_DEAD)
@@ -386,7 +386,7 @@ local function ground_brake(p)
         result = "brake_tag_action"
     else
         if next_speed >= 512 then
-            if p.sub_count > 3 then
+            if p.state_step > 3 then
                 result = "brake_sliding"
             elseif band(p.move_state, MS_TAG_CHARGED) ~= 0 then
                 result = "brake_tag_action"
@@ -488,9 +488,9 @@ local function ground_movement(p)
 
     if not is_mp_single_pack() then
         if band(p.move_state, MS_TAG_CHARGED) ~= 0 then
-            if p.sub_count > 3 then
+            if p.state_step > 3 then
                 p.ground_speed_q = (band(p.move_state, MS_FACING_LEFT) ~= 0) and -0x700 or 0x700
-                p.sub_count = 3
+                p.state_step = 3
             end
             if anim_slot == "brake" or anim_slot == "brake_sliding" then
                 anim_slot = "brake_tag_action"
@@ -600,7 +600,7 @@ local function apply_jump_impulse(p, impulse)
     local idx = ang * 4
     p.speed_x_q = p.speed_x_q + I.i(I.mul(impulse, I.cos24_8(idx)))
     p.speed_y_q = p.speed_y_q + I.i(I.mul(impulse, I.sin24_8(idx)))
-    p.flag_2c04 = false
+    p.launched_into_air = false
     p:sound_continue("jump")
     p.anim_done = false
 end
@@ -784,8 +784,8 @@ local function skid_dust_step(p)
         and (role == 1 or role == 2 or role == 4)
         and (p:anim_is("brake") or p:anim_is("brake_sliding") or p:anim_is("brake_tag_action"))
     then
-        local c = I.mod(p.b5a + 1, 16)
-        p.b5a = c
+        local c = I.mod(p.dust_spawn_counter + 1, 16)
+        p.dust_spawn_counter = c
         if band(c, 3) == 3 then
             p:effect("skid_dust")
         end
@@ -862,7 +862,7 @@ end
 local function air_anim_step(p)
     local step = p.anim_step
     if p:anim_is("spin_jump_a") or p:anim_is("spin_jump_b") then
-        local is_spin2 = p:anim2_is("spin_jump_a") or p:anim2_is("spin_jump_b")
+        local is_spin2 = p:anim_index_is("spin_jump_a") or p:anim_index_is("spin_jump_b")
         if step == 0 and p.anim_done and is_spin2 then
             p.anim_step = 1
             p.move_state = bor(p.move_state, MS_2)
@@ -891,7 +891,7 @@ local function air_anim_step(p)
         else
             dist = sa3.terrain.probe_far(I.i(p.y_q) + p.half_height, I.i(p.x_q), p.layer, 8)
         end
-        local is_tag2 = p:anim2_is("jump_tag_action")
+        local is_tag2 = p:anim_index_is("jump_tag_action")
         if is_tag2 and step == 0 then
             p.anim_step = 1
             return
@@ -941,9 +941,9 @@ local function enter_sonic_tag_run(p, boost_frames)
     p:move_shape("standing", "feet")
     p.move_state = bor(p.move_state, bor(MS_20000000, MS_2000000))
     p:set_anim("run")
-    p.b5a = 0
+    p.dust_spawn_counter = 0
     p.idle_frames = boost_frames
-    p.flags_2d = 0
+    p.grind_rail_id = 0
     p:set_state("shared.run_update")
     p:run_state()
 end
@@ -959,7 +959,7 @@ local function enter_cream_lent_ground(p)
     else
         p:set_anim("idle")
         p.idle_frames = 30
-        p.flags_2d = 0
+        p.grind_rail_id = 0
         p:set_boost(false)
         p:set_state("tag.cream_cheese_lent_idle")
         p:run_state()
@@ -973,7 +973,7 @@ local function enter_tails_tag_fly(partner, fly_frames)
         partner:move_shape("standing", "centre")
     end
     partner.move2_s16_1 = fly_frames
-    partner.flags_61 = 1
+    partner.air_action_phase = 1
     partner.speed_y_q = 0
     partner:set_anim("fly")
     partner:set_boost(false)
@@ -986,7 +986,7 @@ local function launch_sonic_tag(p)
     local partner = p.partner
     local spd = Q(p:tunable("boost_speed") or 12)
     local boost_frames = p:tunable("boost_frames") or 30
-    p.b99 = 0
+    p.reserved_99 = 0
     p:set_boost(true)
     if band(p.move_state, MS_FACING_LEFT) ~= 0 then
         partner.move_state = bor(partner.move_state, MS_FACING_LEFT)
@@ -1060,7 +1060,7 @@ return {
                 reset_move_entry(p)
                 p.move_state = bor(p.move_state, MS_TAG_CHARGED)
                 p:move_shape("standing", "feet")
-                p.b5a = 0
+                p.dust_spawn_counter = 0
 
                 if p.ground_speed_q ~= 0 then
                     p:set_anim("tag_action_run")
@@ -1071,7 +1071,7 @@ return {
                     p:set_anim("tag_action_hold")
                 end
 
-                p.flags_2d = 0
+                p.grind_rail_id = 0
                 p:set_state("tag.hold_walk_update")
                 p:run_state()
             end
@@ -1244,7 +1244,7 @@ return {
             p.speed_x_q = 0
             p.speed_y_q = 0
             p.tag_charge = 0
-            p.unk44 = 0
+            p.tag_join_timer = 0
             p.cam_offset_y_q = 0
             p.layer = leader.layer
             p.move_state = bor(
@@ -1264,8 +1264,8 @@ return {
                 sy = I.i(leader.y_q) - sa3.camera.y
             end
 
-            p.q_unk38 = leader.x_q
-            p.q_unk3c = leader.y_q
+            p.tag_join_x_q = leader.x_q
+            p.tag_join_y_q = leader.y_q
 
             local vw, vh = view_dims()
             if sx >= -32 and sx <= vw + 32 and sy >= -32 and sy <= vh + 32 then
@@ -1306,14 +1306,14 @@ return {
                 band(leader.move_state, 0x10001)
             )
             if band(leader.move_state, MS_1000000) == 0 then
-                p.q_unk38 = leader.x_q
-                p.q_unk3c = leader.y_q
+                p.tag_join_x_q = leader.x_q
+                p.tag_join_y_q = leader.y_q
             end
-            local tx = p.q_unk38
-            local ty = p.q_unk3c
+            local tx = p.tag_join_x_q
+            local ty = p.tag_join_y_q
 
-            local t = p.unk44 + 1
-            p.unk44 = t
+            local t = p.tag_join_timer + 1
+            p.tag_join_timer = t
             if t <= dur then
                 local sy = hop_start_y[p.index] or p.y_q
                 local apex = (sy < ty) and (sy - arc) or (ty - arc)
@@ -1362,16 +1362,16 @@ return {
                 band(leader.move_state, bor(MS_GRAVITY_SWITCHED, MS_FACING_LEFT))
             )
             if band(leader.move_state, MS_1000000) == 0 then
-                p.q_unk38 = leader.x_q
-                p.q_unk3c = leader.y_q
+                p.tag_join_x_q = leader.x_q
+                p.tag_join_y_q = leader.y_q
             end
 
-            local from_left = p.x_q < p.q_unk38
-            p.x_q = p.q_unk38
-            p.y_q = p.q_unk3c
+            local from_left = p.x_q < p.tag_join_x_q
+            p.x_q = p.tag_join_x_q
+            p.y_q = p.tag_join_y_q
 
-            local t = p.unk44 + 1
-            p.unk44 = t
+            local t = p.tag_join_timer + 1
+            p.tag_join_timer = t
             if t <= dur then
                 p.y_q = p.y_q - asr(I.sin(t * 16), 1)
                 if from_left then
@@ -1380,7 +1380,7 @@ return {
                     p.x_q = p.x_q + ((dur - t) * step_x)
                 end
 
-                local min_x, min_y, max_x, max_y = sa3.camera.bounds()
+                local min_x, min_y, max_x, max_y = sa3.camera.player_bounds()
                 local lo_x = (vw == 240 and vh == 160) and 0 or Q(min_x)
                 local lo_y = (vw == 240 and vh == 160) and 0 or Q(min_y)
                 local hi_x = Q(max_x) - 1
@@ -1458,7 +1458,7 @@ return {
                 p.x_q = leader.x_q + off_x
             end
             p.y_q = leader.y_q
-            p.unk44 = p.unk44 + 1
+            p.tag_join_timer = p.tag_join_timer + 1
 
             if band(leader.move_state, MS_2000000) ~= 0 then
                 release_tag_action(leader)
@@ -1587,8 +1587,8 @@ return {
             p.move_state = band(bor(p.move_state, MS_2000000), bnot(MS_20000000))
             p:move_shape("standing", "feet")
             p:set_anim("run")
-            p.b5a = 0
-            p.flags_2d = 0
+            p.dust_spawn_counter = 0
+            p.grind_rail_id = 0
             p:set_state("tag.cream_cheese_lent_run_update")
             p:run_state()
         end,
@@ -1936,10 +1936,10 @@ return {
                     or partner:anim_is("fly_turn")
                     or partner:anim_is("fly_exhausted")
             else
-                still_flying = partner:anim2_is("spin_neutral")
-                    or partner:anim2_is("fly")
-                    or partner:anim2_is("fly_turn")
-                    or partner:anim2_is("fly_exhausted")
+                still_flying = partner:anim_index_is("spin_neutral")
+                    or partner:anim_index_is("fly")
+                    or partner:anim_index_is("fly_turn")
+                    or partner:anim_index_is("fly_exhausted")
             end
 
             if not still_flying then
@@ -2182,7 +2182,7 @@ return {
             if is_single_player() then
                 is_turning = partner:anim_is("glide_turn")
             else
-                is_turning = partner:anim2_is("glide_turn")
+                is_turning = partner:anim_index_is("glide_turn")
             end
 
             if is_turning then
@@ -2205,7 +2205,7 @@ return {
                     ended = true
                 end
             else
-                if not partner:anim2_is("glide") and not partner:anim2_is("glide_turn") and not partner:anim2_is("spin_neutral") then
+                if not partner:anim_index_is("glide") and not partner:anim_index_is("glide_turn") and not partner:anim_index_is("spin_neutral") then
                     ended = true
                 end
             end

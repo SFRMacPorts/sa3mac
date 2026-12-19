@@ -1,4 +1,4 @@
--- GuruGuru (id "guruguru") — segmented figure-8 caterpillar badnik.
+-- GuruGuruBadnik (id "guruguru") — segmented figure-8 caterpillar badnik.
 -- Ported from src/game/sa3/enemies/guruguru.c.
 
 local function step_segment(self, seg_idx)

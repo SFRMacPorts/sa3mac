@@ -45,7 +45,7 @@
  */
 
 #define MT_HUD_SPRITE  "sa3.HudSprite"
-#define MT_SCREEN_FADE "sa3.ScreenFade"
+#define MT_SCREEN_FADE "sa3.ScreenFadeState"
 
 extern const u8 kBonusTimerSecondDigits[61][2];
 extern const s16 kBonusGameFrameTotalsByCount[61];
@@ -54,10 +54,10 @@ extern const u8 kBonusTimerFrameDigits[60][2];
 extern const PointU16 *kStageRespawnPointsByLevel[LEVEL_ID_COUNT];
 
 typedef struct {
-    u16 unk0;
-    u16 unk2;
-    u8 unk4;
-} StageUiGoalInfo;
+    u16 goalX;
+    u16 goalY;
+    u8 progressAlongY;
+} StageUiGoalInfo; /* StageUiCourseGoal */
 
 extern const StageUiGoalInfo *kStageUiCourseGoalByLevel[LEVEL_ID_COUNT];
 
@@ -614,11 +614,11 @@ static int Stage_HudState(lua_State *L)
     lua_pushinteger(L, gStageData.timer);
     lua_setfield(L, -2, "timer");
     lua_pushinteger(L, gStageData.disableTimeLimit);
-    lua_setfield(L, -2, "unk2");
+    lua_setfield(L, -2, "disable_time_limit");
     lua_pushinteger(L, gStageData.actSpKeyTaken);
-    lua_setfield(L, -2, "flag_sp_key");
+    lua_setfield(L, -2, "act_sp_key_taken");
     lua_pushinteger(L, gStageData.hudHidden);
-    lua_setfield(L, -2, "unk85");
+    lua_setfield(L, -2, "hud_hidden");
 
     lua_pushinteger(L, specialKeys);
     lua_setfield(L, -2, "special_keys");
@@ -660,8 +660,8 @@ static int Stage_HudState(lua_State *L)
         const StageUiGoalInfo *goal = kStageUiCourseGoalByLevel[gStageData.mapId];
         s32 startX = respawn->x;
         s32 startY = respawn->y;
-        s32 axis = goal->unk4;
-        s32 span = (axis == 0) ? ((s32)goal->unk0 - startX) : ((s32)goal->unk2 - startY);
+        s32 axis = goal->progressAlongY;
+        s32 span = (axis == 0) ? ((s32)goal->goalX - startX) : ((s32)goal->goalY - startY);
         s32 barSpan = (s32)DISPLAY_WIDTH - 16;
         s32 worldW = (s32)DISPLAY_WIDTH;
         s32 worldH = (s32)DISPLAY_HEIGHT;
@@ -918,7 +918,7 @@ static int Stage_ResultsFinish(lua_State *L)
 {
     const char *action = luaL_optstring(L, 1, "act_clear");
     ModLua_DenyInAudioScope(L, "sa3.stage.results_finish");
-    if (strcmp(action, "set_unk85") == 0) {
+    if (strcmp(action, "set_hud_hidden") == 0) {
         gStageData.hudHidden = (u8)luaL_optinteger(L, 2, 1);
         return 0;
     }

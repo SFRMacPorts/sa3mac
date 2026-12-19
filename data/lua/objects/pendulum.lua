@@ -26,18 +26,18 @@ return {
     on_spawn = function(self, props)
         self.wx = math.floor(self.x)
         self.wy = math.floor(self.y)
-        self.active_pend = PENDULUM_ARM_LEFT
+        self.active_arm = PENDULUM_ARM_LEFT
         self.swing_pos = { -PENDULUM_REST_DISPLACEMENT, PENDULUM_REST_DISPLACEMENT }
-        self.swing_force = { -0xC0, 0 }
+        self.swing_drive = { -0xC0, 0 }
         self.ball_dx = { 0, 0 }
         self.ball_dy = { 0, 0 }
         self.seg_dx = { 0, 0, 0, 0, 0, 0 }
         self.seg_dy = { 0, 0, 0, 0, 0, 0 }
 
         local anim = (sa3.stage and sa3.stage.zone == 5) and "pendulum_cyber" or "pendulum"
-        self.spr_balls = {}
+        self.weight_parts = {}
         for i = 1, PENDULUM_ARM_COUNT do
-            self.spr_balls[i] = self:add_sprite({
+            self.weight_parts[i] = self:add_sprite({
                 anim = anim,
                 variant = 0,
                 priority = 1,
@@ -82,31 +82,31 @@ return {
             end
         end
 
-        if self.active_pend == PENDULUM_ARM_LEFT then
+        if self.active_arm == PENDULUM_ARM_LEFT then
             if self.swing_pos[PENDULUM_ARM_LEFT] <= -PENDULUM_REST_DISPLACEMENT then
-                self.swing_force[PENDULUM_ARM_LEFT] = I.s16(self.swing_force[PENDULUM_ARM_LEFT] + PENDULUM_DRIVE_STEP)
-                self.swing_pos[PENDULUM_ARM_LEFT] = I.s16(self.swing_pos[PENDULUM_ARM_LEFT] + 1 + I.asr(self.swing_force[PENDULUM_ARM_LEFT], 5))
+                self.swing_drive[PENDULUM_ARM_LEFT] = I.s16(self.swing_drive[PENDULUM_ARM_LEFT] + PENDULUM_DRIVE_STEP)
+                self.swing_pos[PENDULUM_ARM_LEFT] = I.s16(self.swing_pos[PENDULUM_ARM_LEFT] + 1 + I.asr(self.swing_drive[PENDULUM_ARM_LEFT], 5))
                 if self.swing_pos[PENDULUM_ARM_LEFT] < -PENDULUM_MAX_DISPLACEMENT then
                     self.swing_pos[PENDULUM_ARM_LEFT] = -PENDULUM_MAX_DISPLACEMENT
                 end
             else
-                self.active_pend = PENDULUM_ARM_RIGHT
-                self.swing_force[PENDULUM_ARM_LEFT] = 0
-                self.swing_force[PENDULUM_ARM_RIGHT] = 0xC0
+                self.active_arm = PENDULUM_ARM_RIGHT
+                self.swing_drive[PENDULUM_ARM_LEFT] = 0
+                self.swing_drive[PENDULUM_ARM_RIGHT] = 0xC0
                 self.swing_pos[PENDULUM_ARM_LEFT] = -PENDULUM_REST_DISPLACEMENT
                 play_pendulum_se()
             end
         else
             if self.swing_pos[PENDULUM_ARM_RIGHT] >= PENDULUM_REST_DISPLACEMENT then
-                self.swing_force[PENDULUM_ARM_RIGHT] = I.s16(self.swing_force[PENDULUM_ARM_RIGHT] - PENDULUM_DRIVE_STEP)
-                self.swing_pos[PENDULUM_ARM_RIGHT] = I.s16(self.swing_pos[PENDULUM_ARM_RIGHT] + I.asr(self.swing_force[PENDULUM_ARM_RIGHT], 5))
+                self.swing_drive[PENDULUM_ARM_RIGHT] = I.s16(self.swing_drive[PENDULUM_ARM_RIGHT] - PENDULUM_DRIVE_STEP)
+                self.swing_pos[PENDULUM_ARM_RIGHT] = I.s16(self.swing_pos[PENDULUM_ARM_RIGHT] + I.asr(self.swing_drive[PENDULUM_ARM_RIGHT], 5))
                 if self.swing_pos[PENDULUM_ARM_RIGHT] > PENDULUM_MAX_DISPLACEMENT then
                     self.swing_pos[PENDULUM_ARM_RIGHT] = PENDULUM_MAX_DISPLACEMENT
                 end
             else
-                self.active_pend = PENDULUM_ARM_LEFT
-                self.swing_force[PENDULUM_ARM_LEFT] = -0xC0
-                self.swing_force[PENDULUM_ARM_RIGHT] = 0
+                self.active_arm = PENDULUM_ARM_LEFT
+                self.swing_drive[PENDULUM_ARM_LEFT] = -0xC0
+                self.swing_drive[PENDULUM_ARM_RIGHT] = 0
                 self.swing_pos[PENDULUM_ARM_RIGHT] = PENDULUM_REST_DISPLACEMENT
                 play_pendulum_se()
             end
@@ -141,7 +141,7 @@ return {
             local p = targets[j]
             if p and col.is_player_valid_role(p) and col.is_player_active(p) then
                 for i = 1, PENDULUM_ARM_COUNT do
-                    local s = self.spr_balls[i]
+                    local s = self.weight_parts[i]
                     if s:is_player_standing(p) then
                         p.x_q = p.x_q - delta_x[i] * 256
                         p.y_q = (p.y_q + 4 * 256) - delta_y[i] * 256
@@ -176,12 +176,12 @@ return {
         end
 
         if (r8 & 2) ~= 0 then
-            self.spr_balls[1]:update()
-            self.spr_balls[1]:display(b1x, b1y)
+            self.weight_parts[1]:update()
+            self.weight_parts[1]:display(b1x, b1y)
         end
         if (r8 & 4) ~= 0 then
-            self.spr_balls[2]:update()
-            self.spr_balls[2]:display(b2x, b2y)
+            self.weight_parts[2]:update()
+            self.weight_parts[2]:display(b2x, b2y)
         end
 
         for idx = 1, PENDULUM_LINKS_PER_ARM * PENDULUM_ARM_COUNT do

@@ -1,5 +1,5 @@
 -- Act-Clear, Boss-Clear Banner, Time Attack, and MP Results screen in Lua.
--- Replaces the C drawing & state machines in src/game/code_1_3.c
+-- Replaces the C drawing & state machines in src/game/stage_clear_results.c
 -- (StageResults_Create, BossClearTally_Create, VsOutcomeText_Create) and reads each character's
 -- ui.results_name via sa3.stage.results_state().
 
@@ -540,14 +540,14 @@ return {
             local rs = sa3.stage.results_state()
             local lang = rs.language or 1
             local anim = MP_RESULT_ANIMS[lang] or MP_RESULT_ANIMS[1]
-            local arg0 = (params and params.medal) or 0
-            local arg1 = (params and params.result_variant) or 0
-            local arg2 = (params and params.show_medal) or 0
+            local medal_index = (params and params.medal) or 0
+            local text_index = (params and params.result_variant) or 0
+            local show_medal = (params and params.show_medal) or 0
             s.cx = rs.display_width // 2
             s.cy = rs.display_height // 2
-            s.show_medal = (arg2 ~= 0)
-            s.spr_mp_text = sa3.ui.hud_sprite(anim, arg1, { oam_order = 2, x = s.cx, y = s.cy })
-            s.spr_mp_medal = sa3.ui.hud_sprite(ANIMATION_GOAL_RING, 5 + arg0, { oam_order = 2, x = s.cx, y = s.cy - 40 })
+            s.show_medal = (show_medal ~= 0)
+            s.spr_mp_text = sa3.ui.hud_sprite(anim, text_index, { oam_order = 2, x = s.cx, y = s.cy })
+            s.spr_mp_medal = sa3.ui.hud_sprite(ANIMATION_GOAL_RING, 5 + medal_index, { oam_order = 2, x = s.cx, y = s.cy - 40 })
             if hud_pass then sa3.ui.end_hud_pass() end
             return
         end
@@ -577,7 +577,7 @@ return {
         if not is_boss then
             s.fade = sa3.ui.fade_new(1, 1, 0, 1024, 0xBF, 0)
             sa3.ui.set_bg_palette0(0x7FFF)
-            sa3.stage.results_finish("set_unk85", 1)
+            sa3.stage.results_finish("set_hud_hidden", 1)
         end
         if hud_pass then sa3.ui.end_hud_pass() end
     end,

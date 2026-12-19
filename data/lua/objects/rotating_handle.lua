@@ -54,8 +54,8 @@ return {
             local grabbed = false
             for i = 0, 1 do
                 local p = (i == 0) and p0 or p1
-                if p and p.some_index ~= 2
-                    and (is_sp or p.some_index ~= 3)
+                if p and p.input_source ~= 2
+                    and (is_sp or p.input_source ~= 3)
                     and not grabbed
                     and sa3.collision.is_player_active(p)
                     and spr:collide_player(p, 0, 0, wx, wy)
@@ -96,11 +96,11 @@ return {
                     p.x_q = wx * 256
                     p.y_q = wy * 256
                     p.anim_step = 0
-                    p.flag1 = true
+                    p.force_anim_restart = true
                     sa3.objects.player_reset_move_fx(p)
                     sa3.objects.player_play_song(p, cfg.sound or "se.rotating_handle")
 
-                    p.b99 = 0
+                    p.reserved_99 = 0
                     self.saved_vx = p.speed_x_q
                     self.saved_vy = p.speed_y_q
                     p.move_state = p.move_state | 0x30000000
@@ -117,7 +117,7 @@ return {
 
             for pid = 0, 1 do
                 local p = (pid == 0) and p0 or p1
-                if p and not (not is_sp and p.some_index == 3) then
+                if p and not (not is_sp and p.input_source == 3) then
                     local skip = false
                     if self.rider_slot ~= pid then
                         if (p.move_state & MOVE_FLAGS_TAG_SUMMONED_OR_DEAD) ~= 0
@@ -126,13 +126,13 @@ return {
                             skip = true
                         else
                             local ap = self.rider
-                            if ap and ap.some_index == 2 then
+                            if ap and ap.input_source == 2 then
                                 ap.keys_pressed = ap.keys_pressed | jump_btn
                                 p.speed_x_q = sa3.int.asr(p.speed_x_q, 1)
                                 p.speed_y_q = sa3.int.asr(p.speed_y_q, 1)
                                 self.phase = 2
                                 skip = true
-                            elseif ap and ap.some_index == 1 and p.some_index == 2 then
+                            elseif ap and ap.input_source == 1 and p.input_source == 2 then
                                 draw_handle(self, wx, wy, true)
                                 return
                             end
@@ -163,7 +163,7 @@ return {
                             p.move_state = p.move_state & ~0x10000000
                             self.phase = 2
                         elseif (p.keys_pressed & jump_btn) ~= 0 then
-                            p.flag_2c04 = true
+                            p.launched_into_air = true
                             p:set_state("airborne_spin_ball")
                             p.move_state = p.move_state & ~(0x10000000 | 8)
                             self.phase = 2
@@ -192,14 +192,14 @@ return {
                             end
                             p.speed_x_q = sa3.int.s16(sa3.int.div(sa3.int.cos(launch_ang) * 2, 17))
                             p.speed_y_q = sa3.int.s16(sa3.int.div(sa3.int.sin(launch_ang) * 2, 17))
-                            p.flag1 = true
+                            p.force_anim_restart = true
                         else
                             local pattern = sa3.int.div(ang, 86)
                             if pattern > 11 then pattern = 11 end
                             spr.variant = pattern
                             spr:reset()
                             p.anim_step = pattern
-                            p.flag1 = true
+                            p.force_anim_restart = true
                             p.x_q = wx * 256
                             p.y_q = wy * 256
                             p.speed_x_q = 0
@@ -217,11 +217,11 @@ return {
                 self.rot_speed = 0xE0
             end
             self.angle_acc = (self.angle_acc + self.rot_speed) & 0x3FF0
-            local new_var = sa3.int.div(self.angle_acc >> 4, 85)
-            if new_var > 11 then new_var = 11 end
-            spr.variant = new_var
+            local new_variant = sa3.int.div(self.angle_acc >> 4, 85)
+            if new_variant > 11 then new_variant = 11 end
+            spr.variant = new_variant
             spr:reset()
-            if new_var == 0 then
+            if new_variant == 0 then
                 self.angle_acc = 0
                 self.rot_speed = 0
                 self.phase = 0

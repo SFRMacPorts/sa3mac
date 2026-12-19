@@ -2,14 +2,14 @@
 -- Ported from src/game/sa3/enemies/ginpe.c.
 
 local function spawn_ginpe_projectile(self)
-    local unk1 = self.flip_x and 0 or 1
+    local moving_right = self.flip_x and 0 or 1
     local r5
-    if unk1 > 0 then
-        r5 = sa3.int.asr((unk1 + 4) * 256, 1)
+    if moving_right > 0 then
+        r5 = sa3.int.asr((moving_right + 4) * 256, 1)
     else
-        r5 = sa3.int.asr((unk1 - 4) * 256, 1)
+        r5 = sa3.int.asr((moving_right - 4) * 256, 1)
     end
-    r5 = r5 + unk1
+    r5 = r5 + moving_right
     local qvx = sa3.int.asr(r5, 1)
 
     sa3.projectiles.spawn({

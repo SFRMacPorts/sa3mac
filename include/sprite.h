@@ -339,7 +339,7 @@ typedef struct {
     /* 0x00 */ AnimIndex animId;
     /* 0x02 */ u8 variant;
     /* 0x04 */ u16 tileCount;
-    /* 0x06 */ u16 unk6;
+    /* 0x06 */ u16 pad6;
 } TileLoadEntryAnimFirst16;
 
 extern const u8 kSpriteOamShapeDims[12][2];
@@ -376,12 +376,8 @@ void SpriteXform_ApplyWithGlobals(SpriteInstance *, SpriteAffineParams *);
 //
 //
 void BgLayer_ComputeAffineReg(u16 rotation, s16 qScaleX, s16 qScaleY, s16 pivotX, s16 pivotY, s16 screenX, s16 screenY, BgAffineParams *affine);
-// void sub_8006228(u8 p0, u8 p1, u8 p2, u8 p3, u8 p4, u8 p5);
-// void sub_80064A8(u8 p0, u8 p1, u8 p2, u8 p3, u8 p4, u8 p5);
-//
-// s32 sub_80036E0(SpriteInstance *);
-// void sub_8003914(SpriteInstance *);
-// void sub_80047A0(u16, s16, s16, u16);
+// void HBlankFx_FillWindowLeftOfLine(u8 p0, u8 p1, u8 p2, u8 p3, u8 p4, u8 p5);
+// void HBlankFx_FillWindowRightOfLine(u8 p0, u8 p1, u8 p2, u8 p3, u8 p4, u8 p5);
 //
 s32 Sprite_CalcVectorAngle(s16 x, s16 y);
 
@@ -448,7 +444,7 @@ extern u8 gAffineSlotNext; // related to SpriteInstance.frameFlags
     _sprite->frameFlags = (FRAME_BIT_FIELD(PRIORITY, _priority) | (_flags));
 
 #define SPRITE_SETUP_ORDER_FLAGS_ONLY(_sprite, _order, _priority, _flags)                                                               \
-    _sprite->unk1A = SPRITE_OAM_ORDER_BITS(_order);                                                                                             \
+    _sprite->oamOrderBits = SPRITE_OAM_ORDER_BITS(_order);                                                                                             \
     SPRITE_RESET_PLAYBACK(_sprite, 1.0);                                                                                                      \
     _sprite->frameFlags = (FRAME_BIT_FIELD(PRIORITY, _priority) | (_flags));
 

@@ -18,7 +18,7 @@ return {
         self.holder = nil
         self.pickup_cooldown = 0
 
-        -- GBA MpChao_Create: only spawns when gStageData.taskCheese == NULL and unk56 == uData.
+        -- GBA MpChao_Create: only spawns when gStageData.cheeseTask == NULL and gMpLinkSyncSession.characterChoice == rawParams[4].
         local comp = sa3.stage and sa3.stage.companion
         if self.from_map_entity then
             local chao_group = sa3.objects.get_stage_field("mp_chao_group")

@@ -235,7 +235,7 @@ local steps = {
     end,
     [9] = function(p) check("after_not_early", not after_fired) end,
     [10] = function(p) check("after", after_fired) end,
-    -- frame 60: the harness calls AddRings(3); frame 70: AddLives(1); frames 80..84: pause flag
+    -- frame 60: the harness calls StageStats_AddRings(3); frame 70: StageStats_AddLives(1); frames 80..84: pause flag
     [100] = function(p)
         R.rings_before_hurt = sa3.stage.rings
         R.hurt_landed = p:hurt()
@@ -287,6 +287,16 @@ local steps = {
         -- stage
         check("stage_fields", type(sa3.stage.paused) == "boolean" and type(sa3.stage.has_boss) == "boolean"
             and sa3.stage.jump_button ~= 0 and type(sa3.stage.water_ranges()) == "table" and sa3.stage.state ~= nil)
+        -- background layer crop: a rectangle in scrolled layer coordinates (x may be negative); false clears it
+        local saved_bg = sa3.stage.get_bg_layer_opts(2)
+        sa3.stage.set_bg_layer_opts(2, { crop = { x = -8, y = 4, width = 400, height = 288 } })
+        local crop = sa3.stage.get_bg_layer_opts(2).crop
+        local crop_set = crop ~= nil and crop.x == -8 and crop.y == 4 and crop.width == 400 and crop.height == 288
+        sa3.stage.set_bg_layer_opts(2, { crop = false })
+        local crop_cleared = sa3.stage.get_bg_layer_opts(2).crop == nil
+        local crop_rejects_bad = not pcall(sa3.stage.set_bg_layer_opts, 2, { crop = { width = 8 } })
+        sa3.stage.set_bg_layer_opts(2, nil)
+        check("bg_layer_crop", saved_bg.crop == nil and crop_set and crop_cleared and crop_rejects_bad)
         -- save: time record round trip (restored afterwards)
         local rec = sa3.save:get_time_record(0, 0, 1)
         sa3.save:set_time_record(0, 0, 1, { time = 1234, character = C.CHARACTER_TAILS, partner = C.CHARACTER_SONIC })
@@ -418,7 +428,7 @@ local steps = {
         check("dead_flag", p.dead)
     end,
     [960] = function(p)
-        p:set_state("Player_800D944") -- by engine symbol: the end-of-act state; the harness lets its countdown run out
+        p:set_state("PlayerState_GoalVictoryPose") -- by engine symbol: the end-of-act state; the harness lets its countdown run out
         check("set_state_symbol", p.state == "stage_clear_pose_wait")
     end,
 }

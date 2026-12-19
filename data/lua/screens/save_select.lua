@@ -5,7 +5,7 @@
 
 local DISPLAY_CENTER_X = 120
 
--- GBA register / tilemap constants matching options_menu.c (OptionsMenu_InitBackgrounds / Task_OptionsInit)
+-- GBA register / tilemap constants matching options_menu.c (OptionsMenu_InitBackgrounds / OptionsMenu_TaskBoot)
 local DISPCNT_OPT = 0x1741 -- MODE_1 | OBJ_1D_MAP | BG0_ON | BG1_ON | BG2_ON | OBJ_ON
 local BGCNT_BG0   = 0x0603 -- SCREENBASE(6)  | CHARBASE(0) | PRIORITY(3) | 16COLOR | TXT256x256
 local BGCNT_BG1   = 0x5E06 -- SCREENBASE(30) | CHARBASE(1) | PRIORITY(2) | TXT512x256
@@ -15,7 +15,7 @@ local TM_OPT_BG0 = 349
 local TM_OPT_BG1 = 350
 local TM_OPT_BG2 = 358
 
--- Player Data sprites by language (player_data.c: kPlayerDataButtonAnims / 080D7054 / 080D7024)
+-- Player Data sprites by language (player_data.c: kPlayerDataButtonAnims / kPlayerDataTitleAnims / kOptionsControlsHintTiles)
 local PD_ANIM_BY_LANG = {
     [0] = 1031, -- JP
     [1] = 1090, -- EN
@@ -34,7 +34,7 @@ local PD_CTRL_BY_LANG = {
     [5] = 1098,
 }
 
--- Delete Save confirmation sprites by language (delete_save_data.c: kDeleteSaveButtonTiles..080D71C4)
+-- Delete Save confirmation sprites by language (delete_save_data.c: kDeleteSaveButtonTiles..kDeleteSaveConfirmHeadlineTiles)
 local DEL_ANIM_BY_LANG = {
     [0] = 1024, -- JP
     [1] = 1065, -- EN

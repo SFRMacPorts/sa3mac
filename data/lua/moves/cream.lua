@@ -50,10 +50,10 @@ local function reset_move_flags(p)
         end
     end
     p.move_state = band(p.move_state, bnot(RESET_FLAGS_MASK))
-    p.flag0 = false
-    p.flags_61 = 0
-    p.b99 = 0
-    p.b9a = 0
+    p.reserved_2b_bit5 = false
+    p.air_action_phase = 0
+    p.reserved_99 = 0
+    p.reserved_9a = 0
     p.cam_offset_y_q = 0
 end
 
@@ -120,7 +120,7 @@ local function check_bounds(p)
         return true
     end
 
-    local min_x, min_y, max_x, max_y = sa3.camera.bounds()
+    local min_x, min_y, max_x, max_y = sa3.camera.player_bounds()
 
     if p:below_stage() then
         p.move_state = bor(p.move_state, MOVE_FLAG_DEAD)
@@ -243,7 +243,7 @@ end
 local function air_anim_step(p)
     local step = p.anim_step
     if p:anim_is("spin_jump_a") or p:anim_is("spin_jump_b") then
-        local is_spin = p:anim2_is("spin_jump_a") or p:anim2_is("spin_jump_b")
+        local is_spin = p:anim_index_is("spin_jump_a") or p:anim_index_is("spin_jump_b")
         if step == 0 and p.anim_done and is_spin then
             p.anim_step = 1
             p.move_state = bor(p.move_state, MOVE_FLAG_SPINNING)
@@ -272,7 +272,7 @@ local function air_anim_step(p)
         else
             dist = sa3.terrain.probe_far(I(p.y_q) + p.half_height, I(p.x_q), p.layer, 8)
         end
-        local is_jta = p:anim2_is("jump_tag_action")
+        local is_jta = p:anim_index_is("jump_tag_action")
         if is_jta and step == 0 then
             p.anim_step = 1
             return
@@ -484,7 +484,7 @@ return {
                 p:move_shape("standing", "feet")
             end
             p.move_s16_1 = p:tunable("duration")
-            p.flags_61 = 1
+            p.air_action_phase = 1
             drop_tag_charge(p)
             p:set_boost(false)
             p.move_state = bor(p.move_state, bor(MOVE_FLAG_SPECIAL_LOCOMOTION, MOVE_FLAG_IN_AIR))
@@ -514,20 +514,20 @@ return {
             end
 
             local max_rise = Q(p:tunable("max_rise_speed"))
-            if p.flags_61 ~= 1 then
+            if p.air_action_phase ~= 1 then
                 if p.speed_y_q >= -max_rise then
                     p.speed_y_q = s16(p.speed_y_q - Q(p:tunable("flap_accel")))
-                    local next_f = u8(p.flags_61 + 1)
-                    p.flags_61 = next_f
+                    local next_f = u8(p.air_action_phase + 1)
+                    p.air_action_phase = next_f
                     if next_f == p:tunable("max_flap_frames") then
-                        p.flags_61 = 1
+                        p.air_action_phase = 1
                     end
                 else
-                    p.flags_61 = 1
+                    p.air_action_phase = 1
                 end
             else
                 if p:pressed("jump") and p.speed_y_q >= -max_rise and p.move_s16_1 ~= 0 then
-                    p.flags_61 = 2
+                    p.air_action_phase = 2
                 end
                 p.speed_y_q = s16(p.speed_y_q + Q(p:tunable("fall_gravity")))
             end
@@ -566,7 +566,7 @@ return {
             p:move_shape("standing", "feet")
             p.speed_y_q = Q(p:tunable("initial_speed_y"))
             p:set_anim("umbrella_glide")
-            p.flags_61 = 1
+            p.air_action_phase = 1
             p:set_boost(false)
             p.move_state = bor(p.move_state, bor(MOVE_FLAG_SPECIAL_LOCOMOTION, MOVE_FLAG_IN_AIR))
             p:set_state("cream.hover_update")
@@ -583,13 +583,13 @@ return {
         on_update = function(p)
             if not p:button("jump") then
                 p.anim_step = 2
-                p.flag1 = true
+                p.force_anim_restart = true
                 p:set_state("cream.umbrella_glide_release")
                 return
             end
             if p.anim_step == 0 and p.anim_done then
                 p.anim_step = 1
-                p.flag1 = true
+                p.force_anim_restart = true
             end
             air_control(p)
             p.speed_x_q = s16(asr(mul(p.speed_x_q, 15), 4))
@@ -639,7 +639,7 @@ return {
             p.speed_y_q = s16(asr(p.speed_y_q, 2))
             p.ground_speed_q = 0
             p.angle = 0
-            p.flags_2d = 0
+            p.grind_rail_id = 0
             p:set_state("cream.water_float_update")
             p:run_state()
         end,
@@ -795,6 +795,9 @@ return {
             if slot ~= nil then
                 p:set_anim(slot)
             end
+            -- The update holds the player still until the launch pose ends with anim_step 0; a step left over from
+            -- the previous pose (the animation only resets it when the pose changes) would hold them there forever.
+            p.anim_step = 0
             p:set_state("cream.trick_forward_update")
             p:run_state()
         end,
@@ -856,7 +859,7 @@ return {
                 p:set_anim(slot)
             end
             p.anim_step = 0
-            p.flags_61 = 1
+            p.air_action_phase = 1
             p.speed_x_q = 0
             p.speed_y_q = 0
             p:set_boost(false)
@@ -920,7 +923,9 @@ return {
                 p:set_anim(slot)
                 p:sound("trick_down_followup")
             end
-            p.flags_61 = 1
+            -- The windup holds the player still, with no gravity, until the pose ends with anim_step 0 (as trick_up).
+            p.anim_step = 0
+            p.air_action_phase = 1
             p.speed_x_q = 0
             p.speed_y_q = 0
             p:set_boost(false)

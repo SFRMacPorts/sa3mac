@@ -66,10 +66,10 @@ local function make_warp_ring_state(slot_name, duration)
                 I.band(p.move_state, I.bnot(MS_TRANSIENT_CLEAR)),
                 I.bor(MS_IGNORE_INPUT, I.bor(MS_4000000, I.bor(MS_200, MS_IN_AIR)))
             )
-            p.flag0 = false
-            p.flags_61 = 0
-            p.b99 = 0
-            p.b9a = 0
+            p.reserved_2b_bit5 = false
+            p.air_action_phase = 0
+            p.reserved_99 = 0
+            p.reserved_9a = 0
             p.cam_offset_y_q = 0
             p:tag_effect_advance()
             p:stop_sound("tag_charging")
@@ -92,8 +92,8 @@ local function make_warp_ring_state(slot_name, duration)
             elseif p.play then
                 p:play(slot_name or "spin_dash")
             end
-            p.flags_2d = 0
-            p.flag_2c04 = false
+            p.grind_rail_id = 0
+            p.launched_into_air = false
             p.ground_speed_q = 0
             p.speed_x_q = 0
             p.speed_y_q = 0
@@ -184,7 +184,7 @@ return {
     -- 8. Generic warp-ring sparkle burst (used by zone_warp & custom portals)
     ["stage_flow.warp_ring_sparkle"] = make_warp_ring_state("spin_dash", 64),
 
-    -- 9. Special spring upward launch with sparkle burst (GBA Player_UseSpecialSpringWithKey)
+    -- 9. Special spring upward launch with sparkle burst (GBA PlayerGimmick_EnterSpecialSpringLaunch)
     ["stage_flow.special_spring_launch"] = {
         on_enter = function(p)
             p.move_state = I.bor(p.move_state, I.bor(MS_IGNORE_INPUT, MS_IN_AIR))

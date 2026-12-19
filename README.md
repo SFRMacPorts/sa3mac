@@ -16,9 +16,7 @@ This codebase is under active development. Expect bugs, breaking changes, and in
 
 - **API & save compatibility:** The Lua modding API (`sa3.api_version`), registry schemas, and `.lua` save formats are still evolving and are not guaranteed to remain compatible across commits.
 - **macOS-only target:** Only macOS (`arm64` / `x86_64`) via SDL2 is supported right now (`Makefile` has no GBA, Windows, or Linux build). Other platform ports and online/rollback multiplayer networking are future work and not implemented.
-- **Active gameplay & GBA parity issues:**
-  - **Falling-ring foreground collision:** Edge cases where dropped/scattered rings enter foreground ceilings/overhangs or collide with foreground floors remain under active investigation.
-  - **Zone, boss, cutscene, and multiplayer coverage:** Automated checks cover the 42 headless checks and 21–30 Individual-Level TAS replays; full playthroughs across all zones, bosses, cutscenes, options screens, and multiplayer paths have lighter automated and sanitizer coverage and may still expose bugs.
+- **Zone, boss, cutscene, and multiplayer coverage:** Automated checks cover the 42 headless checks and 21–30 Individual-Level TAS replays; full playthroughs across all zones, bosses, cutscenes, options screens, and multiplayer paths have lighter automated and sanitizer coverage and may still expose bugs.
 - **Current modding platform limits** (see [`docs/MODDING_LUA.md`](docs/MODDING_LUA.md)):
   - Single-pak multiplayer camera ignores `set_target` / `follow`.
   - Raw keyboard text input is not exposed to Lua mods (button inputs only).

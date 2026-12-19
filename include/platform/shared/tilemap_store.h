@@ -84,6 +84,11 @@ typedef struct {
     bool8 hasScrollY;
     s32 scrollY;         /* unmasked 32-bit vertical scroll coordinate */
     bool8 clampLeftX;    /* when true & srcX < 0, repeat leftmost 8px pattern (srcX & 7) */
+    bool8 hasCrop;       /* when true, only layer pixels inside the crop rectangle are drawn */
+    s32 cropX;           /* crop rectangle in scrolled layer coordinates (screen pixel + scroll), before wrapping */
+    s32 cropY;
+    s32 cropWidth;
+    s32 cropHeight;
 } BgPictureRuntimeOpts;
 
 extern BgPictureRuntimeOpts gBgLayerRuntimeOpts[4];

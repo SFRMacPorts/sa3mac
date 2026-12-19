@@ -12,41 +12,41 @@ local function sp_players()
 end
 
 local function enter_suction_in(p, dir, wx, wy)
-    p.q_unk70 = wx * 256
-    p.q_unk74 = wy * 256
+    p.anchor_x_q = wx * 256
+    p.anchor_y_q = wy * 256
     if dir == 0 then
-        p.q_unk70 = p.q_unk70 + 20 * 256
-        p.q_unk74 = p.q_unk74 + 5 * 256
+        p.anchor_x_q = p.anchor_x_q + 20 * 256
+        p.anchor_y_q = p.anchor_y_q + 5 * 256
         p:set_state("suction_pull_in_right")
     elseif dir == 1 then
-        p.q_unk70 = p.q_unk70 - 20 * 256
-        p.q_unk74 = p.q_unk74 + 5 * 256
+        p.anchor_x_q = p.anchor_x_q - 20 * 256
+        p.anchor_y_q = p.anchor_y_q + 5 * 256
         p:set_state("suction_pull_in_left")
     elseif dir == 2 then
-        p.q_unk74 = p.q_unk74 - 20 * 256
+        p.anchor_y_q = p.anchor_y_q - 20 * 256
         p:set_state("suction_pull_in_up")
     elseif dir == 3 then
-        p.q_unk74 = p.q_unk74 + 20 * 256
+        p.anchor_y_q = p.anchor_y_q + 20 * 256
         p:set_state("suction_pull_in_down")
     end
 end
 
 local function enter_suction_out(p, dir, wx, wy)
-    p.q_unk70 = wx * 256
-    p.q_unk74 = wy * 256
+    p.anchor_x_q = wx * 256
+    p.anchor_y_q = wy * 256
     if dir == 0 then
-        p.q_unk70 = p.q_unk70 - 16
+        p.anchor_x_q = p.anchor_x_q - 16
         p:set_state("suction_eject_left")
     elseif dir == 1 then
-        p.q_unk70 = p.q_unk70 + 16
+        p.anchor_x_q = p.anchor_x_q + 16
         p:set_state("suction_eject_right")
     elseif dir == 2 then
-        p.q_unk70 = p.q_unk70 + 4
-        p.q_unk74 = p.q_unk74 + 16
+        p.anchor_x_q = p.anchor_x_q + 4
+        p.anchor_y_q = p.anchor_y_q + 16
         p:set_state("suction_eject_down")
     elseif dir == 3 then
-        p.q_unk70 = p.q_unk70 + 4
-        p.q_unk74 = p.q_unk74 - 16
+        p.anchor_x_q = p.anchor_x_q + 4
+        p.anchor_y_q = p.anchor_y_q - 16
         p:set_state("suction_eject_up")
     end
 end

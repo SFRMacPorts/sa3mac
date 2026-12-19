@@ -137,7 +137,7 @@ return {
                 if not check_ramp_surface(spr, wx, wy, flip_x, p) then
                     if spr:is_player_standing(p) then
                         local px = sa3.int.i(p.x_q)
-                        if p.sub_count > 1 and (
+                        if p.state_step > 1 and (
                             (px < wx and flip_x ~= 0 and p.ground_speed_q < 0)
                             or (px > wx and flip_x == 0 and p.ground_speed_q > 0)
                         ) then
@@ -177,7 +177,7 @@ return {
                         p.y_q = p.y_q - 256
                     end
 
-                    if (p.keys_pressed & jump_btn) ~= 0 and p.sub_count > 1 then
+                    if (p.keys_pressed & jump_btn) ~= 0 and p.state_step > 1 then
                         local cur_px = sa3.int.i(p.x_q)
                         if flip_x == 0 then
                             if p.ground_speed_q > 0 then

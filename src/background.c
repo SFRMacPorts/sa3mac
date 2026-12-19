@@ -448,7 +448,7 @@ bool32 BgLayer_ProcessCopyQueue(void)
             }
         } else {
             // r2 <- bg->flags
-            // r3 <- bg->unk30
+            // r3 <- bg->scrollX
             // r4 <- sp00 == bg->xTiles
             // r5 <- bgId
             // _08002FE8
@@ -483,12 +483,12 @@ bool32 BgLayer_ProcessCopyQueue(void)
                     s16 r2;
                     u16 r5;
                     u16 *sp3C;
-                    u32 notherIndex;
+                    u32 dstRowOffset;
                     sp10 = (u16)((bg->scrollX >> 3) + bg->srcTileX);
                     sp14 = (u16)((bg->scrollY >> 3) + bg->srcTileY);
 
-                    notherIndex = (bg->destTileY * sp0C);
-                    r7Ptr = PTR_BYTE_OFFSET(bg->vramMap, notherIndex);
+                    dstRowOffset = (bg->destTileY * sp0C);
+                    r7Ptr = PTR_BYTE_OFFSET(bg->vramMap, dstRowOffset);
                     r7Ptr = PTR_BYTE_OFFSET(r7Ptr, bg->destTileX * bytesPerTileIndex);
 
                     if (((bg->viewTilesX + sp10) + 1) > bg->srcMapTilesX) {

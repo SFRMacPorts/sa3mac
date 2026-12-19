@@ -73,6 +73,10 @@ struct CameraState {
 }; /* size (SA3): 0x6C */
 
 extern struct CameraState gCameraState;
+/* Port: a left bound for the players only, further right than the camera's limitLeft (sa3.camera.player_min_x).
+ * CAMERA_PLAYER_MIN_X_NONE when unset; reset on every stage load. */
+#define CAMERA_PLAYER_MIN_X_NONE (-0x8000)
+extern s32 gCameraPlayerMinX;
 
 // TODO: Merge all these into one!
 #define OFFSCREEN_RADII_XY(x, y, radiusX, radiusY)                                                                                          \

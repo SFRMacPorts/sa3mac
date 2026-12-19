@@ -56,7 +56,7 @@ into your mod and change it.
 | `looks/<id>.lua` | A look. |
 | `cues/<id>.lua`, `.wav`, `.ogg`, `.aif` | A sound cue: `cues/mymod/boing.wav` is cue `mymod.boing`, that file as it is. |
 | `screens/<id>.lua`, `objects/<id>.lua`, `enemies/<id>.lua`, `bosses/<id>.lua`, `stage_fx/<id>.lua`, `special_stages/<id>.lua`, `bonus_games/<id>.lua`, `mp_modes/<id>.lua`, `worlds/<id>.lua`, `hubs/<id>.lua`, `cutscenes/<id>.lua`, `endings/<id>.lua`, `credits/<id>.lua`, `campaigns/<id>.lua`, `partner_ai/<id>.lua`, `companions/<id>.lua` | Auto-loaded game content definitions ([section 16](#16-game-content-registries-objects-bosses-screens-cutscenes-localization--sdk)). Vanilla scripts under `vanilla/` are the live examples. |
-| any other path of the game's files | Replaces the game's file at that path ([section 10](#the-games-files)): `backgrounds/zone_1_act_1_bg0/layer.png`, `stages/zone_1_act_1_fg/entities.tmj`, `tables/credits.lua`, `data_1_4/gPalette_080DBD90.pal`, ... |
+| any other path of the game's files | Replaces the game's file at that path ([section 10](#the-games-files)): `backgrounds/zone_1_act_1_bg0/layer.png`, `stages/zone_1_act_1_fg/entities.tmj`, `tables/credits.lua`, `data_1_4/kNewGameOpeningResultPaletteSlot0.pal`, ... |
 | `main.lua` | The folder's script: runs once, after its definition files. Optional. |
 
 **Ids** come from paths: the path under the kind's folder without its extension, with `/`
@@ -313,21 +313,21 @@ exact width (`s8`, `u8`, `s16`, `u16`, `s32`, `u32`).
   `anim_prev` (`s16`), `anim_step` (`u16`), `anim_done` (`bool`, body sprite bit `0x4000`),
   `max_speed_q`, `accel_q`, `decel_q`, `speed_cap_q`, `idle_frames`, `wall_lock_frames`, `boost_counter`,
   `cam_offset_x_q`, `cam_offset_y_q`, `spindash_q`, `items`, `items2`, `tag_delay`, `tag_charge`,
-  `flag0`, `flag1`, `flag_2c04` (`bool` or `0`/`1`), `sub_count`, `flags_2d`, `flags_61`, `b99`, `b9a`,
-  `b5a`, `b5b`, `cheese_lent`, `air_timer_a`, `air_timer_b`, `homing_target` (`u32`), `homing_angle` (`u16`),
+  `reserved_2b_bit5`, `force_anim_restart`, `launched_into_air` (`bool` or `0`/`1`), `state_step`, `grind_rail_id`, `air_action_phase`,
+  `reserved_99`, `reserved_9a`, `dust_spawn_counter`, `sfx_timer`, `cheese_lent`, `air_timer_a`, `air_timer_b`, `homing_target` (`u32`), `homing_angle` (`u16`),
   `scratch8` (1-based `1..16` `s8` array proxy), `move_u8_1`..`4`, `move_s16_1`..`2`, `move2_u8_1`..`4`, `move2_s16_1`..`2`.
 - **Read-only:** `ability_bits` (`u32`), `half_width`, `half_height`, `anim_state` (set via `player:set_anim(slot)`),
   `air_accel_q`, `friction_q`, `roll_friction_q`, `spindash_initial_q`, `spindash_tap_boost_q`,
   `spindash_max_q`, `knockback_x_q`, `knockback_y_q`.
 - **Stage-object & interactable parity fields (`mod_objects.c`):**
-  - *Read/write:* `visible` (`bool`, inverse of `MOVESTATE_10000000`), `frame` (`u32`, body sprite `frameNum`),
+  - *Read/write:* `visible` (`bool`, inverse of `MOVE_FLAG_OBJECT_CONTROLLED`), `frame` (`u32`, body sprite `frameNum`),
     `sprite_rotation` (`0..1023`), `sprite_scale_x`, `sprite_scale_y` (float scale),
-    `standing_on_object` (`bool`, `MOVESTATE_COLLIDING_ENT`; writing `false` also clears `sprColliding`),
-    `unk2c_02` (`0`/`1`), `unk2c_40` (`0`/`1`), `anim2` (`s16`), `state0_other` (`0..7`),
-    `sub_high_bit` (`0`/`1`).
-  - *Read-only:* `has_colliding_ent` (`MOVESTATE_COLLIDING_ENT` and `sprColliding ~= NULL`),
-    `rolling` (`MOVESTATE_2`), `attacking` (curled, boosting, invincible, or active attack hitbox),
-    `interactable_immune` (`sub_802C0D4`), `interactive` (`!sub_802C080`),
+    `standing_on_object` (`bool`, `MOVE_FLAG_ON_ENTITY`; writing `false` also clears `sprColliding`),
+    `slide_zone_contact` (`0`/`1`), `hide_limbs_once` (`0`/`1`), `anim_index` (`s16`), `state_mode` (`0..7`),
+    `state_extra_bit` (`0`/`1`).
+  - *Read-only:* `has_colliding_ent` (`MOVE_FLAG_ON_ENTITY` and `sprColliding ~= NULL`),
+    `rolling` (`MOVE_FLAG_SPINNING`), `attacking` (curled, boosting, invincible, or active attack hitbox),
+    `interactable_immune` (`EntitiesManager_IsPlayerIntangible`), `interactive` (`!EntitiesManager_IsPlayerOutOfLocalPlay`),
     `partner_thrown` (partner in its throw animation slot), `no_itembox_bounce` (active move suppresses
     item-box bounce), `break_tier` (`1..3`, active move's breakable-object tier).
 
@@ -373,7 +373,7 @@ deterministic C physics kernel primitives below:
 | `player:collide_walls()` | Ground wall-push collision. |
 | `player:apply_slope()` | Apply the character's slope factor to `ground_speed_q`. |
 | `player:sensor(dir)` → `dist, angle, extra, ev` | Box sensor (`dir` `0..3`). |
-| `player:sensor_raw(dir)` → `dist, angle, extra` | Raw GBA terrain sensor without water-surface side effects (`sub_80110E8`). |
+| `player:sensor_raw(dir)` → `dist, angle, extra` | Raw GBA terrain sensor without water-surface side effects (`Player_ProbeTerrainRaw`). |
 | `player:slot_variants(slot)` → `int` | Number of animation variants available for character slot `slot`. |
 | `player:clearance(angle)` → `int` | Overhead clearance along `angle` (vanilla jump requires `> 3`). |
 | `player:collide_glide()` | Glide terrain collision (result bits in `move_u8_3`). |
@@ -395,7 +395,7 @@ deterministic C physics kernel primitives below:
 | `player:can_air_trick()`, `player:jump_air_cancels_tag()`, `player:land_resets()` | Character ability queries. |
 | `player:partner_is_carrying()` → `bool` | Whether the partner is currently in a `partner_carry` pose. |
 | `player:set_anim(slot)` / `player:anim_is(slot)` | Set / test `anim_state` by character animation slot name. |
-| `player:show_slot(slot)` / `player:anim2_is(slot)` | Set / test `anim2` directly by slot name without resetting `anim_state`. |
+| `player:show_slot(slot)` / `player:anim_index_is(slot)` | Set / test `anim_index` directly by slot name without resetting `anim_state`. |
 | `player:sound_continue(event [, cue])` | Start the sound event only if not already playing. |
 | `player:land_event()` | Trigger the once-per-frame landing sound event. |
 | `player:effect(name [, dx, dy])` | Spawn a character effect slot or one of the 14 built-in C effect spawners (`"spindash_dust"`, `"skid_dust"`, `"water_run"`, `"run_dust"`, `"air_attack"`, `"bound_attack"`, `"water_splash"`, `"warp_sparkle"`, `"hearts_tag"`, `"hearts_tag_air"`, `"hearts_hammer_ground"`, `"hearts_hammer_air"`, `"hearts_hammer_spin"`, `"hearts_hammer_swirl"`). |
@@ -428,7 +428,7 @@ Every argument and return value is a Lua integer; passing a float raises an erro
 | `sa3.int.sin24_8(i)`, `sa3.int.cos24_8(i)` | Q24.8 sine/cosine (`asr(sin(i), 6)`). |
 | `sa3.int.atan2(x, y)` | `ArcTan2((s16)x, (s16)y)`, returns `0..65535`. |
 | `sa3.int.atan2_1024(y, x)` | Engine 10-bit `atan2` (`0..1023`, or `-1` when `x == 0 and y == 0`). |
-| `sa3.int.rand32()` | Advance and return the engine's deterministic RNG (`PseudoRandom32`). |
+| `sa3.int.rand32()` | Advance and return the engine's deterministic RNG (`LCG_NEXT_U32`). |
 
 ### Player states
 
@@ -442,7 +442,7 @@ state the same way the engine's own code does, and `player_state_change` reports
 - `name` is the readable name: `"ground"`, `"jump"`, `"spin_dash_charge"`, `"hurt_knockback"`,
   `"grind"`, `"spring_launch_up"`, `"tails_fly"`, `"knuckles_glide"`, `"amy_hammer_attack_air"`,
   `"tag_tails_hang_carried"`, `"super_sonic_dash"`, ... Names are unique.
-- `symbol` is the engine's name for the state function (`"Player_8009B4C"`). `set_state`
+- `symbol` is the engine's name for the state function (`"PlayerGimmick_SpringLaunchFast"`). `set_state`
   accepts either.
 - `sources` lists the stage objects that put a player into the state (`"spring, toy_balloon"`).
 - `about` is a sentence on what the state does and what in the engine code shows it.
@@ -572,7 +572,8 @@ How a Lua move runs:
 | Field | | Meaning |
 | --- | --- | --- |
 | `in_stage` | | `false` on menus; most fields below only mean something in a stage. |
-| `level`, `zone`, `act` | | `zone` is 0-based. `sa3.stage.level_id(zone, act)` builds a level id. |
+| `level`, `zone` | | `zone` is 0-based. `sa3.stage.level_id(zone, act)` builds a level id. |
+| `act` | rw | The act slot. Writing it changes only what the running stage counts as, not the loaded level: in act slots 1, 2, 8 and 9 a hit costs no rings and cannot kill (the vanilla Altar Emerald Gemerl sets 3 so that its fight and Hyper Egg Robo's do). |
 | `rings`, `lives` | rw | |
 | `timer`, `level_timer` | rw | Frames. |
 | `flags` | rw | Raw stage flags. |
@@ -580,7 +581,7 @@ How a Lua move runs:
 | `checkpoint`, `checkpoint_time` | / rw | Last checkpoint touched (0 = none) and its stored time. |
 | `special_key` | rw | The special stage key is held. |
 | `paused`, `has_boss`, `is_boss_act`, `state` | | `state` is the engine's raw stage state. |
-| `warp_id`, `game_mode`, `mode`, `difficulty`, `player_index`, `unk2` | | `mode` is the game mode string (`"single_player"`, `"demo"`, `"credits_demo"`, `"time_attack"`, `"boss_time_attack"`, `"mp_story_coop"`, `"mp_multi_pack"`, `"mp_single_pack"`). |
+| `warp_id`, `game_mode`, `mode`, `difficulty`, `player_index`, `disable_time_limit`, `stage_state`, `hud_hidden` | | `mode` is the game mode string (`"single_player"`, `"demo"`, `"credits_demo"`, `"time_attack"`, `"boss_time_attack"`, `"mp_story_coop"`, `"mp_multi_pack"`, `"mp_single_pack"`). |
 | `jump_button`, `attack_button`, `trick_button` | | The player's button configuration, as `BUTTON_*` masks. |
 | `frame` | | Global frame counter. |
 
@@ -592,7 +593,7 @@ How a Lua move runs:
 | `sa3.stage.is_water(x, y)` | |
 | `sa3.stage.water_at(x, y)` → `in_water, surface_y` | Water query in pixels returning whether `(x, y)` is submerged and the surface Y. |
 | `sa3.stage.player_death_done(player)`, `partner_death_done(player)`, `mp_death_sync()` | Stage-flow death-tail helpers called by `shared.death_update` / `shared.partner_death_update`. |
-| `sa3.stage.set_bg_layer_opts(bg_id, opts)` | Override runtime BG picture options for slot `bg_id` (`0..3`; pass `nil` to reset): `scale_mode` (`"gba_stretch"` \| `"native"` \| `"pixel_1x"`), `wrap_x`, `wrap_y`, `wrap_width`, `wrap_height`, `scroll_scale_x`, `scroll_scale_y`, `scroll_x` / `scroll_y` (signed 32-bit or `false` to clear). |
+| `sa3.stage.set_bg_layer_opts(bg_id, opts)` | Override runtime BG picture options for slot `bg_id` (`0..3`; pass `nil` to reset): `scale_mode` (`"gba_stretch"` \| `"native"` \| `"pixel_1x"`), `wrap_x`, `wrap_y`, `wrap_width`, `wrap_height`, `scroll_scale_x`, `scroll_scale_y`, `scroll_x` / `scroll_y` (signed 32-bit or `false` to clear), `crop` (`{ x =, y =, width =, height = }` in the layer's own pixels after wrapping; only pixels inside are drawn; `x`/`y` default to `0`; `false` to clear). |
 | `sa3.stage.get_bg_layer_opts(bg_id)` | Return effective BG picture options table for slot `bg_id` (`0..3`). |
 
 ### `sa3.terrain`
@@ -608,7 +609,8 @@ How a Lua move runs:
 | --- | --- | --- |
 | `x`, `y` | rw | Top-left of the view, world pixels. |
 | `center_x`, `center_y` | | |
-| `min_x`, `max_x`, `min_y`, `max_y` | rw | Scroll bounds. |
+| `min_x`, `max_x`, `min_y`, `max_y` | rw | Scroll bounds. The players are also held inside them (`min_x + 12` on the left). |
+| `player_min_x` | rw | A left bound for the players only, used when it is further right than `min_x`; `nil` when unset, and reset on every stage load. Lets the camera show ground the players cannot walk to (the vanilla boss triggers use it on views wider than an arena). |
 | `shift_x`, `shift_y` | rw | Look-ahead offset. |
 | `dx`, `dy` | | Movement this frame. |
 | `shake_x`, `shake_y` | | Current shake offset. |
@@ -617,6 +619,8 @@ How a Lua move runs:
 | `look_x_q` | rw | Q24.8 horizontal camera look-ahead (used by gliding). |
 
 `sa3.camera.bounds()` returns `min_x, min_y, max_x, max_y` in world pixels.
+`sa3.camera.player_bounds()` returns the same with `player_min_x` as the left edge when it is set and further right:
+the bounds a move should hold the player in.
 
 `sa3.camera.shake(pixels, frames, axis = "both")` shakes the screen, fading out over `frames`.
 `axis` is `"x"`, `"y"` or `"both"`.
@@ -933,13 +937,13 @@ the same rules as vanilla; an invalid file is reported in the mod console and va
 | `special_stage/zone_1.lua` .. `zone_7.lua`, `hud.lua` | Lua tables | Special Stage course object tables and HUD icon/item/offset tables. |
 | `misc/debug_ascii.lua`, `bonus_capsule.lua`, `player_tile_info.lua` | Lua tables | Debug ASCII tileset bytes, bonus capsule keyframes, and shield/Cheese/player tile info. |
 | `misc/char_select_pal_0.pal` .. `char_select_pal_4.pal`, `char_select_locked.pal` | 16-colour JASC-PAL | Character select portrait palettes. |
-| `gb_player_gfx/gUnknown_082B5544.png`, `sPalette_082B5344.pal` | 8-bit indexed PNG + PAL | Game Boy Player screen picture and 256-colour palette. |
-| `tables/<bundle>.lua` | Lua tables | Remaining gameplay/UI tables (`bosses_0`, `bosses`, `interactables`, `stage_misc` incl. `gMedalTimes`, `enemies_and_pal_anims`, `menus` incl. UI strings, `sound_test_and_ta` incl. `sSongNames`, `ui_and_endings`, `credits`). |
+| `gb_player_gfx/kGbPlayerLogoTiles.png`, `kGbPlayerLogoPalette.pal` | 8-bit indexed PNG + PAL | Game Boy Player screen picture and 256-colour palette. |
+| `tables/<bundle>.lua` | Lua tables | Remaining gameplay/UI tables (`bosses_0`, `bosses`, `interactables`, `stage_misc` incl. `kGameMedalTimeThresholds`, `enemies_and_pal_anims`, `menus` incl. UI strings, `sound_test_and_ta` incl. `kSoundTestTrackTitles`, `ui_and_endings`, `credits`). |
 | `tables/notifications/font.lua`, `{jp,en,de,fr,es,it}.lua` | Lua tables | Stage notification font table and UTF-8 notification text strings for all 6 languages. |
 | `stage_ui_singlepak_palettes/char_0.pal` .. `char_3.pal` | 16-colour JASC-PAL | Opponent colours in the single-pak multiplayer stage UI. |
-| `data_1_2_2/gPalette_080D206C.pal`, `gPalette_080D208C.pal` | 16-colour JASC-PAL | Hariisen projectile colour sets. |
-| `data_1_3/gOptionsBgPalette.pal` | 256-colour JASC-PAL | Language select, options, and sound test screen sprites. |
-| `data_1_4/gPalette_080DBD90.pal`, `gPalette_080DBDD0.pal`, `gPalette_080DBE10.pal` | 32-colour JASC-PAL | New-game opening background palette rows. |
+| `data_1_2_2/kHariisenPalette.pal`, `kHariisenFlashPalette.pal` | 16-colour JASC-PAL | Hariisen projectile colour sets. |
+| `data_1_3/kOptionsMenuBackdropPalette.pal` | 256-colour JASC-PAL | Language select, options, and sound test screen sprites. |
+| `data_1_4/kNewGameOpeningResultPaletteSlot0.pal`, `kNewGameOpeningResultPaletteSlot1.pal`, `kNewGameOpeningResultPaletteSlot2.pal` | 32-colour JASC-PAL | New-game opening background palette rows. |
 
 **Poses** are PNGs. Draw them in any paint program; [Aseprite](https://www.aseprite.org/) opens
 and saves everything here as it is. A pose is either:
@@ -964,7 +968,7 @@ number of colours of the list it replaces. GIMP `.gpl` and plain `.hex` files ar
 
 **Palettes** (the other `.pal` files above) are the same format and become the game's 15-bit
 colours as `r / 8`, `g / 8`, `b / 8`. The port's own menus take a few colours from
-`gOptionsBgPalette.pal` when the program starts, before any mod, so mods do not recolour them.
+`kOptionsMenuBackdropPalette.pal` when the program starts, before any mod, so mods do not recolour them.
 
 ## 11. Diagnostics
 
@@ -2402,7 +2406,7 @@ at runtime with `sa3.screens.open(id [, params [, priority]])`, `sa3.screens.clo
     automatically packing 16-bit `(left<<8)|right` entries into `winreg_t` `WIN_RANGE` — `"bg2hofs"`,
     `"bg1hofs"`, or `"bg0hofs"`), `ctx:clear_hblank_copy()`,
     `ctx:draw_bg_sprite(anim [, variant], x, y [, bg [, vram_off [, frame_flags]]])` (pooled
-    BG-layer sprite rendering via `UpdateSpriteAnimation_BG`), and
+    BG-layer sprite rendering via `BgAnim_StepSprite`), and
     `ctx:draw_gba_sprite(anim, variant, x, y [, opts])` (`opts`: `key`, `oam_flags`, `frame_flags`,
     `flip_h`, `flip_v`, `priority`, `colors`, `look`, `anim_speed`, `static_frame`).
 - **Engine settings & Options/Record helpers on `sa3.ui`:**
@@ -2447,7 +2451,7 @@ lifecycle hooks `on_spawn(self, props)`, `on_update(self)`, `on_late_update(self
   Lua state fields.
 - **Instance methods:** `self:add_sprite(opts_or_anim [, ox, oy]) -> Sa3ObjectSprite`,
   `self:remove_sprite(spr) -> bool`, `self:sprites() -> Sa3ObjectSprite[]`, `self:sync_sprites()`,
-  `self:get_map_entity_state() -> s8?`, `self:set_map_entity_state(val_s8)` (reads/writes raw `MapEntity.x`, e.g. `-3` for permanent
+  `self:get_map_entity_state() -> s8?`, `self:set_map_entity_state(val_s8)` (reads/writes raw `EntityPlacement.x`, e.g. `-3` for permanent
   destruction/collection), `self:despawn([respawn_or_opts])`, `self:is_alive() -> bool`,
   `self:bounds() -> l, t, r, b`, `self:distance_to(target_or_x [, y]) -> number`.
 
@@ -2456,7 +2460,7 @@ lifecycle hooks `on_spawn(self, props)`, `on_update(self)`, `on_late_update(self
 `self:add_sprite(...)` allocates a heap-backed GBA `Sprite` (`Sa3ObjectSprite`) with a stable
 `&spr->s` address (safe for `Player::sprColliding`) and 16 hitbox slots (`0..15`). Attached
 `auto_update = true` sprites automatically advance animation and submit to OAM inside the object's
-`Task` during `TasksExec()`, and automatically detach standing players on `destroy()` or despawn.
+`Task` during `Tasks_RunAll()`, and automatically detach standing players on `destroy()` or despawn.
 
 - **Options & fields:** `anim`, `x`, `y`, `offset_x`, `offset_y`, `world_space`, `variant`,
   `speed`, `flip_h`, `flip_v`, `mosaic`, `rotation` (degrees), `rotation_q` (raw 10-bit `0..1023`),
@@ -2470,21 +2474,21 @@ lifecycle hooks `on_spawn(self, props)`, `on_update(self)`, `on_late_update(self
   - *Hitboxes:* `spr:box("hurtbox"|"attack"|0..15) -> l, t, r, b`,
     `spr:set_hitbox(slot, left, top, right, bottom)`, `spr:clear_hitbox([slot])`.
   - *Exact 1:1 GBA collision & riding:* `spr:collide_player(p [, hb, phb, wx, wy]) -> bool`
-    (`sub_8020700`), `spr:collide_solid(p [, param4, wx, wy]) -> mask` (`sub_8020950`),
-    `spr:collide_rect(p [, hb, phb, param6, wx, wy]) -> mask` (`sub_8020874`),
-    `spr:collide_hurt(p [, hb, wx, wy]) -> bool` (`sub_8020CE0`),
+    (`Player_HitboxOverlapsSprite`), `spr:collide_solid(p [, param4, wx, wy]) -> mask` (`Player_CollideSolidSprite`),
+    `spr:collide_rect(p [, hb, phb, param6, wx, wy]) -> mask` (`Player_GetSpriteHitboxContact`),
+    `spr:collide_hurt(p [, hb, wx, wy]) -> bool` (`Player_HurtOnSpriteHitbox`),
     `spr:is_player_standing(p) -> bool`, `spr:attach_player(p [, clear_in_air])`,
-    `spr:detach_player(p)`, `spr:collide_cheese([require_lent [, wx, wy]]) -> bool` (`sub_805C510`).
+    `spr:detach_player(p)`, `spr:collide_cheese([require_lent [, wx, wy]]) -> bool` (`Badnik_IsHitByCheese`).
 
 #### `sa3.objects.*` Runtime & GBA Helpers
 
 | Group | Functions |
 | --- | --- |
 | Registry & queries | Rule 13 verbs (`add`, `overwrite`, `replace`, `disable`, `get`, `list`, `info`), `spawn(id, x, y [, props])`, `find(id_or_predicate)`, `query_rect(x, y, w, h [, filter_id])`, `count([id])`, `all([id])` |
-| Math & bits | `cos(angle10)` (`COS_24_8`), `sin(angle10)` (`SIN_24_8`), `first_set_bit(val [, max_bits=8])` |
+| Math & bits | `cos(angle10)` (`COS_AS_Q8`), `sin(angle10)` (`SIN_AS_Q8`), `first_set_bit(val [, max_bits=8])` |
 | Audio | `player_play_song(p, song_or_cue) -> bool`, `player_stop_song(p, song_or_cue)`, `play_se(song_or_cue)`, `stop_se(song_or_cue)`, `play_se_loop(song_or_cue)`, `stop_all_se()`, `pause_drowning_bgm()`, `resume_drowning_bgm()` |
 | Player actions & state | `player_reset_move_fx(p)`, `player_is_state(p, state_name) -> bool`, `itembox_icon(char_id) -> anim, variant`, `player_enter_action(p, action [, arg1, arg2])` (`"ramp_launch"`, `"spring_box_launch"`, `"curved_dip_enter"`, `"barrel_spin_enter"`, `"ice_slide_exit"`, `"waterfall_jump"`, `"ferris_grab"`, `"breakable_wall_bounce"`, `"rocket_grab"`, `"reset_anim_state"`, `"grind_rail_launch"`, `"restore_air_bubble"`), `teardown_stage_for_warp()`, `show_zone_name(zone, act [, unk, set_hub])`, `save_if_dirty() -> bool`, `notif_new(prompt_spr, text_id)`, `bonus_capsule_halves_new()`, `ui_overlay_offset() -> ox, oy` |
-| Stage fields, targeting & events | `get_stage_field(name [, idx])`, `set_stage_field(name, val [, idx])` (`"unk4"`, `"unk5"`, `"unkc"`, `"unk21"`, `"unk85"`, `"unk86"`, `"unk8c"`, `"unk8f"`, `"mp_itembox_group"`, `"mp_itembox_timer"`, `"mp_itembox_kind"`, `"mp_chao_group"`, `"unkb9"`, `"unkbc"`, `"unkbd"`, `"unkbe"`, `"spring_timer_bits"`, `"platform_timer_bits"`, `"spring_timer"`, `"platform_timer"`, `"unk4e"`, `"unk5e"`, `"unk6e"`, `"flag_sp_key"`, `"next_map_index"`, `"warp_id"`, `"mp_opponent_index"`, `"language"`, `"timer"`), `cheese_register_target(wx, wy)`, `register_homing_target(wx, wy)`, `fire_item_box_event(p, kind) -> bool`, `fire_checkpoint_event(p, wx, wy)`, `mp_notify_*` / `mp_coop_*` / `mp_itembox_type_next()` / `spawn_mp_chao(p, wx, wy)` |
+| Stage fields, targeting & events | `get_stage_field(name [, idx])`, `set_stage_field(name, val [, idx])` (`"stage_state"`, `"vs_outcomes"`, `"next_warp_id"`, `"last_checkpoint_id"`, `"hud_hidden"`, `"special_key_variant"`, `"bonus_capsule_score"`, `"item_box_claimed"`, `"mp_itembox_group"`, `"mp_itembox_timer"`, `"mp_itembox_kind"`, `"mp_chao_group"`, `"pause_owner_mask"`, `"intro_obj_flags"`, `"arena_recheck_pending"`, `"bonus_games_played"`, `"spring_timer_bits"`, `"platform_timer_bits"`, `"spring_timer"`, `"platform_timer"`, `"wheel_raise_levels"`, `"wheel_platform_levels"`, `"wheel_drain_speeds"`, `"act_sp_key_taken"`, `"next_map_index"`, `"warp_id"`, `"mp_opponent_index"`, `"language"`, `"timer"`), `cheese_register_target(wx, wy)`, `register_homing_target(wx, wy)`, `fire_item_box_event(p, kind) -> bool`, `fire_checkpoint_event(p, wx, wy)`, `mp_notify_*` / `mp_coop_*` / `mp_itembox_type_next()` / `spawn_mp_chao(p, wx, wy)` |
 
 #### Collision, Stage FX, Tiles, Enemies, RNG, MP & Players
 
@@ -2492,7 +2496,7 @@ lifecycle hooks `on_spawn(self, props)`, `on_update(self)`, `on_late_update(self
 | --- | --- |
 | `sa3.collision` | **High-level:** `floor_dist(x, y [, layer, max_dist])`, `ceil_dist(...)`, `wall_dist(x, y, dir [, layer])`, `raycast(x0, y0, x1, y1 [, layer, step])`, `overlap_rect(ax, ay, aw, ah, bx, by, bw, bh)`, `overlap_circle(ax, ay, ar, bx, by, br_or_rw [, rh])`, `overlap_line(x1, y1, x2, y2, x3, y3, x4, y4)`, `players_in_rect(x, y, w, h)`, `entities_in_rect(x, y, w, h [, filter_id])`, `resolve_solid(player, box_or_height_fn [, opts])`. **Exact GBA primitives:** `is_world_pt_active(x, y)`, `is_pt_or_screen_active(wx, wy, sx, sy)`, `is_screen_pt_active_128(sx, sy)`, `is_screen_pt_active_32(sx, sy)`, `is_player_active(p)`, `is_player_interactive(p)`, `is_player_valid_role(p)`, `terrain_col(y, x [, layer])`, `terrain_row(x, y [, layer])`, `terrain_scan_v(y, x [, layer, step])`, `terrain_scan_h(x, y [, layer, step])`, `is_in_water(x, y) -> bool, surface_y`, `player_crush_{up,down,left,right}(p)`, `player_terrain_snap(p)`, `player_sensor(dir, p) -> dist, angle, flags`. |
 | `sa3.stages`, `sa3.stage_fx`, `sa3.tiles` | Stage registry (`sa3.stages`: `map` `.tmj`, `tileset`, `music`, `boss_music`, `is_hub`, `team_size`, `on_*` hooks), runtime stage effects (`sa3.stage_fx`: BG scroll/regs/anim tiles, parallax mask, HBlank scroll arrays, BG palette updates, player colors/looks, dynamic water ranges/level, stage gravity), and copy-on-write tilemap editor (`sa3.tiles`: `map_size`, `chunk_count`, `get_chunk`/`set_chunk`, `get_tile`/`set_tile`, `get_chunk_tiles`, `create_chunk`, `get_tile_collision`). Stage cue routing lives at `sa3.audio.stage` (`set_cues`, `get_cues`, `set_active`, `active`, `music`, `boss_music`, `jingle`, `play_boss_music`, `play_jingle`). |
-| `sa3.rng` | Deterministic simulation RNG (`PseudoRandom32`): `next()`, `range(min, max)`, `float()`, `state()`, `seed(val)`. |
+| `sa3.rng` | Deterministic simulation RNG (`LCG_NEXT_U32`): `next()`, `range(min, max)`, `float()`, `state()`, `seed(val)`. |
 | `sa3.mp`, `sa3.players` | Multiplayer queries (`sa3.mp`: `is_multiplayer()`, `mode() -> "single"\|"coop"\|"vs"\|"single_pak"`, `player_count()`, `local_player_index()`, `is_host()`) and stage player iteration (`sa3.players`: `all()`, `list([include_dead])`, `count()`, `get(idx)`, `nearest(x, y [, include_dead]) -> p, dist, dx, dy`). |
 | `sa3.enemies`, `sa3.projectiles` | Pure-Lua badnik registry (`enemies/*.lua`: `anim`, `variant`, `hp`, `score`, `armored`, `on_spawn`, `on_update`, `on_hit`, `on_defeat`, `on_despawn` + `sa3.enemies.spawn(id, x, y [, props])`; instances expose terrain probes/snaps, `despawn_offset_x`/`despawn_offset_y`, `check_cam_range([wx, wy])`, `set_map_flags(flags)`, `clear_hitbox(slot)`, sub-sprites `sub_init`/`sub_set_anim`/`sub_draw` with `bounce_only = true`, ring inhale, hitboxes, flash palettes, `check_players`, `damage`, `defeat`, `destroy`) and standalone projectiles (`sa3.projectiles.spawn(def)` with `check_cam_range()`). |
 | `sa3.bosses` | Boss registry & runtime engine (`bosses/*.lua`). See [Bosses (`sa3.bosses`)](#bosses-sa3bosses). |
@@ -2556,7 +2560,7 @@ game logic is baked into the engine. Every registry supports the 7 Rule 13 verbs
 
 When a player enters a Special Stage (from a hub Special Spring or Special Stage Select), the engine
 resolves the current world's `special_stage` ID (defaulting to `"vanilla_special"`), creates a GBA
-task host (so Pause and `TasksDestroyAll()` work cleanly), and invokes the definition's callbacks:
+task host (so Pause and `TASKS_DESTROY_EVERY()` work cleanly), and invokes the definition's callbacks:
 
 | Callback (alias) | Signature | Meaning |
 | --- | --- | --- |
@@ -2660,10 +2664,10 @@ A cutscene definition defines `run(cs, opts)` (executed as a yielding coroutine)
     `or_win_reg`, `set_blend`, `get_bld_y`, `set_bg_color`, `clear_bg_pal01`,
     `apply_road_palette`, `apply_unlock_bg_palette`, `set_native_viewport`, `init_hblank_road`,
     `update_hblank_road`, `clear_hblank`.
-  - *NotificationText, portraits, m4a & roster:* `notif_begin(slot, text_id, x, y [, auto])`,
+  - *NotifTextState, portraits, m4a & roster:* `notif_begin(slot, text_id, x, y [, auto])`,
     `notif_step([slot])`, `notif_draw([slot])`, `notif_has_chars([slot])`, `notif_clear([slot])`,
     `portrait_spawn(tag, mode, qx, qy)`, `portrait_update(...)`, `portrait_close()`,
-    `stop_all_audio()`, `play_m4a(song_id)`, `fade_m4a([speed])`, `set_stage_unk7(val)`,
+    `stop_all_audio()`, `play_m4a(song_id)`, `fade_m4a([speed])`, `set_opening_skippable(val)`,
     `get_stage_info()`, `pressed_a()`, `pressed_start()`, `opening_roster()`,
     `teardown_stage_keep_cutscene()`, `save_reset_step()`, `finish_save_reset_to_title()`.
 

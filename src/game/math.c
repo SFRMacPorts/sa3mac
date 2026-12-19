@@ -655,44 +655,6 @@ void MathGeom_SetMatrixFromQuaternion(struct MathGeomMatrix *matrix, MathGeomVec
     matrix->translateY = matrix->translateX;
 }
 
-// void sub_8085314(struct MathGeomMatrix *p1, struct MathGeomMatrix *p2)
-// {
-//     s32 unk0 = p2->unk0 * 2;
-//     s32 unk2 = p2->unk2[0] * 2;
-//     s32 unk4 = p2->unk2[1] * 2;
-//     s32 temp0 = (p2->unk2[0] * unk2 * 0x40) >> 0x10;
-//     s32 temp1 = (p2->unk2[1] * unk4 * 0x40) >> 0x10;
-
-//     s16 temp2, temp3, temp4, temp5, temp6;
-
-//     p1->unk14 = 0;
-//     p1->unk2[0] = 0x400 - (temp0 + temp1);
-
-//     temp2 = (p2->unk2[2] * unk4 * 0x40) >> 0x10;
-//     temp3 = (p2->unk0 * unk2 * 0x40) >> 0x10;
-
-//     p1->unk2[1] = temp3 - temp2;
-
-//     temp4 = (p2->unk0 * unk4 * 0x40) >> 0x10;
-//     temp5 = (p2->unk2[2] * unk2 * 0x40) >> 0x10;
-
-//     p1->unk2[2] = temp4 + temp5;
-//     p1->unk2[3] = temp3 + temp2;
-
-//     temp3 = (p2->unk0 * unk0 * 0x40) >> 0x10;
-//     p1->unk2[4] = 0x400 - (temp1 + temp3);
-
-//     temp1 = (p2->unk2[2] * unk0 * 0x40) >> 0x10;
-//     temp6 = (p2->unk2[0] * unk4 * 0x40) >> 0x10;
-
-//     p1->unk2[5] = temp6 - temp1;
-//     p1->unk2[6] = temp4 - temp5;
-//     p1->unk2[7] = temp6 + temp1;
-//     p1->unk2[8] = 0x400 - (temp3 + temp0);
-//     p1->unk1C = p1->unk14;
-//     p1->unk18 = p1->unk14;
-// }
-
 void MathGeom_SetMatrixFromEuler(struct MathGeomMatrix *, u16, u16, u16);
 
 struct MathGeomMatrix *MathGeom_UpdateNodeLocalMatrix(struct MathGeomNode *node)

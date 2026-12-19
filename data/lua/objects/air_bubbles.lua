@@ -85,7 +85,7 @@ return {
                     end
                 end
 
-                if objs.get_stage_field("unk4") ~= 4 then
+                if objs.get_stage_field("stage_state") ~= 4 then
                     local time_val = I.s8(timer * 3)
                     self.qy = (self.qy - 176) - time_val -- Q(0.6875) = 176
                     self.qx = self.qx + objs.sin((timer * 27) & 1023)
@@ -96,7 +96,7 @@ return {
                     return
                 end
 
-                if objs.get_stage_field("unk4") ~= 4 then
+                if objs.get_stage_field("stage_state") ~= 4 then
                     local time_val = I.s8(timer * 7)
                     self.qy = (self.qy - 176) - time_val
                     self.qx = self.qx + objs.sin((timer * 57) & 1023)
@@ -115,7 +115,7 @@ return {
             return
         end
 
-        -- Emitter task (Task_AirBubbles)
+        -- Emitter task (AirBubbles_TaskEmit)
         local wx = self.wx
         local wy = self.wy
         if not col.is_pt_or_screen_active(wx, wy, wx - cam.x, wy - cam.y) then

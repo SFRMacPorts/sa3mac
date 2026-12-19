@@ -23,7 +23,7 @@ local FRAME_BIT_MASK_SKIP_PALETTE_LOAD = 0x40000
 
 -- Audio & stage constants
 local SFX_STAGE_TIMER_WARNING    = 0x8B
-local LEVEL_CHAO_PLAYGROUND      = 11 -- LEVEL_INDEX(ZONE_2, ACT_SPECIAL)
+local LEVEL_CHAO_PLAYGROUND      = 11 -- LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_SPECIAL_AREA)
 local SLIDE_OFFSET_MAX           = 16
 local TIME_WARN_START_FRAMES     = 32400 -- 9'00"00
 local TIME_WARN_SFX_START_FRAMES = 34799 -- 9'40"00 (SP)
@@ -280,11 +280,11 @@ local function draw_stage_hud(ctx, state, hud_state)
     local mode    = hud_state.game_mode
     local digits  = state.digits
 
-    local show_special_key = (hud_state.flag_sp_key ~= 0)
+    local show_special_key = (hud_state.act_sp_key_taken ~= 0)
 
     if is_gameplay_act(zone, act) then
         local time_warn = false
-        if hud_state.unk2 == 0 then
+        if hud_state.disable_time_limit == 0 then
             if (hud_state.level_timer >= TIME_WARN_START_FRAMES) and ((hud_state.timer & WARN_BLINK_BIT) ~= 0) then
                 time_warn = true
             end
@@ -537,7 +537,7 @@ return {
         local state = ctx.state
         sa3.ui.begin_hud_pass()
         local hud_state = sa3.stage.hud_state()
-        local hide_requested = (hud_state.unk85 ~= 0)
+        local hide_requested = (hud_state.hud_hidden ~= 0)
 
         if state.phase == "enter" then
             state.slide_offset = state.slide_offset - 1

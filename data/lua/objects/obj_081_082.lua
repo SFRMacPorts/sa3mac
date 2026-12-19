@@ -1,5 +1,5 @@
 -- Interactables 081 and 082 (curved dip / ramp-edge running triggers).
--- 1:1 port of src/game/sa3/interactables/081_and_082.c.
+-- 1:1 port of src/game/sa3/interactables/corkscrew_zone.c.
 
 local function sp_players()
     local p0 = sa3.player()
@@ -76,14 +76,14 @@ return {
                             local triggered = false
                             if self.ia_type == 0 then
                                 if px > q_right then
-                                    p.q_unk70 = q_right
-                                    p.q_unk74 = q_bottom
+                                    p.anchor_x_q = q_right
+                                    p.anchor_y_q = q_bottom
                                     triggered = true
                                 end
                             else
                                 if px < q_left then
-                                    p.q_unk70 = q_left
-                                    p.q_unk74 = q_bottom
+                                    p.anchor_x_q = q_left
+                                    p.anchor_y_q = q_bottom
                                     triggered = true
                                 end
                             end

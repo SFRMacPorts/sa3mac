@@ -24,19 +24,19 @@ return {
             diameter = -diameter
         end
 
-        self.unk7c = I.s16(diameter)
-        self.q_radius = I.s16((u2 * 8) * 256 + 256)
+        self.angular_speed = I.s16(diameter)
+        self.q_arm_length = I.s16((u2 * 8) * 256 + 256)
         self.angle = 0
 
         local ix = math.floor(self.x)
         local iy = math.floor(self.y)
-        self.q_hook_x = ix * 256
-        self.q_hook_y = iy * 256
+        self.q_pivot_x = ix * 256
+        self.q_pivot_y = iy * 256
 
         local q_dir_x = OBJ.sin(self.angle)
         local q_dir_y = OBJ.cos(self.angle)
-        self.q_x = I.i(self.q_hook_x + I.qmul(q_dir_x, self.q_radius))
-        self.q_y = I.i(self.q_hook_y + I.qmul(q_dir_y, self.q_radius))
+        self.q_x = I.i(self.q_pivot_x + I.qmul(q_dir_x, self.q_arm_length))
+        self.q_y = I.i(self.q_pivot_y + I.qmul(q_dir_y, self.q_arm_length))
 
         local zone = sa3.stage.zone or 0
         local act = sa3.stage.act or 0
@@ -69,7 +69,7 @@ return {
 
     on_update = function(self)
         local timer = OBJ.get_stage_field("timer")
-        self.angle = I.lsr(I.shl(I.u32(timer * self.unk7c), 14), 22)
+        self.angle = I.lsr(I.shl(I.u32(timer * self.angular_speed), 14), 22)
 
         local spr = self.spr
         local dx = self.q_x
@@ -78,8 +78,8 @@ return {
         local q_dir_x = OBJ.sin(self.angle)
         local q_dir_y = OBJ.cos(self.angle)
 
-        self.q_x = self.q_hook_x + I.qmul(q_dir_x, self.q_radius)
-        self.q_y = self.q_hook_y + I.qmul(q_dir_y, self.q_radius)
+        self.q_x = self.q_pivot_x + I.qmul(q_dir_x, self.q_arm_length)
+        self.q_y = self.q_pivot_y + I.qmul(q_dir_y, self.q_arm_length)
 
         dx = dx - self.q_x
         dy = dy - self.q_y
@@ -112,8 +112,8 @@ return {
             end
         end
 
-        local hook_wx = I.i(self.q_hook_x)
-        local hook_wy = I.i(self.q_hook_y)
+        local hook_wx = I.i(self.q_pivot_x)
+        local hook_wy = I.i(self.q_pivot_y)
         local hook_sx = hook_wx - sa3.camera.x
         local hook_sy = hook_wy - sa3.camera.y
 
@@ -127,12 +127,12 @@ return {
         local link = self.spr_link
         link:update()
 
-        local q_rad_max = self.q_radius - 22 * 256
+        local q_rad_max = self.q_arm_length - 22 * 256
         local q_rad = 0
         while q_rad < q_rad_max do
             q_rad = q_rad + 22 * 256
-            local lx = I.i(self.q_hook_x + I.qmul(q_dir_x, q_rad))
-            local ly = I.i(self.q_hook_y + I.qmul(q_dir_y, q_rad))
+            local lx = I.i(self.q_pivot_x + I.qmul(q_dir_x, q_rad))
+            local ly = I.i(self.q_pivot_y + I.qmul(q_dir_y, q_rad))
             link:display(lx, ly)
         end
 

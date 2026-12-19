@@ -1,5 +1,5 @@
 -- Interactables 127 and 128 (Twinkle Snow ice-slide start/end trigger zones).
--- 1:1 port of src/game/sa3/interactables/127_and_128.c.
+-- 1:1 port of src/game/sa3/interactables/ice_slide_zone.c.
 
 local SFX_PANDA_CART = 0x257
 

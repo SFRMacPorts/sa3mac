@@ -18,7 +18,7 @@
  *       optionally transitions to opts.next_level.
  *   - sa3.cutscenes.play_in_stage(id [, opts])
  *       Runs as a non-destructive overlay inside a running stage (optionally locking player
- *       input and pausing stage/entity timers via gStageData.stageFlags), restoring input,
+ *       input and pausing stage/entity timers via gStageData.stageStatusBits), restoring input,
  *       timers, camera, and cutscene zoom seamlessly on finish or skip.
  *
  * Strictly OS-agnostic C99 (Rule W7); no platform conditionals and no SDL calls.

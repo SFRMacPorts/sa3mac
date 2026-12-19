@@ -38,7 +38,7 @@ return {
         local text_id = (props and props.u4) or (props and props.hint_id) or 0
         local unlocked_zones = (sa3.save and sa3.save.unlocked_zones) or 0
 
-        -- SHOULD_SPAWN(textId)
+        -- OMOCHAO_CAN_SPAWN(textId)
         if mode ~= 0 or (text_id == 44 and unlocked_zones <= 7) then
             self:despawn(false)
             return
@@ -95,11 +95,11 @@ return {
         local win_x1 = (vw == 240) and 208 or math.min(vw - 4, math.max(win_x0 + 16, 208 + off_x))
 
         if self.state == 0 then
-            -- OmochaoPickUp
+            -- Omochao_TryPickUp
             local sb = 0
             for i = 0, 1 do
                 local p = (i == 0) and p0 or p1
-                if p and p.some_index ~= 2 and p.some_index ~= 5
+                if p and p.input_source ~= 2 and p.input_source ~= 5
                     and not p.in_air
                     and p.anim_state == 0
                     and not p.standing_on_object
@@ -136,9 +136,9 @@ return {
                 self.state = 1
                 self.owns_win_blend = true
                 self.timer = 16
-                sa3.objects.set_stage_field("unk4", 4)
-                sa3.objects.set_stage_field("unkb9", 1 << sa3.stage.player_index)
-                sa3.objects.set_stage_field("unk85", 1)
+                sa3.objects.set_stage_field("stage_state", 4)
+                sa3.objects.set_stage_field("pause_owner_mask", 1 << sa3.stage.player_index)
+                sa3.objects.set_stage_field("hud_hidden", 1)
                 sa3.objects.play_se(cfg.sound_pickup_1 or "se.pickup_omochao_1")
                 if self.carrier and self.carrier.drown_timer < 6 then
                     sa3.objects.pause_drowning_bgm()
@@ -148,9 +148,9 @@ return {
                 end
             end
         elseif self.state == 1 then
-            sa3.objects.set_stage_field("unk4", 4)
-            sa3.objects.set_stage_field("unkb9", 1 << sa3.stage.player_index)
-            sa3.objects.set_stage_field("unk85", 1)
+            sa3.objects.set_stage_field("stage_state", 4)
+            sa3.objects.set_stage_field("pause_owner_mask", 1 << sa3.stage.player_index)
+            sa3.objects.set_stage_field("hud_hidden", 1)
             if p0 then
                 p0.cam_offset_y_q = p0.cam_offset_y_q - 64 -- Q(0.25)
             end
@@ -165,9 +165,9 @@ return {
             sa3.stage_fx.set_win(1, win_x0, win_x1, y0, y1, WININ_OMO_BOX, WINOUT_OMO_BOX)
             sa3.stage_fx.set_blend(BLDCNT_WIN1_LIGHTEN, 0, 8 - (self.timer // 2))
         elseif self.state == 2 then
-            sa3.objects.set_stage_field("unk4", 4)
-            sa3.objects.set_stage_field("unkb9", 1 << sa3.stage.player_index)
-            sa3.objects.set_stage_field("unk85", 1)
+            sa3.objects.set_stage_field("stage_state", 4)
+            sa3.objects.set_stage_field("pause_owner_mask", 1 << sa3.stage.player_index)
+            sa3.objects.set_stage_field("hud_hidden", 1)
             sa3.stage_fx.set_win(1, win_x0, win_x1, math.max(0, 24 + off_y), math.min(vh, 88 + off_y))
             sa3.stage_fx.set_blend(BLDCNT_WIN1_LIGHTEN, 0, 8)
             if p0 then
@@ -196,9 +196,9 @@ return {
             end
             return
         elseif self.state == 3 then
-            sa3.objects.set_stage_field("unk4", 4)
-            sa3.objects.set_stage_field("unkb9", 1 << sa3.stage.player_index)
-            sa3.objects.set_stage_field("unk85", 1)
+            sa3.objects.set_stage_field("stage_state", 4)
+            sa3.objects.set_stage_field("pause_owner_mask", 1 << sa3.stage.player_index)
+            sa3.objects.set_stage_field("hud_hidden", 1)
             if p0 then
                 p0.cam_offset_y_q = p0.cam_offset_y_q + 64
             end
@@ -239,9 +239,9 @@ return {
                 spr.flip_h = false
                 spr.priority = 1
                 spr.oam_order = 24
-                sa3.objects.set_stage_field("unk4", 3)
-                sa3.objects.set_stage_field("unkb9", 0)
-                sa3.objects.set_stage_field("unk85", 0)
+                sa3.objects.set_stage_field("stage_state", 3)
+                sa3.objects.set_stage_field("pause_owner_mask", 0)
+                sa3.objects.set_stage_field("hud_hidden", 0)
             else
                 local dy = (16 - self.timer) * 2
                 local y0 = math.max(0, 24 + dy + off_y)

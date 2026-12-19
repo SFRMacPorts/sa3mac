@@ -134,7 +134,7 @@ PACKED_UNION(PlayerStateWord, {
 
 // SA3
 //
-// Pointed to by PlayerActor::unkE0
+// Pointed to by PlayerActor::bodyDraw and PlayerActor::limbsDraw
 typedef struct {
     /* 0x00 */ SpriteAffineParams tf;
     /* 0x0C */ SpriteInstanceHb2 s;
@@ -149,7 +149,7 @@ typedef struct PlayerTaskData {
 /*
  * On 64-bit targets, keep union members explicitly padded so pointers
  * (PlayerExtraBossEggmobileTiles::tiles, PlayerExtraBossEggmobileSprite::s) do not overlap scalar fields
- * (PlayerExtraBossEggmobileSprite::unk8/someAnim0, PlayerExtraBossEggmobile::unk8).
+ * (PlayerExtraBossEggmobileSprite::reserved08/lastAnimState, PlayerExtraBossEggmobile::isAttacking).
  */
 typedef struct PlayerExtraBossSuperSonic {
     s16 chargeFrames;
@@ -297,12 +297,12 @@ struct PlayerActor {
 
         // NOTE: In rotating_handle.c:RotatingHandle_TaskSpin anim0 is divided by 86
         // TODO: Find meaning of that value!
-        /* 0x30 */ PlayerAnimStateId animState; // Index in kPlayerStateAnims[charFlags.anim0][]
-        /* 0x32 */ s16 prevAnimState; // Previous value of anim0.
-        /* 0x34 */ AnimIndex animIndex; // 0x34 | Actually an animation index! | TODO: Rename anim2 -> anim
+        /* 0x30 */ PlayerAnimStateId animState; // Animation state of the character (PAS_* id; Lua characters map it to a sprite slot)
+        /* 0x32 */ s16 prevAnimState; // Previous value of animState.
+        /* 0x34 */ AnimIndex animIndex; // 0x34 | Animation index into the character sprite set
 
         // TODO: Rename state1 -> anim2Pattern
-        u16 animPattern; // 0x36-0x37 | anim2Pattern
+        u16 animPattern; // 0x36-0x37
     } identityBits;
 
     s32 qTagJoinX;
@@ -335,7 +335,7 @@ struct PlayerActor {
     s8 airTickTimer;
     u8 reserved58;
     u8 reserved59;
-    u8 dustSpawnCounter; // TODO: unk5A might be an s8 ?
+    u8 dustSpawnCounter; // TODO: might be an s8 ?
     u8 sfxTimer;
     u8 goalPoseDelay;
     u8 pad5D;

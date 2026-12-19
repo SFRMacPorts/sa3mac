@@ -545,16 +545,16 @@ src = Path("vanilla")
 shutil.rmtree(out, ignore_errors=True)
 (out / "tables/notifications").mkdir(parents=True, exist_ok=True)
 
-# (a) tables/stage_misc.lua: mutate gMedalTimes[1] -> 77
+# (a) tables/stage_misc.lua: mutate kGameMedalTimeThresholds[1] -> 77
 sm_txt = (src / "tables/stage_misc.lua").read_text()
-sm_edit, n = re.subn(r'(gMedalTimes\s*=\s*\{\s*)(?:0x[0-9A-Fa-f]+|\d+)', r'\g<1>77', sm_txt, count=1)
-assert n == 1, "Could not patch gMedalTimes[1] in vanilla/tables/stage_misc.lua"
+sm_edit, n = re.subn(r'(kGameMedalTimeThresholds\s*=\s*\{\s*)(?:0x[0-9A-Fa-f]+|\d+)', r'\g<1>77', sm_txt, count=1)
+assert n == 1, "Could not patch kGameMedalTimeThresholds[1] in vanilla/tables/stage_misc.lua"
 (out / "tables/stage_misc.lua").write_text(sm_edit)
 
-# (b) tables/menus.lua: mutate gStringSelectStage -> "EDITED STAGE"
+# (b) tables/menus.lua: mutate kLinkLobbySelectStageText -> "EDITED STAGE"
 mn_txt = (src / "tables/menus.lua").read_text()
-mn_edit, n = re.subn(r'(gStringSelectStage\s*=\s*)"[^"]*"', r'\g<1>"EDITED STAGE"', mn_txt, count=1)
-assert n == 1, "Could not patch gStringSelectStage in vanilla/tables/menus.lua"
+mn_edit, n = re.subn(r'(kLinkLobbySelectStageText\s*=\s*)"[^"]*"', r'\g<1>"EDITED STAGE"', mn_txt, count=1)
+assert n == 1, "Could not patch kLinkLobbySelectStageText in vanilla/tables/menus.lua"
 (out / "tables/menus.lua").write_text(mn_edit)
 
 # (c) tables/credits.lua: mutate first entry text -> "TEST CREDITS"
@@ -578,7 +578,7 @@ if n == 0:
     en_edit = en_txt[:s0] + '"ZZZ"' + en_txt[s1:]
 (out / "tables/notifications/en.lua").write_text(en_edit)
 
-# (e) Fixture mod overriding tables/sound_test_and_ta.lua (sSongNames[1].text -> "MOD SONG")
+# (e) Fixture mod overriding tables/sound_test_and_ta.lua (kSoundTestTrackTitles[1].text -> "MOD SONG")
 mod_dir = out / "mod"
 mod_dir.mkdir(parents=True, exist_ok=True)
 (mod_dir / "mod.json").write_text(json.dumps({

@@ -245,7 +245,7 @@ typedef struct {
     s16 swayX;
     s16 swayHeight;
     s8 kind;
-    u8 unkD[3];
+    u8 pad[3];
 } SpecialStageObjectEntry;
 
 // Basically identical to SpecialStageObjectEntry, just a couple more bytes (post 0x0C)

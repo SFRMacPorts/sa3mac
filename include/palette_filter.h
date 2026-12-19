@@ -74,7 +74,7 @@ typedef struct SpriteRigNode {
     s32 *defaultSpriteEntry;
     intptr_t keyframeExtraData;
     u16 worldRotation;
-    struct SpriteRigNode *children[0]; // array size either unk14 or unk18; allocated in SpriteRig_CreateNode
+    struct SpriteRigNode *children[0]; // childCount entries; allocated in SpriteRig_CreateNode
 } SpriteRigNode;
 
 typedef struct {

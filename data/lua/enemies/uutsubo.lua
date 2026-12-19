@@ -48,34 +48,6 @@ local function draw_body(self)
     })
 end
 
-local function clamp_defeat_ring_outside_wall(self)
-    -- Uutsubo's anchor (qspawn_x, qspawn_y) sits 16 px inside solid wall/floor/ceiling tiles.
-    -- If defeated while still inside its burrow (e.g. by Tails' tail swipe or Cream's Cheese reaching into the wall),
-    -- nudge the enemy-defeat poof & ring spawn coordinate just outside the burrow mouth so the dropped ring
-    -- pops out and bounces on the floor instead of tunneling upward forever through the foreground wall.
-    if self.orient == 0 then
-        local max_qx = self.qspawn_x - (12 * 256)
-        if self.qx > max_qx then
-            self.qx = max_qx
-        end
-    elseif self.orient == 1 then
-        local min_qx = self.qspawn_x + (16 * 256)
-        if self.qx < min_qx then
-            self.qx = min_qx
-        end
-    elseif self.orient == 2 then
-        local max_qy = self.qspawn_y - (12 * 256)
-        if self.qy > max_qy then
-            self.qy = max_qy
-        end
-    elseif self.orient == 3 then
-        local min_qy = self.qspawn_y + (16 * 256)
-        if self.qy < min_qy then
-            self.qy = min_qy
-        end
-    end
-end
-
 local function wave_update(self)
     if self.wave_phase < 0x100 then
         self.wave_phase = self.wave_phase + 2
@@ -122,11 +94,6 @@ return {
     priority = 1,
     hp = 1,
     score = 100,
-
-    on_defeat = function(self)
-        clamp_defeat_ring_outside_wall(self)
-        return true
-    end,
 
     on_spawn = function(self, data)
         local kind = 0

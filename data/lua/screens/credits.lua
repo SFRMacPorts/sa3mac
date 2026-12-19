@@ -1,5 +1,5 @@
 -- Vanilla Sonic Advance 3 Staff Credits (screens/credits.lua, id "credits").
--- Full-Lua GBA port of CreditsNameRoll_Create / Task_62C / Task_130 / Task_18 / Task_294 / Task_48_C
+-- Full-Lua GBA port of CreditsNameRoll_* / CreditsEntryLine_* / CreditsEntrySprite_* / CreditsLetterRoll_* / CreditsTextScreen_* tasks
 -- from 048cca61:credits_sequence.c, honoring `sa3.credits` definitions and mod overwrites.
 
 local DISPCNT_MODE_0 = 0x0000
@@ -392,7 +392,7 @@ local function route_post_credits(ctx, st)
         return
     end
 
-    -- Fallback -> title screen (CreateTitleScreen(1)) or configured next_screen
+    -- Fallback -> title screen (TitleScreen_Create(1)) or configured next_screen
     local next_screen = st.next_screen or "title"
     if next_screen == "title" then
         ctx:close("title", 1)
@@ -519,7 +519,7 @@ return {
             st.fade_q = 16 * 256
         end
 
-        -- Handle Sega outro sequence (CreditsTextScreen_TaskFadeIn..80AA76C)
+        -- Handle Sega outro sequence (CreditsTextScreen_TaskFadeIn..CreditsTextScreen_TaskDispatch)
         if st.phase == "sega_fade_in" then
             ctx:set_win(0, ox, ox + 240, oy, oy + 160, 0x3F3F, 0x0000)
             ctx:bg_scroll(0, (-ox) % 256, (-oy) % 256)

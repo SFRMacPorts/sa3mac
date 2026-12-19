@@ -25,8 +25,8 @@ return {
         self.q_y = iy * 256
         self.dest_x = ix + s0 * 8
         self.dest_y = iy + s1 * 8
-        self.unk40 = 0
-        self.unk42 = 0
+        self.reserved40 = 0
+        self.spin_phase = 0
         self.sfx_playing = false
 
         self.spr = self:add_sprite({
@@ -105,8 +105,8 @@ return {
             end
         end
 
-        self.unk42 = (self.unk42 + r7) & 0xFFFF
-        spr.variant = (I.asr(-self.unk42, 2)) & 7
+        self.spin_phase = (self.spin_phase + r7) & 0xFFFF
+        spr.variant = (I.asr(-self.spin_phase, 2)) & 7
 
         if r7 ~= 0 then
             if not self.sfx_playing then

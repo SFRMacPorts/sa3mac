@@ -110,27 +110,40 @@ local hub_def = {
     end,
 }
 
+-- Egg Gravity's spike frame (BG0) has its top-left corner at world (840, 440). The GBA copies the 64-tile-wide map
+-- into a 32-tile-wide hardware layer (bgcnt 0x990D), so only the picture's left 256 px reach the screen, repeated
+-- every 256 px: the spike rows run across the whole arena and the black around the frame in the right half of the
+-- picture never shows. The GBA camera stays inside the arena (world x 832..1232, y 440..728), so a view wider or
+-- taller than 240x160 is cropped to that same window and shows the stage art around the arena instead.
+local BOSS_FRAME_WORLD_X = 840
+local BOSS_FRAME_WORLD_Y = 440
+local BOSS_FRAME_HW_WIDTH = 256
+local BOSS_ARENA = { left = 832, right = 1232, top = 440, bottom = 728 }
+local BOSS_FRAME_CROP = {
+    x = BOSS_ARENA.left - BOSS_FRAME_WORLD_X,
+    y = BOSS_ARENA.top - BOSS_FRAME_WORLD_Y,
+    width = BOSS_ARENA.right - BOSS_ARENA.left,
+    height = BOSS_ARENA.bottom - BOSS_ARENA.top,
+}
+
 local boss_def = {
     on_load = function()
         fx.set_bg_regs(0, { charbase = 3, screenbase = 25, target_tiles_x = 64, target_tiles_y = 64, bgcnt = 0x990D })
         fx.set_bg_regs(3, { charbase = 2, screenbase = 29, bgcnt = 0x1D0A })
     end,
     on_bg_scroll = function(cam_x, cam_y)
-        fx.set_bg_scroll(0, cam_x - 840, cam_y - 440)
+        local frame_x = cam_x - BOSS_FRAME_WORLD_X
+        local frame_y = cam_y - BOSS_FRAME_WORLD_Y
+        fx.set_bg_scroll(0, frame_x, frame_y)
         fx.set_bg_scroll(3, (cam_x >> 6) & 0xFF, cam_y // 512)
-        local vw = (sa3.camera and sa3.camera.view_width) or 240
-        local vh = (sa3.camera and sa3.camera.view_height) or 160
         if sa3.stage and sa3.stage.set_bg_layer_opts then
-            if vw > 240 or vh > 160 then
-                sa3.stage.set_bg_layer_opts(0, {
-                    wrap_x = false,
-                    wrap_y = false,
-                    scroll_x = cam_x - 840,
-                    scroll_y = cam_y - 440,
-                })
-            else
-                sa3.stage.set_bg_layer_opts(0, nil)
-            end
+            sa3.stage.set_bg_layer_opts(0, {
+                wrap_x = true,
+                wrap_width = BOSS_FRAME_HW_WIDTH,
+                scroll_x = frame_x,
+                scroll_y = frame_y,
+                crop = BOSS_FRAME_CROP,
+            })
         end
     end,
 }

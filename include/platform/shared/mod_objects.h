@@ -67,7 +67,7 @@ struct TaskNode *ModObjects_Spawn(const char *id, f32 worldX, f32 worldY, int pr
  * `id` at WORLD_FROM_REGION_TILE(meX, regionX), WORLD_FROM_REGION_TILE(me->y, regionY). */
 struct TaskNode *ModObjects_SpawnFromMapEntity(const char *id, struct EntityPlacement *me, u16 regionX, u16 regionY, u8 meX);
 
-/* Extended EntityPlacement entry point passing entityIdInRegion, an optional variant prop pair
+/* Extended EntityPlacement entry point passing entityOrdinal, an optional variant prop pair
  * (`variantKey`/`variantVal`), and whether the entity came from the multiplayer spawn table. */
 struct TaskNode *ModObjects_SpawnFromMapEntityEx(const char *id, struct EntityPlacement *me, u16 regionX, u16 regionY, u8 meX, u8 entityId,
                                              const char *variantKey, const char *variantVal, bool32 isMp);

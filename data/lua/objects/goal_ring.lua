@@ -6,9 +6,10 @@ local I = sa3.int
 local GAME_MODE_MP_STORY_COOP   = 5
 local GAME_MODE_MP_MULTI_PACK   = 6
 local PLAY_MODE_BOSS_TIME_TRIAL = 4
+local STAGE_STATE_FINISHED      = 5
 
 local MS_DEAD    = 0x00000100
-local MS_1000000 = 0x01000000
+local MS_TAG_SUMMONED = 0x01000000
 
 local SPRITE_FLAG_PRIO_1               = 0x00001000
 local FRAME_BIT_MASK_SKIP_PALETTE_LOAD = 0x00040000
@@ -73,7 +74,7 @@ local function start_goal_rise(self, is_impl)
     local cam = sa3.camera
     self.phase = is_impl and "impl_rising" or "rising"
     self.rise_timer = 0
-    self.anim_spd_raw = 16 -- SPRITE_ANIM_SPEED(1.0)
+    self.anim_spd_raw = 16 -- SPRITE_PLAYBACK_RATE(1.0)
     self.screen_x = self.world_x - cam.x
     self.screen_y = self.world_y - cam.y
     if self.sprite then
@@ -147,24 +148,24 @@ local function update_goal_ring_055(self)
     end
     local p2 = p1.partner
     local mode = sa3.stage.game_mode
-    local unk4 = sa3.objects.get_stage_field("unk4")
+    local stage_state = sa3.objects.get_stage_field("stage_state")
     local cfg = self.config or {}
     local cue = (mode == GAME_MODE_MP_MULTI_PACK) and (cfg.sound_vs or "se.vs.goal") or (cfg.sound or "se.goal_ring")
 
     if mode == GAME_MODE_MP_STORY_COOP then
         local hit1 = (not p1.dead) and self.sprite and self.sprite:collide_player(p1, 0, 0, wx, wy)
         local hit2 = p2 and (not p2.dead) and self.sprite and self.sprite:collide_player(p2, 0, 0, wx, wy)
-        if hit1 or hit2 or (unk4 == 5) then
+        if hit1 or hit2 or (stage_state == 5) then
             sa3.objects.player_play_song(p1, cue)
             p1:set_state("goal_walk_to_center")
-            sa3.objects.set_stage_field("unk4", 5)
+            sa3.objects.set_stage_field("stage_state", 5)
             start_goal_rise(self, false)
         end
     else
-        local blocked = I.band(p1.move_state, I.bor(MS_1000000, MS_DEAD)) ~= 0
+        local blocked = I.band(p1.move_state, I.bor(MS_TAG_SUMMONED, MS_DEAD)) ~= 0
         local hit1 = (not blocked) and self.sprite and self.sprite:collide_player(p1, 0, 0, wx, wy)
-        if hit1 or (unk4 == 5) then
-            local already_clear = (unk4 == 5)
+        if hit1 or (stage_state == 5) then
+            local already_clear = (stage_state == 5)
             sa3.objects.player_play_song(p1, cue)
             p1:set_state("goal_walk_to_center")
 
@@ -174,13 +175,13 @@ local function update_goal_ring_055(self)
                 end
             end
 
-            sa3.objects.set_stage_field("unk4", 5)
+            sa3.objects.set_stage_field("stage_state", 5)
 
             if (mode == GAME_MODE_MP_MULTI_PACK) and (not already_clear) then
                 local r3 = 0x55
                 r3 = r3 - I.shl(1, p1.index * 2)
                 r3 = r3 - I.shl(1, p1.partner_index * 2)
-                sa3.objects.set_stage_field("unk5", I.band(r3, 0xFF))
+                sa3.objects.set_stage_field("vs_outcomes", I.band(r3, 0xFF))
                 sa3.objects.mp_notify_task90()
             end
 
@@ -194,13 +195,13 @@ end
 local function init_trigger_cam_origin(self)
     local cam = sa3.camera
     self.q_cam_x = I.shl(cam.x, 8)
-    self.q_cam_y = I.shl(cam.y, 8)
+    self.q_view_y = I.shl(cam.y, 8)
     self.q_left_limit_x = nil
     if (sa3.stage.act == ACT_SLOT_BOSS) and (sa3.stage.zone == ZONE_INDEX_4) then
         if self.world_x < 1600 then
-            self.q_min_y = I.shl(1340, 8)
+            self.q_limit_top = I.shl(1340, 8)
         else
-            self.q_min_y = I.shl(1304, 8)
+            self.q_limit_top = I.shl(1304, 8)
         end
     end
 end
@@ -245,30 +246,51 @@ end
 -- the arena's left side, and snapping the left limit there would teleport any player still outside the arena
 -- (the engine keeps players 12 px inside it). On the GBA the left limit is the panning camera's left edge
 -- (trigger_boss_and_goal_ring.c:270-275), so it closes in at the pan speed and pushes players along instead.
--- Move the limit the same way, from the camera's left edge to the arena's, and set the right limit so that the
--- camera, which centres itself between the two limits, stays exactly where the pan left it.
+-- Move the limit the same way, from the camera's left edge to the arena's. The camera centres itself between the
+-- two limits, so the right limit mirrors the left one around the camera to keep it exactly where the pan left it;
+-- but never inside the arena's own right edge, or it would push players back out. That floor only ever applies
+-- when the camera is held at the level's end, where moving the centre point cannot move it anyway.
 -- Returns true once the left limit has reached the arena.
-local function sweep_left_limit_into_arena(self, cam, arena_min_x, cam_x, view_w)
+local function sweep_left_limit_into_arena(self, cam, arena_min_x, arena_max_x, cam_x, view_w)
     local q_arena_min_x = I.shl(arena_min_x, 8)
     local q_limit = self.q_left_limit_x or I.shl(cam_x, 8)
     if q_limit < q_arena_min_x then
-        q_limit = math.min(q_limit + self.unk2c, q_arena_min_x)
+        q_limit = math.min(q_limit + self.q_cam_pan_speed, q_arena_min_x)
     end
     self.q_left_limit_x = q_limit
     local limit_x = I.asr(q_limit, 8)
     cam.min_x = limit_x
-    cam.max_x = 2 * cam_x + view_w - limit_x
+    cam.max_x = math.max(2 * cam_x + view_w - limit_x, arena_max_x)
     return q_limit >= q_arena_min_x
 end
 
+-- A boss reports its fight over by setting its trigger phase to 0 (GBA: *bossPhase = 0), which is what the GBA
+-- trigger waits for before opening the stage (TriggerBossOrGoal_TaskArenaLocked). It may stay alive after that,
+-- e.g. to keep parts of its arena on screen, without holding up the stage.
+local function boss_fight_over(boss)
+    return boss.trigger_phase == 0
+end
+
+local function any_boss_fight_in_progress()
+    if not (sa3.bosses and sa3.bosses.active) then
+        return false
+    end
+    for _, boss in ipairs(sa3.bosses.active()) do
+        if not boss_fight_over(boss) then
+            return true
+        end
+    end
+    return false
+end
+
 local function can_activate_widescreen_trigger(self)
-    if sa3.bosses and sa3.bosses.count and sa3.bosses.count() > 0 then
+    if any_boss_fight_in_progress() then
         return false
     end
     local cam = sa3.camera
     local min_x_i = I.asr(self.q_min_x, 8)
     local max_x_i = I.asr(self.q_max_x, 8)
-    local min_y_i = I.asr(self.q_min_y, 8)
+    local min_y_i = I.asr(self.q_limit_top, 8)
     local max_y_i = I.asr(self.q_max_y, 8)
     if min_x_i >= cam.max_x or max_x_i <= cam.min_x
         or min_y_i >= cam.max_y or max_y_i <= cam.min_y then
@@ -279,13 +301,13 @@ local function can_activate_widescreen_trigger(self)
         return false
     end
     return p.x_q >= self.q_min_x - 0x8000 and p.x_q <= self.q_max_x + 0x8000
-        and p.y_q >= self.q_min_y - 0x8000 and p.y_q <= self.q_max_y + 0x8000
+        and p.y_q >= self.q_limit_top - 0x8000 and p.y_q <= self.q_max_y + 0x8000
 end
 
 local function begin_trigger_pan(self)
     local cam = sa3.camera
-    self.unk3c = 0
-    sa3.objects.set_stage_field("unkbd", 0)
+    self.frames_active = 0
+    sa3.objects.set_stage_field("arena_recheck_pending", 0)
     self.orig_min_x = cam.min_x
     self.orig_min_y = cam.min_y
     self.orig_max_x = cam.max_x
@@ -392,10 +414,10 @@ local function update_goal_impl(self)
     if mode == GAME_MODE_MP_STORY_COOP then
         local hit1 = (not p1.dead) and self.sprite and self.sprite:collide_player(p1, 0, 0, wx, wy)
         local hit2 = p2 and (not p2.dead) and self.sprite and self.sprite:collide_player(p2, 0, 0, wx, wy)
-        if hit1 or hit2 or (sa3.objects.get_stage_field("unk4") == GAME_MODE_MP_STORY_COOP) then
+        if hit1 or hit2 or (sa3.objects.get_stage_field("stage_state") == STAGE_STATE_FINISHED) then
             sa3.objects.player_play_song(p1, cue)
             sa3.objects.player_reset_move_fx(p1)
-            sa3.objects.set_stage_field("unk4", 5)
+            sa3.objects.set_stage_field("stage_state", 5)
             p1:set_state("goal_run_off_right")
             if p2 then p2:set_state("goal_run_off_right") end
             if ((sa3.camera and sa3.camera.view_width) or 240) > 240 then
@@ -407,7 +429,7 @@ local function update_goal_impl(self)
         if (not p1.dead) and self.sprite and self.sprite:collide_player(p1, 0, 0, wx, wy) then
             sa3.objects.player_play_song(p1, cue)
             sa3.objects.player_reset_move_fx(p1)
-            sa3.objects.set_stage_field("unk4", 5)
+            sa3.objects.set_stage_field("stage_state", 5)
             if mode ~= PLAY_MODE_BOSS_TIME_TRIAL then
                 p1:set_state("goal_run_off_right")
                 if p2 then p2:set_state("goal_run_off_right") end
@@ -423,7 +445,7 @@ local function update_goal_impl(self)
 end
 
 local function check_trigger_abort_bd(self)
-    if sa3.objects.get_stage_field("unkbd") == 0 then
+    if sa3.objects.get_stage_field("arena_recheck_pending") == 0 then
         return false
     end
     local p = sa3.player()
@@ -434,7 +456,7 @@ local function check_trigger_abort_bd(self)
     local py = I.asr(p.y_q, 8)
     local cam = sa3.camera
     if px >= cam.min_x - 10 and px <= cam.max_x + 10 and py >= cam.min_y - 10 and py <= cam.max_y + 10 then
-        sa3.objects.set_stage_field("unkbd", 0)
+        sa3.objects.set_stage_field("arena_recheck_pending", 0)
         return false
     end
 
@@ -455,6 +477,21 @@ local function check_trigger_abort_bd(self)
     return true
 end
 
+-- After the fight the GBA leaves limitLeft at the arena's left edge (TriggerBossOrGoal_TaskUnlockArena), so the
+-- players can never walk back past it (limitLeft + 12, player.c:11244). A view wider than the arena already shows
+-- ground left of that edge; keeping the camera's limit there when the right side opens would make the camera jump
+-- right. So the camera's left limit starts where the camera is and follows it right until it reaches the arena's
+-- edge, and until then the players alone keep the arena's edge as their bound.
+local function hold_players_at_arena_left(self)
+    local cam = sa3.camera
+    local arena_left = self.held_left_x
+    cam.min_x = math.max(cam.min_x, math.min(cam.x, arena_left))
+    if cam.min_x >= arena_left then
+        cam.player_min_x = nil
+        self:despawn(false)
+    end
+end
+
 local function apply_post_defeat_bounds(self)
     local tc = TRIGGER_BOSS_TABLE[self.boss_num]
     if tc then
@@ -462,6 +499,8 @@ local function apply_post_defeat_bounds(self)
         if tc.min_x ~= -1 then
             cam.min_x = tc.min_x
         elseif tc.max_x ~= -1 and cam.x < cam.min_x then
+            self.held_left_x = cam.min_x
+            cam.player_min_x = cam.min_x
             cam.min_x = cam.x
         end
         if tc.min_y ~= -1 then
@@ -471,6 +510,10 @@ local function apply_post_defeat_bounds(self)
         end
         if tc.max_x ~= -1 then cam.max_x = tc.max_x end
         if tc.max_y ~= -1 then cam.max_y = tc.max_y end
+    end
+    if self.held_left_x then
+        self.phase = "post_defeat_hold"
+        return
     end
     self:despawn(false)
 end
@@ -512,16 +555,22 @@ local function update_trigger_087(self)
     if self.phase == "trig_reenter_wait" then
         local p = sa3.players.get(sa3.stage.player_index)
         if p and p.x_q >= self.q_min_x - 0x8000 and p.x_q <= self.q_max_x + 0x8000
-            and p.y_q >= self.q_min_y - 0x8000 and p.y_q <= self.q_max_y + 0x8000 then
-            self.unk3c = 0
+            and p.y_q >= self.q_limit_top - 0x8000 and p.y_q <= self.q_max_y + 0x8000 then
+            self.frames_active = 0
             init_trigger_cam_origin(self)
             self.phase = "trig_pan"
         end
         return
     end
 
+    if self.phase == "post_defeat_hold" then
+        hold_players_at_arena_left(self)
+        return
+    end
+
     if self.phase == "trig_active" then
-        if self.boss_spawned and sa3.bosses and sa3.bosses.count and sa3.bosses.count() == 0 then
+        if self.boss_spawned and sa3.bosses and sa3.bosses.count
+            and (sa3.bosses.count() == 0 or (self.boss_handle and boss_fight_over(self.boss_handle))) then
             apply_post_defeat_bounds(self)
             return
         end
@@ -529,10 +578,10 @@ local function update_trigger_087(self)
         return
     end
 
-    -- trig_pan (Task_TriggerBossAndGoalRingInit)
-    self.unk3c = self.unk3c + 1
+    -- trig_pan (TriggerBossOrGoal_TaskSpawnBossAndPan)
+    self.frames_active = self.frames_active + 1
     local tc = TRIGGER_BOSS_TABLE[self.boss_num]
-    if (not self.boss_spawned) and tc and tc.boss and self.unk3c > 4 then
+    if (not self.boss_spawned) and tc and tc.boss and self.frames_active > 4 then
         if tc.boss == "goal_impl" then
             if self.impl_phase == nil then
                 local anim_id = (self.config and self.config.anim) or "goal_ring"
@@ -546,7 +595,7 @@ local function update_trigger_087(self)
         elseif sa3.bosses and sa3.bosses.spawn then
             local boss_name = self.boss_id or tc.boss
             local sx, sy = resolve_boss_spawn_pos(boss_name, self.world_x, self.world_y)
-            -- Exact GBA trigger_boss_and_goal_ring.c:168,231: trig->unk2F = 1 while panning.
+            -- Exact GBA trigger_boss_and_goal_ring.c:168,231: trig->arenaState = 1 while panning.
             self.boss_handle = sa3.bosses.spawn(boss_name, sx, sy, 1)
             if self.boss_handle then
                 self.boss_spawned = true
@@ -561,7 +610,7 @@ local function update_trigger_087(self)
     local q_vh = I.shl(vh, 8)
     local min_x_i = I.asr(self.q_min_x, 8)
     local max_x_i = I.asr(self.q_max_x, 8)
-    local min_y_i = I.asr(self.q_min_y, 8)
+    local min_y_i = I.asr(self.q_limit_top, 8)
     local max_y_i = I.asr(self.q_max_y, 8)
     local is_single_pak = (sa3.stage.game_mode == 7)
     local level_max_x = (not is_single_pak) and (cam.max_level_x or 0) or 0
@@ -575,45 +624,45 @@ local function update_trigger_087(self)
     if narrow_x then
         local q_target_x = I.shl(cam_lo_x, 8)
         if self.q_cam_x < q_target_x then
-            self.q_cam_x = self.q_cam_x + self.unk2c
+            self.q_cam_x = self.q_cam_x + self.q_cam_pan_speed
             if self.q_cam_x > q_target_x then self.q_cam_x = q_target_x end
         elseif self.q_cam_x > q_target_x then
-            self.q_cam_x = self.q_cam_x - self.unk2c
+            self.q_cam_x = self.q_cam_x - self.q_cam_pan_speed
             if self.q_cam_x < q_target_x then self.q_cam_x = q_target_x end
         end
     else
         if self.q_cam_x < self.q_min_x then
-            self.q_cam_x = self.q_cam_x + self.unk2c
+            self.q_cam_x = self.q_cam_x + self.q_cam_pan_speed
             if self.q_cam_x > self.q_min_x then self.q_cam_x = self.q_min_x end
         elseif self.q_cam_x + q_vw > self.q_max_x then
             local target_x = math.max(self.q_min_x, self.q_max_x - q_vw)
             if self.q_cam_x > target_x then
-                self.q_cam_x = self.q_cam_x - self.unk2c
+                self.q_cam_x = self.q_cam_x - self.q_cam_pan_speed
                 if self.q_cam_x < target_x then self.q_cam_x = target_x end
             end
         end
     end
 
-    local step_y = I.asr(self.unk2c, 1)
+    local step_y = I.asr(self.q_cam_pan_speed, 1)
     local short_y = (eff_max_y - min_y_i) < vh
     if short_y then
         local q_target_y = I.shl(cam_lo_y, 8)
-        if self.q_cam_y < q_target_y then
-            self.q_cam_y = self.q_cam_y + step_y
-            if self.q_cam_y > q_target_y then self.q_cam_y = q_target_y end
-        elseif self.q_cam_y > q_target_y then
-            self.q_cam_y = self.q_cam_y - step_y
-            if self.q_cam_y < q_target_y then self.q_cam_y = q_target_y end
+        if self.q_view_y < q_target_y then
+            self.q_view_y = self.q_view_y + step_y
+            if self.q_view_y > q_target_y then self.q_view_y = q_target_y end
+        elseif self.q_view_y > q_target_y then
+            self.q_view_y = self.q_view_y - step_y
+            if self.q_view_y < q_target_y then self.q_view_y = q_target_y end
         end
     else
-        if self.q_cam_y < self.q_min_y then
-            self.q_cam_y = self.q_cam_y + step_y
-            if self.q_cam_y > self.q_min_y then self.q_cam_y = self.q_min_y end
-        elseif self.q_cam_y + q_vh > self.q_max_y then
-            local target_y = math.max(self.q_min_y, self.q_max_y - q_vh)
-            if self.q_cam_y > target_y then
-                self.q_cam_y = self.q_cam_y - step_y
-                if self.q_cam_y < target_y then self.q_cam_y = target_y end
+        if self.q_view_y < self.q_limit_top then
+            self.q_view_y = self.q_view_y + step_y
+            if self.q_view_y > self.q_limit_top then self.q_view_y = self.q_limit_top end
+        elseif self.q_view_y + q_vh > self.q_max_y then
+            local target_y = math.max(self.q_limit_top, self.q_max_y - q_vh)
+            if self.q_view_y > target_y then
+                self.q_view_y = self.q_view_y - step_y
+                if self.q_view_y < target_y then self.q_view_y = target_y end
             end
         end
     end
@@ -627,30 +676,30 @@ local function update_trigger_087(self)
         cam.max_x = (self.q_max_x <= self.q_cam_x + q_vw) and (I.asr(self.q_cam_x, 8) + vw) or max_x_i
     end
     if short_y then
-        local cur_y_i = I.asr(self.q_cam_y, 8)
+        local cur_y_i = I.asr(self.q_view_y, 8)
         cam.min_y = math.min(min_y_i, cur_y_i)
         cam.max_y = math.max(max_y_i, cur_y_i + vh)
     else
-        cam.min_y = I.asr(self.q_min_y >= self.q_cam_y and self.q_cam_y or self.q_min_y, 8)
-        cam.max_y = (self.q_max_y <= self.q_cam_y + q_vh) and (I.asr(self.q_cam_y, 8) + vh) or max_y_i
+        cam.min_y = I.asr(self.q_limit_top >= self.q_view_y and self.q_view_y or self.q_limit_top, 8)
+        cam.max_y = (self.q_max_y <= self.q_view_y + q_vh) and (I.asr(self.q_view_y, 8) + vh) or max_y_i
     end
 
     local x_pan_done = (not narrow_x) or (self.q_cam_x == I.shl(cam_lo_x, 8))
     if narrow_x and x_pan_done then
-        x_pan_done = sweep_left_limit_into_arena(self, cam, min_x_i, cam_lo_x, vw)
+        x_pan_done = sweep_left_limit_into_arena(self, cam, min_x_i, max_x_i, cam_lo_x, vw)
     end
-    local y_pan_done = (not short_y) or (self.q_cam_y == I.shl(cam_lo_y, 8))
+    local y_pan_done = (not short_y) or (self.q_view_y == I.shl(cam_lo_y, 8))
     local x_ready = x_pan_done and ((cam.x >= cam_lo_x and cam.x <= cam_hi_x)
         or (level_max_x > 0 and vw > level_max_x and cam.x == 0 and self.q_cam_x <= self.q_min_x))
     local y_ready = y_pan_done and ((cam.y >= cam_lo_y and cam.y <= cam_hi_y)
         or (level_max_y > 0 and vh > level_max_y and cam.y == 0))
 
-    if x_ready and y_ready and self.unk3c > 4 then
+    if x_ready and y_ready and self.frames_active > 4 then
         cam.min_x = min_x_i
         cam.max_x = max_x_i
         cam.min_y = min_y_i
         cam.max_y = max_y_i
-        -- Exact GBA trigger_boss_and_goal_ring.c:333: trig->unk2F = 2 on pan completion.
+        -- Exact GBA trigger_boss_and_goal_ring.c:333: trig->arenaState = 2 on pan completion.
         if self.boss_handle and sa3.bosses and sa3.bosses.set_trigger_phase then
             sa3.bosses.set_trigger_phase(self.boss_handle, 2)
         end
@@ -688,8 +737,8 @@ return {
             self.boss_num = boss_num
             self.boss_spawned = false
             self.boss_handle = nil
-            self.unk2c = 0x300 + I.shl(I.lsr(u4, 5), 6)
-            self.unk3c = 0
+            self.q_cam_pan_speed = 0x300 + I.shl(I.lsr(u4, 5), 6)
+            self.frames_active = 0
 
             local cam = sa3.camera
             local qwx = I.shl(self.world_x, 8)
@@ -700,13 +749,13 @@ return {
             local u3 = props.u3 or 0
             self.q_min_x = qwx + I.shl(s0 * 8, 8)
             self.q_max_x = self.q_min_x + I.shl(u2 * 8, 8)
-            self.q_min_y = qwy + I.shl(s1 * 8, 8)
-            self.q_max_y = self.q_min_y + I.shl(u3 * 8, 8)
+            self.q_limit_top = qwy + I.shl(s1 * 8, 8)
+            self.q_max_y = self.q_limit_top + I.shl(u3 * 8, 8)
             if (sa3.stage.act == ACT_SLOT_BOSS) and (sa3.stage.zone == ZONE_INDEX_4) then
                 if self.world_x < 1600 then
-                    self.q_min_y = I.shl(1340, 8)
+                    self.q_limit_top = I.shl(1340, 8)
                 else
-                    self.q_min_y = I.shl(1304, 8)
+                    self.q_limit_top = I.shl(1304, 8)
                 end
             end
 
@@ -720,8 +769,8 @@ return {
             return
         end
 
-        -- IA 055: only spawn while gStageData.unk4 == 3 (active gameplay).
-        if props.from_map_entity and sa3.objects.get_stage_field("unk4") ~= 3 then
+        -- IA 055: only spawn while gStageData.stageState == 3 (active gameplay).
+        if props.from_map_entity and sa3.objects.get_stage_field("stage_state") ~= 3 then
             self:despawn(true)
             return
         end

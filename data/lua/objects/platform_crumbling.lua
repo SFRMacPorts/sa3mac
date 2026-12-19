@@ -91,20 +91,20 @@ return {
         -- Matches GBA quirk: qWorldX/Y start as pixel values before first update.
         self.q_x = ix
         self.q_y = iy
-        self.unk3c = compute_initial_phase(kind, ix, iy, self.s0, self.s1, self.u2, self.u3)
-        self.unk3e = 0
-        self.unk40 = kind
+        self.phase_offset = compute_initial_phase(kind, ix, iy, self.s0, self.s1, self.u2, self.u3)
+        self.theta = 0
+        self.shared_kind = kind
 
-        local unk41 = 7
+        local speed_multiplier = 7
         for bit = 0, 5 do
             if (u4 & (1 << bit)) ~= 0 then
-                unk41 = bit + 1
+                speed_multiplier = bit + 1
                 break
             end
         end
-        self.unk41 = unk41
-        self.unk42 = 0
-        self.unk43 = false
+        self.speed_multiplier = speed_multiplier
+        self.crumble_timer = 0
+        self.is_crumbling = false
 
         local zone = sa3.stage.zone or 0
         local anim = props.anim or ZONE_ANIMS[zone]
@@ -131,10 +131,10 @@ return {
         local q_origin_y = self.spawn_iy * 256
         local timer = OBJ.get_stage_field("timer")
 
-        if self.unk41 ~= 0 then
-            self.unk3e = (timer * self.unk41 + self.unk3c) & 1023
+        if self.speed_multiplier ~= 0 then
+            self.theta = (timer * self.speed_multiplier + self.phase_offset) & 1023
         else
-            self.unk3e = ((timer + (self.unk3c // 4)) % 256) * 4
+            self.theta = ((timer + (self.phase_offset // 4)) % 256) * 4
         end
 
         local q_top = q_origin_y + (self.s1 * 8) * 256
@@ -146,7 +146,7 @@ return {
 
         local prev_x = self.q_x
         local prev_y = self.q_y
-        local sv = I.sin(self.unk3e)
+        local sv = I.sin(self.theta)
         self.q_x = q_mid_x + I.asr(q_rel_mid_x * sv, 14)
         self.q_y = q_mid_y + I.asr(q_rel_mid_y * sv, 14)
 
@@ -171,7 +171,7 @@ return {
                     stood_on = true
                 end
 
-                if not self.unk43 then
+                if not self.is_crumbling then
                     local res = spr:collide_solid(p, 0, wx, wy)
                     if (res & 0x10000) ~= 0 then
                         p.y_q = p.y_q + I.s16(res << 8)
@@ -182,16 +182,16 @@ return {
             end
         end
 
-        if stood_on or self.unk43 then
-            if self.unk42 < 64 then
-                self.unk42 = self.unk42 + 1
+        if stood_on or self.is_crumbling then
+            if self.crumble_timer < 64 then
+                self.crumble_timer = self.crumble_timer + 1
             end
-            if self.unk42 > 48 then
-                self.unk43 = true
+            if self.crumble_timer > 48 then
+                self.is_crumbling = true
             end
         else
-            if self.unk42 > 0 then
-                self.unk42 = self.unk42 - 1
+            if self.crumble_timer > 0 then
+                self.crumble_timer = self.crumble_timer - 1
             end
         end
 
@@ -204,7 +204,7 @@ return {
             return
         end
 
-        local variant = self.unk42 >> 2
+        local variant = self.crumble_timer >> 2
         if variant < 4 then
             variant = 0
         else

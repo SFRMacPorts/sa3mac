@@ -1,5 +1,5 @@
 -- Interactable 090 (viscous / resistance damping volume).
--- 1:1 port of src/game/sa3/interactables/090.c.
+-- 1:1 port of src/game/sa3/interactables/drag_zone.c.
 
 local function sp_players()
     local p0 = sa3.player()
@@ -40,7 +40,7 @@ return {
                 local px = p.x_q
                 local py = p.y_q
                 if self.q_left < px and self.q_right > px and self.q_top < py and self.q_bottom > py then
-                    -- Q_24_8_MULTIPLY(val, 0.96875) -> (val * 248) >> 8
+                    -- FIXED_24_8_SCALE_INT(val, 0.96875) -> (val * 248) >> 8
                     p.ground_speed_q = I.asr(p.ground_speed_q * 248, 8)
                     p.speed_x_q = I.asr(p.speed_x_q * 248, 8)
                     p.speed_y_q = I.asr(p.speed_y_q * 248, 8)

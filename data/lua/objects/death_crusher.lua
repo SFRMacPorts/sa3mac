@@ -32,10 +32,10 @@ return {
         self.s1 = p.s1 or 0
         self.u3 = p.u3 or 8
         local u4 = p.u4 or 0
-        self.has_led = (u4 & 0x1) ~= 0
-        self.time_alive = 0
+        self.is_spiked_variant = (u4 & 0x1) ~= 0
+        self.ticks_elapsed = 0
 
-        local speedup = 0
+        local cycle_offset = 0
         if (u4 & 0xFC) ~= 0 then
             local idx = 6
             for i = 2, 6 do
@@ -44,12 +44,12 @@ return {
                     break
                 end
             end
-            speedup = SPEEDUP_TABLE[idx - 1] or 0
+            cycle_offset = SPEEDUP_TABLE[idx - 1] or 0
         end
-        self.speedup = speedup
+        self.cycle_offset = cycle_offset
 
         self.spr = self:add_sprite({
-            anim = self.has_led and "death_crusher" or "death_crusher_no_led",
+            anim = self.is_spiked_variant and "death_crusher" or "death_crusher_no_led",
             variant = 0,
             priority = 1,
             oam_order = 24,
@@ -68,7 +68,7 @@ return {
 
         local q_base_y = self.wy * 256
         local timer = objs.get_stage_field("timer")
-        local r4 = (timer + self.speedup) & 127
+        local r4 = (timer + self.cycle_offset) & 127
         local q_path_top = q_base_y + (self.s1 * 8) * 256
         local q_path_h = (self.u3 * 8) * 256
 
@@ -117,7 +117,7 @@ return {
             local p = targets[i]
             if p then
                 local hit_spikes = false
-                if col.is_player_interactive(p) and self.has_led
+                if col.is_player_interactive(p) and self.is_spiked_variant
                     and p.invulnerable_frames == 0 and p.invincible_frames == 0
                     and spr:collide_hurt(p, 1, cur_ix, cur_iy) then
                     objs.player_play_song(p, SFX_SPIKES)
@@ -128,8 +128,8 @@ return {
                     if spr:is_player_standing(p) then
                         p.x_q = p.x_q - dqx
                         p.y_q = p.y_q + (4 * 256 - dqy)
-                        if self.has_led and self.time_alive == 0 then
-                            self.time_alive = self.time_alive + 1
+                        if self.is_spiked_variant and self.ticks_elapsed == 0 then
+                            self.ticks_elapsed = self.ticks_elapsed + 1
                         end
                     end
 
@@ -167,7 +167,7 @@ return {
             end
         end
 
-        -- UpdateAnimations
+        -- DeathCrusher_UpdateAnimations
         if not col.is_pt_or_screen_active(self.wx, self.wy, cur_ix - cam.x, cur_iy - cam.y) then
             for i = 1, 2 do
                 if targets[i] then
@@ -178,15 +178,15 @@ return {
             return
         end
 
-        if self.has_led then
-            if self.time_alive ~= 0 then
-                self.time_alive = self.time_alive + 1
-                if self.time_alive >= 320 then
-                    self.time_alive = 0
+        if self.is_spiked_variant then
+            if self.ticks_elapsed ~= 0 then
+                self.ticks_elapsed = self.ticks_elapsed + 1
+                if self.ticks_elapsed >= 320 then
+                    self.ticks_elapsed = 0
                 end
             end
 
-            local ta = self.time_alive
+            local ta = self.ticks_elapsed
             if ta == 0 then
                 spr.anim = "death_crusher"
                 spr.variant = 0

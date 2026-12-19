@@ -55,7 +55,7 @@ local function abs_i(v)
     return v
 end
 
--- Extract bits 8..23 of a 32-bit PseudoRandom32() result, matching (u32)((u32)(r << 8) >> 16).
+-- Extract bits 8..23 of a 32-bit LCG_NEXT_U32() result, matching (u32)((u32)(r << 8) >> 16).
 local function rand_prob(threshold)
     local r = I.rand32()
     return threshold > I.band(I.lsr(r, 8), 0xFFFF)
@@ -779,7 +779,7 @@ local function trig_spindash(s, ai, partner, leader)
     if s.action == 7 or I.band(partner.move_state, MOVE_FLAG_IN_AIR) ~= 0 then
         return false
     end
-    -- Pair ability bit 1 (`spin_dash`) must be set (unkC & 6 == 2 or 6).
+    -- Pair ability bit 1 (`spin_dash`) must be set (teamAbilities & 6 == 2 or 6).
     if I.band(partner.ability_bits, 2) == 0 then
         return false
     end

@@ -14,7 +14,7 @@ u8 kGbPlayerLogoTiles[RUNTIME_GB_PLAYER_GFX_SIZE] __attribute__((aligned(4)));
 
 bool32 RuntimeAssets_Init(void)
 {
-    static const char kPath[] = "gb_player_gfx/gUnknown_082B5544.png";
+    static const char kPath[] = "gb_player_gfx/kGbPlayerLogoTiles.png";
     AssetTiles sheet;
     if (!AssetFiles_ReadPngTiles(kPath, 8, &sheet)) {
         return FALSE;

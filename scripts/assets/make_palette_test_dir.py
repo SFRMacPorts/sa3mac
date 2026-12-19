@@ -8,11 +8,11 @@ one (asset_files.h), every other file is the extracted one. What is edited, and 
 (HEADLESS_TEST_PALFILES in src/platform/pret_sdl/sdl2.c) expects to see:
 
     colors/sonic/normal.pal             colours 1..15 magenta (Sonic's colour list)
-    data_1_3/gOptionsBgPalette.pal      colours 1..255 green (the options screen draws with it)
+    data_1_3/kOptionsMenuBackdropPalette.pal      colours 1..255 green (the options screen draws with it)
     stage_ui_singlepak_palettes/char_1.pal   colour 5 = 8 16 24, written with LF line ends
-    data_1_2_2/gPalette_080D208C.pal    colour 8 = 248 8 16
-    data_1_4/gPalette_080DBDD0.pal      colour 31 = 16 248 8
-    gb_player_gfx/sPalette_082B5344.pal colour 255 = 255 255 255
+    data_1_2_2/kHariisenFlashPalette.pal    colour 8 = 248 8 16
+    data_1_4/kNewGameOpeningResultPaletteSlot1.pal      colour 31 = 16 248 8
+    gb_player_gfx/kGbPlayerLogoPalette.pal colour 255 = 255 255 255
 """
 
 import os
@@ -84,11 +84,11 @@ def main() -> int:
         return change
 
     edit(out, "colors/sonic/normal.pal", fill(1, 15, (255, 0, 255)))
-    edit(out, "data_1_3/gOptionsBgPalette.pal", fill(1, 255, (0, 255, 0)))
+    edit(out, "data_1_3/kOptionsMenuBackdropPalette.pal", fill(1, 255, (0, 255, 0)))
     edit(out, "stage_ui_singlepak_palettes/char_1.pal", put(5, (8, 16, 24)), crlf=False)
-    edit(out, "data_1_2_2/gPalette_080D208C.pal", put(8, (248, 8, 16)))
-    edit(out, "data_1_4/gPalette_080DBDD0.pal", put(31, (16, 248, 8)))
-    edit(out, "gb_player_gfx/sPalette_082B5344.pal", put(255, (255, 255, 255)))
+    edit(out, "data_1_2_2/kHariisenFlashPalette.pal", put(8, (248, 8, 16)))
+    edit(out, "data_1_4/kNewGameOpeningResultPaletteSlot1.pal", put(31, (16, 248, 8)))
+    edit(out, "gb_player_gfx/kGbPlayerLogoPalette.pal", put(255, (255, 255, 255)))
     print(f"edited palette files in {out}")
     return 0
 

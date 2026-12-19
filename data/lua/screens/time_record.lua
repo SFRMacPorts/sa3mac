@@ -2,10 +2,10 @@
 -- 1:1 GBA parity port of src/game/sa3/options/time_record_screen.c.
 -- Modes (mode_id):
 --   0 = Options -> Player Data -> Time Record (shows Stage/Boss selector first)
---   1 = Stage Time Attack select -> WarpToMap(zone, act) / B -> CharSelect(STORY_SINGLE)
---   2 = Boss Time Attack select  -> WarpToMap(zone, boss) / B -> CharSelect(STORY_SINGLE)
---   3 = Stage Time Attack results -> WarpToMap(zone, act) / B -> CharSelect(TA_RESULTS)
---   4 = Boss Time Attack results  -> WarpToMap(zone, boss) / B -> CharSelect(TA_RESULTS)
+--   1 = Stage Time Attack select -> StageEntry_WarpToLevel(zone, act) / B -> CharSelect(STORY_SINGLE)
+--   2 = Boss Time Attack select  -> StageEntry_WarpToLevel(zone, boss) / B -> CharSelect(STORY_SINGLE)
+--   3 = Stage Time Attack results -> StageEntry_WarpToLevel(zone, act) / B -> CharSelect(TA_RESULTS)
+--   4 = Boss Time Attack results  -> StageEntry_WarpToLevel(zone, boss) / B -> CharSelect(TA_RESULTS)
 
 local DISPCNT_TR_BASE = 0x1040 -- MODE_0 | OBJ_1D_MAP | OBJ_ON
 local DISPCNT_BG0_ON  = 0x0100
@@ -26,7 +26,7 @@ local PLAY_MODE_BOSS_TIME_TRIAL = 4
 local CHARSEL_ENTRY_STORY_SOLO  = 0
 local CHARSEL_ENTRY_TA_RESULTS  = 3
 
--- Authentic GBA sprite tables (time_record_screen.c: kVsCourseSelectLabelAnims..080D8B44)
+-- Authentic GBA sprite tables (time_record_screen.c: kVsCourseSelectLabelAnims..kTimeRecordDigitTile)
 local ANIMATION_TA_UI    = 1036
 local ANIMATION_TA_UI_EN = 1105
 local RANK_Y_POS         = { 16, 40, 64, 88, 112 }
@@ -375,7 +375,7 @@ return {
         local st = ctx.state
         if st == nil then return end
 
-        -- Frame 1: set up BGs & route by mode_id (Task_TimeRecordScreenInit)
+        -- Frame 1: set up BGs & route by mode_id (TimeRecord_TaskBoot)
         if st.phase == "init_bg" then
             ctx:bg_clear_tilemap(0, 0, 0x40)
             ctx:bg_clear_tilemap(1, 0, 0x40)

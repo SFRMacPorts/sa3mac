@@ -44,7 +44,7 @@ typedef enum {
 typedef struct {
     f32 maxSpeed;             /* px/frame (vanilla 7.5) */
     f32 boostSpeed;           /* px/frame (vanilla 10.0) */
-    f32 topSpeedMargin;       /* px/frame added to max/boost for unk88 (vanilla 2.0) */
+    f32 topSpeedMargin;       /* px/frame added to max/boost for qMaxSpeed (vanilla 2.0) */
     f32 accel;                /* px/frame^2 (vanilla 0.046875) */
     f32 decel;                /* px/frame^2 (vanilla 0.25) */
     f32 airAccel;             /* px/frame^2 (default 2 * ground accel) */

@@ -40,7 +40,7 @@ schemas[DEFAULT_CAMPAIGN] = DEFAULT_SCHEMA
 
 -- Active save instance (live singleton for `sa3.save` / `sa3.save_store`)
 local active = {
-    id = 0, -- 0 = active save backed by LOADED_SAVE
+    id = 0, -- 0 = active save backed by ACTIVE_SAVE_PTR
     campaign = DEFAULT_CAMPAIGN,
     slot = DEFAULT_SLOT,
     data = schema.defaults(0, DEFAULT_CAMPAIGN, DEFAULT_SLOT),
@@ -50,7 +50,7 @@ local active = {
     is_temp = false,
 }
 
--- Temporary isolated save instances keyed by positive integer ID (e.g. `ClearSave(&saveTest)`)
+-- Temporary isolated save instances keyed by positive integer ID (e.g. `SaveGame_FillNewGameDefaults(&saveTest)`)
 local temp_instances = {}
 local next_temp_id = 1
 
@@ -1053,7 +1053,7 @@ function METHODS.get_time_record(inst, zone, act, rank)
     local sid = schema.stage_id_for(z, a)
     local list = inst.data.time_records[sid]
     local rec = (type(list) == "table") and list[r] or nil
-    local t = (type(rec) == "table" and tonumber(rec.time)) or schema.MAX_COURSE_TIME
+    local t = (type(rec) == "table" and tonumber(rec.time)) or schema.COURSE_TIME_LIMIT
     local l = (type(rec) == "table" and type(rec.leader) == "string") and rec.leader or ""
     local p = (type(rec) == "table" and type(rec.partner) == "string") and rec.partner or ""
 
@@ -1094,7 +1094,7 @@ function METHODS.set_time_record(inst, zone, act, rank, record)
     end
     for k = 1, r do
         if list[k] == nil then
-            list[k] = { time = schema.MAX_COURSE_TIME, leader = "", partner = "" }
+            list[k] = { time = schema.COURSE_TIME_LIMIT, leader = "", partner = "" }
         end
     end
     local cur = list[r]
@@ -1930,13 +1930,13 @@ end
 function bridge.get_time_record_raw(zone, act, rank0)
     ensure_synced_read(active)
     local sid = schema.stage_id_for(zone, act)
-    if sid == nil then return schema.MAX_COURSE_TIME, "", "" end
+    if sid == nil then return schema.COURSE_TIME_LIMIT, "", "" end
     local list = active.data.time_records[sid]
     local rec = (type(list) == "table") and list[rank0 + 1] or nil
     if type(rec) ~= "table" then
-        return schema.MAX_COURSE_TIME, "", ""
+        return schema.COURSE_TIME_LIMIT, "", ""
     end
-    return math.floor(tonumber(rec.time) or schema.MAX_COURSE_TIME),
+    return math.floor(tonumber(rec.time) or schema.COURSE_TIME_LIMIT),
         type(rec.leader) == "string" and rec.leader or "",
         type(rec.partner) == "string" and rec.partner or ""
 end
@@ -1952,11 +1952,11 @@ function bridge.set_time_record_raw(zone, act, rank0, time_frames, char1_id, cha
     end
     for k = 1, rank0 + 1 do
         if list[k] == nil then
-            list[k] = { time = schema.MAX_COURSE_TIME, leader = "", partner = "" }
+            list[k] = { time = schema.COURSE_TIME_LIMIT, leader = "", partner = "" }
         end
     end
     list[rank0 + 1] = {
-        time = math.floor(tonumber(time_frames) or schema.MAX_COURSE_TIME),
+        time = math.floor(tonumber(time_frames) or schema.COURSE_TIME_LIMIT),
         leader = type(char1_id) == "string" and char1_id or "",
         partner = type(char2_id) == "string" and char2_id or "",
     }

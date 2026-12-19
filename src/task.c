@@ -43,7 +43,7 @@ u32 Tasks_Reset(void)
     cur->prevSibling = (TaskHandle32)NULL;
     cur->nextLink = (TaskHandle32)Tasks_ClaimSlot();
 #if TASK_TRACE_SPAWNS
-    cur->name = "TaskMainDummy1";
+    cur->name = "Tasks_IdleMainA";
 #endif
 
     if (TASK_REF_IS_EMPTY((void *)TASK_REF_TO_ADDR(cur->nextLink))) {
@@ -58,7 +58,7 @@ u32 Tasks_Reset(void)
     cur->parent = 0;
     cur->nextLink = 0;
 #if TASK_TRACE_SPAWNS
-    cur->name = "TaskMainDummy2";
+    cur->name = "Tasks_IdleMainB";
 #endif
     gNullTask.parent = 0;
     gNullTask.prevSibling = 0;
@@ -238,7 +238,7 @@ void IwramHeap_Release(void *p)
 {
     if (p) {
 #if TASK_TRACE_SPAWNS
-        printf("IwramFree: %p\n", p);
+        printf("IwramHeap_Release: %p\n", p);
 #endif
         free(p);
     }

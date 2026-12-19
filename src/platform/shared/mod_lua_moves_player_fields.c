@@ -2,7 +2,7 @@
 #include "mod_lua_moves_internal.h"
 #include "platform/shared/color_store.h"
 
-static PlayerExtraBossState *SafeExtraUnk148Ptr(const PlayerActor *p)
+static PlayerExtraBossState *SafeExtraBossState(const PlayerActor *p)
 {
     if (p == NULL || !LEVEL_IS_EXTRA(gStageData.mapId)) {
         return NULL;
@@ -427,25 +427,25 @@ bool32 ModLuaMoves_PlayerGet(lua_State *L, struct PlayerActor *p, const char *k)
         lua_pushinteger(L, (lua_Integer)p->tagInputElapsed);
     } else if (strcmp(k, "tag_charge") == 0) {
         lua_pushinteger(L, (lua_Integer)p->tagChargeElapsed);
-    } else if (strcmp(k, "flag0") == 0) {
+    } else if (strcmp(k, "reserved_2b_bit5") == 0) {
         lua_pushboolean(L, p->identityBits.reserved2BBit5 != 0);
-    } else if (strcmp(k, "flag1") == 0) {
+    } else if (strcmp(k, "force_anim_restart") == 0) {
         lua_pushboolean(L, p->identityBits.forceAnimRestart != 0);
-    } else if (strcmp(k, "flag_2c04") == 0) {
+    } else if (strcmp(k, "launched_into_air") == 0) {
         lua_pushboolean(L, p->identityBits.launchedIntoAir != 0);
-    } else if (strcmp(k, "sub_count") == 0) {
+    } else if (strcmp(k, "state_step") == 0) {
         lua_pushinteger(L, (lua_Integer)p->identityBits.stateStep);
-    } else if (strcmp(k, "flags_2d") == 0) {
+    } else if (strcmp(k, "grind_rail_id") == 0) {
         lua_pushinteger(L, (lua_Integer)p->identityBits.grindRailId);
-    } else if (strcmp(k, "flags_61") == 0) {
+    } else if (strcmp(k, "air_action_phase") == 0) {
         lua_pushinteger(L, (lua_Integer)p->identityBits.airActionPhase);
-    } else if (strcmp(k, "b99") == 0) {
+    } else if (strcmp(k, "reserved_99") == 0) {
         lua_pushinteger(L, (lua_Integer)p->reserved99);
-    } else if (strcmp(k, "b9a") == 0) {
+    } else if (strcmp(k, "reserved_9a") == 0) {
         lua_pushinteger(L, (lua_Integer)p->reserved9A);
-    } else if (strcmp(k, "b5a") == 0) {
+    } else if (strcmp(k, "dust_spawn_counter") == 0) {
         lua_pushinteger(L, (lua_Integer)p->dustSpawnCounter);
-    } else if (strcmp(k, "b5b") == 0) {
+    } else if (strcmp(k, "sfx_timer") == 0) {
         lua_pushinteger(L, (lua_Integer)p->sfxTimer);
     } else if (strcmp(k, "cheese_lent") == 0) {
         lua_pushinteger(L, (lua_Integer)p->cheeseLendTimer);
@@ -465,69 +465,69 @@ bool32 ModLuaMoves_PlayerGet(lua_State *L, struct PlayerActor *p, const char *k)
         lua_pushinteger(L, (lua_Integer)p->frontTargetDistSq);
     } else if (strcmp(k, "has_attack_companion") == 0) {
         lua_pushboolean(L, ModChar_HasAttackCompanion(p) != 0);
-    } else if (strcmp(k, "some_index") == 0) {
+    } else if (strcmp(k, "input_source") == 0) {
         lua_pushinteger(L, (lua_Integer)p->identityBits.inputSource);
-    } else if (strcmp(k, "q_unk38") == 0) {
+    } else if (strcmp(k, "tag_join_x_q") == 0) {
         lua_pushinteger(L, (lua_Integer)p->qTagJoinX);
-    } else if (strcmp(k, "q_unk3c") == 0) {
+    } else if (strcmp(k, "tag_join_y_q") == 0) {
         lua_pushinteger(L, (lua_Integer)p->qTagJoinY);
-    } else if (strcmp(k, "q_unk70") == 0) {
+    } else if (strcmp(k, "anchor_x_q") == 0) {
         lua_pushinteger(L, (lua_Integer)p->qAnchorX);
-    } else if (strcmp(k, "q_unk74") == 0) {
+    } else if (strcmp(k, "anchor_y_q") == 0) {
         lua_pushinteger(L, (lua_Integer)p->qAnchorY);
-    } else if (strcmp(k, "unk44") == 0) {
+    } else if (strcmp(k, "tag_join_timer") == 0) {
         lua_pushinteger(L, (lua_Integer)p->tagJoinTimer);
-    } else if (strcmp(k, "unk48") == 0) {
+    } else if (strcmp(k, "ring_collect_blocked") == 0) {
         lua_pushinteger(L, (lua_Integer)p->ringCollectBlocked);
-    } else if (strcmp(k, "unk58") == 0) {
+    } else if (strcmp(k, "reserved_58") == 0) {
         lua_pushinteger(L, (lua_Integer)p->reserved58);
-    } else if (strcmp(k, "unk59") == 0) {
+    } else if (strcmp(k, "reserved_59") == 0) {
         lua_pushinteger(L, (lua_Integer)p->reserved59);
-    } else if (strcmp(k, "unk5c") == 0) {
+    } else if (strcmp(k, "goal_pose_delay") == 0) {
         lua_pushinteger(L, (lua_Integer)p->goalPoseDelay);
-    } else if (strcmp(k, "unk5d") == 0) {
+    } else if (strcmp(k, "pad_5d") == 0) {
         lua_pushinteger(L, (lua_Integer)p->pad5D);
-    } else if (strcmp(k, "unk62") == 0) {
+    } else if (strcmp(k, "timer_confusion") == 0) {
         lua_pushinteger(L, (lua_Integer)p->timerConfusion);
-    } else if (strcmp(k, "unk64") == 0) {
+    } else if (strcmp(k, "reserved_64") == 0) {
         lua_pushinteger(L, (lua_Integer)p->reserved64);
-    } else if (strcmp(k, "unk66") == 0) {
+    } else if (strcmp(k, "timer_invisibility") == 0) {
         lua_pushinteger(L, (lua_Integer)p->timerInvisibility);
-    } else if (strcmp(k, "unk68") == 0) {
+    } else if (strcmp(k, "reserved_68") == 0) {
         lua_pushinteger(L, (lua_Integer)p->reserved68);
-    } else if (strcmp(k, "unk69") == 0) {
+    } else if (strcmp(k, "reserved_69") == 0) {
         lua_pushinteger(L, (lua_Integer)p->reserved69);
-    } else if (strcmp(k, "unk98") == 0) {
+    } else if (strcmp(k, "pad_98") == 0) {
         lua_pushinteger(L, (lua_Integer)p->pad98);
-    } else if (strcmp(k, "unk9b") == 0) {
+    } else if (strcmp(k, "pad_9b") == 0) {
         lua_pushinteger(L, (lua_Integer)p->pad9B);
-    } else if (strcmp(k, "unk_a0") == 0) {
+    } else if (strcmp(k, "sprite_scale_x_q") == 0) {
         lua_pushinteger(L, (lua_Integer)p->qSpriteScaleX);
-    } else if (strcmp(k, "unk_a2") == 0) {
+    } else if (strcmp(k, "sprite_scale_y_q") == 0) {
         lua_pushinteger(L, (lua_Integer)p->qSpriteScaleY);
-    } else if (strcmp(k, "unk_a4") == 0) {
+    } else if (strcmp(k, "gimmick_arg") == 0) {
         lua_pushinteger(L, (lua_Integer)p->gimmickArg);
-    } else if (strcmp(k, "unk_a8") == 0) {
+    } else if (strcmp(k, "homing_target_x_q") == 0) {
         lua_pushinteger(L, (lua_Integer)(s32)p->qHomingTargetX);
-    } else if (strcmp(k, "unk_ac") == 0) {
+    } else if (strcmp(k, "homing_target_y_q") == 0) {
         lua_pushinteger(L, (lua_Integer)(s32)p->qHomingTargetY);
-    } else if (strcmp(k, "unk148_a_unk0") == 0) {
-        const PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+    } else if (strcmp(k, "super_sonic_charge_frames") == 0) {
+        const PlayerExtraBossState *u = SafeExtraBossState(p);
         lua_pushinteger(L, u != NULL ? (lua_Integer)u->superSonic.chargeFrames : 0);
-    } else if (strcmp(k, "unk148_a_unk2") == 0) {
-        const PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+    } else if (strcmp(k, "super_sonic_tag_power_frames") == 0) {
+        const PlayerExtraBossState *u = SafeExtraBossState(p);
         lua_pushinteger(L, u != NULL ? (lua_Integer)u->superSonic.tagPowerFrames : 0);
-    } else if (strcmp(k, "unk148_a_unk7") == 0) {
-        const PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+    } else if (strcmp(k, "super_sonic_out_of_lives") == 0) {
+        const PlayerExtraBossState *u = SafeExtraBossState(p);
         lua_pushinteger(L, u != NULL ? (lua_Integer)u->superSonic.outOfLives : 0);
-    } else if (strcmp(k, "unk148_a_unk8") == 0) {
-        const PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+    } else if (strcmp(k, "super_sonic_paralysis_timer") == 0) {
+        const PlayerExtraBossState *u = SafeExtraBossState(p);
         lua_pushinteger(L, u != NULL ? (lua_Integer)u->superSonic.paralysisTimer : 0);
-    } else if (strcmp(k, "unk148_a_unkc") == 0) {
-        const PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+    } else if (strcmp(k, "super_sonic_boost_engage_delay") == 0) {
+        const PlayerExtraBossState *u = SafeExtraBossState(p);
         lua_pushinteger(L, u != NULL ? (lua_Integer)u->superSonic.boostEngageDelay : 0);
-    } else if (strcmp(k, "unk148_b_unk8") == 0) {
-        const PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+    } else if (strcmp(k, "eggmobile_is_attacking") == 0) {
+        const PlayerExtraBossState *u = SafeExtraBossState(p);
         lua_pushinteger(L, u != NULL ? (lua_Integer)u->eggmobile.isAttacking : 0);
     } else if (strcmp(k, "scratch8") == 0) {
         ModLuaMovesInt_PushScratch8(L, p);
@@ -615,25 +615,25 @@ bool32 ModLuaMoves_PlayerSet(lua_State *L, struct PlayerActor *p, const char *k)
         p->tagInputElapsed = (s16)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "tag_charge") == 0) {
         p->tagChargeElapsed = (s16)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "flag0") == 0) {
+    } else if (strcmp(k, "reserved_2b_bit5") == 0) {
         p->identityBits.reserved2BBit5 = ReadFlagArg(L, 3) ? 1 : 0;
-    } else if (strcmp(k, "flag1") == 0) {
+    } else if (strcmp(k, "force_anim_restart") == 0) {
         p->identityBits.forceAnimRestart = ReadFlagArg(L, 3) ? 1 : 0;
-    } else if (strcmp(k, "flag_2c04") == 0) {
+    } else if (strcmp(k, "launched_into_air") == 0) {
         p->identityBits.launchedIntoAir = ReadFlagArg(L, 3) ? 1 : 0;
-    } else if (strcmp(k, "sub_count") == 0) {
+    } else if (strcmp(k, "state_step") == 0) {
         p->identityBits.stateStep = (u8)((u32)luaL_checkinteger(L, 3) & 0xF);
-    } else if (strcmp(k, "flags_2d") == 0) {
+    } else if (strcmp(k, "grind_rail_id") == 0) {
         p->identityBits.grindRailId = (u8)((u32)luaL_checkinteger(L, 3) & 0xF);
-    } else if (strcmp(k, "flags_61") == 0) {
+    } else if (strcmp(k, "air_action_phase") == 0) {
         p->identityBits.airActionPhase = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "b99") == 0) {
+    } else if (strcmp(k, "reserved_99") == 0) {
         p->reserved99 = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "b9a") == 0) {
+    } else if (strcmp(k, "reserved_9a") == 0) {
         p->reserved9A = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "b5a") == 0) {
+    } else if (strcmp(k, "dust_spawn_counter") == 0) {
         p->dustSpawnCounter = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "b5b") == 0) {
+    } else if (strcmp(k, "sfx_timer") == 0) {
         p->sfxTimer = (u8)(u32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "cheese_lent") == 0) {
         p->cheeseLendTimer = (s16)(u32)luaL_checkinteger(L, 3);
@@ -651,77 +651,77 @@ bool32 ModLuaMoves_PlayerSet(lua_State *L, struct PlayerActor *p, const char *k)
         p->qFrontTargetY = (u32)(s32)luaL_checkinteger(L, 3);
     } else if (strcmp(k, "homing_dist") == 0) {
         p->frontTargetDistSq = (u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "q_unk38") == 0) {
+    } else if (strcmp(k, "tag_join_x_q") == 0) {
         p->qTagJoinX = (s32)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "q_unk3c") == 0) {
+    } else if (strcmp(k, "tag_join_y_q") == 0) {
         p->qTagJoinY = (s32)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "q_unk70") == 0) {
+    } else if (strcmp(k, "anchor_x_q") == 0) {
         p->qAnchorX = (s32)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "q_unk74") == 0) {
+    } else if (strcmp(k, "anchor_y_q") == 0) {
         p->qAnchorY = (s32)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk44") == 0) {
+    } else if (strcmp(k, "tag_join_timer") == 0) {
         p->tagJoinTimer = (s16)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk48") == 0) {
+    } else if (strcmp(k, "ring_collect_blocked") == 0) {
         p->ringCollectBlocked = (s16)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk58") == 0) {
+    } else if (strcmp(k, "reserved_58") == 0) {
         p->reserved58 = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk59") == 0) {
+    } else if (strcmp(k, "reserved_59") == 0) {
         p->reserved59 = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk5c") == 0) {
+    } else if (strcmp(k, "goal_pose_delay") == 0) {
         p->goalPoseDelay = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk5d") == 0) {
+    } else if (strcmp(k, "pad_5d") == 0) {
         p->pad5D = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk62") == 0) {
+    } else if (strcmp(k, "timer_confusion") == 0) {
         p->timerConfusion = (s16)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk64") == 0) {
+    } else if (strcmp(k, "reserved_64") == 0) {
         p->reserved64 = (u16)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk66") == 0) {
+    } else if (strcmp(k, "timer_invisibility") == 0) {
         p->timerInvisibility = (s16)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk68") == 0) {
+    } else if (strcmp(k, "reserved_68") == 0) {
         p->reserved68 = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk69") == 0) {
+    } else if (strcmp(k, "reserved_69") == 0) {
         p->reserved69 = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk98") == 0) {
+    } else if (strcmp(k, "pad_98") == 0) {
         p->pad98 = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk9b") == 0) {
+    } else if (strcmp(k, "pad_9b") == 0) {
         p->pad9B = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk_a0") == 0) {
+    } else if (strcmp(k, "sprite_scale_x_q") == 0) {
         p->qSpriteScaleX = (s16)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk_a2") == 0) {
+    } else if (strcmp(k, "sprite_scale_y_q") == 0) {
         p->qSpriteScaleY = (s16)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk_a4") == 0) {
+    } else if (strcmp(k, "gimmick_arg") == 0) {
         p->gimmickArg = (u8)(u32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk_a8") == 0) {
+    } else if (strcmp(k, "homing_target_x_q") == 0) {
         p->qHomingTargetX = (u32)(s32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk_ac") == 0) {
+    } else if (strcmp(k, "homing_target_y_q") == 0) {
         p->qHomingTargetY = (u32)(s32)luaL_checkinteger(L, 3);
-    } else if (strcmp(k, "unk148_a_unk0") == 0) {
-        PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+    } else if (strcmp(k, "super_sonic_charge_frames") == 0) {
+        PlayerExtraBossState *u = SafeExtraBossState(p);
         if (u != NULL) {
             u->superSonic.chargeFrames = (s16)(u32)luaL_checkinteger(L, 3);
         }
-    } else if (strcmp(k, "unk148_a_unk2") == 0) {
-        PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+    } else if (strcmp(k, "super_sonic_tag_power_frames") == 0) {
+        PlayerExtraBossState *u = SafeExtraBossState(p);
         if (u != NULL) {
             u->superSonic.tagPowerFrames = (s16)(u32)luaL_checkinteger(L, 3);
         }
-    } else if (strcmp(k, "unk148_a_unk7") == 0) {
-        PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+    } else if (strcmp(k, "super_sonic_out_of_lives") == 0) {
+        PlayerExtraBossState *u = SafeExtraBossState(p);
         if (u != NULL) {
             u->superSonic.outOfLives = (u8)(u32)luaL_checkinteger(L, 3);
         }
-    } else if (strcmp(k, "unk148_a_unk8") == 0) {
-        PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+    } else if (strcmp(k, "super_sonic_paralysis_timer") == 0) {
+        PlayerExtraBossState *u = SafeExtraBossState(p);
         if (u != NULL) {
             u->superSonic.paralysisTimer = (s16)(u32)luaL_checkinteger(L, 3);
         }
-    } else if (strcmp(k, "unk148_a_unkc") == 0) {
-        PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+    } else if (strcmp(k, "super_sonic_boost_engage_delay") == 0) {
+        PlayerExtraBossState *u = SafeExtraBossState(p);
         if (u != NULL) {
             u->superSonic.boostEngageDelay = (s16)(u32)luaL_checkinteger(L, 3);
         }
-    } else if (strcmp(k, "unk148_b_unk8") == 0) {
-        PlayerExtraBossState *u = SafeExtraUnk148Ptr(p);
+    } else if (strcmp(k, "eggmobile_is_attacking") == 0) {
+        PlayerExtraBossState *u = SafeExtraBossState(p);
         if (u != NULL) {
             u->eggmobile.isAttacking = (u8)(u32)luaL_checkinteger(L, 3);
         }

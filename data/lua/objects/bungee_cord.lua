@@ -68,7 +68,7 @@ return {
         end
 
         -- Build segment positions (BungeeCord_BuildSegmentPositions)
-        local unk4 = objs.get_stage_field("unk4")
+        local stage_state = objs.get_stage_field("stage_state")
         local is_coop = (sa3.mp and sa3.mp.mode() == "coop")
         local count = 0
         for i = 1, 2 do
@@ -79,7 +79,7 @@ return {
                 else
                     self.tethered[i] = nil
                 end
-                if (unk4 == 5 or unk4 == 6) and is_coop then
+                if (stage_state == 5 or stage_state == 6) and is_coop then
                     self.tethered[i] = nil
                 end
             end

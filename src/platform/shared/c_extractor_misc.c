@@ -7,7 +7,7 @@
 #include "platform/shared/c_extractor.h"
 #include "platform/shared/platform_paths.h"
 
-#define MISC_MANIFEST_VERSION 1
+#define MISC_MANIFEST_VERSION 2
 #define MISC_MANIFEST_FILE    ".misc_manifest"
 
 /* ROM offsets & sizes for Step T5 assets */
@@ -303,10 +303,9 @@ static bool32 ExtractSpecialStageCourse(const u8 *rom, size_t romSize, const cha
     for (u32 i = 0; i < count; i++) {
         const u8 *e = rom + off + (size_t)i * 16U;
         fprintf(fp,
-                "        { unk0 = %d, unk2 = %d, unk4 = %d, unk6 = %d, unk8 = %d, unkA = %d, unkC = %d, unkD = { %u, %u, %u } },\n",
+                "        { id = %d, x = %d, depth = %d, height = %d, sway_x = %d, sway_height = %d, kind = %d },\n",
                 (int)ReadLeS16(e + 0U), (int)ReadLeS16(e + 2U), (int)ReadLeS16(e + 4U), (int)ReadLeS16(e + 6U),
-                (int)ReadLeS16(e + 8U), (int)ReadLeS16(e + 10U), (int)(s8)e[12], (unsigned)e[13], (unsigned)e[14],
-                (unsigned)e[15]);
+                (int)ReadLeS16(e + 8U), (int)ReadLeS16(e + 10U), (int)(s8)e[12]);
     }
     fputs("    },\n}\n", fp);
 
@@ -331,14 +330,14 @@ static bool32 ExtractSpecialStageHud(const u8 *rom, size_t romSize, const char *
     fputs("return {\n    icons = {\n", fp);
     for (u32 i = 0; i < 5U; i++) {
         const u8 *e = rom + ROM_SPSTAGE_ICONS_OFF + (size_t)i * 8U;
-        fprintf(fp, "        { anim = %u, variant = %u, num_tiles = %u, unk6 = %u },\n", (unsigned)ReadLe16(e + 0U),
-                (unsigned)e[2], (unsigned)ReadLe16(e + 4U), (unsigned)ReadLe16(e + 6U));
+        fprintf(fp, "        { anim = %u, variant = %u, num_tiles = %u },\n", (unsigned)ReadLe16(e + 0U),
+                (unsigned)e[2], (unsigned)ReadLe16(e + 4U));
     }
     fputs("    },\n    items = {\n", fp);
     for (u32 i = 0; i < 8U; i++) {
         const u8 *e = rom + ROM_SPSTAGE_ITEMS_OFF + (size_t)i * 8U;
-        fprintf(fp, "        { anim = %u, variant = %u, num_tiles = %u, unk6 = %u },\n", (unsigned)ReadLe16(e + 0U),
-                (unsigned)e[2], (unsigned)ReadLe16(e + 4U), (unsigned)ReadLe16(e + 6U));
+        fprintf(fp, "        { anim = %u, variant = %u, num_tiles = %u },\n", (unsigned)ReadLe16(e + 0U),
+                (unsigned)e[2], (unsigned)ReadLe16(e + 4U));
     }
     fputs("    },\n    offsets_x = { ", fp);
     for (u32 i = 0; i < 12U; i++) {
@@ -369,7 +368,7 @@ static bool32 ExtractGbPlayerAndDebugAscii(const u8 *rom, size_t romSize, const 
         return FALSE;
     }
 
-    snprintf(path, sizeof(path), "%s/gb_player_gfx/sPalette_082B5344.pal", vanillaDir);
+    snprintf(path, sizeof(path), "%s/gb_player_gfx/kGbPlayerLogoPalette.pal", vanillaDir);
     if (!WritePalFile(path, rom + ROM_GB_PLAYER_PAL_OFF, 256U)) {
         return FALSE;
     }
@@ -387,7 +386,7 @@ static bool32 ExtractGbPlayerAndDebugAscii(const u8 *rom, size_t romSize, const 
             memcpy(pixels + (size_t)(ty + py) * 128U + tx, tile + py * 8U, 8U);
         }
     }
-    snprintf(path, sizeof(path), "%s/gb_player_gfx/gUnknown_082B5544.png", vanillaDir);
+    snprintf(path, sizeof(path), "%s/gb_player_gfx/kGbPlayerLogoTiles.png", vanillaDir);
     bool32 pngOk = WriteIndexedPng(path, pixels, 128U, 128U, rom + ROM_GB_PLAYER_PAL_OFF, 256U);
     free(pixels);
     if (!pngOk) {
@@ -536,7 +535,7 @@ bool32 CExtractor_NeedsMiscExtract(void)
     if (!Platform_FileExists(path)) {
         return TRUE;
     }
-    snprintf(path, sizeof(path), "%s/gb_player_gfx/gUnknown_082B5544.png", vanillaDir);
+    snprintf(path, sizeof(path), "%s/gb_player_gfx/kGbPlayerLogoTiles.png", vanillaDir);
     if (!Platform_FileExists(path)) {
         return TRUE;
     }

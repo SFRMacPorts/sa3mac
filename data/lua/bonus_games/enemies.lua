@@ -9,8 +9,8 @@ return {
     music = "mus.minigame",
     use_vanilla_c = true,
     tunables = {
-        time_limit_frames = 3600, -- 60 seconds (TIME(1, 0))
-        target_enemies = 8,       -- NUM_DEFEATABLE_ENEMIES
+        time_limit_frames = 3600, -- 60 seconds (DURATION_FRAMES(1, 0))
+        target_enemies = 8,       -- KILL_BAR_SLOTS
         lives_tier_fast_frames = 1500, -- >= 25s left -> 5 lives
         lives_tier_mid_frames = 600,   -- >= 10s left -> 2 lives
         lives_tier_fast = 5,

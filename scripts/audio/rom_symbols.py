@@ -2,7 +2,7 @@
 
 The tree has no symbol file for the original build, so the sound engine entry points are located
 here and each one is checked against the first instructions the ROM has at that address. The song
-entry points were confirmed from the Sound Test's own calls (Task_8093AB0 calls 0x080BA57C to start
+entry points were confirmed from the Sound Test's own calls (SoundTest_TaskMain calls 0x080BA57C to start
 and 0x080BA648 to stop the selected song, 0x080BA6B0 to stop everything).
 """
 import hashlib

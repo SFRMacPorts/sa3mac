@@ -32,7 +32,7 @@
 /* External engine symbols owned by camera.c, color.c, water_effects.c, tables_store.c. */
 extern BgLayerState gStageBgLayers[4];
 extern const u16 kCameraMapLimits[LEVEL_ID_COUNT][2];
-extern void Water_StartStageTask(s32 blendColors, u32 flags);
+extern void Water_StartStageTask(s32 tintPair, u32 flags);
 extern void PaletteFilter_UploadBgThroughMap(const u16 *pal, u8 paletteOffset, u16 palSize);
 
 typedef struct StagePalAnimEntry {

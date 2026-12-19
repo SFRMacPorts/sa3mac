@@ -40,7 +40,7 @@ local ACT_SLOT_BONUS_ENEMIES = 9
 -- Sentinel for "no homing target" (u32 -1U)
 local NO_TARGET = 0xFFFFFFFF
 
--- Per-character lent Cheese outfits (gCheeseTileInfo[13..32], 4 entries per character).
+-- Per-character lent Cheese outfits (kCheeseSpriteAnimPairs[13..32], 4 entries per character).
 local DEFAULT_OUTFITS = {
     sonic = {
         base_idx = 13,
@@ -144,7 +144,7 @@ end
 -- Cheese_UpdateSprite: update sprite animation, check fade-wait invisibility, and display sprite.
 local function update_and_draw(comp)
     local p = comp.owner
-    if p == nil or p.some_index == 5 then
+    if p == nil or p.input_source == 5 then
         return
     end
     local partner = p.partner
@@ -157,7 +157,7 @@ end
 -- Cheese_MoveTowardTarget: steer Cheese toward (target_x_q, target_y_q) with speed multiplier `speed_mult`.
 local function move_toward(comp, speed_mult)
     local stg = sa3.stage
-    if stg.unk85 ~= 0 and stg.act ~= ACT_SLOT_BONUS_CAPSULE and stg.act ~= ACT_SLOT_BONUS_ENEMIES and stg.unk4 ~= 9 then
+    if stg.hud_hidden ~= 0 and stg.act ~= ACT_SLOT_BONUS_CAPSULE and stg.act ~= ACT_SLOT_BONUS_ENEMIES and stg.stage_state ~= 9 then
         return
     end
 
@@ -831,7 +831,7 @@ switch_owner = function(comp, p)
     end
 
     local new_lf = comp.lent_from
-    if new_lf ~= nil and new_lf.some_index == 5 then
+    if new_lf ~= nil and new_lf.input_source == 5 then
         local ox = comp.tunables.follow_offset_x or 24
         local oy = comp.tunables.follow_offset_y or 24
         if band(p.move_state, MOVE_FLAG_FACING_LEFT) ~= 0 then
@@ -960,7 +960,7 @@ return {
         outfits = DEFAULT_OUTFITS,
     },
 
-    -- Task_CheeseInit
+    -- Cheese_TaskInitFollower
     init = function(comp, owner)
         local ox = comp.tunables.follow_offset_x or 24
         local oy = comp.tunables.follow_offset_y or 24

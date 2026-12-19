@@ -1,7 +1,7 @@
 -- Flat Spring / One-Way Spring Bumper (SP 065).
 -- 1:1 GBA parity port of src/game/sa3/interactables/flat_spring.c.
 
--- sOamFlags[4] from flat_spring.c: priority 1 + direction flip.
+-- kFlatSpringSpriteFlags[4] from flat_spring.c: priority 1 + direction flip.
 local FLIP_TABLE = {
     [0] = { false, false }, -- 0x1000
     [1] = { false, false }, -- 0x1000

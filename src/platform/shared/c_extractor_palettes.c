@@ -14,7 +14,7 @@
  * (c5 * 255 / 31) and verifies exact 5-bit read-back (c8 / 8 == c5).
  */
 
-#define PALETTES_MANIFEST_VERSION 1
+#define PALETTES_MANIFEST_VERSION 2
 #define PALETTES_MANIFEST_FILE    ".palettes_manifest"
 
 typedef struct {
@@ -31,13 +31,13 @@ static const StandalonePalSpec kStandalonePalettes[] = {
     { "stage_ui_singlepak_palettes/char_2.pal", 0x000CEE80U, 16U, FALSE },
     { "stage_ui_singlepak_palettes/char_3.pal", 0x000CEEA0U, 16U, FALSE },
     /* Standalone palettes read by palette_store.c */
-    { "data_1_3/gOptionsBgPalette.pal", 0x000D6C1CU, 256U, FALSE },
-    { "data_1_2_2/gPalette_080D206C.pal", 0x000D206CU, 16U, FALSE },
-    { "data_1_2_2/gPalette_080D208C.pal", 0x000D208CU, 16U, FALSE },
-    { "data_1_4/gPalette_080DBD90.pal", 0x000DBD90U, 32U, FALSE },
-    { "data_1_4/gPalette_080DBDD0.pal", 0x000DBDD0U, 32U, FALSE },
-    { "data_1_4/gPalette_080DBE10.pal", 0x000DBE10U, 32U, FALSE },
-    { "gb_player_gfx/sPalette_082B5344.pal", 0x002B5344U, 256U, TRUE },
+    { "data_1_3/kOptionsMenuBackdropPalette.pal", 0x000D6C1CU, 256U, FALSE },
+    { "data_1_2_2/kHariisenPalette.pal", 0x000D206CU, 16U, FALSE },
+    { "data_1_2_2/kHariisenFlashPalette.pal", 0x000D208CU, 16U, FALSE },
+    { "data_1_4/kNewGameOpeningResultPaletteSlot0.pal", 0x000DBD90U, 32U, FALSE },
+    { "data_1_4/kNewGameOpeningResultPaletteSlot1.pal", 0x000DBDD0U, 32U, FALSE },
+    { "data_1_4/kNewGameOpeningResultPaletteSlot2.pal", 0x000DBE10U, 32U, FALSE },
+    { "gb_player_gfx/kGbPlayerLogoPalette.pal", 0x002B5344U, 256U, TRUE },
 };
 
 static u16 ReadLe16(const u8 *p)

@@ -148,7 +148,7 @@ return {
                 if p and (result & (1 << i)) ~= 0 then
                     local spd = math.abs(p.speed_y_q)
                     spr:detach_player(p)
-                    p.flag_2c04 = true
+                    p.launched_into_air = true
                     p:set_state("trampoline_bounce")
 
                     local bounce = spd + sa3.int.asr(spd, 3)

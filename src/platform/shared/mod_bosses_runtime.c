@@ -375,7 +375,7 @@ void BossInt_TaskLuaBoss(void)
     }
     gen = b->gen;
 
-    /* TriggerBossOrGoal signals phase 3 when the player left the trigger before the fight began */
+    /* BossGoalTrigger signals phase 3 when the player left the trigger before the fight began */
     if (BossInt_GetTriggerPhase(b) == 3) {
         Tasks_Kill(gRunningTask);
         return;
@@ -911,6 +911,80 @@ int ModBosses_ActiveCount(void)
     return gModBosses_ActiveBossCount;
 }
 
+bool32 ModBosses_InspectActivePart(const char *partName, s32 *outX, s32 *outY, bool32 *outVisible)
+{
+    for (int i = 0; i < gModBosses_ActiveBossCount; i++) {
+        LuaBoss *b = gModBosses_ActiveBosses[i];
+        if (b == NULL || b->destroying) {
+            continue;
+        }
+        for (int p = 0; p < b->partCount; p++) {
+            BossPart *part = b->parts[p];
+            if (part != NULL && part->inUse && strcmp(part->name, partName) == 0) {
+                f32 wx, wy;
+                BossInt_PartWorldOrigin(b, part, &wx, &wy);
+                if (outX) *outX = (s32)wx;
+                if (outY) *outY = (s32)wy;
+                if (outVisible) *outVisible = part->visible ? TRUE : FALSE;
+                return TRUE;
+            }
+        }
+        return FALSE;
+    }
+    return FALSE;
+}
+
+bool32 ModBosses_InspectActiveHitState(const char *partName, s32 *outHp, bool32 *outDefeated, bool32 *outPartOpen)
+{
+    for (int i = 0; i < gModBosses_ActiveBossCount; i++) {
+        LuaBoss *b = gModBosses_ActiveBosses[i];
+        if (b == NULL || b->destroying) {
+            continue;
+        }
+        if (outHp) *outHp = b->hasHp ? (s32)b->hp : -1;
+        if (outDefeated) *outDefeated = b->defeated ? TRUE : FALSE;
+        if (outPartOpen) {
+            *outPartOpen = FALSE;
+            for (int p = 0; p < b->partCount; p++) {
+                BossPart *part = b->parts[p];
+                if (part != NULL && part->inUse && strcmp(part->name, partName) == 0) {
+                    *outPartOpen = (part->visible && part->boxes[BOSS_BOX_HURTBOX].valid) ? TRUE : FALSE;
+                    break;
+                }
+            }
+        }
+        return TRUE;
+    }
+    return FALSE;
+}
+
+bool32 ModBosses_InspectActiveNumber(const char *field, f64 *outValue)
+{
+    lua_State *L = ModLua_State();
+    if (L == NULL) {
+        return FALSE;
+    }
+    for (int i = 0; i < gModBosses_ActiveBossCount; i++) {
+        LuaBoss *b = gModBosses_ActiveBosses[i];
+        bool32 found = FALSE;
+        if (b == NULL || b->destroying || b->selfRef == LUA_NOREF) {
+            continue;
+        }
+        lua_rawgeti(L, LUA_REGISTRYINDEX, b->selfRef);
+        if (lua_istable(L, -1)) {
+            lua_getfield(L, -1, field);
+            if (lua_isnumber(L, -1)) {
+                if (outValue) *outValue = (f64)lua_tonumber(L, -1);
+                found = TRUE;
+            }
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        return found;
+    }
+    return FALSE;
+}
+
 bool32 ModBosses_InspectActive(s32 *outX, s32 *outY, s32 *outMaceY, u8 *outWrappedY)
 {
     for (int i = 0; i < gModBosses_ActiveBossCount; i++) {
@@ -1079,6 +1153,37 @@ void ModBosses_OnStageUnload(void)
     }
 }
 
+bool32 ModBosses_RunActiveTestChunk(const char *bossId, const char *chunk, f64 *outValue)
+{
+    lua_State *L = ModLua_State();
+    if (L == NULL || bossId == NULL || chunk == NULL) {
+        return FALSE;
+    }
+    for (int i = 0; i < gModBosses_ActiveBossCount; i++) {
+        LuaBoss *b = gModBosses_ActiveBosses[i];
+        if (b == NULL || b->destroying || b->selfRef == LUA_NOREF || strcmp(b->id, bossId) != 0) {
+            continue;
+        }
+        if (luaL_loadbufferx(L, chunk, strlen(chunk), "=boss_test", "t") != LUA_OK) {
+            fprintf(stderr, "[MOD] boss test chunk: %s\n", lua_tostring(L, -1));
+            lua_pop(L, 1);
+            return FALSE;
+        }
+        lua_rawgeti(L, LUA_REGISTRYINDEX, b->selfRef);
+        if (lua_pcall(L, 1, 1, 0) != LUA_OK) {
+            fprintf(stderr, "[MOD] boss test chunk: %s\n", lua_tostring(L, -1));
+            lua_pop(L, 1);
+            return FALSE;
+        }
+        if (outValue != NULL) {
+            *outValue = lua_isnumber(L, -1) ? (f64)lua_tonumber(L, -1) : 0.0;
+        }
+        lua_pop(L, 1);
+        return TRUE;
+    }
+    return FALSE;
+}
+
 bool32 ModBosses_DefeatActiveForTest(void)
 {
     lua_State *L = ModLua_State();
@@ -1106,6 +1211,21 @@ bool32 ModBosses_DefeatActiveForTest(void)
                     }
                     lua_pop(L, 1);
                 }
+                return TRUE;
+            }
+            if (strcmp(b->id, "boss_extra") == 0 && b->selfRef != LUA_NOREF && b->hasHp && b->hp > 0) {
+                /* Land every remaining hit at once: the boss then runs its own defeat sequence, the fade to white
+                 * and the Extra Clear hand-off. */
+                b->invulnFrames = 0;
+                lua_rawgeti(L, LUA_REGISTRYINDEX, b->selfRef);
+                lua_getfield(L, -1, "damage");
+                lua_pushvalue(L, -2);
+                lua_pushinteger(L, b->hp);
+                if (lua_pcall(L, 2, 0, 0) != LUA_OK) {
+                    fprintf(stderr, "[MOD] boss_extra test defeat: %s\n", lua_tostring(L, -1));
+                    lua_pop(L, 1);
+                }
+                lua_pop(L, 1);
                 return TRUE;
             }
             if (strcmp(b->id, "boss_4") == 0 && b->selfRef != LUA_NOREF) {

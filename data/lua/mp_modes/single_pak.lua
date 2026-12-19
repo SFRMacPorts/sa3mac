@@ -1,5 +1,5 @@
 -- Multiplayer Mode: Single-Pak (Step 4D; sa3.mp_modes).
--- Replaces the hardcoded GAME_MODE_MP_SINGLE_PACK physics & 0x42 ability_bits in C.
+-- Replaces the hardcoded PLAY_MODE_MP_ONE_CART physics & 0x42 ability_bits in C.
 
 return {
     name = "SINGLE-PAK",

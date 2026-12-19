@@ -72,7 +72,7 @@ local function update_idle(self)
 
             if handle:collide_player(p, 0, 0, wx, wy + I.i(LIFT_MAX_CHAIN)) then
                 OBJ.player_reset_move_fx(p)
-                p.flag_2c04 = false
+                p.launched_into_air = false
                 p:set_state("lift_handle_hang")
                 self.holds[i] = true
                 held_any = true
@@ -145,7 +145,7 @@ local function update_lifting(self)
             elseif COL.is_player_active(p) and p.speed_y_q > 0 then
                 if handle:collide_player(p, 0, 0, wx, handle_wy) then
                     OBJ.player_reset_move_fx(p)
-                    p.flag_2c04 = false
+                    p.launched_into_air = false
                     p:set_state("lift_handle_hang")
                     self.holds[i] = true
                 end

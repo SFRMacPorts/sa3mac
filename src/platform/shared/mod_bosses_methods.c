@@ -43,7 +43,7 @@ static int L_BossLockArena(lua_State *L)
     b->scrollSpeed = 0.0f;
     b->scrollAccel = 0.0f;
 
-    /* Respect TriggerBossOrGoal pan until trigger phase == 2 so arena/widescreen pan completes cleanly. */
+    /* Respect BossGoalTrigger pan until trigger phase == 2 so arena/widescreen pan completes cleanly. */
     if (BossInt_GetTriggerPhase(b) == 2) {
         s32 effMinX = minX, effMaxX = maxX, effMinY = minY, effMaxY = maxY;
         BossInt_ClampArenaBounds(&effMinX, &effMaxX, &effMinY, &effMaxY, hasY);
@@ -1161,7 +1161,7 @@ static int L_BossDestroy(lua_State *L)
     LuaBoss *b = BossInt_CheckBossSelf(L, 1);
     ModLua_DenyInAudioScope(L, "boss:destroy");
     if (b->phaseOut != NULL) {
-        /* Stay alive as an inert task until TriggerBossOrGoal_TaskArenaLocked / TriggerBossOrGoal destroys trig->bossTask,
+        /* Stay alive as an inert task until TriggerBossOrGoal_TaskArenaLocked / BossGoalTrigger destroys trig->bossTask,
          * preventing dangling bossTask double-destroy of a recycled task slot (P0 #6). */
         BossInt_CleanupResources(b);
         b->awaitingTriggerDestroy = TRUE;

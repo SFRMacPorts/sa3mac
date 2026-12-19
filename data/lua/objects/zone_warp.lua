@@ -5,8 +5,8 @@ local I = sa3.int
 
 local DPAD_UP           = 0x0040
 local DPAD_DOWN         = 0x0080
-local MS_1000000        = 0x01000000
-local MS_10000000       = 0x10000000
+local MS_TAG_SUMMONED        = 0x01000000
+local MS_OBJECT_CONTROLLED       = 0x10000000
 local MS_PULL_FLAGS     = 0x30000002 -- MOVE_FLAG_NO_PLAYER_BUMP | MOVE_FLAG_OBJECT_CONTROLLED | MOVE_FLAG_SPINNING
 local ACT_SLOT_HUB_AREA = 2
 
@@ -34,9 +34,9 @@ return {
         self.from_map_entity = (props.from_map_entity == true)
         self.hub_id = props.hub_id or (sa3.hubs and sa3.hubs.active and sa3.hubs.active()) or nil
         self.phase = "idle"
-        self.unk8 = 0
+        self.counter = 0
 
-        local target_zone
+        local dest_zone
         local slot
         if self.from_map_entity then
             local u4 = props.u4 or 0
@@ -47,12 +47,12 @@ return {
                     break
                 end
             end
-            target_zone = slot
-            if sa3.stage.zone <= target_zone then
-                target_zone = target_zone + 1
+            dest_zone = slot
+            if sa3.stage.zone <= dest_zone then
+                dest_zone = dest_zone + 1
             end
             local unlocked_zones = (sa3.save and sa3.save.unlocked_zones) or 1
-            if (unlocked_zones - 1) < target_zone then
+            if (unlocked_zones - 1) < dest_zone then
                 -- GBA ZoneWarp_Create: does not mark initialized when locked.
                 self:despawn(true)
                 return
@@ -66,20 +66,20 @@ return {
                     return
                 end
             end
-            if props.target_zone ~= nil then
-                target_zone = props.target_zone
+            if props.dest_zone ~= nil then
+                dest_zone = props.dest_zone
             else
                 local cur_zone = sa3.stage and sa3.stage.zone or 0
-                target_zone = (slot >= cur_zone) and (slot + 1) or slot
+                dest_zone = (slot >= cur_zone) and (slot + 1) or slot
             end
         end
 
-        self.target_zone = target_zone
+        self.dest_zone = dest_zone
         self.portal_id = self.portal_id or ("zone_warp_" .. tostring(slot))
 
         self.sprite = self:add_sprite({
             anim = props.icon or "zone_warp",
-            variant = (props.variant ~= nil) and props.variant or (target_zone * 2 + 1),
+            variant = (props.variant ~= nil) and props.variant or (dest_zone * 2 + 1),
             priority = 0,
             oam_order = 8,
             world_space = true,
@@ -97,14 +97,14 @@ return {
                 sa3.hubs.enter_portal(self.hub_id, self.portal_id, 0)
                 return
             end
-            local dest_lvl = sa3.stage.level_id(self.target_zone, ACT_SLOT_HUB_AREA)
+            local dest_lvl = sa3.stage.level_id(self.dest_zone, ACT_SLOT_HUB_AREA)
             sa3.objects.set_stage_field("next_map_index", dest_lvl)
-            sa3.objects.set_stage_field("unkc", 0)
+            sa3.objects.set_stage_field("next_warp_id", 0)
             if (sa3.stage.game_mode or 0) >= 5 then
                 sa3.objects.mp_notify_stage_warp(dest_lvl, 0, 0)
             end
             sa3.objects.teardown_stage_for_warp()
-            sa3.objects.show_zone_name(self.target_zone, 0, 0, true)
+            sa3.objects.show_zone_name(self.dest_zone, 0, 0, true)
             return
         end
 
@@ -116,10 +116,10 @@ return {
             if not update_and_display(self) then
                 return
             end
-            self.unk8 = self.unk8 - 1
-            if self.unk8 == 0 then
+            self.counter = self.counter - 1
+            if self.counter == 0 then
                 if p and (not (self.sprite and self.sprite:collide_player(p, 0, 0, wx, wy))) then
-                    p.move_state = I.band(p.move_state, I.bnot(MS_10000000))
+                    p.move_state = I.band(p.move_state, I.bnot(MS_OBJECT_CONTROLLED))
                     self.phase = "idle"
                 end
             end
@@ -134,15 +134,15 @@ return {
                 self.phase = "idle"
                 return
             end
-            p.unk2c_40 = 1
-            self.unk8 = self.unk8 - 1
-            if I.band(p.keys, DPAD_DOWN) ~= 0 or I.band(p.move_state, MS_1000000) ~= 0 then
+            p.hide_limbs_once = 1
+            self.counter = self.counter - 1
+            if I.band(p.keys, DPAD_DOWN) ~= 0 or I.band(p.move_state, MS_TAG_SUMMONED) ~= 0 then
                 p:set_state("airborne_spin_ball")
                 self.phase = "cancel_fall"
-                self.unk8 = 30
-            elseif self.unk8 == 0 or I.band(p.keys, DPAD_UP) ~= 0 then
+                self.counter = 30
+            elseif self.counter == 0 or I.band(p.keys, DPAD_UP) ~= 0 then
                 self.phase = "exec"
-                self.unk8 = 30
+                self.counter = 30
             end
             return
         end
@@ -171,20 +171,20 @@ return {
                 end
                 if p.x_q == qwx and p.y_q == qwy then
                     self.phase = "hold"
-                    self.unk8 = 120
+                    self.counter = 120
                 end
             end
             if not update_and_display(self) then
                 return
             end
-            if p and I.band(p.move_state, MS_1000000) ~= 0 then
+            if p and I.band(p.move_state, MS_TAG_SUMMONED) ~= 0 then
                 self.phase = "cancel_fall"
-                self.unk8 = 30
+                self.counter = 30
             end
             return
         end
 
-        -- Idle (Task_ZoneWarpInit)
+        -- Idle (ZoneWarp_TaskAwaitPlayer)
         if (not self.from_map_entity) and self.hub_id and sa3.input and sa3.input.action_pressed and sa3.hubs and sa3.hubs.cycle_portal then
             if sa3.input.action_pressed("l") then
                 sa3.hubs.cycle_portal(self.hub_id, self.portal_id, -1)

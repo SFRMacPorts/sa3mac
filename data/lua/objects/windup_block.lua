@@ -29,15 +29,15 @@ return {
         local wy = math.floor(self.y)
         self.wx = wx
         self.wy = wy
-        self.min_x = wx -- unk64
-        self.min_y = wy -- unk66
-        self.head_x = wx -- unk68
-        self.head_y = wy -- unk6A
-        self.hold_timer = 0 -- unk6C_05 (6-bit)
-        self.push_sub = 0 -- unk6C_67 (2-bit)
-        self.launch_power = 0 -- unk6E
-        self.dir_flags = (p.u4 or 0) & 0x3 -- unk6F
-        self.state = 0 -- unk6D: 0=rest, 1=winding, 2=snapping_back
+        self.min_x = wx -- pushLimitX
+        self.min_y = wy -- pushLimitY
+        self.head_x = wx -- blockX
+        self.head_y = wy -- blockY
+        self.hold_timer = 0 -- releaseTimer (6-bit)
+        self.push_sub = 0 -- pushStepDelay (2-bit)
+        self.launch_power = 0 -- launchStrength
+        self.dir_flags = (p.u4 or 0) & 0x3 -- orientation
+        self.state = 0 -- state: 0=rest, 1=winding, 2=snapping_back
 
         if (self.dir_flags & 0x1) ~= 0 then
             self.head_y = self.head_y - 0x60
@@ -50,8 +50,8 @@ return {
             self.min_x = self.min_x - 0x10
         end
 
-        self.rest_x = self.head_x -- unk60
-        self.rest_y = self.head_y -- unk62
+        self.rest_x = self.head_x -- restX
+        self.rest_y = self.head_y -- restY
 
         local zone = sa3.stage and sa3.stage.zone or 0
         local act = sa3.stage and sa3.stage.act or 0
@@ -110,7 +110,7 @@ return {
                                     pushing = true
                                 end
                             else
-                                if p:anim2_is("look_down") or p:anim2_is("tag_action_hold_look_down") then
+                                if p:anim_index_is("look_down") or p:anim_index_is("tag_action_hold_look_down") then
                                     pushing = true
                                 end
                             end

@@ -218,7 +218,7 @@ local function detach_leg_parts(self)
     self.parts_detached = true
     self.debris = {}
     self.q_debris_vy = -0x400
-    -- Match boss_3.c:785-793 order (var_r3 = 2..15: disc_l/r, ankle_l/r, foot_l/r, screw_l_1..4, screw_r_1..4)
+    -- Match Boss3_UpdateDefeatSequence part order (part_index = 2..15: disc_l/r, ankle_l/r, foot_l/r, screw_l_1..4, screw_r_1..4)
     local c_order = {
         "disc_l", "disc_r",
         "ankle_l", "ankle_r",
@@ -226,19 +226,19 @@ local function detach_leg_parts(self)
         "screw_l_1", "screw_l_2", "screw_l_3", "screw_l_4",
         "screw_r_1", "screw_r_2", "screw_r_3", "screw_r_4",
     }
-    local var_r5 = 0x80
+    local offset_step = 0x80
     for idx = 1, #c_order do
-        local var_r3 = idx + 1 -- 2..15
+        local part_index = idx + 1 -- 2..15
         local name = c_order[idx]
         local p = self:get_part(name)
         local px = p and p.x or self.x
         local py = p and p.y or self.y
         local q_vx
-        if band(var_r3, 1) ~= 0 then
-            q_vx = var_r5
-            var_r5 = var_r5 + 0x80
+        if band(part_index, 1) ~= 0 then
+            q_vx = offset_step
+            offset_step = offset_step + 0x80
         else
-            q_vx = -var_r5
+            q_vx = -offset_step
         end
         self.debris[idx] = { name = name, q_x = q(px), q_y = q(py), q_vx = q_vx }
         if p then
@@ -251,7 +251,7 @@ local function detach_leg_parts(self)
     end
 end
 
--- Exact Player_ReboundFromEnemyHit(Player *p) in Zone 3 (player.c:580-585: qSpeedAirX = 0, qSpeedAirY = 0!)
+-- Exact Player_ReboundFromEnemyHit(PlayerActor *p) in Zone 3 (player.c:580-585: qSpeedAirX = 0, qSpeedAirY = 0!)
 local function bounce_player_zone3(p)
     if not p then
         return
@@ -266,7 +266,7 @@ local function bounce_player_zone3(p)
     end
 end
 
--- Exact Boss3_CollidePlayer(EggFoot *boss, u8 playerIndex) (boss_3.c:466-537)
+-- Exact Boss3_CollidePlayer(Boss3Walker *boss, u8 playerIndex) (boss_3.c:466-537)
 local function check_combat_collision(self, players)
     local cx = to_i(self.q_x)
     local cy = to_i(self.q_y)
@@ -278,7 +278,7 @@ local function check_combat_collision(self, players)
     local hit = false
     local hit_player = nil
 
-    if (self.unk24_4 or 0) == 0 then
+    if (self.contact_disabled or 0) == 0 then
         self:register_homing_target(cx, cy)
 
         if (self.hurt_timer or 0) == 0 and (self.hp or 0) > 0 then
@@ -292,7 +292,7 @@ local function check_combat_collision(self, players)
     for pi = 1, #players do
         local p = players[pi]
         if p and p.interactive and not p.dead then
-            if (self.unk24_4 or 0) == 0 then
+            if (self.contact_disabled or 0) == 0 then
                 local ax1, ay1, ax2, ay2 = p:box("attack")
                 if ax1 ~= nil and boxes_overlap(ax1, ay1, ax2, ay2, hx1, hy1, hx2, hy2) then
                     -- Player_GetSpriteHitboxContact top-hit check (boss_3.c:498-505)
@@ -531,8 +531,8 @@ local function tick_defeat(self)
         self.defeat_delay = self.defeat_delay - 1
         if self.defeat_delay <= 0 then
             -- Match GBA boss_3.c:262-266 (Boss3_TaskDefeatedRelease):
-            -- gCamera.maxY is locked to the boss trigger's bottom (216 = self.origin_y + 32),
-            -- NOT gCameraMaxCoords[ZONE_3_BOSS][1] (288)!
+            -- gCameraState.limitBottom is locked to the boss trigger's bottom (216 = self.origin_y + 32),
+            -- NOT kCameraMapLimits[ZONE_3_BOSS][1] (288)!
             local floor_cam_y = (sa3.camera and sa3.camera.max_y and sa3.camera.max_y > 0)
                 and sa3.camera.max_y or (self.origin_y + 32)
             self.x = to_i(self.q_x)
@@ -543,7 +543,7 @@ local function tick_defeat(self)
                 exact_c = true,
                 use_world_exit = true,
                 gemerl_ox = 0,
-                gemerl_oy = 13, -- (gCamera.maxY - 37) - (gCamera.maxY - 50)
+                gemerl_oy = 13, -- (gCameraState.limitBottom - 37) - (gCameraState.limitBottom - 50)
                 unlock_add_x = 480,
             })
             return
@@ -584,7 +584,7 @@ local def = {
             self.hp = 6
         end
 
-        -- Start above ceiling like GBA (unk0 = worldX<<8, unk4 = -0xC800 = -200, unk10 = 0x4800)
+        -- Start above ceiling like GBA (qX = worldX<<8, qY = -0xC800 = -200, qLegLength = 0x4800)
         self.q_x = q(self.origin_x)
         self.q_y = -0xC800
         self.y = -200.0
@@ -594,7 +594,7 @@ local def = {
         self.q_leg_vel = 0x200
         self.patrol_dir = 0
         self.hurt_timer = 0
-        self.unk24_4 = 0
+        self.contact_disabled = 0 -- Boss3Walker.stateBytes[4]: nonzero skips player contact checks
         self.flash_qdelay = 0
         self.flash_phase = false
         self.flash_applied = nil
@@ -864,7 +864,7 @@ local def = {
         elseif st == "ceiling_wait" then
             self.delay = self.delay - 1
             if self.delay <= 0 then
-                self.unk24_4 = 0
+                self.contact_disabled = 0
                 local spd_q = SPEED_BY_HP_Q[self.hp] or 0x100
                 self.q_vx = (self.patrol_dir ~= 0) and spd_q or -spd_q
                 self.patrol_dir = 1 - self.patrol_dir

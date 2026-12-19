@@ -1,5 +1,5 @@
 -- Interactables 125 and 126 (unused no-op placeholder entities).
--- 1:1 port of src/game/sa3/interactables/125_and_126.c.
+-- 1:1 port of src/game/sa3/interactables/blank_sprite_marker.c.
 
 return {
     persist = false,

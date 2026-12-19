@@ -61,9 +61,19 @@ void ModBosses_TickLoopRegion(void);
 /* Active Task_LuaBoss instance count and stage-unload cleanup. */
 int ModBosses_ActiveCount(void);
 bool32 ModBosses_InspectActive(s32 *outX, s32 *outY, s32 *outMaceY, u8 *outWrappedY);
+/* Read-only test helper: world origin and visibility of the active boss's part named `partName`. */
+bool32 ModBosses_InspectActivePart(const char *partName, s32 *outX, s32 *outY, bool32 *outVisible);
+/* Read-only test helper: the active boss's hits left, whether it is defeated, and whether its part named `partName`
+ * is visible with a hurtbox (open to a hit). */
+bool32 ModBosses_InspectActiveHitState(const char *partName, s32 *outHp, bool32 *outDefeated, bool32 *outPartOpen);
+/* Test inspection: a number field of the first active boss's Lua table (FALSE if no boss or not a number). */
+bool32 ModBosses_InspectActiveNumber(const char *field, f64 *outValue);
 bool32 ModBosses_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8], s32 *outPlatCount, s32 *outMinPlatY,
                                   s32 *outMaxPlatY, u8 *outWrappedY, bool8 *outInCombat);
 bool32 ModBosses_DefeatActiveForTest(void);
+/* Test helper: runs the Lua function body `chunk` with the active boss `bossId`'s table as its argument (`...`).
+ * Its number result goes to *outValue (0 when it returns none). FALSE if that boss is not active or the chunk fails. */
+bool32 ModBosses_RunActiveTestChunk(const char *bossId, const char *chunk, f64 *outValue);
 bool32 ModBosses_SetGemerlState35(struct TaskNode *t, s32 worldX, s32 worldY, s32 vxQ, bool8 facingRight);
 bool32 ModBosses_InspectGemerl(struct TaskNode *t, s32 *outStateId, u8 *outAtkSlot);
 void ModBosses_OnStageUnload(void);

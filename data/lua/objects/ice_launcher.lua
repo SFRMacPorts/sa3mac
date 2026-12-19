@@ -53,8 +53,8 @@ return {
                         handled = true
                     elseif spr:collide_player(p, 1, 0, wx, wy) then
                         self.timer = 30
-                        p.q_unk70 = (wx * 256) | self.dir
-                        p.q_unk74 = wy * 256
+                        p.anchor_x_q = (wx * 256) | self.dir
+                        p.anchor_y_q = wy * 256
                         p:set_state("ice_launcher")
                         objs.player_reset_move_fx(p)
                         handled = true
@@ -64,8 +64,8 @@ return {
                 if not handled and col.is_player_valid_role(p) and col.is_player_active(p) then
                     local res = spr:collide_solid(p, 0, wx, wy)
                     if res ~= 0 and objs.player_is_state(p, "ice_launcher_frozen_fall") then
-                        p.q_unk70 = (wx * 256) | self.dir
-                        p.q_unk74 = wy * 256
+                        p.anchor_x_q = (wx * 256) | self.dir
+                        p.anchor_y_q = wy * 256
                         p:set_state("ice_launcher")
                     else
                         if (res & 0x10000) ~= 0 then

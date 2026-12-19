@@ -1,5 +1,5 @@
 -- Vanilla Sonic Advance 3 Pre-Credits Cutscene (screens/ending_pre_credits.lua).
--- Full-Lua port of CreatePreCreditsCutscene(u8 param0) from 048cca61:credits_sequence.c.
+-- Full-Lua port of CreditsPreCutscene_Create(u8 param0) from 048cca61:credits_sequence.c.
 --
 -- Modes:
 --   mode == 0 : Normal Ending pre-credits (Altar gathering, unselected cast arrival,
@@ -32,7 +32,7 @@ local BLDCNT_ALPHA_BEAM  = 0x3F7F
 local BLDCNT_LIGHTEN_ALL = 0x3FBF -- LIGHTEN TGT1_ALL (except backdrop/obj masks)
 local BLDCNT_DARKEN_ALL  = 0x3FFF -- DARKEN TGT1_ALL
 
--- Extracted GBA pose tables (kCreditsPlayerAnimSetSlot0..080D9DD8 & kCreditsRosterAnimsSonic..080D9B1C).
+-- Extracted GBA pose tables (kCreditsPlayerAnimSetSlot0..kCreditsPlayerAnimSetSlot5 & kCreditsRosterAnimsSonic..kCreditsRosterAnimsCheese).
 -- Poses indices match GBA 0-based `param1` values:
 --   0=idle, 1=walk0, 2=walk1, 3=walk2, 4=shock0, 5=shock1, 6=react0, 7=react1,
 --   8=turn/wave0, 9=wave1, 10=run_fast, 11=run_alt, 12=run_alt2
@@ -129,7 +129,7 @@ local VANILLA_POSES = {
     },
 }
 
--- Unselected cast table uses slightly different pose numbering (kCreditsRosterAnimsSonic..080D9B1C):
+-- Unselected cast table uses slightly different pose numbering (kCreditsRosterAnimsSonic..kCreditsRosterAnimsCheese):
 --   0=idle, 1=shock0, 2=shock1, 3=react0, 4=react1, 5=run0, 6=run1, 7=run2
 local UNSEL_MAP = {
     [0] = 0,
@@ -477,8 +477,8 @@ local function draw_actors_and_pillars(ctx, st, ox, oy)
             for seg = 0, 15 do
                 local idx = st.pillar_seg_offset + seg
                 if idx > 32 then
-                    if seg == 5 and st.init_arg < 6 then
-                        st.init_arg = 6
+                    if seg == 5 and st.scene_step < 6 then
+                        st.scene_step = 6
                     end
                     break
                 end
@@ -497,7 +497,7 @@ local function draw_actors_and_pillars(ctx, st, ox, oy)
 
         -- 4 glowing crystals (kCreditsAltarAnims[0] or [5])
         if st.crystals_visible then
-            local crystal_anim = (st.init_arg > 12) and 998 or 959
+            local crystal_anim = (st.scene_step > 12) and 998 or 959
             local cx = 24
             for i = 1, 4 do
                 ctx:draw_gba_sprite(crystal_anim, 0, ox + math.floor(px) - 6 - cx, oy + math.floor(py) - 3, {
@@ -510,7 +510,7 @@ local function draw_actors_and_pillars(ctx, st, ox, oy)
         end
     end
 
-    -- Lightning bolt & flicker over Altar (CreditsSpark_TaskFlicker / 80A85F4).
+    -- Lightning bolt & flicker over Altar (CreditsSpark_TaskFlicker / CreditsSpark_TaskUpdate).
     if st.lightning_active then
         local ly = 0x5D - bg1_y
         if (st.frame % 4) ~= 0 then
@@ -581,7 +581,7 @@ local function draw_actors_and_pillars(ctx, st, ox, oy)
             ay = 120 + (st.friend_dy - bg1_y)
         end
         local pair = a.poses[a.pose] or a.poses[0]
-        local prio = (st.init_arg > 12) and 0 or 1
+        local prio = (st.scene_step > 12) and 0 or 1
         ctx:draw_gba_sprite(pair[1], pair[2], ox + math.floor(ax), oy + math.floor(ay), {
             key = "pre_cast_" .. i,
             flip_h = a.flip_h,
@@ -676,7 +676,7 @@ local function update_normal_mode(ctx, st, ox, oy)
             st.beam_step = 32
             apply_dark_altar_palette(ctx)
             st.crystals_visible = true
-            st.init_arg = 13
+            st.scene_step = 13
         end
     elseif st.beam_state == "cracked_fade_in" then
         ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
@@ -688,7 +688,7 @@ local function update_normal_mode(ctx, st, ox, oy)
             st.beam_timer = 0
             st.beam_left = 113
             st.beam_right = 118
-            st.init_arg = 11
+            st.scene_step = 11
             play_cue("se.cutscene_rumble")
             st.pillar_rising = false
             -- Update unselected friends to shock pose
@@ -707,7 +707,7 @@ local function update_normal_mode(ctx, st, ox, oy)
             st.beam_left = math.max(94, st.beam_left - 1)
             st.beam_right = st.beam_left + (115 - st.beam_left) * 2 + 2
         elseif st.beam_timer >= 120 then
-            st.init_arg = 12
+            st.scene_step = 12
         end
     else
         ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
@@ -748,7 +748,7 @@ local function update_normal_mode(ctx, st, ox, oy)
                 if st.beam_step >= 8 then
                     st.lightning_active = false
                     st.beam_state = "none"
-                    st.init_arg = 16
+                    st.scene_step = 16
                     ctx:set_blend(BLDCNT_NONE, 0, 0)
                 end
             else
@@ -757,14 +757,14 @@ local function update_normal_mode(ctx, st, ox, oy)
         end
     end
 
-    -- P1 / P2 & Camera state machine (`init_arg`)
-    if st.init_arg <= 5 then
+    -- P1 / P2 & Camera state machine (`scene_step`)
+    if st.scene_step <= 5 then
         local dur = NORMAL_DURATIONS[st.seq_idx] or 30
         st.seq_timer = st.seq_timer + 1
         if st.seq_timer >= dur then
             st.seq_timer = 0
             st.seq_idx = st.seq_idx + 1
-            st.init_arg = st.seq_idx - 1
+            st.scene_step = st.seq_idx - 1
             local pose = NORMAL_POSE_SEQ[st.seq_idx] or 0
             for i = 1, 2 do
                 if st.cast[i] then st.cast[i].pose = pose end
@@ -774,13 +774,13 @@ local function update_normal_mode(ctx, st, ox, oy)
                 st.pillar_active = true
                 st.pillar_rising = true
                 st.crystals_visible = false
-                st.init_arg = 5
+                st.scene_step = 5
                 for i = 1, 2 do
                     if st.cast[i] then st.cast[i].pose = 2 end
                 end
             end
         end
-    elseif st.init_arg == 6 then
+    elseif st.scene_step == 6 then
         -- P1/P2 walk right +1 px/f while BG1 pans 240 -> 4 and pillar segments scroll in.
         for i = 1, 2 do
             if st.cast[i] then
@@ -791,9 +791,9 @@ local function update_normal_mode(ctx, st, ox, oy)
         st.seq_timer = st.seq_timer + 1
         if st.seq_timer >= 60 then
             st.seq_timer = 0
-            st.init_arg = 7
+            st.scene_step = 7
         end
-    elseif st.init_arg == 7 then
+    elseif st.scene_step == 7 then
         -- P1/P2 run back to their Altar slots (NORMAL_X).
         st.bg1_x = math.max(4, st.bg1_x - 1)
         local arrived = 0
@@ -816,23 +816,23 @@ local function update_normal_mode(ctx, st, ox, oy)
             end
         end
         if arrived >= 2 then
-            st.init_arg = 8
+            st.scene_step = 8
             st.seq_timer = 0
         end
-    elseif st.init_arg == 8 then
+    elseif st.scene_step == 8 then
         st.seq_timer = st.seq_timer + 1
         if st.seq_timer >= 180 then
-            st.init_arg = 9
+            st.scene_step = 9
             st.seq_timer = 0
             for i = 1, #st.cast do
                 local a = st.cast[i]
                 a.pose = (a.role == "friend") and UNSEL_MAP[1] or 4
             end
         end
-    elseif st.init_arg == 9 then
+    elseif st.scene_step == 9 then
         st.seq_timer = st.seq_timer + 1
         if st.seq_timer >= 30 then
-            st.init_arg = 10
+            st.scene_step = 10
             st.seq_timer = 0
             for i = 1, #st.cast do
                 local a = st.cast[i]
@@ -844,7 +844,7 @@ local function update_normal_mode(ctx, st, ox, oy)
             st.beam_timer = 0
             play_cue("se.cutscene_flash")
         end
-    elseif st.init_arg == 11 then
+    elseif st.scene_step == 11 then
         st.pillar_float_q = st.pillar_float_q + 0.125
         for i = 1, 2 do
             if st.cast[i] then
@@ -852,26 +852,26 @@ local function update_normal_mode(ctx, st, ox, oy)
             end
         end
         st.pillar_y = 152 + st.pillar_float_q - st.bg1_y
-    elseif st.init_arg == 12 then
+    elseif st.scene_step == 12 then
         -- Pan camera down (bg1_y: 0 -> -52) as emerald pillars hover.
         if st.bg1_y > -52 then
             st.bg1_y = math.max(-52, st.bg1_y - 0.5)
             st.friend_dy = st.friend_dy + 0.25
         else
-            st.init_arg = 13
+            st.scene_step = 13
             st.seq_timer = 0
             st.sparkle_idx = 1
             st.sparkle_timer = 0
             spawn_sparkle(st, 1)
         end
         st.pillar_y = 152 - st.bg1_y
-    elseif st.init_arg == 13 or st.init_arg == 14 then
+    elseif st.scene_step == 13 or st.scene_step == 14 then
         -- Pan camera back up (bg1_y: -52 -> 0) and spawn 14 sparkles.
         if st.bg1_y < 0 then
             st.bg1_y = math.min(0, st.bg1_y + 0.5)
             st.friend_dy = math.max(0, st.friend_dy - 0.5)
-        elseif st.init_arg == 13 then
-            st.init_arg = 14
+        elseif st.scene_step == 13 then
+            st.scene_step = 14
             st.beam_state = "closing_flashes"
             st.beam_step = 1
             st.beam_timer = 0
@@ -892,10 +892,10 @@ local function update_normal_mode(ctx, st, ox, oy)
             for i = 1, 2 do
                 if st.cast[i] then st.cast[i].pose = 6 end
             end
-            st.init_arg = 16
+            st.scene_step = 16
             st.seq_timer = 0
         end
-    elseif st.init_arg == 16 then
+    elseif st.scene_step == 16 then
         st.seq_timer = st.seq_timer + 1
         if st.seq_timer == 240 then
             for i = 1, 2 do
@@ -951,7 +951,7 @@ local function update_normal_mode(ctx, st, ox, oy)
                 st.pillar_seg_offset = st.pillar_seg_offset + 1
             end
         end
-        local spd = (st.init_arg == 6 or st.init_arg == 2 or st.init_arg == 3 or st.init_arg == 4 or st.init_arg == 5) and 2.0625 or 1.0
+        local spd = (st.scene_step == 6 or st.scene_step == 2 or st.scene_step == 3 or st.scene_step == 4 or st.scene_step == 5) and 2.0625 or 1.0
         st.pillar_x = st.pillar_x + spd
         if st.pillar_seg_offset + 15 > 32 and st.pillar_rising then
             -- All segments placed; keep crystals visible
@@ -998,7 +998,7 @@ local function update_true_mode(ctx, st, ox, oy)
             st.tornado_started = true
             st.seq_timer = 0
             st.tornado_flyby = { x = -210, y = 28, timer = 0 }
-            st.init_arg = 19
+            st.scene_step = 19
             for i = 1, 2 do
                 if st.cast[i] then
                     st.cast[i].pose = 8
@@ -1019,7 +1019,7 @@ local function update_true_mode(ctx, st, ox, oy)
             if tf.timer >= 300 then
                 st.cast_departed = true
                 st.seq_timer = 0
-                st.init_arg = 20
+                st.scene_step = 20
                 for i = 1, 2 do
                     if st.cast[i] then
                         st.cast[i].pose = 10
@@ -1075,7 +1075,7 @@ local function update_true_mode(ctx, st, ox, oy)
         end
         if (not st.cast[1] or st.cast[1].x <= -40) and (not p2 or p2.x <= -40) and friends_gone then
             st.knuckles_landing = true
-            st.init_arg = 22
+            st.scene_step = 22
             st.seq_timer = 0
             st.knuckles_emerald = { x = 130, y = -30, landed = false, hold = 0, fade = 0 }
         end
@@ -1149,7 +1149,7 @@ return {
             vw = vw,
             vh = vh,
             cast = cast,
-            init_arg = is_true and 16 or 0,
+            scene_step = is_true and 16 or 0,
             bg1_x = is_true and 4 or 240,
             bg1_y = 0,
             friend_dy = 0,

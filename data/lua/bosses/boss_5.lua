@@ -1,7 +1,7 @@
 -- Zone 5 Boss: Egg Chaser (Twinkle Snow) — Full GBA-faithful Lua port
 -- Ported from src/game/sa3/bosses/boss_5.c.
 --
--- GBA C sprites (CreateEggChaserBoss / Boss5_RenderParts / Boss5Platform_TaskStandable):
+-- GBA C sprites (Boss5_Create / Boss5_RenderParts / Boss5Platform_TaskStandable):
 --   - gear_1, gear_2:    boss_5_gear (1242, var 0 idle / 1-2 spin), ox = +/-120, oy = 0, OAM 10, prio 0
 --   - rail_l, rail_r:    boss_5_rail (1243, var 0, normal + flip_h), ox = 0, oy = 0, OAM 18, prio 0
 --   - rail_seg_1..23:    boss_5_rail (1243, var 1), ox = -92 + (i-1)*8, oy = 0, OAM 18, prio 0
@@ -36,7 +36,7 @@ local OPEN_DUR_BY_HP = {
     [8] = 480,
 }
 
--- Exact sEggChaserBossPlatformPositions table from boss_5.c:118-136: { worldX, deltaY }
+-- Exact kBoss5PlatformSpawnTable table from boss_5.c:118-136: { worldX, deltaY }
 local PLATFORM_TABLE = {
     { 1336, -16 },
     { 1224, -56 },
@@ -190,7 +190,7 @@ local function set_cockpit_variant(self, var)
             mace:set_box("attack", nil)
         end
     end
-    -- GBA boss_5_mace_node.lua var 1 has NO hurtbox (hitboxes[0].index == -1)
+    -- GBA boss_5_mace_node.lua var 1 has NO hurtbox (hitboxSlots[0].index == -1)
     for i = 1, CHAIN_NODE_COUNT do
         local node = self:get_part("mace_node_" .. i)
         if node then
@@ -250,7 +250,7 @@ local function sync_mace_parts(self)
 end
 
 local function enable_combat_hazards(self, enabled)
-    -- GBA boss_5.c:194 leaves sprGears hitboxes[0].index == -1 (visual only); only cockpit var 0 hurts on contact
+    -- GBA boss_5.c:194 leaves sprCogs hitboxSlots[0].index == -1 (visual only); only cockpit var 0 hurts on contact
     self.combat_started = enabled
     update_cockpit_attack(self)
 end

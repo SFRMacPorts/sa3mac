@@ -213,7 +213,7 @@ void MainMenu_Create(s16 highlitButton, u8 entryMode)
         lua_pushinteger(L, (lua_Integer)highlitButton);
         lua_setfield(L, -2, "highlit_button");
         lua_pushinteger(L, (lua_Integer)entryMode);
-        lua_setfield(L, -2, "init_arg1");
+        lua_setfield(L, -2, "entry_mode");
         lua_pushcfunction(L, MainMenuHost_SetBg0Stripes);
         lua_setfield(L, -2, "_set_bg0_stripes");
         lua_pushcfunction(L, MainMenuHost_ClearHBlank);

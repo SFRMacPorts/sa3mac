@@ -1,9 +1,9 @@
 -- Name Entry Screen (`name_entry`).
 -- 1:1 GBA parity port of src/game/sa3/options/name_entry_screen.c.
 -- Modes (mode_id):
---   0 = Boot first-time setup -> LaunchGameIntro
---   1 = Options -> Player Data -> Name Entry -> LaunchOptionsMenu(8)
---   2 = Multi-Pak -> CreateMultiPakConnectionCheck(0)
+--   0 = Boot first-time setup -> Game_StartOpening
+--   1 = Options -> Player Data -> Name Entry -> Game_StartOptions(8)
+--   2 = Multi-Pak -> LinkLobby_CreateConnectionCheck(0)
 --   3 = Single-Pak -> Game_LaunchSinglePakTransfer(0)
 
 local DISPCNT_NE      = 0x1340 -- MODE_0 | OBJ_1D_MAP | BG0_ON | BG1_ON | OBJ_ON
@@ -182,7 +182,7 @@ local function step_window_anim(st, closing)
 end
 
 local function draw_common_sprites(ctx, st, show_underlines)
-    local hdr = (HDR_BY_LANG[st.lang] or HDR_BY_LANG[1])[(st.init_arg0 == 1) and 1 or 0]
+    local hdr = (HDR_BY_LANG[st.lang] or HDR_BY_LANG[1])[(st.entry_mode == 1) and 1 or 0]
     ctx:draw_gba_sprite(hdr[1], hdr[2], qi(st.hdr_x), 16, {
         oam_flags = 0xC0, key = "ne_hdr",
     })
@@ -322,9 +322,9 @@ end
 
 return {
     init = function(ctx, params)
-        local init_arg0 = 0
+        local entry_mode = 0
         if type(params) == "table" and tonumber(params.mode_id) then
-            init_arg0 = math.floor(tonumber(params.mode_id))
+            entry_mode = math.floor(tonumber(params.mode_id))
         end
         local lang = (sa3.save and tonumber(sa3.save.language)) or 1
         if lang < 0 or lang > 5 then lang = 1 end
@@ -354,7 +354,7 @@ return {
         end
 
         ctx.state = {
-            init_arg0 = init_arg0,
+            entry_mode = entry_mode,
             lang = lang,
             phase = "fade_in",
             fade_inited = false,
@@ -408,7 +408,7 @@ return {
         local st = ctx.state
         if st == nil then return end
 
-        -- Fade in (Task_NameEntryScreen)
+        -- Fade in (NameEntry_TaskRoot)
         if st.phase == "fade_in" then
             if not st.fade_inited then
                 ctx:set_blend(0x3FFF, 0, 16)
@@ -751,11 +751,11 @@ return {
             if sa3.ui and sa3.ui.options_save_action then
                 sa3.ui.options_save_action("commit_name")
             end
-            if st.init_arg0 == 2 then
+            if st.entry_mode == 2 then
                 ctx:close("mp_multipak")
-            elseif st.init_arg0 == 3 then
+            elseif st.entry_mode == 3 then
                 ctx:close("mp_singlepak")
-            elseif st.init_arg0 == 1 then
+            elseif st.entry_mode == 1 then
                 ctx:close("options", 8)
             else
                 ctx:close("game_intro")

@@ -13,12 +13,12 @@ local BGCNT_BG2       = 0x970B -- CHARBASE(2) | SCREENBASE(23) | 16COLOR | TXT25
 
 -- Tilemap IDs (include/constants/tilemaps.h)
 local TM_NOTIF_BY_LANG = {
-    [0] = 447, -- TM_NOTIFICATION_CHAO_MAP_JP
-    [1] = 448, -- TM_NOTIFICATION_CHAO_MAP_EN
-    [2] = 449, -- TM_NOTIFICATION_CHAO_MAP_DE
-    [3] = 450, -- TM_NOTIFICATION_CHAO_MAP_FR
-    [4] = 451, -- TM_NOTIFICATION_CHAO_MAP_ES
-    [5] = 452, -- TM_NOTIFICATION_CHAO_MAP_IT
+    [0] = 447, -- TILEMAP_NOTIFICATION_CHAO_MAP_JP
+    [1] = 448, -- TILEMAP_NOTIFICATION_CHAO_MAP_EN
+    [2] = 449, -- TILEMAP_NOTIFICATION_CHAO_MAP_DE
+    [3] = 450, -- TILEMAP_NOTIFICATION_CHAO_MAP_FR
+    [4] = 451, -- TILEMAP_NOTIFICATION_CHAO_MAP_ES
+    [5] = 452, -- TILEMAP_NOTIFICATION_CHAO_MAP_IT
 }
 local TILEMAP_CHAO_MAP_LIST = 453
 local TILEMAP_CHAO_MAP_BG   = 454
@@ -36,7 +36,7 @@ local function resolve_color(hud, val, def_col)
     return def_col
 end
 
--- sChaoIATilesInfo[6][2] (src/game/sa3/interactables/chao.c)
+-- kChaoPoseAnims[6][2] (src/game/sa3/interactables/chao.c)
 local CHAO_ANIMS = {
     [0] = 1001, -- ANIMATION_CHAO_NEUTRAL
     [1] = 1002, -- ANIMATION_CHAO_UNSURE
@@ -155,21 +155,21 @@ local function world_collectible_counts(entry)
 end
 
 local function build_vanilla_positions()
-    -- Mirrors chao_map.c: ChaoMap_InitSprites (7 zones * 10 slots)
+    -- Mirrors chao_map.c: ChaoMap_SetupSprites (7 zones * 10 slots)
     local positions = {}
     for zone = 0, 6 do
         local mask = get_zone_chao_mask(zone)
         local kinds = CHAO_KINDS[zone]
         for i = 0, 9 do
             local chao_id = CHAO_IDS[i + 1]
-            local sp10, sp14, col
+            local base_x, base_y, col
             if i < 5 then
-                sp10 = 0x38
-                sp14 = 0x10
+                base_x = 0x38
+                base_y = 0x10
                 col = i
             else
-                sp10 = 0x4A
-                sp14 = 0x20
+                base_x = 0x4A
+                base_y = 0x20
                 col = i - 5
             end
             local idx = zone * 10 + i
@@ -180,8 +180,8 @@ local function build_vanilla_positions()
                     present = true,
                     kind = kind,
                     y_adj = y_adj,
-                    x = sp10 + col * 32,
-                    y = sp14 + (zone * 48 + 32),
+                    x = base_x + col * 32,
+                    y = base_y + (zone * 48 + 32),
                 }
             else
                 positions[idx] = { present = false }
@@ -193,10 +193,10 @@ end
 
 local function draw_vanilla_sprites(ctx, s)
     -- Mirrors chao_map.c: ChaoMap_DrawSprites
-    local z_start = (s.unk0 > 4) and 4 or s.unk0
+    local z_start = (s.current_row > 4) and 4 or s.current_row
     local i_start = z_start * 10
     local i_end = math.min((z_start + 4) * 10, 70) - 1
-    local scroll_y = s.unk4
+    local scroll_y = s.scroll_y
     local positions = s.positions
 
     for kind = 0, 5 do
@@ -313,10 +313,10 @@ return {
 
         ctx.state = {
             custom_mode = false,
-            unk0 = 0,
-            unk2 = 0,
-            unk4 = 0,
-            unk6 = 0,
+            current_row = 0,
+            target_row = 0,
+            scroll_y = 0,
+            target_scroll_y = 0,
             scrolling = false,
             positions = build_vanilla_positions(),
             emerald_mask = get_emerald_mask(p),
@@ -362,23 +362,23 @@ return {
             return
         end
 
-        -- Vanilla GBA Chao Map state machine (Task_ChaoMap / ChaoMap_HandleScrollInput / ChaoMap_TaskScroll)
+        -- Vanilla GBA Chao Map state machine (ChaoMap_TaskBrowse / ChaoMap_HandleScrollInput / ChaoMap_TaskScroll)
         if s.scrolling then
-            if s.unk6 < s.unk4 then
-                s.unk4 = s.unk4 - 4
-                if s.unk6 > s.unk4 then
-                    s.unk4 = s.unk6
+            if s.target_scroll_y < s.scroll_y then
+                s.scroll_y = s.scroll_y - 4
+                if s.target_scroll_y > s.scroll_y then
+                    s.scroll_y = s.target_scroll_y
                 end
-            elseif s.unk6 > s.unk4 then
-                s.unk4 = s.unk4 + 4
-                if s.unk6 < s.unk4 then
-                    s.unk4 = s.unk6
+            elseif s.target_scroll_y > s.scroll_y then
+                s.scroll_y = s.scroll_y + 4
+                if s.target_scroll_y < s.scroll_y then
+                    s.scroll_y = s.target_scroll_y
                 end
             end
-            ctx:bg_scroll(1, 0, s.unk4)
+            ctx:bg_scroll(1, 0, s.scroll_y)
             draw_vanilla_sprites(ctx, s)
-            if s.unk6 == s.unk4 then
-                s.unk0 = s.unk2
+            if s.target_scroll_y == s.scroll_y then
+                s.current_row = s.target_row
                 s.scrolling = false
             end
             return
@@ -388,16 +388,16 @@ return {
             local up_held = inp.held("up")
             local down_held = inp.held("down")
             if up_held or down_held then
-                if up_held and s.unk0 > 0 then
-                    s.unk2 = s.unk2 - 1
-                    s.unk0 = s.unk2
+                if up_held and s.current_row > 0 then
+                    s.target_row = s.target_row - 1
+                    s.current_row = s.target_row
                 end
-                if down_held and s.unk0 < 5 then
-                    s.unk2 = s.unk2 + 1
+                if down_held and s.current_row < 5 then
+                    s.target_row = s.target_row + 1
                 end
-                s.unk6 = s.unk2 * 0x30
-                if s.unk6 > MAX_SCROLL_Y then
-                    s.unk6 = MAX_SCROLL_Y
+                s.target_scroll_y = s.target_row * 0x30
+                if s.target_scroll_y > MAX_SCROLL_Y then
+                    s.target_scroll_y = MAX_SCROLL_Y
                 end
                 s.scrolling = true
             end

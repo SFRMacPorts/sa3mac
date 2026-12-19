@@ -1,4 +1,4 @@
-# Frame tour reference: scripts/frame_tour.sh record ./sa3.sdl, 2026-12-16 09:52
+# Frame tour reference: scripts/frame_tour.sh record ./sa3.sdl, 2026-12-18 17:47
 # name  size  frame / bgvram / pltt (background colours) / oam / io hashes (FNV-1a 64)
 000_boot_f0002 240x160 frame=3083d2fc25380ee5 bgvram=096f35b34ec9f2cb pltt=e8ecca0d938b435a oam=0fbb22e1ddb8d83e io=3e4c3a7221381c06
 000_boot_f0060 240x160 frame=31e3675ba16be2a5 bgvram=096f35b34ec9f2cb pltt=e8ecca0d938b435a oam=0fbb22e1ddb8d83e io=119d929f80925c40
@@ -193,9 +193,9 @@
 065_stage_altar_emerald_f0040 426x240 frame=97e12587c3a7882d bgvram=ea6e6d3da4b5f76f pltt=080d4f3a416a5f74 oam=679cb39ed7fe8685 io=d96ba0167171c9bc
 065_stage_altar_emerald_f0160 426x240 frame=a0fcb28c0a5bf073 bgvram=ea6e6d3da4b5f76f pltt=080d4f3a416a5f74 oam=fad3f729d3dd8f86 io=1d0e8eef7dbb536c
 065_stage_altar_emerald_f0299 426x240 frame=bda311bc6792733c bgvram=0fb3a5a88a7c2d34 pltt=080d4f3a416a5f74 oam=13b7cdeb2b3a2254 io=dfd4880120ee1f60
-066_stage_nonaggression_f0040 426x240 frame=bd0d2d38d9f184dc bgvram=202bebb817195e8e pltt=ab358e2ccf566c6e oam=a0e07bb03f881588 io=4a0b21df0c31d915
-066_stage_nonaggression_f0160 426x240 frame=86bc5de9ef1016ec bgvram=202bebb817195e8e pltt=fbc70484d8619e73 oam=b2a7b1acaba73c52 io=b87f791c5d1c5ba5
-066_stage_nonaggression_f0299 426x240 frame=b06cc02c0b0709df bgvram=202bebb817195e8e pltt=82e34d4bc5a03ca7 oam=b2e3be6731bc82c7 io=5a41270b01ee9ccd
+066_stage_nonaggression_f0040 426x240 frame=bd0d2d38d9f184dc bgvram=202bebb817195e8e pltt=ab358e2ccf566c6e oam=a0e07bb03f881588 io=fc731b7bf47865df
+066_stage_nonaggression_f0160 426x240 frame=86bc5de9ef1016ec bgvram=202bebb817195e8e pltt=fbc70484d8619e73 oam=b2a7b1acaba73c52 io=f0cbea69fc1458ef
+066_stage_nonaggression_f0299 426x240 frame=b06cc02c0b0709df bgvram=202bebb817195e8e pltt=82e34d4bc5a03ca7 oam=b2e3be6731bc82c7 io=249d55af6d22fd67
 067_special_z1_f0100 426x240 frame=90ba7da1c42c0465 bgvram=775acfb78955d3e2 pltt=97389708a5e7059f oam=6a40e75918c3ea49 io=9d80835f31eea83c
 067_special_z1_f0200 426x240 frame=02c113e5c7dca3e5 bgvram=355af1fd514c0164 pltt=d6083719be3d811b oam=7445533d6db26ca8 io=c5f39c0c5dbc8239
 067_special_z1_f0299 426x240 frame=6ad0ae9dc8f18a9d bgvram=355af1fd514c0164 pltt=d6083719be3d811b oam=0d59ccfe2e17bc2c io=5371659b0bbc693d

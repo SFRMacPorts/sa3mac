@@ -8,7 +8,7 @@
 --     top-switch bounce (`bonus_capsule_switch_bounce`) and side-switch knockback,
 --     and 2-hitbox solid Capsule body collision
 --   - Victory sequence with liberated zone animals, bouncing switches, 1-UP tier
---     reward counter, and return warp to the Zone Hub (`ACT_HUB`).
+--     reward counter, and return warp to the Zone Hub (`ACT_SLOT_HUB_AREA`).
 
 local I = sa3.int
 local OBJ = sa3.objects
@@ -36,7 +36,7 @@ local SWITCH_POSITIONS = {
     { 198, 128 }, -- 4: lower-right
 }
 
--- gTileInfoAnimals[zone][1..3] animation IDs (variant 0 for all).
+-- kBonusCapsuleZoneAnimalTileLoads[zone][1..3] animation IDs (variant 0 for all).
 local ANIMAL_ANIMS = {
     [0] = { 840, 848, 850 },
     [1] = { 841, 851, 844 },
@@ -168,7 +168,7 @@ local function with_hud_pass(fn)
 end
 
 local function display_digit(self, variant, sx, sy)
-    local spr = self.spr_timer[variant + 1]
+    local spr = self.spr_clock_digits[variant + 1]
     if not spr then return end
     spr:update()
     spr:display(sx, sy)
@@ -265,7 +265,7 @@ local function pick_next_switch(self)
     elseif r == 6 then idx = 1
     elseif r == 7 then idx = 2 end
 
-    local sw = self.switches[idx + 1]
+    local sw = self.target_switches[idx + 1]
     sw.state = 1
     sw.timer = 0
     sw.spr.variant = (idx == 0) and 0 or 11
@@ -275,7 +275,7 @@ end
 
 local function update_switches(self)
     for i = 0, 4 do
-        local sw = self.switches[i + 1]
+        local sw = self.target_switches[i + 1]
         if sw.state ~= 0 then
             if sw.timer < 255 then
                 sw.timer = sw.timer + 1
@@ -307,7 +307,7 @@ local function draw_capsule_and_switches(self)
     s:display(self.wx, self.wy)
 
     for i = 1, 5 do
-        local sw = self.switches[i]
+        local sw = self.target_switches[i]
         sw.spr:update()
         sw.spr:display(sw.wx, sw.wy)
     end
@@ -401,14 +401,14 @@ local function collide_capsule_body(self, p, pid)
             p.ground_speed_q = 0
         end
     elseif I.band(res0, 0x80000) ~= 0 then
-        if I.band(p.keys, DPAD_RIGHT) ~= 0 and self.switches[2].spr:is_player_standing(p) then
+        if I.band(p.keys, DPAD_RIGHT) ~= 0 and self.target_switches[2].spr:is_player_standing(p) then
             p.x_q = p.x_q + 256
             p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
         end
         p.x_q = p.x_q + dx0
         p.ground_speed_q = 0
     elseif I.band(res0, 0x40000) ~= 0 then
-        if I.band(p.keys, DPAD_LEFT) ~= 0 and self.switches[4].spr:is_player_standing(p) then
+        if I.band(p.keys, DPAD_LEFT) ~= 0 and self.target_switches[4].spr:is_player_standing(p) then
             p.x_q = p.x_q - 256
             p.move_state = I.bor(p.move_state, MOVE_FLAG_PUSHING)
         end
@@ -433,7 +433,7 @@ end
 
 local function collide_switches_for_player(self, p, hit_this_frame, allow_hit)
     for i = 0, 4 do
-        local sw = self.switches[i + 1]
+        local sw = self.target_switches[i + 1]
         local s = sw.spr
         local wx, wy = sw.wx, sw.wy
 
@@ -556,7 +556,7 @@ end
 
 local function init_victory_switches(self)
     for i = 1, 5 do
-        local sw = self.switches[i]
+        local sw = self.target_switches[i]
         sw.vx_q = 0
         sw.vy_q = 0
         sw.x_q = sw.wx * 256
@@ -664,7 +664,7 @@ end
 
 local function update_and_draw_bouncing_switches(self)
     for i = 1, 5 do
-        local sw = self.switches[i]
+        local sw = self.target_switches[i]
         local active = true
         if sw.bounces == 0 then
             if sw.blink == 0 then
@@ -742,7 +742,7 @@ return {
         self.tunables = load_tunables(zone)
 
         self:set_map_entity_state(-2)
-        OBJ.set_stage_field("unk8c", 0)
+        OBJ.set_stage_field("bonus_capsule_score", 0)
 
         -- Camera bounds matching GBA 288x160 lock at <=160px height, or full 288x192 map when taller
         sa3.camera.min_x = 0
@@ -826,9 +826,9 @@ return {
         })
 
         -- 21 timer digit sprites (0..9 big, 10..19 small centiseconds, 20 decimal point)
-        self.spr_timer = {}
+        self.spr_clock_digits = {}
         for v = 0, 20 do
-            self.spr_timer[v + 1] = self:add_sprite({
+            self.spr_clock_digits[v + 1] = self:add_sprite({
                 anim = "bonus_ui_timer_digits",
                 variant = v,
                 priority = 0,
@@ -840,7 +840,7 @@ return {
         end
 
         -- 5 interactive switches around the capsule
-        self.switches = {}
+        self.target_switches = {}
         for i = 0, 4 do
             local pos = SWITCH_POSITIONS[i + 1]
             local spr = self:add_sprite({
@@ -853,7 +853,7 @@ return {
                 auto_update = false,
                 update_on_spawn = true,
             })
-            self.switches[i + 1] = {
+            self.target_switches[i + 1] = {
                 wx = pos[1],
                 wy = pos[2],
                 state = 0,
@@ -930,7 +930,7 @@ return {
 
         if phase == "disabled_exit" then
             lock_players_input()
-            OBJ.set_stage_field("unk4", 6)
+            OBJ.set_stage_field("stage_state", 6)
             self.exit_fade_q = self.exit_fade_q + 128
             sa3.stage_fx.set_blend(0x00BF, 0, math.min(16, I.asr(self.exit_fade_q, 8)))
             if self.exit_fade_q >= 4096 then
@@ -941,7 +941,7 @@ return {
 
         if phase == "intro" then
             lock_players_input()
-            OBJ.set_stage_field("unk4", 1)
+            OBJ.set_stage_field("stage_state", 1)
             self.phase_timer = self.phase_timer - 1
             if self.phase_timer <= 0 then
                 self.phase = "countdown"
@@ -964,8 +964,8 @@ return {
                 self.phase = "play"
                 local picked = pick_next_switch(self)
                 if picked ~= nil then self.active_switch = picked end
-                OBJ.set_stage_field("unk4", 3)
-                OBJ.set_stage_field("unk85", 1)
+                OBJ.set_stage_field("stage_state", 3)
+                OBJ.set_stage_field("hud_hidden", 1)
             elseif self.phase_timer == 120 then
                 self.status_timer = 60
                 set_status_tile(self, 5) -- "2"
@@ -983,13 +983,13 @@ return {
         end
 
         if phase == "play" then
-            self.score = OBJ.get_stage_field("unk8c")
+            self.score = OBJ.get_stage_field("bonus_capsule_score")
             self.timer = self.timer - 1
 
             if self.score >= self.target_score or self.timer <= 0 then
                 if self.timer < 0 then self.timer = 0 end
                 self.status_timer = 128
-                OBJ.set_stage_field("unk4", 6)
+                OBJ.set_stage_field("stage_state", 6)
 
                 if self.score >= self.target_score then
                     collide_all_players(self, true)
@@ -1025,7 +1025,7 @@ return {
             local prev_st = self.status_timer
             draw_status(self, false)
             if prev_st ~= 0 and self.status_timer == 0 then
-                OBJ.set_stage_field("unk85", 0)
+                OBJ.set_stage_field("hud_hidden", 0)
             end
 
             collide_all_players(self, true)
@@ -1033,7 +1033,7 @@ return {
             draw_hud(self)
             draw_capsule_and_switches(self)
             update_popups(self)
-            OBJ.set_stage_field("unk8c", self.score)
+            OBJ.set_stage_field("bonus_capsule_score", self.score)
             return
         end
 

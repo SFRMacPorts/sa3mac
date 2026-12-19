@@ -70,10 +70,10 @@ local function reset_move_flags(p)
         end
     end
     p.move_state = band(p.move_state, MS_RESET_KEEP)
-    p.flag0 = false
-    p.flags_61 = 0
-    p.b99 = 0
-    p.b9a = 0
+    p.reserved_2b_bit5 = false
+    p.air_action_phase = 0
+    p.reserved_99 = 0
+    p.reserved_9a = 0
     p.cam_offset_y_q = 0
 end
 
@@ -87,7 +87,7 @@ local function check_bounds(p)
         return true
     end
 
-    local min_x, min_y, max_x, max_y = sa3.camera.bounds()
+    local min_x, min_y, max_x, max_y = sa3.camera.player_bounds()
 
     if p:below_stage() then
         p.move_state = bor(p.move_state, MS_DEAD)
@@ -546,12 +546,12 @@ local function wall_climb_step(p)
     end
 
     local keys = p.keys
-    local is_climb_anim = p:anim2_is("wall_climb_2") or p:anim2_is("wall_climb_3")
+    local is_climb_anim = p:anim_index_is("wall_climb_2") or p:anim_index_is("wall_climb_3")
     local dist
 
     if band(keys, DPAD_UP) ~= 0 and is_climb_anim then
         p.move_state = band(p.move_state, bnot(MS_20000000))
-        p.b5b = band(p.b5b + 1, 0xF)
+        p.sfx_timer = band(p.sfx_timer + 1, 0xF)
         local dy = shl(p.half_height, 8)
         if band(p.move_state, MS_GRAVITY_SWITCHED) ~= 0 then
             dy = -dy
@@ -575,7 +575,7 @@ local function wall_climb_step(p)
 
         p:set_anim("wall_climb_2")
         p.anim_step = 0
-        if p.b5b == 1 then
+        if p.sfx_timer == 1 then
             p:stop_sound("wall_climb")
             p:sound("wall_climb")
         end
@@ -614,7 +614,7 @@ local function wall_climb_step(p)
         dist = 0
     elseif band(keys, DPAD_DOWN) ~= 0 and is_climb_anim then
         p.move_state = band(p.move_state, bnot(MS_20000000))
-        p.b5b = band(p.b5b + 1, 0xF)
+        p.sfx_timer = band(p.sfx_timer + 1, 0xF)
         local dy = shl(p.half_height, 8)
         if band(p.move_state, MS_GRAVITY_SWITCHED) ~= 0 then
             dy = -dy
@@ -655,13 +655,13 @@ local function wall_climb_step(p)
             spd = q(p:tunable("knuckles.climb.speed"))
         end
         p.speed_y_q = spd
-        if p.b5b == 1 then
+        if p.sfx_timer == 1 then
             p:stop_sound("wall_climb")
             p:sound("wall_climb")
         end
         dist = 0
     else
-        p.b5b = 0
+        p.sfx_timer = 0
         dist = wall_climb_test(p)
     end
 
@@ -670,7 +670,7 @@ local function wall_climb_step(p)
         return
     end
 
-    if band(keys, DPAD_VERTICAL) == 0 or p:anim2_is("wall_attach") then
+    if band(keys, DPAD_VERTICAL) == 0 or p:anim_index_is("wall_attach") then
         local fdist, fang, _, fev = p:sensor(3)
         apply_phys_event(p, fev)
         if fdist < 0 then
@@ -682,7 +682,7 @@ local function wall_climb_step(p)
             enter_glide_drop_now(p)
             return
         end
-        if not p:anim2_is("wall_attach") or p.anim_done then
+        if not p:anim_index_is("wall_attach") or p.anim_done then
             p:set_anim("wall_climb_2")
             p.anim_prev = -1
         end
@@ -872,7 +872,7 @@ return {
             p.anim_done = false
             p.move_state = bor(band(p.move_state, bnot(0xE)), MS_40000)
             p:move_shape("climb", "centre")
-            p.flags_2d = 0
+            p.grind_rail_id = 0
             p:set_state("knuckles.climb")
             p:run_state()
         end,
@@ -1078,7 +1078,7 @@ return {
             p.angle = 0
             drop_tag_charge(p)
             p:effect("water_splash")
-            p.flags_2d = 0
+            p.grind_rail_id = 0
             p:set_state("knuckles.water_float_update")
             p:run_state()
         end,

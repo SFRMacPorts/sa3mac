@@ -1,5 +1,5 @@
 -- Interactable 135 (vertical barrel-spin trigger).
--- 1:1 port of src/game/sa3/interactables/135.c.
+-- 1:1 port of src/game/sa3/interactables/bar_spin.c.
 
 local SFX_BAR_SPIN = 0x262
 
@@ -67,7 +67,7 @@ return {
                     end
 
                     if not skip and not objs.player_is_state(p, "barrel_spin_vertical_update") then
-                        p.q_unk74 = middle_y * 256
+                        p.anchor_y_q = middle_y * 256
                         p.angle = (py < middle_y) and 0x80 or 0x00
                         p.idle_frames = 0
                         p.y_q = middle_y * 256

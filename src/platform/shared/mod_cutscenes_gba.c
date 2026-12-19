@@ -661,7 +661,7 @@ static int CsGba_FadeM4a(lua_State *L)
     return 0;
 }
 
-static int CsGba_SetStageUnk7(lua_State *L)
+static int CsGba_SetOpeningSkippable(lua_State *L)
 {
     gStageData.openingSkippable = (u8)luaL_checkinteger(L, 2);
     return 0;
@@ -878,7 +878,7 @@ void ModCutscenesGba_InstallMethods(lua_State *L)
         { "stop_all_audio", CsGba_StopAllAudio },
         { "play_m4a", CsGba_PlayM4a },
         { "fade_m4a", CsGba_FadeM4a },
-        { "set_stage_unk7", CsGba_SetStageUnk7 },
+        { "set_opening_skippable", CsGba_SetOpeningSkippable },
         { "get_stage_info", CsGba_GetStageInfo },
         { "pressed_a", CsGba_PressedA },
         { "pressed_start", CsGba_PressedStart },

@@ -1,6 +1,6 @@
 -- Vanilla Normal Ending cutscene (cutscenes/ending_normal.lua, id "ending_normal").
 -- Played when triggered directly via `sa3.cutscenes.play("ending_normal")` or custom ending flows.
--- Authentic SA3 Altar Emerald sky (`TM_ALTAR_EMERALD_BG_COPY = 306`) & `mus.credits_epilogue`.
+-- Authentic SA3 Altar Emerald sky (`TILEMAP_ALTAR_EMERALD_BG_COPY = 306`) & `mus.credits_epilogue`.
 
 return {
     skippable = true,

@@ -14,23 +14,23 @@ return {
         local iy = math.floor(self.y)
         local u4 = I.u8(props.u4 or 0)
 
-        self.q_traj_x = 512 -- Q(2)
-        self.q_traj_y = 128 -- Q(0.5)
+        self.q_step_x = 512 -- Q(2)
+        self.q_step_y = 128 -- Q(0.5)
         self.origin_x = ix
         self.origin_y = iy
         self.q_x = ix * 256
         self.q_y = iy * 256
-        self.unk44 = ix
-        self.unk46 = iy + 192 -- Q(0.75)
-        self.unk48 = 0
-        self.unk4a = u4 & 1
+        self.end_world_x = ix
+        self.reserved46 = iy + 192 -- Q(0.75)
+        self.reserved48 = 0
+        self.moves_left = u4 & 1
         self.state = 0
 
-        if self.unk4a ~= 0 then
-            self.q_traj_x = -self.q_traj_x
-            self.unk44 = self.unk44 - 768 -- Q(3)
+        if self.moves_left ~= 0 then
+            self.q_step_x = -self.q_step_x
+            self.end_world_x = self.end_world_x - 768 -- Q(3)
         else
-            self.unk44 = self.unk44 + 768
+            self.end_world_x = self.end_world_x + 768
         end
 
         self.spr = self:add_sprite({
@@ -52,9 +52,9 @@ return {
             local p = (i == 0) and p0 or p1
             if p ~= nil then
                 if spr:is_player_standing(p) then
-                    p.x_q = p.x_q + self.q_traj_x
-                    -- Exact GBA parity: adds qTrajectoryX to Y as well (gondola.c:96).
-                    p.y_q = p.y_q + 1024 + self.q_traj_x
+                    p.x_q = p.x_q + self.q_step_x
+                    -- Exact GBA parity: adds qStepX to Y as well (gondola.c:96).
+                    p.y_q = p.y_q + 1024 + self.q_step_x
                 end
 
                 if COL.is_player_active(p) then
@@ -72,21 +72,21 @@ return {
 
         -- Gondola_UpdateMotion
         if self.state == 1 then
-            self.q_x = self.q_x + self.q_traj_x
-            self.q_y = self.q_y + self.q_traj_y
+            self.q_x = self.q_x + self.q_step_x
+            self.q_y = self.q_y + self.q_step_y
             OBJ.play_se_loop("se.gondola")
 
             local ix = I.i(self.q_x)
-            if (self.unk4a == 0 and ix >= self.unk44) or (self.unk4a == 1 and ix <= self.unk44) then
-                self.unk48 = 120
+            if (self.moves_left == 0 and ix >= self.end_world_x) or (self.moves_left == 1 and ix <= self.end_world_x) then
+                self.reserved48 = 120
                 self.state = 2
-                self.q_traj_y = 0
-                self.q_traj_x = 0
+                self.q_step_y = 0
+                self.q_step_x = 0
                 OBJ.stop_se("se.gondola")
             end
         elseif self.state == 3 then
-            self.q_traj_y = I.s16(self.q_traj_y + 4)
-            self.q_y = self.q_y + self.q_traj_y
+            self.q_step_y = I.s16(self.q_step_y + 4)
+            self.q_y = self.q_y + self.q_step_y
         end
 
         -- Gondola_UpdateDisplay

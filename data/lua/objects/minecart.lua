@@ -49,19 +49,19 @@ end
 local function check_front_wall(self)
     local I = sa3.int
     local col = sa3.collision
-    local sp08 = self.rotation
+    local probe_angle = self.rotation
     if self.q_speed < 0 then
-        sp08 = I.u8(sp08 + 64)
+        probe_angle = I.u8(probe_angle + 64)
     else
-        sp08 = I.u8(sp08 - 64)
+        probe_angle = I.u8(probe_angle - 64)
     end
 
-    local ang = (sp08 * 4) & 1023
+    local ang = (probe_angle * 4) & 1023
     local sin_x = I.asr(-(I.sin(ang) * 12), 6)
     local sin_y = I.asr(I.cos(ang) * 3, 4)
 
-    sp08 = I.u8(sp08 + 32)
-    local quad = sp08 >> 6
+    probe_angle = I.u8(probe_angle + 32)
+    local quad = probe_angle >> 6
     local res
     if quad == 0 then
         res = col.terrain_scan_v(I.i(self.qy + sin_y), I.i(self.qx + sin_x), 1, 8)
@@ -90,13 +90,13 @@ end
 local function update_ground_terrain(self)
     local I = sa3.int
     local col = sa3.collision
-    local sp08 = self.rotation
-    local ang = (sp08 * 4) & 1023
+    local surface_angle = self.rotation
+    local ang = (surface_angle * 4) & 1023
     local sin_x = I.asr(-(I.sin(ang) * 24), 6)
     local sin_y = I.asr(I.cos(ang) * 3, 3)
 
-    sp08 = I.u8(sp08 + 32)
-    local quad = sp08 >> 6
+    surface_angle = I.u8(surface_angle + 32)
+    local quad = surface_angle >> 6
     local res, new_ang = 0, 0
 
     if quad == 0 then
@@ -192,8 +192,8 @@ return {
         self.qx = wx * 256
         self.qy = wy * 256
         self.rotation = 0
-        self.state = 0 -- unk71: 0=idle, 1=rolling, 2=airborne, 3=destroyed, 4=done
-        self.move_left = ((p.u4 or 0) & 0x1) ~= 0 -- unk72
+        self.state = 0 -- MinecartEntity.phase: 0=idle, 1=rolling, 2=airborne, 3=destroyed, 4=done
+        self.move_left = ((p.u4 or 0) & 0x1) ~= 0 -- MinecartEntity.movesLeft
         self.debris_timer = 0
         self.debris_y1 = 0
         self.debris_y2 = 0
@@ -304,12 +304,12 @@ return {
 
         if update_rider and self.rider then
             local p = self.rider
-            local unk4 = objs.get_stage_field("unk4")
+            local stage_state = objs.get_stage_field("stage_state")
             local is_coop = (sa3.mp and sa3.mp.mode() == "coop")
             if objs.player_is_state(p, "mp_warp_item_wait") or objs.player_is_state(p, "mp_teleport_wait") then
                 objs.player_stop_song(p, SFX_MINECART_ROLL)
                 self.rider = nil
-            elseif (unk4 == 5 or unk4 == 6) and is_coop then
+            elseif (stage_state == 5 or stage_state == 6) and is_coop then
                 objs.player_stop_song(p, SFX_MINECART_ROLL)
                 self.rider = nil
             elseif spr:is_player_standing(p) then

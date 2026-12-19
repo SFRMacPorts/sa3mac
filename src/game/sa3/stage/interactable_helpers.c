@@ -74,7 +74,7 @@ u8 Ramp_GetRideDirection(PlayerActor *p)
     }
 }
 
-/* ---------------- IceShiver particle (spawned by player.c after ice launcher) ---------------- */
+/* ---------------- IceShiverShard particle (spawned by player.c after ice launcher) ---------------- */
 
 typedef struct {
     /* 0x00 */ s32 qWorldX;
@@ -141,7 +141,7 @@ void IceShiver_Spawn(s16 param0, s16 param1, s16 param2, u16 param3, u8 param4)
     SpriteAnim_Step(s);
 }
 
-/* ---------------- BonusFlower particle (spawned by badnik_common.c) ---------------- */
+/* ---------------- BonusFlowerEntity particle (spawned by badnik_common.c) ---------------- */
 
 typedef struct {
     /* 0x00 */ SpriteInstance s;

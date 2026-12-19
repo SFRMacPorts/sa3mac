@@ -33,8 +33,8 @@ local function apply_solid_collision(spr, p, wx, wy)
 end
 
 local function enter_maze_launcher(p, dir_kind, wx, wy)
-    p.q_unk70 = wx * 256
-    p.q_unk74 = wy * 256
+    p.anchor_x_q = wx * 256
+    p.anchor_y_q = wy * 256
     p.ground_speed_q = 0
     p.speed_x_q = 0
     p.speed_y_q = 0
@@ -46,8 +46,8 @@ local function enter_maze_launcher(p, dir_kind, wx, wy)
 end
 
 local function apply_maze_dir_speed(p, direction, wx, wy)
-    p.q_unk70 = wx * 256
-    p.q_unk74 = wy * 256
+    p.anchor_x_q = wx * 256
+    p.anchor_y_q = wy * 256
     if direction == 0 then
         p.speed_x_q = -8 * 256
         p.speed_y_q = 0
@@ -86,8 +86,8 @@ return {
             end
         end
         self.kind = kind
-        self.dir = objs.first_set_bit(u4, 4) -- unk3C
-        self.aux = 0 -- unk3D
+        self.dir = objs.first_set_bit(u4, 4) -- MazeEntity.direction
+        self.aux = 0 -- MazeEntity.modeOrOutDirection
 
         if kind == "enter" then
             local is_h = (self.dir & 0x2) ~= 0

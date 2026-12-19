@@ -1412,7 +1412,7 @@ static void RunHeadlessOam512StressCheck(void)
     for (int k = 0; k < 300; k++) {
         OamData *slot = SpriteOam_Claim((u8)(k % 32));
         if (slot == (OamData *)iwram_end) {
-            fprintf(stderr, "[OAM_TEST] OamMalloc failed unexpectedly at k=%d\n", k);
+            fprintf(stderr, "[OAM_TEST] SpriteOam_Claim failed unexpectedly at k=%d\n", k);
             exit(1);
         }
         slot->all.attr0 = 0;
@@ -1447,7 +1447,7 @@ static void RunHeadlessOam512StressCheck(void)
         DmaFill32(3, ~0, gOamOrderTails, sizeof(gOamOrderTails));
         OamData *slot = SpriteOam_Claim(0);
         if (slot == (OamData *)iwram_end) {
-            fprintf(stderr, "[OAM_TEST] FAIL: OamMalloc failed\n");
+            fprintf(stderr, "[OAM_TEST] FAIL: SpriteOam_Claim failed\n");
             exit(1);
         }
         slot->all.attr0 = 0;
@@ -1679,7 +1679,7 @@ static void LogHeadlessDiagnostics(int frame)
             (int)(s16)REG_BG1VOFS, (int)(s16)REG_BG2HOFS, (int)(s16)REG_BG2VOFS, (unsigned)REG_WIN0H, (unsigned)REG_WIN0V,
             (unsigned)REG_WININ, (unsigned)REG_WINOUT, (unsigned)REG_BLDCNT, (unsigned)REG_BLDALPHA, (unsigned)REG_BLDY,
             nonZeroVram, activeOam);
-    fprintf(stderr, "[DIAG f=%d] BG2PA..PD=(%d,%d,%d,%d) BG2XY=(0x%X,0x%X) gInput=0x%04X REG_KEYINPUT=0x%04X\n", frame,
+    fprintf(stderr, "[DIAG f=%d] BG2PA..PD=(%d,%d,%d,%d) BG2XY=(0x%X,0x%X) gHeldKeys=0x%04X REG_KEYINPUT=0x%04X\n", frame,
             (int)(s16)REG_BG2PA, (int)(s16)REG_BG2PB, (int)(s16)REG_BG2PC, (int)(s16)REG_BG2PD, (unsigned)REG_BG2X,
             (unsigned)REG_BG2Y, (unsigned)gHeldKeys, (unsigned)REG_KEYINPUT);
 
@@ -1935,10 +1935,10 @@ static bool32 RunHeadlessAssetsTest(void)
     /* Rule 4: the ROM image is never held in RAM during gameplay */
     ASSETS_CHECK(RomLoader_GetData() == NULL, "RomLoader_GetData() must be NULL at runtime");
     gbpHash = AssetsFnv1a32(kGbPlayerLogoTiles, RUNTIME_GB_PLAYER_GFX_SIZE);
-    ASSETS_CHECK(gbpHash == 0xC2BBF1A8u, "gUnknown_082B5544 checksum mismatch (got 0x%08X, expected 0xC2BBF1A8)", (unsigned)gbpHash);
+    ASSETS_CHECK(gbpHash == 0xC2BBF1A8u, "kGbPlayerLogoTiles checksum mismatch (got 0x%08X, expected 0xC2BBF1A8)", (unsigned)gbpHash);
     ASSETS_CHECK(AssetsVerifyAnimations(NULL, 0) == 0, "the animation files are incomplete or invalid");
 
-    ASSETS_CHECK(!Sa3UiAssets_IsUsingFallbackFont(), "SA3 UI font fell back instead of loading from gSpriteTables");
+    ASSETS_CHECK(!Sa3UiAssets_IsUsingFallbackFont(), "SA3 UI font fell back instead of loading from kSpriteTableBundle");
     ASSETS_CHECK(kSa3UiPal.yellowStripeLight == 0x07DF && kSa3UiPal.cardBorder == 0x033F && kSa3UiPal.cyanOuter == 0x7FC0
                      && kSa3UiPal.white == 0x7FFF && kSa3UiPal.black == 0x0000,
                  "SA3 UI palette mismatch (light=0x%04X border=0x%04X cyan=0x%04X)", kSa3UiPal.yellowStripeLight, kSa3UiPal.cardBorder,
@@ -2090,11 +2090,13 @@ static void DrawFrame(uint16_t *pixels);
 static bool DrawHudOverlay(uint16_t *pixels, u16 hudW, u16 hudH);
 
 extern bool8 Test_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8], s32 *outPlatCount, s32 *outMinPlatY, s32 *outMaxPlatY,
-                                    u8 *outUnk1B, bool8 *outInCombat);
+                                    u8 *outWrappedY, bool8 *outInCombat);
 extern bool8 Test_GetSpecialStageStatus(bool8 *outMode2Active, bool8 *outCanPause, u16 *outBg2PaNonZeroRows, s16 *outSampleBg2Pa);
 extern bool8 Test_TriggerSpecialStageLap1Fail(void);
 extern bool8 Test_HasSpecialStageResultScreen(void);
 extern struct TaskNode *Gemerl_Create(u8 *controlFlag, s32 worldX, s32 worldY);
+extern void PlayerEggman_StartRam(PlayerActor *p);
+extern void PlayerSuperSonic_StartDash(PlayerActor *p);
 extern const s16 kCameraMapLimits[][2];
 
 static void DumpHeadlessNamedPng(const char *fileName)
@@ -2285,7 +2287,7 @@ static int RunHeadlessVideoStep(int frame)
                 sVidSub = 1;
                 sVidTimer = 0;
             } else if (sVidTimer > 400) {
-                fprintf(stderr, "[VIDEO_TEST] FAIL: %s Route 99 Act 1 did not reach unk4==3 (unk4=%u, inStage=%d)\n", tag,
+                fprintf(stderr, "[VIDEO_TEST] FAIL: %s Route 99 Act 1 did not reach stageState==3 (stageState=%u, inStage=%d)\n", tag,
                         (unsigned)gStageData.stageState, (int)gInGameplayStage);
                 return 0;
             }
@@ -2895,13 +2897,13 @@ static void PalFilesExpectEditedCopies(void)
         snprintf(path, sizeof(path), "stage_ui_singlepak_palettes/char_%d.pal", i);
         PalFilesExpectTable(path, kStageUiSinglePakRivalPalettes[i], 16, (i == 1) ? 5 : -1, (i == 1) ? 5 : -1, 0x0C41);
     }
-    PalFilesExpectTable("data_1_3/gOptionsBgPalette.pal", kOptionsMenuBackdropPalette, 256, 1, 255, PALFILES_GREEN);
-    PalFilesExpectTable("data_1_2_2/gPalette_080D206C.pal", kHariisenPalette, 16, -1, -1, 0);
-    PalFilesExpectTable("data_1_2_2/gPalette_080D208C.pal", kHariisenFlashPalette, 16, 8, 8, 0x083F);
-    PalFilesExpectTable("data_1_4/gPalette_080DBD90.pal", kNewGameOpeningResultPaletteSlot0, 32, -1, -1, 0);
-    PalFilesExpectTable("data_1_4/gPalette_080DBDD0.pal", kNewGameOpeningResultPaletteSlot1, 32, 31, 31, 0x07E2);
-    PalFilesExpectTable("data_1_4/gPalette_080DBE10.pal", kNewGameOpeningResultPaletteSlot2, 32, -1, -1, 0);
-    PalFilesExpectTable("gb_player_gfx/sPalette_082B5344.pal", kGbPlayerLogoPalette, 256, 255, 255, 0x7FFF);
+    PalFilesExpectTable("data_1_3/kOptionsMenuBackdropPalette.pal", kOptionsMenuBackdropPalette, 256, 1, 255, PALFILES_GREEN);
+    PalFilesExpectTable("data_1_2_2/kHariisenPalette.pal", kHariisenPalette, 16, -1, -1, 0);
+    PalFilesExpectTable("data_1_2_2/kHariisenFlashPalette.pal", kHariisenFlashPalette, 16, 8, 8, 0x083F);
+    PalFilesExpectTable("data_1_4/kNewGameOpeningResultPaletteSlot0.pal", kNewGameOpeningResultPaletteSlot0, 32, -1, -1, 0);
+    PalFilesExpectTable("data_1_4/kNewGameOpeningResultPaletteSlot1.pal", kNewGameOpeningResultPaletteSlot1, 32, 31, 31, 0x07E2);
+    PalFilesExpectTable("data_1_4/kNewGameOpeningResultPaletteSlot2.pal", kNewGameOpeningResultPaletteSlot2, 32, -1, -1, 0);
+    PalFilesExpectTable("gb_player_gfx/kGbPlayerLogoPalette.pal", kGbPlayerLogoPalette, 256, 255, 255, 0x7FFF);
     /* the ROM's first colour of that palette is 0xFFDF: the file keeps the colour, not bit 15 */
     PALFILES_EXPECT(kGbPlayerLogoPalette[0] == 0x7FDF, "Game Boy Player palette colour 0 is 0x%04X, expected 0x7FDF", kGbPlayerLogoPalette[0]);
 }
@@ -2996,11 +2998,11 @@ static void PalFilesExpectMod(void)
         PALFILES_EXPECT(sonic->c555[i] == PALFILES_CYAN, "Sonic's colour %d with the mod: 0x%04X, expected cyan", i, sonic->c555[i]);
     }
     for (int i = 0; i < 32; i++) {
-        PALFILES_EXPECT(kNewGameOpeningResultPaletteSlot0[i] == PALFILES_GREY, "gPalette_080DBD90 colour %d with the mod: 0x%04X, expected 0x0421", i,
+        PALFILES_EXPECT(kNewGameOpeningResultPaletteSlot0[i] == PALFILES_GREY, "kNewGameOpeningResultPaletteSlot0 colour %d with the mod: 0x%04X, expected 0x0421", i,
                         kNewGameOpeningResultPaletteSlot0[i]);
     }
     PalFilesExpectTable("stage_ui_singlepak_palettes/char_2.pal", kStageUiSinglePakRivalPalettes[2], 16, -1, -1, 0);
-    PalFilesExpectTable("data_1_3/gOptionsBgPalette.pal", kOptionsMenuBackdropPalette, 256, 1, 255, PALFILES_GREEN);
+    PalFilesExpectTable("data_1_3/kOptionsMenuBackdropPalette.pal", kOptionsMenuBackdropPalette, 256, 1, 255, PALFILES_GREEN);
     PALFILES_EXPECT(sonic != NULL && strcmp(sonic->modId, PALFILES_MOD_ID) == 0, "Sonic's colour list should be the mod's (from '%s')",
                     (sonic != NULL && sonic->modId[0]) ? sonic->modId : "the game");
     PaletteStore_Colors(PaletteStore_Find("stage_ui_singlepak_palettes/char_2"), &count, &modId);
@@ -3045,7 +3047,7 @@ static void PalFilesExpectLua(void)
                         "Lua list_all %g (palettes, sprite files, tilemap files, stage content files, misc files, table files, colour lists)",
                         PalFilesStorageNumber(root, "list_all"));
     }
-    PalFilesExpectString(root, "list_first", "data_1_4/gPalette_080DBD90.pal");
+    PalFilesExpectString(root, "list_first", "data_1_4/kNewGameOpeningResultPaletteSlot0.pal");
     PALFILES_EXPECT(Json_GetBool(root, "missing_is_nil", FALSE), "Lua: sa3.assets.get of a path that is no file is not nil");
     PALFILES_EXPECT(!Json_GetBool(root, "late_override_ok", TRUE)
                         && strstr(Json_GetString(root, "late_override_err", ""), "while content loads") != NULL,
@@ -3670,13 +3672,13 @@ static int RunHeadlessMiscFilesStep(void)
         MISCFILES_EXPECT(MiscStore_GetDemoSize(0) > 0 && demo0First == 0x5A3Cu,
                          "demo_0[0]=0x%04X (size=%zu), expected 0x5A3C from edited demos/demo_0.lua", (unsigned)demo0First,
                          MiscStore_GetDemoSize(0));
-        MISCFILES_EXPECT(kSpecialStageResultOrbitXInit[0] == 1234, "gUnknown_080E30DC[0]=%d, expected 1234 from edited special_stage/hud.lua",
+        MISCFILES_EXPECT(kSpecialStageResultOrbitXInit[0] == 1234, "kSpecialStageResultOrbitXInit[0]=%d, expected 1234 from edited special_stage/hud.lua",
                          (int)kSpecialStageResultOrbitXInit[0]);
         MISCFILES_EXPECT(kCharSelectCharacterPalettes[0][1] == PALFILES_MAGENTA,
-                         "gUnknown_08E2EE50[0][1]=0x%04X, expected magenta 0x%04X from edited misc/char_select_pal_0.pal",
+                         "kCharSelectCharacterPalettes[0][1]=0x%04X, expected magenta 0x%04X from edited misc/char_select_pal_0.pal",
                          (unsigned)kCharSelectCharacterPalettes[0][1], (unsigned)PALFILES_MAGENTA);
         MISCFILES_EXPECT(kPlayerShieldTileLoads[0][0] == 777u,
-                         "sTileInfoShields[0][0]=%u, expected 777 from edited misc/player_tile_info.lua", (unsigned)kPlayerShieldTileLoads[0][0]);
+                         "kPlayerShieldTileLoads[0][0]=%u, expected 777 from edited misc/player_tile_info.lua", (unsigned)kPlayerShieldTileLoads[0][0]);
         TourLeave();
         {
             const char *assetsDir = getenv("SA3_ASSETS_DIR");
@@ -3689,13 +3691,13 @@ static int RunHeadlessMiscFilesStep(void)
             }
         }
         MISCFILES_EXPECT(kCharSelectCharacterPalettes[0][1] == PALFILES_CYAN,
-                         "gUnknown_08E2EE50[0][1] with mod is 0x%04X, expected cyan 0x%04X", (unsigned)kCharSelectCharacterPalettes[0][1],
+                         "kCharSelectCharacterPalettes[0][1] with mod is 0x%04X, expected cyan 0x%04X", (unsigned)kCharSelectCharacterPalettes[0][1],
                          (unsigned)PALFILES_CYAN);
     } else if (t == 24) {
         MiscFilesExpectLua();
         FixtureModSet("", MISCFILES_MOD_DIR, MISCFILES_MOD_ID, FALSE);
         MISCFILES_EXPECT(kCharSelectCharacterPalettes[0][1] == PALFILES_MAGENTA,
-                         "gUnknown_08E2EE50[0][1] after reset is 0x%04X, expected restored magenta 0x%04X",
+                         "kCharSelectCharacterPalettes[0][1] after reset is 0x%04X, expected restored magenta 0x%04X",
                          (unsigned)kCharSelectCharacterPalettes[0][1], (unsigned)PALFILES_MAGENTA);
         MISCFILES_EXPECT(ModConsole_ErrorCount() == 0, "%d error(s) in mod console after removing MISCFILES fixture mod",
                          ModConsole_ErrorCount());
@@ -3770,14 +3772,14 @@ static int RunHeadlessTableFilesStep(void)
         const u16 *en3 = (kNotifStringsByLang[1] != NULL) ? kNotifStringsByLang[1][3] : NULL;
         TABLEFILES_EXPECT(TablesStore_FileCount() == TABLES_STORE_FILE_COUNT, "TablesStore_FileCount()=%d, expected %d",
                           TablesStore_FileCount(), TABLES_STORE_FILE_COUNT);
-        TABLEFILES_EXPECT(kGameMedalTimeThresholds[0] == 77u, "gMedalTimes[0]=%u, expected 77 from edited tables/stage_misc.lua",
+        TABLEFILES_EXPECT(kGameMedalTimeThresholds[0] == 77u, "kGameMedalTimeThresholds[0]=%u, expected 77 from edited tables/stage_misc.lua",
                           (unsigned)kGameMedalTimeThresholds[0]);
         TABLEFILES_EXPECT(strcmp(kLinkLobbySelectStageText, "EDITED STAGE") == 0,
-                          "gStringSelectStage='%s', expected 'EDITED STAGE' from edited tables/menus.lua", kLinkLobbySelectStageText);
+                          "kLinkLobbySelectStageText='%s', expected 'EDITED STAGE' from edited tables/menus.lua", kLinkLobbySelectStageText);
         TABLEFILES_EXPECT(memcmp(kCreditsStaffEntries + 1, "TEST0CREDITS", 12) == 0,
-                          "strCredits_CreatedBy[1..12] does not match 'TEST0CREDITS' from edited tables/credits.lua");
+                          "kCreditsStaffEntries[1..12] does not match 'TEST0CREDITS' from edited tables/credits.lua");
         TABLEFILES_EXPECT(en3 != NULL && en3[0] != 0x0155u && en3[0] == en3[1] && en3[1] == en3[2] && en3[3] == 0x0155u,
-                          "gNotificationTexts[1][3] did not reflect edited 'ZZZ' from tables/notifications/en.lua");
+                          "kNotifStringsByLang[1][3] did not reflect edited 'ZZZ' from tables/notifications/en.lua");
         TourLeave();
         {
             const char *assetsDir = getenv("SA3_ASSETS_DIR");
@@ -3790,16 +3792,16 @@ static int RunHeadlessTableFilesStep(void)
             }
         }
         TABLEFILES_EXPECT(memcmp(kSoundTestTrackTitles + 1, "MOD SONG", 8) == 0,
-                          "sSongNames[0] did not reflect 'MOD SONG' from TABLEFILES fixture mod");
+                          "kSoundTestTrackTitles[0] did not reflect 'MOD SONG' from TABLEFILES fixture mod");
     } else if (t == 24) {
         TableFilesExpectLua();
         FixtureModSet("", TABLEFILES_MOD_DIR, TABLEFILES_MOD_ID, FALSE);
         TABLEFILES_EXPECT(memcmp(kSoundTestTrackTitles + 1, "MOD SONG", 8) != 0,
-                          "sSongNames[0] still holds 'MOD SONG' after removing TABLEFILES fixture mod");
+                          "kSoundTestTrackTitles[0] still holds 'MOD SONG' after removing TABLEFILES fixture mod");
         TABLEFILES_EXPECT(ModConsole_ErrorCount() == 0, "%d error(s) in mod console after removing TABLEFILES fixture mod",
                           ModConsole_ErrorCount());
         if (sTableFilesOk) {
-            printf("[TABLEFILES] PASS (edited gMedalTimes, gStringSelectStage, credits, notification en text, mod sSongNames, and sa3.assets verified)\n");
+            printf("[TABLEFILES] PASS (edited kGameMedalTimeThresholds, kLinkLobbySelectStageText, credits, notification en text, mod kSoundTestTrackTitles, and sa3.assets verified)\n");
         }
         return sTableFilesOk ? 1 : 0;
     }
@@ -6027,6 +6029,7 @@ static int RunHeadlessApiStep(int frame, u16 *outKeys)
         { API_G_PLAYER, "anim_override_held" },
         { API_G_PLAYER, "anim_override_cleared" },
         { API_G_WORLD, "stage_fields" },
+        { API_G_WORLD, "bg_layer_crop" },
         { API_G_WORLD, "time_record" },
         { API_G_WORLD, "time_record_range" },
         { API_G_WORLD, "save_name" },
@@ -7317,7 +7320,7 @@ static void Sfx_ExpectCue(u16 cue, const char *what)
 typedef struct {
     SpriteInstance s;
     void *rings;
-} SfxRingsManager; /* as RingsManager in rings_manager.c */
+} SfxRingsManager; /* as RingsLayoutState in rings_manager.c */
 
 #define SFX_MAX_RINGS 4096
 static s16 sSfxRingX[SFX_MAX_RINGS], sSfxRingY[SFX_MAX_RINGS];
@@ -12773,7 +12776,7 @@ static int RunHeadlessLimitsStep(int frame, u16 *outKeys)
  * top at a ceiling, its side at a wall.
  *
  * The places (spots) are found when the check starts, by reading the stage's collision through the
- * engine (sub_801EE64, solid pixels only: one-way floors are left out; a floor or ceiling is one on
+ * engine (Terrain_ProbeTileAngleAlongY, solid pixels only: one-way floors are left out; a floor or ceiling is one on
  * both layers). The levels are searched in order, 1-1 (Route 99) first, and the first level with
  * every spot is played (the console and the log name the level and each spot's place):
  *   flat        a floor flat 48 px each side, 120 px of air above it (landing, objects, poses)
@@ -12890,8 +12893,8 @@ static bool32 CharBoxes_SolidIn(s32 x, s32 y, u32 layer)
         return TRUE;
     }
     /* h > 0: the rows h..7 of the cell are solid (its top h rows are air); h < 0: its top -h rows.
-     * This is how the engine's probes read it (POS__RES_IF in terrain_collision.c), and a flipped
-     * cell turns h into h - 8 (sub_801EE64). */
+     * This is how the engine's probes read it (EDGE_DIST_FWD_RESIDUAL in terrain_collision.c), and a flipped
+     * cell turns h into h - 8 (Terrain_ProbeTileAngleAlongY). */
     return (h > 0) ? ((y & 7) >= h) : ((y & 7) < -h);
 }
 
@@ -14061,7 +14064,7 @@ static bool32 CharBoxes_Phase(PlayerActor *p, u16 *keys)
                     }
                 }
                 if (sCbA != CB_NONE || sCbSubT > 60) {
-                    CB_EXPECT(sCbA != CB_NONE, "(e) %s run: no skid dust (ANIM_SMALL_DUST_PARTICLE) near the feet when braking", kCbRunNames[sCbRun]);
+                    CB_EXPECT(sCbA != CB_NONE, "(e) %s run: no skid dust (ANIMATION_SMALL_DUST_PARTICLE) near the feet when braking", kCbRunNames[sCbRun]);
                     CharBoxes_Record(sCbA);
                     done = TRUE;
                 }
@@ -15008,7 +15011,7 @@ static int RunHeadlessCharBoxesStep(int frame, u16 *outKeys)
         }
     }
     /* The stage's own objects stay away from the spots (the entity manager spawns none while bit 0 of
-     * stageFlags is set; those already out despawn as the camera leaves them), except while running
+     * stageStatusBits is set; those already out despawn as the camera leaves them), except while running
      * the level for its loop, which needs them (layer switches). */
     if (CharBoxes_PhaseId() == CB_PH_LOOPFIND || CharBoxes_PhaseId() == CB_PH_LOOP) {
         gStageData.stageStatusBits &= ~1;
@@ -15095,7 +15098,7 @@ static int RunHeadlessCharBoxesStep(int frame, u16 *outKeys)
  * (attack), T (trick), "-" for none.
  *
  *   alone    the partner is held 320 px behind and 200 px above the leader every frame, out of the way
- *            and never recorded. A pair's ability variant (PlayerActor.unkC) decides which of the character's
+ *            and never recorded. A pair's ability variant (PlayerActor.teamAbilities) decides which of the character's
  *            moves its buttons give, so each segment names the partner character whose variant it needs.
  *   partner  the partner follows (the game's partner AI), both players are recorded, and the leader
  *            dies once (the partner's death state).
@@ -15165,12 +15168,12 @@ static const struct {
     const char *state;
     const char *why;
 } kCmUnreachable[] = {
-    { "amy_air_hang_jump", "amy.air_hang_jump is Amy's jump_air variant 2 (unkC & 0x180 == 0x80), which no pair with Amy as leader has (her "
+    { "amy_air_hang_jump", "amy.air_hang_jump is Amy's jump_air variant 2 (teamAbilities & 0x180 == 0x80), which no pair with Amy as leader has (her "
                            "pairs give variants 1, 3 and 4); nothing else enters it" },
     { "amy_air_hang_jump_update", "the follow-up of amy_air_hang_jump only" },
     { "amy_air_hang_jump_rise", "the follow-up of amy_air_hang_jump_update only" },
-    { "partner_death_update", "the game puts the partner in it when the leader dies only in the multiplayer modes (Player_HitWithoutRings "
-                              "and its hurt counterpart, GAME_MODE_IS_MULTI_PLAYER); entered on the partner the frame after the leader dies" },
+    { "partner_death_update", "the game puts the partner in it when the leader dies only in the multiplayer modes (PlayerDeath_EnterDying "
+                              "and its hurt counterpart, PLAY_MODE_IS_LINKED); entered on the partner the frame after the leader dies" },
 };
 
 enum { CM_OBJ_NONE, CM_OBJ_SPRING, CM_OBJ_SPIKES, CM_OBJ_ITEMBOX };
@@ -16494,7 +16497,7 @@ static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
             if (gStageData.cheeseTask != NULL) {
                 p1->moveState &= ~MOVE_FLAG_FACING_LEFT;
                 Player_OfferEnemyTarget(p1->qWorldX + Q(48), p1->qWorldY);
-                TU_CHECK(p1->frontTargetDistSq != (u32)-1, "sub_8004D68 did not register Cheese target on p1");
+                TU_CHECK(p1->frontTargetDistSq != (u32)-1, "Player_OfferEnemyTarget did not register Cheese target on p1");
                 Cheese_RequestAction(9, p1);
             }
             /* Also test Lua tag-action function invocation (Sonic leading X, in air) */
@@ -16675,6 +16678,251 @@ static int RunHeadlessTeamupsStep(int frame, u16 *outKeys)
     return sTuOk ? 1 : 0;
 }
 
+/* Hyper Egg Robo's clap (BossFinalHand_ModeClapPlayer, boss_final.c:2120-2290): whoever the closing hands catch is
+ * held in the empty BossFinalPlayer_CbCaughtHold until the hands let go, so every way in and out of it must leave
+ * both players free. Two teams, Cream leading (16:9 1.00x) and Cream as partner (21:9 0.50x); in each fight the
+ * clap is forced twice with the leader held where the hands close:
+ *   catch 1: Cream leading is caught in flight; Sonic leading is caught holding a charged tag action, Cream summoned.
+ *   catch 2: the leader is caught under star power, so the hands let go with no damage (boss_final.c:2256).
+ * Checked: the caught pose on the catch (speeds zeroed, PAS_FINAL_BOSS_CAUGHT); the summoned partner freed by the
+ * catch; the leader held past the cockpit until the hands open; afterwards neither player is held by the boss,
+ * input-locked or summoned, and the leader moves again. Returns 1 when both teams pass (exits on a failure). */
+static int RunHeadlessFinalBossClapGrabStep(u16 *outKeys)
+{
+    static const char kForceClap[] = "local s = ...\n"
+                                     "if s.main_phase ~= 'combat' then return -1 end\n"
+                                     "if s.attack_id == 0 then s.attack_id = 3; s.task_phase = 0; s.task_timer = 1 end\n"
+                                     "return s.hands[1].state * 10000 + s.hands[1].sub_state\n";
+    static const char *const kHoldStates[] = { "final_boss_hand_grabbed", "final_boss_intro_frozen", "final_boss_intro_stumble",
+                                               "final_boss_intro_stand" };
+    static const u16 kTeams[2][2] = { { CHARACTER_CREAM, CHARACTER_SONIC }, { CHARACTER_SONIC, CHARACTER_CREAM } };
+    static int sTeam = 0, sStep = 0, sCatch = 0, sTimer = 0;
+    static bool sGemerlDefeated = false, sSetUp = false, sCaught = false, sReleased = false;
+    static int sGemerlFrames = 0, sCaughtFrame = 0, sReleaseFrame = 0;
+    static s32 sReleaseX = 0, sReleaseY = 0;
+    PlayerActor *lead = &gPlayers[PLAYER_SLOT_A];
+    PlayerActor *partner = &gPlayers[PLAYER_SLOT_B];
+    const char *teamName = (sTeam == 0) ? "Cream leading" : "Cream as partner";
+    f64 handCode = 0.0;
+    int handState, handSub;
+    bool caught;
+
+    *outKeys = 0;
+    sTimer++;
+    if (ModConsole_ErrorCount() > 0) {
+        fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s) threw %d mod error(s)\n", teamName, ModConsole_ErrorCount());
+        exit(1);
+    }
+
+    if (sStep == 0) {
+        AspectRatioMode aspect = (sTeam == 0) ? ASPECT_16_9 : ASPECT_21_9;
+        PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR), aspect, (sTeam == 0) ? 1.00f : 0.50f,
+                                 kTeams[sTeam][0], kTeams[sTeam][1]);
+        sStep = 1;
+        sTimer = 0;
+        sCatch = 0;
+        sGemerlDefeated = false;
+        sGemerlFrames = 0;
+        printf("[BOSS_TEST] Clap grab: %s at the Altar Emerald\n", teamName);
+        return 0;
+    }
+
+    if (sStep == 1) {
+        /* Beat Gemerl, then walk on until Hyper Egg Robo is there. */
+        lead->hurtGraceFrames = 10;
+        partner->hurtGraceFrames = 10;
+        if (ModBosses_InspectActivePart("core_glass", NULL, NULL, NULL)) {
+            printf("[BOSS_TEST] Clap grab (%s): Hyper Egg Robo is up (%ux%u)\n", teamName, gDisplayWidth, gDisplayHeight);
+            sStep = 2;
+            sTimer = 0;
+            return 0;
+        }
+        if (!sGemerlDefeated && ModBosses_RunActiveTestChunk("gemerl", "return 1", NULL) && ++sGemerlFrames > 60) {
+            if (!ModBosses_DefeatActiveForTest()) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s) could not defeat Gemerl\n", teamName);
+                exit(1);
+            }
+            sGemerlDefeated = true;
+        }
+        if (gStageData.stageState == STAGE_STATE_PLAYING) {
+            /* Walk on: to Gemerl's trigger, kept between x 1240 and 1360 at a walking pace (a leader at full speed
+             * runs off the ledge before Gemerl's arena holds him), then once Gemerl is gone on to Hyper Egg Robo. */
+            s32 px = I(lead->qWorldX);
+            if (!sGemerlDefeated) {
+                if (px < 1240 && lead->qSpeedGround < Q(4)) {
+                    *outKeys = DPAD_RIGHT;
+                } else if (px > 1360) {
+                    *outKeys = DPAD_LEFT;
+                }
+                if (px < 1240 && (sTimer % 45) == 0) {
+                    *outKeys |= A_BUTTON;
+                }
+            } else if (ModBosses_ActiveCount() == 0) {
+                *outKeys = DPAD_RIGHT;
+            }
+        }
+        if (sTimer > 8000 || (lead->moveState & MOVE_FLAG_DEAD)) {
+            f64 phase = -1.0;
+            ModBosses_RunActiveTestChunk("boss_final", "local s = ... return (s.main_phase == 'pre_intro' and 0 or 1) * 1000 + s.task_phase",
+                                         &phase);
+            fprintf(stderr,
+                    "[BOSS_TEST] FAIL: clap grab (%s): Hyper Egg Robo did not start (boss phase %d, leader (%ld,%ld) %s 0x%lx, "
+                    "partner (%ld,%ld) %s 0x%lx)\n",
+                    teamName, (int)phase, (long)I(lead->qWorldX), (long)I(lead->qWorldY), ModPlayerState_ActiveName(lead),
+                    (unsigned long)lead->moveState, (long)I(partner->qWorldX), (long)I(partner->qWorldY),
+                    ModPlayerState_ActiveName(partner), (unsigned long)partner->moveState);
+            exit(1);
+        }
+        return 0;
+    }
+
+    /* sStep 2: the fight. Every attack the boss picks becomes the clap. */
+    if (!ModBosses_RunActiveTestChunk("boss_final", kForceClap, &handCode)) {
+        fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s): Hyper Egg Robo is gone (frame %d)\n", teamName, sTimer);
+        exit(1);
+    }
+    gStageData.ringCount = 20;
+    partner->hurtGraceFrames = 10;
+    if (handCode < 0.0) {
+        lead->hurtGraceFrames = 10; /* the intro */
+        if (sTimer > 3000) {
+            fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s): the fight did not start\n", teamName);
+            exit(1);
+        }
+        return 0;
+    }
+    handState = (int)handCode / 10000;
+    handSub = (int)handCode % 10000;
+    caught = ModPlayerState_IsActive(lead, "final_boss_hand_grabbed");
+
+    for (int i = 0; i < 2; i++) {
+        PlayerActor *p = &gPlayers[i];
+        for (size_t k = 0; k < ARRAY_COUNT(kHoldStates); k++) {
+            if ((i != 0 || k != 0) && ModPlayerState_IsActive(p, kHoldStates[k])) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s, catch %d): %s is held in %s (hand state %d/%d)\n", teamName,
+                        sCatch + 1, i == 0 ? "the leader" : "the partner", kHoldStates[k], handState, handSub);
+                exit(1);
+            }
+        }
+    }
+
+    if (!sCaught) {
+        if (handState == 3 && (handSub == 10 || handSub == 100)) {
+            /* Hold the leader in the air where the hands close (x 1656), ready to be caught. */
+            lead->qWorldX = Q(1656);
+            lead->qWorldY = Q(140);
+            lead->qSpeedAirX = 0;
+            lead->qSpeedAirY = 0;
+            lead->qSpeedGround = 0;
+            lead->hurtGraceFrames = 0;
+            lead->starPowerFrames = (sCatch == 1) ? 600 : 0;
+            if (handSub == 100 && !sSetUp) {
+                if (sCatch == 0 && sTeam == 0) {
+                    ModPlayerState_Enter(lead, "cream.fly");
+                } else if (sCatch == 0 && sTeam == 1) {
+                    lead->moveState |= MOVE_FLAG_TAG_ACTION_CHARGED;
+                    ModPlayerState_Enter(partner, "tag.partner_held");
+                    partner->moveState |= MOVE_FLAG_TAG_SUMMONED;
+                }
+                sSetUp = true;
+            }
+            if (sCatch == 0 && sTeam == 1) {
+                *outKeys = gStageData.padLayout.keyTrick; /* keep the charge held */
+            }
+        } else {
+            lead->hurtGraceFrames = 10;
+        }
+        if (caught) {
+            if (lead->identityBits.animState != PAS_FINAL_BOSS_CAUGHT || lead->qSpeedAirX != 0 || lead->qSpeedAirY != 0
+                || lead->qSpeedGround != 0) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s, catch %d): caught without the caught pose (anim %d, speed %d,%d,%d)\n",
+                        teamName, sCatch + 1, (int)lead->identityBits.animState, (int)lead->qSpeedAirX, (int)lead->qSpeedAirY,
+                        (int)lead->qSpeedGround);
+                exit(1);
+            }
+            sCaught = true;
+            sCaughtFrame = sTimer;
+        } else if (handState == 3 && handSub >= 200 && handSub < 500) {
+            fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s, catch %d): the hands closed without catching the leader at (%ld,%ld)\n",
+                    teamName, sCatch + 1, (long)I(lead->qWorldX), (long)I(lead->qWorldY));
+            exit(1);
+        } else if (sTimer > 4000) {
+            fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s, catch %d): no clap caught the leader\n", teamName, sCatch + 1);
+            exit(1);
+        }
+        return 0;
+    }
+
+    if (sCaught && !sReleased) {
+        lead->hurtGraceFrames = 0;
+        if (sCatch == 0 && sTeam == 1 && sTimer - sCaughtFrame == 3
+            && (ModPlayerState_IsActive(partner, "tag.partner_held") || (partner->moveState & MOVE_FLAG_TAG_SUMMONED))) {
+            fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s): the summoned partner is still held (%s, moveState=0x%lx)\n", teamName,
+                    ModPlayerState_ActiveName(partner), (unsigned long)partner->moveState);
+            exit(1);
+        }
+        if (caught) {
+            if (sTimer - sCaughtFrame > 600) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s, catch %d): the leader is still held after 600 frames (hand %d/%d)\n",
+                        teamName, sCatch + 1, handState, handSub);
+                exit(1);
+            }
+            return 0;
+        }
+        if (handState == 3 && handSub < 500) {
+            fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s, catch %d): the leader left the hands early, into %s at (%ld,%ld) (hand sub %d)\n",
+                    teamName, sCatch + 1, ModPlayerState_ActiveName(lead), (long)I(lead->qWorldX), (long)I(lead->qWorldY), handSub);
+            exit(1);
+        }
+        if (!ModPlayerState_IsActive(lead, "shared.hurt_knockback") && !ModPlayerState_IsActive(lead, "shared.hurt_knockback_update")) {
+            fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s, catch %d): the hands let the leader go into %s, not the hurt knockback\n",
+                    teamName, sCatch + 1, ModPlayerState_ActiveName(lead));
+            exit(1);
+        }
+        sReleased = true;
+        sReleaseFrame = sTimer;
+        sReleaseX = lead->qWorldX;
+        sReleaseY = lead->qWorldY;
+        lead->starPowerFrames = 0;
+        return 0;
+    }
+
+    /* Released: both players must be playing normally again. */
+    lead->hurtGraceFrames = 10;
+    for (int i = 0; i < 2; i++) {
+        PlayerActor *p = &gPlayers[i];
+        if ((p->moveState & (MOVE_FLAG_IGNORE_INPUT | MOVE_FLAG_TAG_SUMMONED)) && !(p->moveState & MOVE_FLAG_DEAD)) {
+            fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s, catch %d): %s is left %s (moveState=0x%lx, %s)\n", teamName, sCatch + 1,
+                    i == 0 ? "the leader" : "the partner", (p->moveState & MOVE_FLAG_IGNORE_INPUT) ? "input-locked" : "summoned",
+                    (unsigned long)p->moveState, ModPlayerState_ActiveName(p));
+            exit(1);
+        }
+    }
+    if (sTimer - sReleaseFrame < 60) {
+        return 0;
+    }
+    if (lead->qWorldX == sReleaseX && lead->qWorldY == sReleaseY) {
+        fprintf(stderr, "[BOSS_TEST] FAIL: clap grab (%s, catch %d): the leader has not moved in the 60 frames since the hands let go (%s)\n",
+                teamName, sCatch + 1, ModPlayerState_ActiveName(lead));
+        exit(1);
+    }
+    printf("[BOSS_TEST] Clap grab (%s, catch %d%s): caught pose, held past the cockpit, let go into the hurt knockback, both players "
+           "free PASSED\n",
+           teamName, sCatch + 1, sCatch == 1 ? ", star power" : (sTeam == 0 ? ", in flight" : ", tag action charged"));
+    sCaught = false;
+    sReleased = false;
+    sSetUp = false;
+    sTimer = 0;
+    if (++sCatch < 2) {
+        return 0;
+    }
+    if (++sTeam < 2) {
+        sStep = 0;
+        return 0;
+    }
+    return 1;
+}
+
 static void RunHeadlessBossesStep(int frame, u16 *outKeys)
 {
     static int sPhase = -1;
@@ -16713,13 +16961,13 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
             sTimer = 0;
             sWrapCount = 0;
             sPrevBossY = 0;
-            printf("[BOSS_TEST] Warped to ZONE_5 ACT_BOSS (0.50x 16:9 %ux%u)\n", gDisplayWidth, gDisplayHeight);
+            printf("[BOSS_TEST] Warped to ZONE_INDEX_4 ACT_SLOT_BOSS (0.50x 16:9 %ux%u)\n", gDisplayWidth, gDisplayHeight);
             return;
         }
         sTimer++;
         if (sSub == 1) {
             if (gParallaxBgMask != 0) {
-                fprintf(stderr, "[BOSS_TEST] FAIL: ZONE_5 ACT_BOSS gParallaxBgMask=0x%x expected 0\n", (unsigned)gParallaxBgMask);
+                fprintf(stderr, "[BOSS_TEST] FAIL: ZONE_INDEX_4 ACT_SLOT_BOSS gParallaxBgMask=0x%x expected 0\n", (unsigned)gParallaxBgMask);
                 exit(1);
             }
             if (gStageData.stageState == STAGE_STATE_PLAYING) {
@@ -16751,11 +16999,11 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 *outKeys = DPAD_LEFT;
             }
             s32 bossY = 0, maceY = 0, chains[8] = { 0 }, platCount = 0, minPlatY = 0, maxPlatY = 0;
-            u8 unk1B = 0;
+            u8 wrappedY = 0;
             bool8 inCombat = FALSE;
-            if (!Test_InspectEggChaser(&bossY, &maceY, chains, &platCount, &minPlatY, &maxPlatY, &unk1B, &inCombat)) {
+            if (!Test_InspectEggChaser(&bossY, &maceY, chains, &platCount, &minPlatY, &maxPlatY, &wrappedY, &inCombat)) {
                 fprintf(stderr,
-                        "[BOSS_TEST] FAIL: Boss5 taskBoss became NULL during combat (t=%d player=%ld,%ld unk4=%u cam=(%ld..%ld,%ld..%ld))\n",
+                        "[BOSS_TEST] FAIL: Boss5 taskBoss became NULL during combat (t=%d player=%ld,%ld stageState=%u cam=(%ld..%ld,%ld..%ld))\n",
                         sTimer, (long)I(gPlayers[0].qWorldX), (long)I(gPlayers[0].qWorldY), (unsigned)gStageData.stageState, (long)gCameraState.limitLeft,
                         (long)gCameraState.maxX, (long)gCameraState.limitTop, (long)gCameraState.limitBottom);
                 exit(1);
@@ -16770,7 +17018,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                     gPlayers[1].qWorldY = Q(bossY);
                     gPlayers[1].qSpeedAirY = 0;
                 }
-                if (unk1B == 1 || (sPrevBossY > 0 && sPrevBossY < 900 && bossY > sPrevBossY + 256)) {
+                if (wrappedY == 1 || (sPrevBossY > 0 && sPrevBossY < 900 && bossY > sPrevBossY + 256)) {
                     sWrapCount++;
                     printf("[BOSS_TEST] Boss5 vertical wrap #%d: bossY=%ld->%ld playerY=%ld maceY=%ld plats=%ld (%ld..%ld) cam=(%ld..%ld)\n",
                            sWrapCount, (long)sPrevBossY, (long)bossY, (long)I(gPlayers[0].qWorldY), (long)maceY, (long)platCount,
@@ -16812,7 +17060,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 *outKeys = START_BUTTON;
             } else if (sTimer == 12) {
                 if (gStageData.taskPauseMenu == NULL) {
-                    fprintf(stderr, "[BOSS_TEST] FAIL: Boss5 did not enter Pause (taskA0 == NULL)\n");
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Boss5 did not enter Pause (taskPauseMenu == NULL)\n");
                     exit(1);
                 }
                 sPausedOnce = true;
@@ -16933,12 +17181,12 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 *outKeys |= A_BUTTON;
             }
             if (lvl == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR) && (gParallaxBgMask & 1)) {
-                fprintf(stderr, "[BOSS_TEST] FAIL: ACT_ALTAR_EMERALD gParallaxBgMask bit 0 set (0x%x)\n", (unsigned)gParallaxBgMask);
+                fprintf(stderr, "[BOSS_TEST] FAIL: ACT_SLOT_ALTAR gParallaxBgMask bit 0 set (0x%x)\n", (unsigned)gParallaxBgMask);
                 exit(1);
             }
             if (gStageData.bossTask != NULL) {
                 if (lvl == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE)) {
-                    /* Wait for StageIntro (gStageData.unk4 == 3) to finish before running gameplay & laser checks */
+                    /* Wait for StageIntro (gStageData.stageState == 3) to finish before running gameplay & laser checks */
                     if (gStageData.stageState == STAGE_STATE_PLAYING && sTimer > 20) {
                         /* Verify Super Sonic right boundary & non-teleport at screen y=160 */
                         gPlayers[0].qWorldX = Q(gCameraState.x + DISPLAY_WIDTH - 2);
@@ -16989,7 +17237,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                         sLaserWaitFrames++;
                         if (sLaserWaitFrames == 12) {
                             DumpHeadlessNamedPng("nonaggression_laser.png");
-                            printf("[BOSS_TEST] ACT_NONAGGRESSION laser captured (WIN0=0x%X, DISPCNT=0x%X, hblankSize=%u)\n",
+                            printf("[BOSS_TEST] ACT_SLOT_EXTRA_STAGE laser captured (WIN0=0x%X, DISPCNT=0x%X, hblankSize=%u)\n",
                                    (unsigned)REG_WIN0H, (unsigned)gDisplayControl, (unsigned)gHBlankDmaBytes);
                             sDumpedLaser = true;
                             sTimer = 35;
@@ -17208,7 +17456,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 gPlayers[0].qSpeedGround = 0;
             } else if (sTimer == 85) {
                 if (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS) && gCameraState.limitBottom < 0x158) {
-                    fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 2.00x gCamera.maxY=%ld < 344\n", (long)gCameraState.limitBottom);
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 2.00x gCameraState.maxY=%ld < 344\n", (long)gCameraState.limitBottom);
                     exit(1);
                 }
                 if (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS)) {
@@ -17271,10 +17519,337 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                     sTimer = 0;
                     return;
                 }
+                if (lvl == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_ALTAR)) {
+                    sSub = 5;
+                    sTimer = 0;
+                    return;
+                }
+                if (lvl == LEVEL_ID_OF(ZONE_INDEX_FINALE, ACT_SLOT_EXTRA_STAGE)) {
+                    sSub = 6;
+                    sTimer = 0;
+                    return;
+                }
                 printf("[BOSS_TEST] Matrix step %d (level=%u) PASSED across 0.50x/1.00x/2.00x & 21:9\n", sPhase, (unsigned)lvl);
                 sPhase++;
                 sSub = 0;
                 sTimer = 0;
+            }
+        } else if (sSub == 7) {
+            if (RunHeadlessFinalBossClapGrabStep(outKeys)) {
+                printf("[BOSS_TEST] Hyper Egg Robo clap grab: Cream leading and as partner, never left held PASSED\n");
+                sPhase++;
+                sSub = 0;
+                sTimer = 0;
+            }
+        } else if (sSub == 6) {
+            /* Ultimate Gemerl at 21:9 0.50x (1120x480). Rings drain one a second (BossExtra_UpdateRingDrain,
+             * boss_extra.c:210-249). Super Sonic stays inside the 240-px-high level the GBA screen showed. Once the
+             * boss is beaten, rings left must not kill anyone, and the boss hands off through the fade to white
+             * (boss_extra.c:2073-2096).
+             * In between, a real hit: Eggman's ram opens the shell (BossExtra_CheckWeakPointHit target 0, his attack
+             * box against the weak point 32 px ahead of the core), then Super Sonic dashes into the open shell. */
+            static u16 sExtraRingsPrev = 0;
+            static int sExtraRingsDrained = 0;
+            static bool sExtraBossGone = false;
+            static int sExtraGoneFrame = 0;
+            static int sExtraStage = 0; /* 0 ring drain, 1 Eggman's ram, 2 Super Sonic's dash, 3 defeat */
+            static int sExtraLastTry = 0, sExtraTries = 0;
+            static f64 sExtraHpBefore = 0;
+            if (sTimer == 1) {
+                gStageData.ringCount = 50;
+                sExtraRingsPrev = 50;
+                sExtraRingsDrained = 0;
+                sExtraBossGone = false;
+                sExtraGoneFrame = 0;
+                sExtraStage = 0;
+                sExtraLastTry = 0;
+                sExtraTries = 0;
+            }
+            if (ModConsole_ErrorCount() > 0) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: Ultimate Gemerl threw %d mod error(s) (frame %d)\n",
+                        ModConsole_ErrorCount(), sTimer);
+                exit(1);
+            }
+            gPlayers[0].hurtGraceFrames = 10;
+            gPlayers[1].hurtGraceFrames = 10;
+            if (sTimer > 1 && sTimer <= 182) {
+                /* The stage also has rings to collect: count only the drops */
+                if (gStageData.ringCount < sExtraRingsPrev) {
+                    sExtraRingsDrained += sExtraRingsPrev - gStageData.ringCount;
+                }
+                sExtraRingsPrev = gStageData.ringCount;
+            }
+            if (sTimer == 2) {
+                gPlayers[0].qWorldY = Q(400);
+            } else if (sTimer == 4) {
+                if (I(gPlayers[0].qWorldY) > 240) {
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Super Sonic left the extra stage's 240-px band on a %ux%u view "
+                                    "(y=%ld)\n",
+                            (unsigned)DISPLAY_WIDTH, (unsigned)DISPLAY_HEIGHT, (long)I(gPlayers[0].qWorldY));
+                    exit(1);
+                }
+            } else if (sTimer == 182) {
+                int drained = sExtraRingsDrained;
+                if (drained < 2 || drained > 4) {
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Nonaggression drained %d ring(s) in 3 s (expected 3)\n", drained);
+                    exit(1);
+                }
+                printf("[BOSS_TEST] Nonaggression drained %d ring(s) in 3 s; Super Sonic held to y=%ld on %ux%u PASSED\n",
+                       drained, (long)I(gPlayers[0].qWorldY), (unsigned)DISPLAY_WIDTH, (unsigned)DISPLAY_HEIGHT);
+                sExtraStage = 1;
+            } else if (sTimer > 182 && (sExtraStage == 1 || sExtraStage == 2)) {
+                f64 shell = -1, weakXq = 0, weakYq = 0, hpNow = 0;
+                s32 weakX, weakY;
+                ModBosses_InspectActiveNumber("hit_phase", &shell);
+                ModBosses_InspectActiveNumber("weak_x_q", &weakXq);
+                ModBosses_InspectActiveNumber("weak_y_q", &weakYq);
+                ModBosses_InspectActiveNumber("hp", &hpNow);
+                weakX = (s32)(weakXq / 256.0);
+                weakY = (s32)(weakYq / 256.0);
+                if (gStageData.ringCount < 20) {
+                    gStageData.ringCount = 50;
+                }
+                if (sExtraTries > 30 || sTimer > 4000) {
+                    fprintf(stderr, "[BOSS_TEST] FAIL: %s (tries %d, shell state %d, hp %d)\n",
+                            sExtraStage == 1 ? "Eggman's ram never opened Ultimate Gemerl's shell"
+                                             : "Super Sonic's dash never hit Ultimate Gemerl's open shell",
+                            sExtraTries, (int)shell, (int)hpNow);
+                    exit(1);
+                }
+                if (sExtraStage == 1) {
+                    if (shell == 10) {
+                        printf("[BOSS_TEST] Eggman's ram opened Ultimate Gemerl's shell (try %d) PASSED\n", sExtraTries);
+                        sExtraStage = 2;
+                        sExtraTries = 0;
+                        sExtraLastTry = 0;
+                        sExtraHpBefore = hpNow;
+                    } else if (shell == 0 && sTimer - sExtraLastTry >= 45) {
+                        /* Start the ram just left of the weak point, level with it */
+                        gPlayers[1].qWorldX = Q(weakX - 48);
+                        gPlayers[1].qWorldY = Q(weakY);
+                        PlayerState_AssignHandler(&gPlayers[1], PlayerEggman_StartRam);
+                        sExtraLastTry = sTimer;
+                        sExtraTries++;
+                    }
+                } else {
+                    if (hpNow < sExtraHpBefore) {
+                        printf("[BOSS_TEST] Super Sonic's dash hit Ultimate Gemerl's open shell (hp %d -> %d, try %d) "
+                               "PASSED\n",
+                               (int)sExtraHpBefore, (int)hpNow, sExtraTries);
+                        sExtraStage = 3;
+                        if (!ModBosses_DefeatActiveForTest()) {
+                            fprintf(stderr, "[BOSS_TEST] FAIL: could not defeat Ultimate Gemerl\n");
+                            exit(1);
+                        }
+                    } else if (shell != 10) {
+                        /* The shell closed again before the dash landed: open it again */
+                        sExtraStage = 1;
+                        sExtraLastTry = 0;
+                    } else if (sTimer - sExtraLastTry >= 30) {
+                        gPlayers[0].qWorldX = Q(weakX - 40);
+                        gPlayers[0].qWorldY = Q(weakY);
+                        gPlayers[0].moveScratch.bossData->superSonic.dashDir = 0;
+                        PlayerState_AssignHandler(&gPlayers[0], PlayerSuperSonic_StartDash);
+                        sExtraLastTry = sTimer;
+                        sExtraTries++;
+                    }
+                }
+            } else if (sTimer > 182) {
+                for (int pi = 0; pi < 2; pi++) {
+                    if (gPlayers[pi].moveState & MOVE_FLAG_DEAD) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: player %d died after Ultimate Gemerl was beaten (rings %u, "
+                                        "frame %d)\n",
+                                pi, (unsigned)gStageData.ringCount, sTimer);
+                        exit(1);
+                    }
+                }
+                if (!sExtraBossGone && ModBosses_ActiveCount() == 0) {
+                    sExtraBossGone = true;
+                    sExtraGoneFrame = sTimer;
+                }
+                if (sExtraBossGone && sTimer == sExtraGoneFrame + 40) {
+                    if (gBlendRegs.ctrlBits != 0x3FBF || gBlendRegs.fadeAmount < 4) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: no fade to white after Ultimate Gemerl (blend 0x%X, fade %u)\n",
+                                (unsigned)gBlendRegs.ctrlBits, (unsigned)gBlendRegs.fadeAmount);
+                        exit(1);
+                    }
+                    printf("[BOSS_TEST] Ultimate Gemerl beaten with %u ring(s) left, nobody died, fading to white "
+                           "(fade %u) PASSED\n",
+                           (unsigned)gStageData.ringCount, (unsigned)gBlendRegs.fadeAmount);
+                    printf("[BOSS_TEST] Matrix step %d (level=%u) PASSED across 0.50x/1.00x/2.00x & 21:9\n", sPhase,
+                           (unsigned)lvl);
+                    sPhase++;
+                    sSub = 0;
+                    sTimer = 0;
+                    return;
+                }
+                if (sTimer > 3000) {
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Ultimate Gemerl's defeat did not reach the ending (frame %d)\n",
+                            sTimer);
+                    exit(1);
+                }
+            }
+        } else if (sSub == 5) {
+            /* The Altar Emerald at 21:9 0.50x: Gemerl first, then Hyper Egg Robo fought for real (whenever the cockpit
+             * is open the leader jumps into it). The scripted ending must then walk the leader on past the arena to
+             * x 0x910 (boss_final.c:3089). */
+            static int sFinalHits = 0;
+            static s32 sFinalLastHp = -1;
+            static bool sFinalPlaced = false;
+            static bool sGemerlDefeated = false;
+            static bool sGemerlGone = false;
+            static s32 sGemerlLastX = 0, sGemerlLastViewRight = 0;
+            static int sGemerlGoneFrame = 0;
+            static s32 sAltarMinLeaderX = 0;
+            s32 hp = 0;
+            bool32 defeated = FALSE, cockpitOpen = FALSE;
+            bool leaderInAir = (gPlayers[0].moveState & MOVE_FLAG_IN_AIR) != 0;
+            if (sTimer == 1) {
+                VideoConfig_SetAspectRatio(ASPECT_21_9);
+                VideoConfig_SetCameraZoom(0.50f);
+                gCameraZoomCurrent = gCameraZoomTarget;
+                VideoConfig_RecalculateViewport();
+                sFinalHits = 0;
+                sFinalLastHp = -1;
+                sFinalPlaced = false;
+                sGemerlDefeated = false;
+                sGemerlGone = false;
+            }
+            if (ModConsole_ErrorCount() > 0) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: Hyper Egg Robo threw %d mod error(s) (frame %d, hits %d)\n",
+                        ModConsole_ErrorCount(), sTimer, sFinalHits);
+                exit(1);
+            }
+            if (!ModBosses_InspectActivePart("core_glass", NULL, NULL, NULL)) {
+                /* Not at Hyper Egg Robo yet: beat Gemerl, then walk on to the final arena. */
+                gPlayers[0].hurtGraceFrames = 10;
+                gPlayers[1].hurtGraceFrames = 10;
+                if (ModBosses_ActiveCount() > 0 && !sGemerlDefeated && sTimer > 60) {
+                    /* Gemerl_Create makes the Altar count as act 3 (gemerl_states.c:142-145), where hits cost rings
+                     * and can kill; the stage loads as act 1, where they cannot. */
+                    if (gStageData.act != ACT_SLOT_STAGE_1) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: the Altar Emerald's Gemerl fight runs as act %d, not %d "
+                                        "(hits would cost no rings)\n",
+                                gStageData.act, ACT_SLOT_STAGE_1);
+                        exit(1);
+                    }
+                    if (!ModBosses_DefeatActiveForTest()) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: could not defeat the Altar Emerald's Gemerl\n");
+                        exit(1);
+                    }
+                    sGemerlDefeated = true;
+                } else if (sGemerlDefeated && !sGemerlGone) {
+                    /* The beaten Gemerl flies off to the right; he must not be removed while the view still shows
+                     * him (on the GBA he is past its screen edge by then). */
+                    s32 gx;
+                    if (ModBosses_InspectActive(&gx, NULL, NULL, NULL)) {
+                        sGemerlLastX = gx;
+                        sGemerlLastViewRight = gCameraState.x + DISPLAY_WIDTH;
+                    } else {
+                        if (sGemerlLastX <= sGemerlLastViewRight) {
+                            fprintf(stderr, "[BOSS_TEST] FAIL: the beaten Gemerl was removed in view at x=%ld "
+                                            "(view right edge %ld)\n",
+                                    (long)sGemerlLastX, (long)sGemerlLastViewRight);
+                            exit(1);
+                        }
+                        printf("[BOSS_TEST] Altar Emerald Gemerl (act %d) flew out of the %ux%u view at x=%ld "
+                               "before going PASSED\n",
+                               gStageData.act, (unsigned)DISPLAY_WIDTH, (unsigned)DISPLAY_HEIGHT, (long)sGemerlLastX);
+                        sGemerlGone = true;
+                        sGemerlGoneFrame = sTimer;
+                        sAltarMinLeaderX = I(gPlayers[0].qWorldX);
+                    }
+                } else if (sGemerlGone && sTimer - sGemerlGoneFrame < 150) {
+                    /* Walk back left: as on the GBA the arena's left edge stays the bound (limitLeft 1104), even
+                     * though the wide view shows the ground beyond it. A 240x160 view stops the leader at x 1113. */
+                    s32 lx = I(gPlayers[0].qWorldX);
+                    if (lx < sAltarMinLeaderX) {
+                        sAltarMinLeaderX = lx;
+                    }
+                    *outKeys = DPAD_LEFT;
+                } else if (sGemerlGone && sTimer - sGemerlGoneFrame == 150) {
+                    if (sAltarMinLeaderX < 1104) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: after the Altar Emerald's Gemerl the leader walked back to x=%ld, "
+                                        "past the arena's left edge 1104 (view %ux%u)\n",
+                                (long)sAltarMinLeaderX, (unsigned)DISPLAY_WIDTH, (unsigned)DISPLAY_HEIGHT);
+                        exit(1);
+                    }
+                    printf("[BOSS_TEST] After the Altar Emerald's Gemerl the leader stops at x=%ld walking back "
+                           "(camera left limit %ld) PASSED\n",
+                           (long)sAltarMinLeaderX, (long)gCameraState.limitLeft);
+                } else if (sGemerlGone && ModBosses_ActiveCount() == 0) {
+                    *outKeys = DPAD_RIGHT;
+                }
+                if (sFinalLastHp >= 0 || sTimer > 6000) {
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Hyper Egg Robo did not start, or is gone before the ending "
+                                    "(frame %d, leader x=%ld)\n",
+                            sTimer, (long)I(gPlayers[0].qWorldX));
+                    exit(1);
+                }
+                return;
+            }
+            ModBosses_InspectActiveHitState("core_glass", &hp, &defeated, &cockpitOpen);
+            if (sFinalLastHp >= 0 && hp < sFinalLastHp) {
+                sFinalHits++;
+            }
+            sFinalLastHp = hp;
+            if (!defeated) {
+                s32 glassX, glassY;
+                gPlayers[0].hurtGraceFrames = 10;
+                gPlayers[1].hurtGraceFrames = 10;
+                if (sTimer > 12000) {
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Hyper Egg Robo took only %d hit(s) in 12000 frames (hp %ld)\n",
+                            sFinalHits, (long)hp);
+                    exit(1);
+                }
+                if (sFinalHits == 0 && !cockpitOpen) {
+                    return; /* intro and first attack: play it as it comes */
+                }
+                if (!leaderInAir) {
+                    *outKeys = A_BUTTON;
+                    return;
+                }
+                if (cockpitOpen && ModBosses_InspectActivePart("core_glass", &glassX, &glassY, NULL)) {
+                    gPlayers[0].qWorldX = Q(glassX);
+                    gPlayers[0].qWorldY = Q(glassY);
+                } else {
+                    gPlayers[0].qWorldX = Q(1600);
+                    gPlayers[0].qWorldY = Q(120);
+                }
+                gPlayers[0].qSpeedAirX = 0;
+                gPlayers[0].qSpeedAirY = 0;
+                return;
+            }
+            if (!sFinalPlaced) {
+                /* Set the leader down on the second floating platform for the death sequence. */
+                gPlayers[0].qWorldX = Q(1626);
+                gPlayers[0].qWorldY = Q(170);
+                gPlayers[0].qSpeedAirX = 0;
+                gPlayers[0].qSpeedAirY = 0;
+                sFinalPlaced = true;
+                printf("[BOSS_TEST] Hyper Egg Robo defeated by %d real hit(s) at frame %d\n", sFinalHits, sTimer);
+            }
+            if (gPlayers[0].moveState & MOVE_FLAG_DEAD) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: the leader died after Hyper Egg Robo's defeat at (%ld,%ld)\n",
+                        (long)I(gPlayers[0].qWorldX), (long)I(gPlayers[0].qWorldY));
+                exit(1);
+            }
+            if (I(gPlayers[0].qWorldX) >= 0x910) {
+                printf("[BOSS_TEST] Hyper Egg Robo view %ux%u: fight won, the ending walked the leader on to x=%ld "
+                       "(camera right limit %ld) PASSED\n",
+                       gDisplayWidth, gDisplayHeight, (long)I(gPlayers[0].qWorldX), (long)gCameraState.maxX);
+                printf("[BOSS_TEST] Matrix step %d (level=%u) PASSED across 0.50x/1.00x/2.00x & 21:9\n", sPhase,
+                       (unsigned)lvl);
+                sSub = 7; /* then Hyper Egg Robo's clap grab, with Cream */
+                sTimer = 0;
+                return;
+            }
+            if (sTimer > 20000) {
+                fprintf(stderr, "[BOSS_TEST] FAIL: after Hyper Egg Robo's defeat the leader stopped at (%ld,%ld) "
+                                "(camera limits %ld..%ld)\n",
+                        (long)I(gPlayers[0].qWorldX), (long)I(gPlayers[0].qWorldY), (long)gCameraState.limitLeft,
+                        (long)gCameraState.maxX);
+                exit(1);
             }
         } else if (sSub == 3) {
             /* Step through the entire defeat -> explosion -> escape -> destroy sequence for Bosses 1, 2, 3, 4, 6, 7! */
@@ -17284,6 +17859,26 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                 fprintf(stderr, "[BOSS_TEST] FAIL: level=%u defeat/escape threw %d mod error(s)!\n", (unsigned)lvl,
                         ModConsole_ErrorCount());
                 exit(1);
+            }
+            if (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS)) {
+                if (sTimer == 1) {
+                    /* Play the defeat out at the widest view, where the arena is narrower than the screen. */
+                    VideoConfig_SetAspectRatio(ASPECT_21_9);
+                    VideoConfig_SetCameraZoom(0.50f);
+                    gCameraZoomCurrent = gCameraZoomTarget;
+                    VideoConfig_RecalculateViewport();
+                }
+                /* The bumper shielding trails the falling boss (boss_6.c:698-699), not the arena's home point. */
+                s32 bossX, bossY, shieldX, shieldY;
+                bool32 shieldVisible = FALSE;
+                if (ModBosses_InspectActive(&bossX, &bossY, NULL, NULL)
+                    && ModBosses_InspectActivePart("shielding_l", &shieldX, &shieldY, &shieldVisible) && shieldVisible
+                    && (abs(shieldX - bossX) > 32 || abs(shieldY - bossY) > 32)) {
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 shielding left behind at (%ld,%ld) while the defeated boss is at "
+                                    "(%ld,%ld) (frame=%d)\n",
+                            (long)shieldX, (long)shieldY, (long)bossX, (long)bossY, sTimer);
+                    exit(1);
+                }
             }
             if (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS) && sTimer <= 480) {
                 /* The outer platforms stay solid through the whole defeat (Boss6Platform_TaskUpdate, boss_6.c:960):
@@ -17307,9 +17902,97 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
                            (long)I(gPlayers[0].qWorldX), (long)leaderY);
                 }
             }
-            bool bossCleared = (ModBosses_ActiveCount() == 0)
-                               || (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS) && gCameraState.maxX > 1800
-                                   && !(gPlayers[0].moveState & MOVE_FLAG_IGNORE_INPUT));
+            bool bossCleared = (ModBosses_ActiveCount() == 0);
+            if (lvl == LEVEL_ID_OF(ZONE_INDEX_6, ACT_SLOT_BOSS)) {
+                /* Egg Gravity: once the chain breaks, both players drop to the goal floor (y~942) under a camera whose
+                 * bottom limit has moved to 980 (boss_7.c:1124). Nobody may die on the way down. */
+                static s32 sBoss7DeepestY = 0;
+                if (sTimer == 1) {
+                    sBoss7DeepestY = 0;
+                }
+                for (int pi = 0; pi < 2; pi++) {
+                    if (gPlayers[pi].moveState & MOVE_FLAG_DEAD) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: Boss7 defeat killed player %d at (%ld,%ld) (camera bottom %ld)\n", pi,
+                                (long)I(gPlayers[pi].qWorldX), (long)I(gPlayers[pi].qWorldY), (long)gCameraState.limitBottom);
+                        exit(1);
+                    }
+                }
+                if (I(gPlayers[0].qWorldY) > sBoss7DeepestY) {
+                    sBoss7DeepestY = I(gPlayers[0].qWorldY);
+                }
+                if (bossCleared) {
+                    if (sBoss7DeepestY < 900) {
+                        fprintf(stderr, "[BOSS_TEST] FAIL: Boss7 escape finished but the leader never dropped to the goal floor "
+                                        "(deepest y=%ld)\n",
+                                (long)sBoss7DeepestY);
+                        exit(1);
+                    }
+                    printf("[BOSS_TEST] Boss7 chain break dropped the leader to y=%ld with nobody dying PASSED\n",
+                           (long)sBoss7DeepestY);
+                }
+            }
+            if (lvl == LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_BOSS)) {
+                /* Once Eggman has escaped and the players are released, the stage opens to its right end
+                 * (TriggerBossOrGoal_TaskUnlockArena, maxX = 2496) so the leader can run on to the goal. The outer
+                 * platforms may keep the boss alive while they are on screen. */
+                static bool sBoss6StageReopened = false;
+                static int sBoss6GoalWait = 0;
+                static s32 sBoss6GoalPrevX = 0;
+                bossCleared = false;
+                if (sTimer == 1) {
+                    sBoss6StageReopened = false;
+                    sBoss6GoalWait = 0;
+                }
+                if (!(gPlayers[0].moveState & MOVE_FLAG_IGNORE_INPUT) && gCameraState.maxX >= 2496) {
+                    sBoss6StageReopened = true;
+                }
+                if (!(gPlayers[0].moveState & MOVE_FLAG_IGNORE_INPUT) && gCameraState.maxX > 1800) {
+                    /* Run right, jumping now and then: the right platform lifts the leader 96 px (command 10 -> 1,
+                     * boss_6.c:629,1017) and the ledge out of the arena still takes a jump from there. */
+                    *outKeys = DPAD_RIGHT | (((sTimer / 16) % 2) ? A_BUTTON : 0);
+                    /* Past the old dead end at x=2101 and on toward the goal trigger's area (2200..2440, ring at 2320). */
+                    s32 leaderX = I(gPlayers[0].qWorldX);
+                    if (sBoss6GoalWait > 0 || leaderX >= 2120) {
+                        if (!sBoss6StageReopened) {
+                            fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 stage never reopened to its right end after the escape "
+                                            "(cam maxX=%ld)\n",
+                                    (long)gCameraState.maxX);
+                            exit(1);
+                        }
+                        /* Stay in the goal area, short of the ring, while the goal trigger closes its arena in: its
+                         * right edge (2440) must hold and nobody may be pushed back left. */
+                        /* Brake to a stop well short of the ring. */
+                        *outKeys = (gPlayers[0].qSpeedGround > 0 || gPlayers[0].qSpeedAirX > 0) ? DPAD_LEFT : 0;
+                        if (leaderX >= 2296) {
+                            fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 test setup: the leader reached the goal ring instead of "
+                                            "stopping short of it (x=%ld)\n",
+                                    (long)leaderX);
+                            exit(1);
+                        }
+                        if (gCameraState.maxX < 2440) {
+                            fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 goal area's right edge closed in to x=%ld, inside the "
+                                            "arena's right edge 2440 (cam limits %ld..%ld, frame %d in the goal area)\n",
+                                    (long)gCameraState.maxX, (long)gCameraState.limitLeft, (long)gCameraState.maxX, sBoss6GoalWait);
+                            exit(1);
+                        }
+                        if (sBoss6GoalWait > 0 && leaderX < sBoss6GoalPrevX - 8) {
+                            fprintf(stderr, "[BOSS_TEST] FAIL: Boss6 goal area pushed the leader left from x=%ld to x=%ld "
+                                            "(cam limits %ld..%ld, frame %d in the goal area)\n",
+                                    (long)sBoss6GoalPrevX, (long)leaderX, (long)gCameraState.limitLeft, (long)gCameraState.maxX,
+                                    sBoss6GoalWait);
+                            exit(1);
+                        }
+                        sBoss6GoalPrevX = leaderX;
+                        if (++sBoss6GoalWait >= 360) {
+                            printf("[BOSS_TEST] Boss6 view %ux%u: after the escape the stage reopened, the leader ran into the "
+                                   "goal area and stayed at x=%ld while it closed in (cam limits %ld..%ld) PASSED\n",
+                                   gDisplayWidth, gDisplayHeight, (long)leaderX, (long)gCameraState.limitLeft,
+                                   (long)gCameraState.maxX);
+                            bossCleared = true;
+                        }
+                    }
+                }
+            }
             if (bossCleared) {
                 if (lvl == LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BOSS)) {
                     /* After Gemerl mini-boss finishes, walk right to trigger Boss 1 (Egg Hammer Tank III) and defeat it too! */
@@ -17372,7 +18055,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
             gPlayers[1].qWorldX = Q(1280);
             sGemerlTask = Gemerl_Create(&sDummyPhase, 120, 120);
             if (!ModBosses_SetGemerlState35(sGemerlTask, 40, 80, Q(4), TRUE)) {
-                fprintf(stderr, "[BOSS_TEST] FAIL: CreateGemerl did not return Lua Gemerl task\n");
+                fprintf(stderr, "[BOSS_TEST] FAIL: Gemerl_Create did not return Lua Gemerl task\n");
                 exit(1);
             }
             sSub = 2;
@@ -17384,12 +18067,12 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
             gPlayers[1].qWorldX = Q(1280);
             ModBosses_InspectGemerl(sGemerlTask, &stateId, &atkSlot);
             if (atkSlot >= 10) {
-                fprintf(stderr, "[BOSS_TEST] FAIL: Gemerl_State_35 unk2F=%u overflowed at 426x240\n", (unsigned)atkSlot);
+                fprintf(stderr, "[BOSS_TEST] FAIL: Gemerl_StateSweepFire atkSlot=%u overflowed at 426x240\n", (unsigned)atkSlot);
                 exit(1);
             }
             if ((sTimer >= 2 && stateId != 35) || sTimer > 200) {
                 if (stateId == 35) {
-                    fprintf(stderr, "[BOSS_TEST] FAIL: Gemerl_State_35 softlocked at 426x240 (unk2F=%u)\n", (unsigned)atkSlot);
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Gemerl_StateSweepFire softlocked at 426x240 (atkSlot=%u)\n", (unsigned)atkSlot);
                     exit(1);
                 }
                 /* Now repeat right-to-left at 21:9 0.50x (1024x480) */
@@ -17414,7 +18097,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
             gPlayers[1].qWorldX = Q(1280);
             ModBosses_InspectGemerl(sGemerlTask, &stateId, &atkSlot);
             if (atkSlot >= 10) {
-                fprintf(stderr, "[BOSS_TEST] FAIL: Gemerl_State_35 unk2F=%u overflowed at 1024x480\n", (unsigned)atkSlot);
+                fprintf(stderr, "[BOSS_TEST] FAIL: Gemerl_StateSweepFire atkSlot=%u overflowed at 1024x480\n", (unsigned)atkSlot);
                 exit(1);
             }
             if (sTimer == 30) {
@@ -17422,10 +18105,10 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
             }
             if ((sTimer >= 2 && stateId != 35) || sTimer > 300) {
                 if (stateId == 35) {
-                    fprintf(stderr, "[BOSS_TEST] FAIL: Gemerl_State_35 softlocked at 1024x480 (unk2F=%u)\n", (unsigned)atkSlot);
+                    fprintf(stderr, "[BOSS_TEST] FAIL: Gemerl_StateSweepFire softlocked at 1024x480 (atkSlot=%u)\n", (unsigned)atkSlot);
                     exit(1);
                 }
-                printf("[BOSS_TEST] Gemerl_State_35 426x240 & 1024x480 PASSED (unk2F=%u)\n", (unsigned)atkSlot);
+                printf("[BOSS_TEST] Gemerl_StateSweepFire 426x240 & 1024x480 PASSED (atkSlot=%u)\n", (unsigned)atkSlot);
                 sPhase++;
                 sSub = 0;
                 sTimer = 0;
@@ -17468,7 +18151,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
         } else if (sSub == 2) {
             if (ModObjects_Count("goal_ring") == 0) {
                 fprintf(stderr,
-                        "[BOSS_TEST] FAIL: Zone 1 Boss Act goal_impl despawned at frame %d (<= 20) gx=%d gy=%d cam=(%ld,%ld) p=(%ld,%ld) unk4=%u\n",
+                        "[BOSS_TEST] FAIL: Zone 1 Boss Act goal_impl despawned at frame %d (<= 20) gx=%d gy=%d cam=(%ld,%ld) p=(%ld,%ld) stageState=%u\n",
                         sTimer, (int)((sGoalImplMe.x * TILE_WIDTH) + ((I(gPlayers[0].qWorldX) + 120) / STAGE_REGION_PX) * STAGE_REGION_PX),
                         (int)((sGoalImplMe.y * TILE_WIDTH) + (I(gPlayers[0].qWorldY) / STAGE_REGION_PX) * STAGE_REGION_PX),
                         (long)gCameraState.x, (long)gCameraState.y, (long)I(gPlayers[0].qWorldX), (long)I(gPlayers[0].qWorldY),
@@ -17524,7 +18207,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
             DumpHeadlessNamedPng("water_oceanbase_050x.png");
             if (water == NULL || !water->isActive || expectedY <= 255 || gVCountIntrLine != (u16)(expectedY - 1)
                 || gVCountCompare != (u16)(expectedY - 1) || (sHeadlessRender && sLastVCountWaterLine != expectedY - 1)) {
-                fprintf(stderr, "[WATER_TEST] FAIL: water=%p active=%d waterY=%ld unk2=%u cmp=%u vcountHit=%d\n", (const void *)water,
+                fprintf(stderr, "[WATER_TEST] FAIL: water=%p active=%d waterY=%ld vcountLine=%u cmp=%u vcountHit=%d\n", (const void *)water,
                         water ? (int)water->isActive : 0, (long)expectedY, (unsigned)gVCountIntrLine, (unsigned)gVCountCompare,
                         sLastVCountWaterLine);
                 exit(1);
@@ -17538,7 +18221,7 @@ static void RunHeadlessBossesStep(int frame, u16 *outKeys)
             RomLoader_Shutdown();
             exit(0);
         } else if (sTimer > 600) {
-            fprintf(stderr, "[WATER_TEST] FAIL: timed out in Ocean Base (waterRangesCount=%u unk4=%u DISPCNT=0x%X bldY=%u)\n",
+            fprintf(stderr, "[WATER_TEST] FAIL: timed out in Ocean Base (waterRangesCount=%u stageState=%u DISPCNT=0x%X fadeAmount=%u)\n",
                     (unsigned)gStageData.waterBoxCount, (unsigned)gStageData.stageState, (unsigned)gDisplayControl, (unsigned)gBlendRegs.fadeAmount);
             exit(1);
         }
@@ -17676,7 +18359,7 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
                 gBgSpriteListCount = 0;
                 VRAM_COPY_QUEUE_STALL();
                 if (gForceNativeViewport || gInSpecialStage) {
-                    fprintf(stderr, "[SPECIAL_TEST] FAIL: viewport flags leaked after TaskDestructor (force=%d inSp=%d)\n",
+                    fprintf(stderr, "[SPECIAL_TEST] FAIL: viewport flags leaked after TaskCleanupFn (force=%d inSp=%d)\n",
                             (int)gForceNativeViewport, (int)gInSpecialStage);
                     exit(1);
                 }
@@ -17733,7 +18416,7 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
                     sSub = 4;
                     sTimer = 0;
                 } else if (sTimer > 800) {
-                    fprintf(stderr, "[SPECIAL_TEST] FAIL: Timed out waiting for fail result screen (numTasks=%d unk4=%u)\n", gTaskCount,
+                    fprintf(stderr, "[SPECIAL_TEST] FAIL: Timed out waiting for fail result screen (numTasks=%d stageState=%u)\n", gTaskCount,
                             (unsigned)gStageData.stageState);
                     exit(1);
                 }
@@ -17787,6 +18470,9 @@ static void RunHeadlessSpecialStep(int frame, u16 *outKeys)
  */
 #define RINGS_PREFIX "[RINGS] "
 extern void RingBurst_TaskSinglePlayer(void);
+extern void RingBurst_StepNormalGravity(RingBurstContext *ctx, RingBurstParticle *particle, s32 worldX, s32 worldY);
+extern void RingBurst_StepFlippedGravity(RingBurstContext *ctx, RingBurstParticle *particle, s32 worldX, s32 worldY);
+extern void TerrainCollision_SetLevel(int levelId);
 extern void Player_TakeDamage(PlayerActor *p);
 extern void PlayerGimmick_EnterWarpRing(PlayerActor *p);
 extern void PlayerGimmick_EnterFactoryRingWarp(PlayerActor *p);
@@ -17903,6 +18589,131 @@ static void Rings_WatchTask(void)
     }
     if (any) {
         sRgFrames++;
+    }
+}
+
+/* (c) Foreground terrain interaction (Cyber Track Act 3 at x=5856: solid ceiling 320..383,
+ *     open room 384..479, solid floor 480..575):
+ *     - Dropped ring rising from (5856, 400) into the ceiling must not ride upward through it,
+ *       must fall back into the room, and must bounce on the floor at y=479 without tunneling.
+ *     - Fast-falling ring (6 px/f) from (5856, 440) must catch the floor at y=479 and bounce.
+ *     - Flipped-gravity ring launching downward into the floor (5856, 528) must not ride downward
+ *       through it, must rise back into the room, and must bounce on the ceiling at y=384. */
+static void Rings_TerrainCheck(void)
+{
+    const TerrainCollisionData *savedColl = gTerrainActiveCollision;
+    RingBurstContext ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.qGravity = 0x12;
+    ctx.checkCeiling = 0;
+
+    TerrainCollision_SetLevel(LEVEL_ID_OF(ZONE_INDEX_5, ACT_SLOT_STAGE_3));
+    if (gTerrainActiveCollision == NULL) {
+        RINGS_FAIL("terrain check: Cyber Track Act 3 collision unavailable");
+        gTerrainActiveCollision = savedColl;
+        return;
+    }
+
+    for (u16 initPhase = 0; initPhase < 4; initPhase++) {
+        RingBurstParticle p;
+        s32 minY = 99999, maxY = -99999;
+        bool bounced = false;
+        memset(&p, 0, sizeof(p));
+        p.qWorldX = Q(5856);
+        p.qWorldY = Q(400);
+        p.qVelX = 0;
+        p.qVelY = -502; /* BadnikRingDrop_TaskSpawn initial upward launch */
+        p.framesLeft = 180;
+        p.layer = 1;
+        p.phaseFlags = initPhase;
+
+        for (int f = 0; f < 180; f++) {
+            s16 preVy = p.qVelY;
+            p.qWorldY += p.qVelY;
+            RingBurst_StepNormalGravity(&ctx, &p, I(p.qWorldX), I(p.qWorldY));
+            s32 wy = I(p.qWorldY);
+            if (wy < minY) minY = wy;
+            if (wy > maxY) maxY = wy;
+            if (preVy > 0 && p.qVelY < 0) {
+                if (wy < 460 || wy > 495) {
+                    RINGS_FAIL("terrain check (kyacchaa phase %u): bounced inside solid at y=%d (frame %d)",
+                               (unsigned)initPhase, (int)wy, f);
+                    break;
+                }
+                bounced = true;
+            }
+            p.phaseFlags = (p.phaseFlags & ~3u) | ((p.phaseFlags + 1u) & 3u);
+        }
+        if (minY < 330) {
+            RINGS_FAIL("terrain check (kyacchaa phase %u): ring rode upward into ceiling (minY=%d)", (unsigned)initPhase, (int)minY);
+        }
+        if (!bounced || maxY > 495) {
+            RINGS_FAIL("terrain check (kyacchaa phase %u): ring did not bounce cleanly on floor (bounced=%d maxY=%d)",
+                       (unsigned)initPhase, (int)bounced, (int)maxY);
+        }
+    }
+
+    for (u16 initPhase = 0; initPhase < 4; initPhase++) {
+        RingBurstParticle p;
+        s32 maxY = -99999;
+        bool bounced = false;
+        memset(&p, 0, sizeof(p));
+        p.qWorldX = Q(5856);
+        p.qWorldY = Q(440);
+        p.qVelY = Q(6);
+        p.framesLeft = 60;
+        p.layer = 1;
+        p.phaseFlags = initPhase;
+
+        for (int f = 0; f < 40; f++) {
+            s16 preVy = p.qVelY;
+            p.qWorldY += p.qVelY;
+            RingBurst_StepNormalGravity(&ctx, &p, I(p.qWorldX), I(p.qWorldY));
+            s32 wy = I(p.qWorldY);
+            if (wy > maxY) maxY = wy;
+            if (preVy > 0 && p.qVelY < 0) {
+                bounced = true;
+            }
+            p.phaseFlags = (p.phaseFlags & ~3u) | ((p.phaseFlags + 1u) & 3u);
+        }
+        if (!bounced || maxY > 496) {
+            RINGS_FAIL("terrain check (fast floor phase %u): tunneled through floor (bounced=%d maxY=%d)",
+                       (unsigned)initPhase, (int)bounced, (int)maxY);
+        }
+    }
+
+    {
+        RingBurstParticle p;
+        s32 minY = 99999, maxY = -99999;
+        bool bounced = false;
+        memset(&p, 0, sizeof(p));
+        p.qWorldX = Q(5856);
+        p.qWorldY = Q(528);
+        p.qVelY = 502; /* flipped-gravity enemy ring launch downward into solid floor */
+        p.framesLeft = 180;
+        p.layer = 1;
+        p.phaseFlags = 0;
+
+        for (int f = 0; f < 180; f++) {
+            s16 preVy = p.qVelY;
+            p.qWorldY += p.qVelY;
+            RingBurst_StepFlippedGravity(&ctx, &p, I(p.qWorldX), I(p.qWorldY));
+            s32 wy = I(p.qWorldY);
+            if (wy < minY) minY = wy;
+            if (wy > maxY) maxY = wy;
+            if (preVy < 0 && p.qVelY > 0) {
+                bounced = true;
+            }
+            p.phaseFlags = (p.phaseFlags & ~3u) | ((p.phaseFlags + 1u) & 3u);
+        }
+        if (maxY > 590 || !bounced || minY < 376) {
+            RINGS_FAIL("terrain check (flipped gravity): maxY=%d minY=%d bounced=%d", (int)maxY, (int)minY, (int)bounced);
+        }
+    }
+
+    gTerrainActiveCollision = savedColl;
+    if (sRgOk) {
+        printf(RINGS_PREFIX "(c) terrain: ceiling rise, fast floor bounce, and flipped-gravity solid exit PASSED\n");
     }
 }
 
@@ -18059,6 +18870,7 @@ static int RunHeadlessRingsStep(int frame, u16 *outKeys)
                 sPhase = 0;
                 return -1;
             }
+            Rings_TerrainCheck();
             Check_StopGame();
             printf(RINGS_PREFIX "%s\n", sRgOk ? "PASS" : "FAIL");
             return sRgOk ? 1 : 0;
@@ -18313,7 +19125,7 @@ void VBlankIntrWait(void)
                 VideoConfig_SetCameraZoom(0.50f);
                 gCameraZoomCurrent = gCameraZoomTarget;
                 StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BOSS), 0);
-                printf("[FIXES_TEST] Warped to ZONE_1 ACT_BOSS at 0.50x FOV\n");
+                printf("[FIXES_TEST] Warped to ZONE_INDEX_0 ACT_SLOT_BOSS at 0.50x FOV\n");
             } else if (sHeadlessFrameCount > 30 && sHeadlessFrameCount < 650) {
                 /* Hold Right to walk into the boss trigger and spawn Egg Hammer Tank III */
                 REG_KEYINPUT = KEYS_MASK ^ DPAD_RIGHT;
@@ -18333,7 +19145,7 @@ void VBlankIntrWait(void)
                             (void *)gStageData.bossTask, (long)I(gPlayers[0].qWorldX));
                     exit(1);
                 }
-                printf("[FIXES_TEST] ZONE_1 ACT_BOSS spawned & survived (taskBoss=%p, size=%ux%u)\n", (void *)gStageData.bossTask,
+                printf("[FIXES_TEST] ZONE_INDEX_0 ACT_SLOT_BOSS spawned & survived (taskBoss=%p, size=%ux%u)\n", (void *)gStageData.bossTask,
                        gDisplayWidth, gDisplayHeight);
                 VideoConfig_SetCameraZoom(0.50f);
                 gCameraZoomCurrent = gCameraZoomTarget;
@@ -18342,7 +19154,7 @@ void VBlankIntrWait(void)
                 gBgSpriteListCount = 0;
                 VRAM_COPY_QUEUE_STALL();
                 StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BONUS_CAPSULE), 0);
-                printf("[FIXES_TEST] Warped to ZONE_1 ACT_BONUS_CAPSULE at 0.50x FOV\n");
+                printf("[FIXES_TEST] Warped to ZONE_INDEX_0 ACT_SLOT_BONUS_CAPSULE at 0.50x FOV\n");
             } else if (sHeadlessFrameCount == 750 || sHeadlessFrameCount == 850) {
                 int uiOffX = 0, uiOffY = 0;
                 uint16_t testLine[MAX_DISPLAY_WIDTH];
@@ -18373,7 +19185,7 @@ void VBlankIntrWait(void)
                     gBgSpriteListCount = 0;
                     VRAM_COPY_QUEUE_STALL();
                     StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_BONUS_ENEMIES), 0);
-                    printf("[FIXES_TEST] Warped to ZONE_1 ACT_BONUS_ENEMIES at 0.50x FOV\n");
+                    printf("[FIXES_TEST] Warped to ZONE_INDEX_0 ACT_SLOT_BONUS_ENEMIES at 0.50x FOV\n");
                 } else if (sHeadlessFrameCount == 850) {
                     TASKS_DESTROY_EVERY();
                     BG_UPDATE_QUEUE_STALL();
@@ -18384,7 +19196,7 @@ void VBlankIntrWait(void)
                     gCameraZoomCurrent = gCameraZoomTarget;
                     VideoConfig_RecalculateViewport();
                     StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_0, ACT_SLOT_SPECIAL_AREA), 0);
-                    printf("[FIXES_TEST] Warped to ZONE_1 ACT_SPECIAL (World Select) at 0.50x FOV\n");
+                    printf("[FIXES_TEST] Warped to ZONE_INDEX_0 ACT_SLOT_SPECIAL_AREA (World Select) at 0.50x FOV\n");
                 }
             } else if (sHeadlessFrameCount == 900 || sHeadlessFrameCount == 940 || sHeadlessFrameCount == 980 || sHeadlessFrameCount == 995) {
                 int bx = 0, by = 0, bw = 0, bh = 0;
@@ -18451,7 +19263,7 @@ void VBlankIntrWait(void)
                 gPlayers[PLAYER_SLOT_B].identityBits.inputSource = 2;
                 gPlayers[PLAYER_SLOT_B].identityBits.partnerIndex = PLAYER_SLOT_A;
                 StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_STAGE_1), 0);
-                printf("[FIXES_TEST] Warped to ZONE_2 ACT_1 for GoalRing test (CREAM & SONIC)\n");
+                printf("[FIXES_TEST] Warped to ZONE_INDEX_1 ACT_SLOT_STAGE_1 for GoalRing test (CREAM & SONIC)\n");
             } else if (sHeadlessFrameCount > 1005) {
                 static u8 sGoalPhase = 0;
                 static u32 sGoalWalkStart = 0;
@@ -18480,7 +19292,7 @@ void VBlankIntrWait(void)
                         }
                         REG_KEYINPUT = KEYS_MASK ^ keys;
                         if (sHeadlessFrameCount > sGoalWalkStart + 200) {
-                            fprintf(stderr, "[FIXES_TEST] FAIL: Timed out reaching GoalRing unk4=%u p1=(%ld,%ld)\n",
+                            fprintf(stderr, "[FIXES_TEST] FAIL: Timed out reaching GoalRing stageState=%u p1=(%ld,%ld)\n",
                                     (unsigned)gStageData.stageState, (long)I(p1->qWorldX), (long)I(p1->qWorldY));
                             exit(1);
                         }
@@ -18495,7 +19307,7 @@ void VBlankIntrWait(void)
                     if (gStageData.stageState < 5 || p1->stateFn != PlayerState_GoalVictoryPose || p2->stateFn != PlayerState_GoalVictoryPose || dx < 16 || dx > 64
                         || dy > 16) {
                         fprintf(stderr,
-                                "[FIXES_TEST] FAIL: GoalRing victory partner mismatch unk4=%u p1=(%ld,%ld) p2=(%ld,%ld) camY=%ld\n",
+                                "[FIXES_TEST] FAIL: GoalRing victory partner mismatch stageState=%u p1=(%ld,%ld) p2=(%ld,%ld) camY=%ld\n",
                                 (unsigned)gStageData.stageState, (long)I(p1->qWorldX), (long)I(p1->qWorldY), (long)I(p2->qWorldX),
                                 (long)I(p2->qWorldY), (long)gCameraState.y);
                         exit(1);
@@ -18514,7 +19326,7 @@ void VBlankIntrWait(void)
                     p2->identityBits.character = CHARACTER_TAILS;
                     p2->identityBits.inputSource = 2;
                     StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BONUS_CAPSULE), 0);
-                    printf("[FIXES_TEST] Warped to ZONE_2 ACT_BONUS_CAPSULE for full clear test\n");
+                    printf("[FIXES_TEST] Warped to ZONE_INDEX_1 ACT_SLOT_BONUS_CAPSULE for full clear test\n");
                 } else if (sGoalPhase == 3) {
                     static u32 sCapStart = 0;
                     if (sCapStart == 0 && gStageData.stageState == STAGE_STATE_PLAYING && !(p1->moveState & MOVE_FLAG_IGNORE_INPUT)) {
@@ -18532,7 +19344,7 @@ void VBlankIntrWait(void)
                         gBgSpriteListCount = 0;
                         VRAM_COPY_QUEUE_STALL();
                         StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_BONUS_ENEMIES), 0);
-                        printf("[FIXES_TEST] Warped to ZONE_2 ACT_BONUS_ENEMIES for enemy kill counter test\n");
+                        printf("[FIXES_TEST] Warped to ZONE_INDEX_1 ACT_SLOT_BONUS_ENEMIES for enemy kill counter test\n");
                     }
                     if (sCapStart == 0 && sHeadlessFrameCount > sGoalTouchFrame + 700) {
                         fprintf(stderr, "[FIXES_TEST] FAIL: Timed out waiting for Bonus Capsule play phase\n");
@@ -18557,7 +19369,7 @@ void VBlankIntrWait(void)
                     } else if (sEneStart > 0 && sHeadlessFrameCount == sEneStart + 10) {
                         if (gStageData.stageState != STAGE_STATE_PLAYING || ModConsole_ErrorCount() > 0) {
                             fprintf(stderr,
-                                    "[FIXES_TEST] FAIL: Bonus Enemies double-counted 7 kills into early finish (unk4=%u, errors=%d)\n",
+                                    "[FIXES_TEST] FAIL: Bonus Enemies double-counted 7 kills into early finish (stageState=%u, errors=%d)\n",
                                     (unsigned)gStageData.stageState, ModConsole_ErrorCount());
                             exit(1);
                         }
@@ -18566,11 +19378,11 @@ void VBlankIntrWait(void)
                         BadnikExplosion_Create(Q(240), Q(120), 0, 0, 0, p1);
                     } else if (sEneStart > 0 && sHeadlessFrameCount == sEneStart + 40) {
                         if (ModConsole_ErrorCount() > 0 || gStageData.stageState != 6) {
-                            fprintf(stderr, "[FIXES_TEST] FAIL: Bonus Enemies kill counter failed (unk4=%u, errors=%d)\n",
+                            fprintf(stderr, "[FIXES_TEST] FAIL: Bonus Enemies kill counter failed (stageState=%u, errors=%d)\n",
                                     (unsigned)gStageData.stageState, ModConsole_ErrorCount());
                             exit(1);
                         }
-                        printf("[FIXES_TEST] Bonus Enemies 8-kill counter & CLEAR! passed (unk4=%u, 0 mod errors)\n",
+                        printf("[FIXES_TEST] Bonus Enemies 8-kill counter & CLEAR! passed (stageState=%u, 0 mod errors)\n",
                                (unsigned)gStageData.stageState);
                         sGoalPhase = 5;
                         TASKS_DESTROY_EVERY();
@@ -18590,7 +19402,7 @@ void VBlankIntrWait(void)
                         p2->identityBits.inputSource = 2;
                         p2->identityBits.partnerIndex = PLAYER_SLOT_A;
                         StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_1, ACT_SLOT_STAGE_3), 0);
-                        printf("[FIXES_TEST] Warped to ZONE_2 ACT_3 (16:9) for Knuckles rescue cutscene test\n");
+                        printf("[FIXES_TEST] Warped to ZONE_INDEX_1 ACT_SLOT_STAGE_3 (16:9) for Knuckles rescue cutscene test\n");
                     }
                     if (sEneStart == 0 && sHeadlessFrameCount > sEneWarpFrame + 700) {
                         fprintf(stderr, "[FIXES_TEST] FAIL: Timed out waiting for Bonus Enemies play phase\n");
@@ -18664,7 +19476,7 @@ void VBlankIntrWait(void)
                             && gInGameplayStage) {
                             if (sHubEnteredFrame == 0) {
                                 sHubEnteredFrame = sHeadlessFrameCount;
-                                printf("[FIXES_TEST] Entered ZONE_2 ACT_HUB after Knuckles rescue at frame %u\n", sHubEnteredFrame);
+                                printf("[FIXES_TEST] Entered ZONE_INDEX_1 ACT_SLOT_HUB_AREA after Knuckles rescue at frame %u\n", sHubEnteredFrame);
                             } else if (sHeadlessFrameCount >= sHubEnteredFrame + 60) {
                                 if (!sVerifiedKnuxPos) {
                                     fprintf(stderr, "[FIXES_TEST] FAIL: Knuckles 16:9 OAM alignment check did not run\n");
@@ -18681,7 +19493,7 @@ void VBlankIntrWait(void)
                                 gBgSpriteListCount = 0;
                                 VRAM_COPY_QUEUE_STALL();
                                 StageEntry_WarpToLevel(LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_STAGE_1), 0);
-                                printf("[FIXES_TEST] Warped to ZONE_3 ACT_1 for Takkon despawned-owner projectile test\n");
+                                printf("[FIXES_TEST] Warped to ZONE_INDEX_2 ACT_SLOT_STAGE_1 for Takkon despawned-owner projectile test\n");
                             }
                         }
                     }
@@ -18736,7 +19548,7 @@ void VBlankIntrWait(void)
                         gStageData.spawnPosX = 1880;
                         gStageData.spawnPosY = 1710;
                         StageEntry_RespawnPlayers();
-                        printf("[FIXES_TEST] Simulated Tails+Sonic death respawn (sub_8002388) in ZONE_3 ACT_1\n");
+                        printf("[FIXES_TEST] Simulated Tails+Sonic death respawn (StageEntry_RespawnPlayers) in ZONE_INDEX_2 ACT_SLOT_STAGE_1\n");
                     }
                 } else if (sGoalPhase == 7) {
                     static u32 sTailsWarp = 0;
@@ -18754,7 +19566,7 @@ void VBlankIntrWait(void)
                         && !(p1->moveState & MOVE_FLAG_IGNORE_INPUT) && !(p1->moveState & MOVE_FLAG_IN_AIR)) {
                         sTailsStart = sHeadlessFrameCount;
                         if (p1->limbsDraw == NULL || p1->limbCount == 0) {
-                            fprintf(stderr, "[FIXES_TEST] FAIL: Tails spriteInfoLimbs is NULL after death respawn!\n");
+                            fprintf(stderr, "[FIXES_TEST] FAIL: Tails limbsDraw is NULL after death respawn!\n");
                             exit(1);
                         }
                         sSubStep = 1;
@@ -18823,8 +19635,10 @@ void VBlankIntrWait(void)
                             }
                             printf("[FIXES_TEST] Tails spin-jump twin-tail limb verified as P1 partnered with Sonic\n");
                             /* Test Uutsubo #364 at (608, 2280) (never loaded yet): stand right at the wall edge (x=622) and tail-swipe
-                             * into the wall before Uutsubo finishes lunging, then verify the dropped ring spawns outside the wall
-                             * (x >= 624) instead of tunneling upward forever through the foreground wall! */
+                             * into the wall before Uutsubo finishes lunging. Without any spawn-offset hack in uutsubo.lua,
+                             * the dropped ring spawns at Uutsubo's natural position inside the solid wall (y=2200..2303),
+                             * rises to its ballistic apex (~2224), and must fall cleanly downward past y=2280 instead of
+                             * riding upward tile-by-tile through the wall. */
                             p1->qWorldX = Q(622);
                             p1->qWorldY = Q(2280);
                             p1->qSpeedAirX = 0;
@@ -18839,8 +19653,14 @@ void VBlankIntrWait(void)
                             sSubStep = 3;
                         }
                     } else if (sSubStep == 3) {
+                        static int sUutFound = 0;
+                        static s32 sUutMinY = 99999;
+                        static s32 sUutLastY = 0;
                         u32 dt = sHeadlessFrameCount - sTailsStart;
                         if (dt == 1) {
+                            sUutFound = 0;
+                            sUutMinY = 99999;
+                            sUutLastY = 0;
                             /* Trigger Tails' tail swipe into the wall so its attack box hits Uutsubo #364 inside (608, 2280) */
                             REG_KEYINPUT = KEYS_MASK ^ B_BUTTON;
                         } else if (dt < 10) {
@@ -18849,46 +19669,44 @@ void VBlankIntrWait(void)
                             p1->qWorldY = Q(2280);
                             p2->qWorldX = Q(720);
                             p2->qWorldY = Q(2280);
-                        } else if (dt == 10) {
-                            /* Move both players out of collection range so we can observe the ring's trajectory */
+                        } else if (dt < 90) {
+                            /* Move both players out of collection range and observe the ring's full arc */
                             p1->qWorldX = Q(720);
                             p1->qWorldY = Q(2280);
                             p2->qWorldX = Q(740);
                             p2->qWorldY = Q(2280);
-                        } else if (dt < 45) {
-                            p1->qWorldX = Q(720);
-                            p1->qWorldY = Q(2280);
-                            p2->qWorldX = Q(740);
-                            p2->qWorldY = Q(2280);
-                        } else if (dt == 45) {
                             if (gRingBurstTask != NULL) {
                                 RingBurstContext *strc = TASK_PAYLOAD(gRingBurstTask);
-                                int foundRing = 0;
                                 for (int ri = 0; ri < 32; ri++) {
                                     if (strc->particles[ri].framesLeft != 0) {
                                         s32 rx = I(strc->particles[ri].qWorldX);
                                         s32 ry = I(strc->particles[ri].qWorldY);
-                                        /* Only judge Uutsubo #364's ring: other enemies the players happened to destroy
-                                         * earlier in this phase (e.g. Uutsubo near the respawn point at 1808,1704) can
-                                         * still have their own rings in flight, depending on timing. */
-                                        if (abs(rx - 608) > 200) {
+                                        if (abs(rx - 608) > 64) {
                                             continue;
                                         }
-                                        foundRing = 1;
-                                        if (rx < 622 || ry < 2250) {
+                                        sUutFound = 1;
+                                        if (ry < sUutMinY) {
+                                            sUutMinY = ry;
+                                        }
+                                        sUutLastY = ry;
+                                        if (ry < 2208) {
                                             fprintf(stderr,
-                                                    "[FIXES_TEST] FAIL: Uutsubo dropped ring tunneled into foreground wall at (%d,%d)!\n",
+                                                    "[FIXES_TEST] FAIL: Uutsubo dropped ring rode upward through foreground wall at (%d,%d)!\n",
                                                     (int)rx, (int)ry);
                                             exit(1);
                                         }
                                     }
                                 }
-                                if (!foundRing) {
-                                    fprintf(stderr, "[FIXES_TEST] FAIL: Uutsubo defeat did not spawn a ring in ZONE_3 ACT_1\n");
-                                    exit(1);
-                                }
                             }
-                            printf("[FIXES_TEST] Ocean Base Act 1 Uutsubo dropped ring stayed outside foreground wall\n");
+                        } else if (dt == 90) {
+                            if (!sUutFound || sUutLastY <= 2280) {
+                                fprintf(stderr,
+                                        "[FIXES_TEST] FAIL: Uutsubo dropped ring did not fall cleanly out of wall (found=%d minY=%d lastY=%d)\n",
+                                        sUutFound, (int)sUutMinY, (int)sUutLastY);
+                                exit(1);
+                            }
+                            printf("[FIXES_TEST] Ocean Base Act 1 Uutsubo dropped ring fell cleanly without wall elevator (minY=%d lastY=%d)\n",
+                                   (int)sUutMinY, (int)sUutLastY);
                             /* Place player at (1900, 1704) BEFORE spawning Magnet Shield attracted ring 240 px away */
                             p1->qWorldX = Q(1900);
                             p1->qWorldY = Q(1704);
@@ -18925,7 +19743,7 @@ void VBlankIntrWait(void)
                         }
                     }
                     if (sTailsStart == 0 && sHeadlessFrameCount > sTailsWarp + 700) {
-                        fprintf(stderr, "[FIXES_TEST] FAIL: Timed out waiting for Tails respawn in ZONE_3 ACT_1 (unk4=%u ms=0x%x)\n",
+                        fprintf(stderr, "[FIXES_TEST] FAIL: Timed out waiting for Tails respawn in ZONE_INDEX_2 ACT_SLOT_STAGE_1 (stageState=%u ms=0x%x)\n",
                                 (unsigned)gStageData.stageState, (unsigned)p1->moveState);
                         exit(1);
                     }
@@ -19025,7 +19843,7 @@ void VBlankIntrWait(void)
                                    openCyanCount, wallCyanCount);
                             /* Phase 9: Ocean Base Boss (ZONE_INDEX_2 ACT_SLOT_BOSS) defeat escape alignment at 16:9 (426x240):
                              * Eggman/Eggmobile must spawn at y = gCameraState.maxY - 50 (166) and Gemerl at y = gCameraState.maxY - 37 (179),
-                             * NOT sunken 72px underground via max_level_y (288)! */
+                             * NOT buried 72px underground via max_level_y (288)! */
                             PrepareTestStageWithPair(LEVEL_ID_OF(ZONE_INDEX_2, ACT_SLOT_BOSS), ASPECT_16_9, 1.00f, CHARACTER_TAILS, CHARACTER_SONIC);
                             sGoalPhase = 9;
                         }
@@ -19037,7 +19855,7 @@ void VBlankIntrWait(void)
                 } else if (sGoalPhase == 9) {
                     static u32 sZ3BossWarp = 0;
                     static int sZ3BossStep = 0;
-                    static u32 sZ3HitWait = 0;
+                    static bool sZ3DefeatRequested = false;
                     if (sZ3BossWarp == 0) {
                         sZ3BossWarp = sHeadlessFrameCount;
                     }
@@ -19053,28 +19871,23 @@ void VBlankIntrWait(void)
                             }
                         }
                     } else if (sZ3BossStep == 1) {
-                        /* Keep players safe while Boss 3 finishes intro, then hop onto cockpit until escape spawns */
+                        /* Keep players safe while Boss 3 finishes its intro, then defeat it once the fight is under way.
+                         * This step checks where the escape spawns, not the fight, so the defeat must not depend on
+                         * scripted hits landing at the right moment. */
                         gStageData.ringCount = 20;
                         gPlayers[0].hurtGraceFrames = 0;
                         if (gCameraState.limitLeft == 1248 && gCameraState.maxX == 1608 && gStageData.bossTask != NULL) {
                             s32 bx = 0, by = 0;
                             ModBosses_InspectActive(&bx, &by, NULL, NULL);
                             if (!(gPlayers[0].moveState & MOVE_FLAG_IGNORE_INPUT)) {
-                                if (sZ3HitWait > 0) {
-                                    sZ3HitWait--;
-                                    gPlayers[0].qWorldX = Q(1280);
-                                } else if (by > 20 && by < 150) {
-                                    /* Jump from floor via A_BUTTON, then position spinning player onto cockpit */
-                                    if (!(gPlayers[0].moveState & MOVE_FLAG_IN_AIR)) {
-                                        gPlayers[0].qWorldX = Q(1280);
-                                        REG_KEYINPUT = ((sHeadlessFrameCount & 4) != 0) ? (KEYS_MASK ^ A_BUTTON) : KEYS_MASK;
-                                    } else {
-                                        gPlayers[0].qWorldX = Q(bx);
-                                        gPlayers[0].qWorldY = Q(by + 10);
-                                        gPlayers[0].qSpeedAirX = 0;
-                                        gPlayers[0].qSpeedAirY = Q(2);
-                                        sZ3HitWait = 124;
+                                gPlayers[0].qWorldX = Q(1280);
+                                /* The intro ends with the boss springing up to the ceiling (y = 0) to start patrolling. */
+                                if (!sZ3DefeatRequested && by <= 8) {
+                                    if (!ModBosses_DefeatActiveForTest()) {
+                                        fprintf(stderr, "[FIXES_TEST] FAIL: Boss 3 could not be defeated for the escape check\n");
+                                        exit(1);
                                     }
+                                    sZ3DefeatRequested = true;
                                 }
                             } else {
                                 /* Boss defeated (MOVE_FLAG_IGNORE_INPUT locked): check for neo_eggmobile (48x48) & gemerl_idle (32x40) in OAM! */
@@ -20434,6 +21247,17 @@ typedef struct {
     u16 control;
 } BgHdmaSnapshot;
 
+/* Whether a scrolled layer position (screen pixel + scroll, before wrapping) is outside a layer's crop rectangle. */
+static inline bool BgLayerCropsX(const BgPictureRuntimeOpts *rt, s64 x)
+{
+    return rt != NULL && rt->hasCrop && (x < (s64)rt->cropX || x >= (s64)rt->cropX + (s64)rt->cropWidth);
+}
+
+static inline bool BgLayerCropsY(const BgPictureRuntimeOpts *rt, s64 y)
+{
+    return rt != NULL && rt->hasCrop && (y < (s64)rt->cropY || y >= (s64)rt->cropY + (s64)rt->cropHeight);
+}
+
 static void RenderPictureBGScanline(int bgNum, uint16_t control, uint16_t hoffs, uint16_t voffs, int lineNum, uint16_t *line,
                                     unsigned int viewWidth, const uint16_t *pal, const BgPicture *pic, u8 frameIdx)
 {
@@ -20474,8 +21298,10 @@ static void RenderPictureBGScanline(int bgNum, uint16_t control, uint16_t hoffs,
     f32 scrollScaleX = (rt != NULL && rt->hasScrollScaleX) ? rt->scrollScaleX : (pic->hasScrollScale ? pic->scrollScaleX : 1.0f);
     f32 scrollScaleY = (rt != NULL && rt->hasScrollScaleY) ? rt->scrollScaleY : (pic->hasScrollScale ? pic->scrollScaleY : 1.0f);
 
+    bool hasCrop = (rt != NULL && rt->hasCrop);
+
     /* Exact vanilla GBA fast path when using vanilla defaults (keeps TOUR 217/217 bit-exact). */
-    if (wrapX && wrapY && !clampLeftX && cfgWrapW == 0 && cfgWrapH == 0 && pic->width <= mapPixelWidth && pic->height <= mapPixelHeight
+    if (wrapX && wrapY && !clampLeftX && !hasCrop && cfgWrapW == 0 && cfgWrapH == 0 && pic->width <= mapPixelWidth && pic->height <= mapPixelHeight
         && !hasCustomScrollX && !hasCustomScrollY && scrollScaleX == 1.0f && scrollScaleY == 1.0f) {
         hoffs &= 0x1FF;
         voffs &= 0x1FF;
@@ -20548,6 +21374,9 @@ static void RenderPictureBGScanline(int bgNum, uint16_t control, uint16_t hoffs,
     }
 
     s64 srcY = (s64)lineNum + sy;
+    if (BgLayerCropsY(rt, srcY)) {
+        return;
+    }
     unsigned int yy;
     if (!wrapY) {
         if (srcY < 0 || srcY >= (s64)pic->height) {
@@ -20580,6 +21409,9 @@ static void RenderPictureBGScanline(int bgNum, uint16_t control, uint16_t hoffs,
         }
 
         s64 srcX = (s64)baseX + sx;
+        if (BgLayerCropsX(rt, srcX)) {
+            continue;
+        }
         unsigned int xx;
         if (clampLeftX && srcX < 0) {
             xx = (unsigned int)((int)srcX & 7);
@@ -20653,7 +21485,7 @@ static void RenderBGScanline(int bgNum, uint16_t control, uint16_t hoffs, uint16
     const BgPictureRuntimeOpts *tileRt = (extMap == NULL && !isUiOverlay && bgNum >= 0 && bgNum < 4) ? &gBgLayerRuntimeOpts[bgNum] : NULL;
     bool useTileRt = (tileRt != NULL
                       && ((tileRt->hasWrapX && !tileRt->wrapX) || (tileRt->hasWrapY && !tileRt->wrapY)
-                          || tileRt->hasScrollX || tileRt->hasScrollY));
+                          || tileRt->hasScrollX || tileRt->hasScrollY || tileRt->hasCrop));
     s32 tileSx = 0;
     s32 tileSy = 0;
 
@@ -20699,6 +21531,9 @@ static void RenderBGScanline(int bgNum, uint16_t control, uint16_t hoffs, uint16
             s32 rawX = (s32)baseX + tileSx;
             s32 rawY = (s32)lineNum + tileSy;
             if (tileRt->hasWrapX && !tileRt->wrapX && (rawX < 0 || rawX >= (s32)mapPixelWidth)) {
+                continue;
+            }
+            if (BgLayerCropsX(tileRt, rawX) || BgLayerCropsY(tileRt, rawY)) {
                 continue;
             }
             xx = (unsigned int)rawX & (mapPixelWidth - 1);

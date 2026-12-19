@@ -1,12 +1,13 @@
 -- Zone 7 Boss: Egg Gravity (Chaos Angel) — Full GBA-faithful Lua port
 -- Ported from src/game/sa3/bosses/boss_7.c.
 --
--- GBA C sprites (CreateEggGravity / Boss7_UpdateSprites / Boss7Tube_TaskPlayerEntry / Boss7Chain_TaskUpdate):
+-- GBA C sprites (Boss7_Create / Boss7_UpdateSprites / Boss7Tube_TaskPlayerEntry / Boss7Chain_TaskUpdate):
 --   - cockpit:       boss_7_cockpit (1256, var 0..3), ox=0, oy=0, OAM 21, prio 1 (attack box)
 --   - eggman:        boss_7_eggman_rotated (1259), boss_7_eggman (1260),
 --                    boss_7_eggman_y_flipped (1261), ox=0, oy=0, OAM 20, prio 1
 --   - gemerl:        boss_7_gemerl (1257, var 0..4), docked to sphere floor, OAM 22, prio 1 (hurtbox)
 --   - chain_0..20:   boss_7_rail_chain (1258, var 0), 21-link spring floor [872..1192], OAM 23, prio 1
+-- The chain's solid surface is the object "boss_7_chain" (objects/boss_7_chain.lua): the links here are pictures.
 --   - tube_1..4:     boss_7_tunnel (962, var 0) at kBoss7TubePositions, OAM 8, prio 0
 
 local escape = require("bosses/eggman_escape")
@@ -15,11 +16,20 @@ local MS_GRAVITY_SWITCHED = 0x00010000
 local MS_IGNORE_INPUT = 0x08000000
 local MS_DEAD = 0x00000100
 local MS_1000000 = 0x01000000
+local MS_TAG_ACTION_CHARGING = 0x00400000
 local MS_TAG_ACTION_CHARGED = 0x00800000
 local MS_4000 = 0x00004000
 local ARENA_HALF_W = 200 -- [832..1232] around spawn (1032, 585)
 local CHAIN_COUNT = 21 -- indices 0..20 spanning origin_x - 160 .. origin_x + 160 (step 16)
 local HURT_FLASH_FRAMES = 58 -- 0x3A in boss_7.c:709-710
+
+-- Player_CollideSolidSprite result bits: the player is on the surface their gravity pulls them onto, or hit
+-- the far side of it with their head. The low byte is the signed push in pixels.
+local CONTACT_STANDING = 0x10000
+local CONTACT_HEAD = 0x20000
+-- A player riding a link is pushed this far into it each frame before the collision sets them back on its
+-- surface, so a link moving away never leaves them behind (boss_7.c:2191-2198).
+local CHAIN_RIDE_PUSH_Q = 0x400
 local TWO_PI = math.pi * 2.0
 
 -- Exact kBoss7ChainImpulses[0..20] downward/upward spring impulses from baserom_sa3.gba @ 0x0D5998
@@ -104,6 +114,26 @@ local function get_players()
     return {}
 end
 
+-- PlayerTag_AbortCharge: drop a tag-action charge in progress and a completed one (the partner rejoins the leader)
+local function abort_tag_charge(p)
+    local I = sa3.int
+    p:tag_effect_advance()
+    p:stop_sound("tag_charging")
+    if I.band(p.move_state, MS_TAG_ACTION_CHARGING) ~= 0 then
+        p.tag_charge = 0
+        p.move_state = I.band(p.move_state, I.bnot(MS_TAG_ACTION_CHARGING))
+    end
+    if I.band(p.move_state, MS_TAG_ACTION_CHARGED) ~= 0 then
+        local partner = p.partner
+        p.move_state = I.band(p.move_state, I.bnot(MS_TAG_ACTION_CHARGED))
+        if partner then
+            partner.x_q = p.x_q
+            partner.y_q = p.y_q
+            partner.move_state = I.band(partner.move_state, I.bnot(MS_1000000))
+        end
+    end
+end
+
 local function set_eggman_anim(self, idx)
     local entry = EGGMAN_ANIMS[idx]
     local eg = self:get_part("eggman")
@@ -171,7 +201,7 @@ local function is_chain_settled(self)
         end
     end
     if zero_y == CHAIN_COUNT then
-        self.chain_pivot_b7 = 0
+        self.chain_launch_link = 0
         return true
     end
     if zero_vy == CHAIN_COUNT then
@@ -202,7 +232,7 @@ local function trigger_chain_wave(self, dir_down, wx, impulse_q, bounces)
         end
     end
     self.chain_bounces = bounces or 3
-    self.chain_pivot_b7 = idx
+    self.chain_launch_link = idx
     if dir_down then
         self.chain_vy_q[idx] = impulse_q + 1
         self.chain_acc_q = -0x80
@@ -210,6 +240,133 @@ local function trigger_chain_wave(self, dir_down, wx, impulse_q, bounces)
         self.chain_vy_q[idx] = -impulse_q + 1
         self.chain_acc_q = 0x80
     end
+end
+
+-- The leader's weight on the chain (the second half of Boss7Chain_HandlePlayer, boss_7.c:2246-2311): a link
+-- sinks under them, the press moves with them from link to link, and the link they leave springs back.
+local function update_chain_press(self, pl, idx, standing, fast_fall)
+    local flipped = (pl.move_state & MS_GRAVITY_SWITCHED) ~= 0
+    local prev_idx = self.chain_standing_idx
+
+    if not standing then
+        if prev_idx ~= -1 and self.chain_y_q[prev_idx] ~= 0 then
+            for k = 0, CHAIN_COUNT - 1 do
+                if k ~= prev_idx then
+                    self.chain_vy_q[k] = 0
+                end
+            end
+            if self.chain_vy_q[prev_idx] == 0 then
+                self.chain_vy_q[prev_idx] = flipped and -0x20 or 0x20
+            end
+        end
+        self.chain_standing_idx = -1
+        return
+    end
+
+    local is_end_link = (idx == 0 or idx == CHAIN_COUNT - 1)
+    if prev_idx == idx then
+        -- Still on the same link: start it sinking, or hold it where it has settled.
+        if not is_end_link and math.abs(self.chain_vy_q[idx]) <= 0x80 and math.abs(self.chain_y_q[idx]) <= 0xE00 then
+            if self.chain_y_q[idx] ~= 0 then
+                self.chain_vy_q[idx] = -self.chain_acc_q
+            elseif flipped then
+                self.chain_vy_q[idx] = -0x400
+                self.chain_acc_q = 0x80
+            else
+                self.chain_vy_q[idx] = 0x400
+                self.chain_acc_q = -0x80
+            end
+        end
+    elseif (prev_idx ~= -1 and math.abs(self.chain_y_q[prev_idx]) <= 0xE00) or fast_fall then
+        -- Stepped onto another link, or landed hard: the press moves to this link.
+        if not is_end_link then
+            for k = 0, CHAIN_COUNT - 1 do
+                if k ~= idx then
+                    self.chain_vy_q[k] = 0
+                end
+            end
+            if not fast_fall and math.abs(self.chain_y_q[idx]) <= 0xDFF then
+                self.chain_vy_q[idx] = 0x400
+            else
+                self.chain_vy_q[idx] = CHAIN_IMPULSE_TABLE[idx] + 1
+            end
+            self.chain_pressed_link = idx
+            if flipped then
+                self.chain_vy_q[idx] = -self.chain_vy_q[idx]
+                self.chain_acc_q = 0x80
+            else
+                self.chain_acc_q = -0x80
+            end
+        end
+    end
+    self.chain_standing_idx = idx
+end
+
+-- Take the chain's solid surface away, first dropping any of `players` standing on it.
+local function remove_chain_surface(self, players)
+    local surface = self.chain_surface
+    if surface and surface:is_alive() then
+        for _, player in pairs(players or {}) do
+            surface:release(player)
+        end
+        surface:despawn()
+    end
+    self.chain_surface = nil
+end
+
+-- One player against the chain (Boss7Chain_HandlePlayer, boss_7.c:2130-2312). The chain is one solid surface
+-- (the GBA's one link sprite), tested at the link under this player; the order of the steps is the GBA's.
+local function handle_chain_player(self, pl, is_lead)
+    local surface = self.chain_surface
+    if not (surface and surface:is_alive()) then
+        return
+    end
+    local idx = world_x_to_chain_idx(self, pl.x)
+    local link_x = (self.origin_x - 160) + idx * 16
+    local link_y = (self.origin_y * 256 + self.chain_y_q[idx]) // 256
+    local flipped = (pl.move_state & MS_GRAVITY_SWITCHED) ~= 0
+
+    -- Riding the link the leader stands on: push into it and move with it.
+    if surface:is_standing(pl) and self.chain_standing_idx == idx then
+        local push_q = flipped and -CHAIN_RIDE_PUSH_Q or CHAIN_RIDE_PUSH_Q
+        pl.y_q = pl.y_q + push_q - self.chain_prev_delta_q
+    end
+
+    local fast_fall = math.abs(pl.speed_y_q) > 0x300
+
+    if not pl.interactable_immune then
+        local contact = surface:collide(pl, link_x, link_y)
+        local push_px = contact & 0xFF
+        if push_px >= 0x80 then
+            push_px = push_px - 0x100
+        end
+        if (contact & CONTACT_STANDING) ~= 0 then
+            pl.y_q = pl.y_q + push_px * 256
+        elseif (contact & CONTACT_HEAD) ~= 0 then
+            pl.y_q = pl.y_q - 0x100 - push_px * 256
+            pl.speed_y_q = 0
+        end
+    end
+
+    if not is_lead then
+        return
+    end
+
+    local standing = false
+    if self.chain_locked then
+        -- A wave from the boss is running: the chain does not take the leader's weight, and near where the
+        -- wave started it throws a leader on the side the boss struck from into a spin jump.
+        if self.chain_launch_link ~= 0 and surface:is_standing(pl) then
+            local on_launch_side = (self.inverted and not flipped) or (not self.inverted and flipped)
+            if on_launch_side and math.abs(idx - self.chain_launch_link) <= 3 and self.hp > 0 then
+                pl:set_state("eject_spin_jump") -- Player_EnterForcedSpinJump
+                pl.speed_y_q = -0x400
+            end
+        end
+    else
+        standing = surface:is_standing(pl)
+    end
+    update_chain_press(self, pl, idx, standing, fast_fall)
 end
 
 -- Step the 21-link sphere-chain spring physics & player interaction (Boss7Chain_StepPhysics / Boss7Chain_HandlePlayer / Boss7Chain_TaskUpdate)
@@ -220,103 +377,103 @@ local function tick_chain_floor(self, players)
     local I = sa3 and sa3.int
 
     -- 1. Boss7Chain_StepPhysics (boss_7.c:1606-1742)
-    local sp0 = nil
+    local pressed_link = nil
     for i = 0, CHAIN_COUNT - 1 do
         if self.chain_vy_q[i] ~= 0 then
-            sp0 = i
+            pressed_link = i
             break
         end
     end
 
-    if not sp0 or sp0 < 1 or sp0 > CHAIN_COUNT - 2 then
+    if not pressed_link or pressed_link < 1 or pressed_link > CHAIN_COUNT - 2 then
+        -- The last link movement (chain_prev_delta_q) is left as it was, as on the GBA (boss_7.c:1633-1638).
         for i = 0, CHAIN_COUNT - 1 do
             self.chain_y_q[i] = 0
         end
-        self.chain_prev_delta_q = 0
     else
-        local prev_bc = self.chain_y_q[sp0]
-        if self.chain_b5 ~= 0 then
-            local b5 = self.chain_b5
-            local var_r5 = 0
+        local q_link_delta_y = self.chain_y_q[pressed_link]
+        if self.chain_pressed_link ~= 0 then
+            local pressed = self.chain_pressed_link
+            local q_accum_height = 0
             while true do
                 if self.chain_acc_q < 0 then
-                    if var_r5 < self.chain_y_q[b5] and self.chain_vy_q[b5] > 0 then
-                        self.chain_vy_q[b5] = self.chain_vy_q[b5] + self.chain_acc_q
-                        var_r5 = var_r5 + self.chain_vy_q[b5]
+                    if q_accum_height < self.chain_y_q[pressed] and self.chain_vy_q[pressed] > 0 then
+                        self.chain_vy_q[pressed] = self.chain_vy_q[pressed] + self.chain_acc_q
+                        q_accum_height = q_accum_height + self.chain_vy_q[pressed]
                     else
                         break
                     end
                 else
-                    if var_r5 > self.chain_y_q[b5] and self.chain_vy_q[b5] < 0 then
-                        self.chain_vy_q[b5] = self.chain_vy_q[b5] + self.chain_acc_q
-                        var_r5 = var_r5 + self.chain_vy_q[b5]
+                    if q_accum_height > self.chain_y_q[pressed] and self.chain_vy_q[pressed] < 0 then
+                        self.chain_vy_q[pressed] = self.chain_vy_q[pressed] + self.chain_acc_q
+                        q_accum_height = q_accum_height + self.chain_vy_q[pressed]
                     else
                         break
                     end
                 end
             end
-            self.chain_b5 = 0
+            self.chain_pressed_link = 0
         end
 
-        self.chain_vy_q[sp0] = self.chain_vy_q[sp0] + self.chain_acc_q
-        self.chain_y_q[sp0] = self.chain_y_q[sp0] + self.chain_vy_q[sp0]
+        self.chain_vy_q[pressed_link] = self.chain_vy_q[pressed_link] + self.chain_acc_q
+        self.chain_y_q[pressed_link] = self.chain_y_q[pressed_link] + self.chain_vy_q[pressed_link]
 
-        if self.chain_pivot_b7 ~= 0 then
-            local b7 = self.chain_pivot_b7
+        if self.chain_launch_link ~= 0 then
+            local launch = self.chain_launch_link
             if self.chain_acc_q < 0 then
-                if self.chain_vy_q[b7] < 0 then
-                    self.chain_pivot_b7 = 0
+                if self.chain_vy_q[launch] < 0 then
+                    self.chain_launch_link = 0
                 end
-            elseif self.chain_vy_q[b7] > 0 then
-                self.chain_pivot_b7 = 0
+            elseif self.chain_vy_q[launch] > 0 then
+                self.chain_launch_link = 0
             end
         end
 
         if self.chain_bounces > 0 then
-            if prev_bc < 0 and self.chain_y_q[sp0] >= 0 then
-                self.chain_vy_q[sp0] = I and I.asr(self.chain_vy_q[sp0], 1) or math.floor(self.chain_vy_q[sp0] / 2)
+            if q_link_delta_y < 0 and self.chain_y_q[pressed_link] >= 0 then
+                self.chain_vy_q[pressed_link] = I.div(self.chain_vy_q[pressed_link], 2) -- halved toward zero, as the GBA does
                 self.chain_acc_q = -self.chain_acc_q
                 self.chain_bounces = self.chain_bounces - 1
-            elseif prev_bc ~= 0 and self.chain_y_q[sp0] < 0 and prev_bc > 0 then
-                self.chain_vy_q[sp0] = I and I.asr(self.chain_vy_q[sp0], 1) or math.floor(self.chain_vy_q[sp0] / 2)
+            elseif q_link_delta_y ~= 0 and self.chain_y_q[pressed_link] < 0 and q_link_delta_y > 0 then
+                self.chain_vy_q[pressed_link] = I.div(self.chain_vy_q[pressed_link], 2) -- halved toward zero, as the GBA does
                 self.chain_acc_q = -self.chain_acc_q
                 self.chain_bounces = self.chain_bounces - 1
             end
         else
-            if (prev_bc < 0 and self.chain_y_q[sp0] >= 0) or (prev_bc ~= 0 and prev_bc > 0 and self.chain_y_q[sp0] < 0) then
-                self.chain_vy_q[sp0] = 0
-                self.chain_y_q[sp0] = 0
+            if (q_link_delta_y < 0 and self.chain_y_q[pressed_link] >= 0) or (q_link_delta_y ~= 0 and q_link_delta_y > 0 and self.chain_y_q[pressed_link] < 0) then
+                self.chain_vy_q[pressed_link] = 0
+                self.chain_y_q[pressed_link] = 0
             end
         end
 
-        self.chain_prev_delta_q = prev_bc - self.chain_y_q[sp0]
+        self.chain_prev_delta_q = q_link_delta_y - self.chain_y_q[pressed_link]
 
-        local half_peak = I and I.asr(self.chain_y_q[sp0], 1) or math.floor(self.chain_y_q[sp0] / 2)
+        local half_peak = I.div(self.chain_y_q[pressed_link], 2) -- toward zero (boss_7.c:1714)
         local amp = math.abs(half_peak)
-        local step_l = math.floor(0x200 / sp0)
-        local step_r = math.floor(0x200 / (20 - sp0))
+        local step_l = math.floor(0x200 / pressed_link)
+        local step_r = math.floor(0x200 / (20 - pressed_link))
         if self.chain_acc_q < 0 then
             local ang = step_l
-            for i = sp0 - 1, 1, -1 do
+            for i = pressed_link - 1, 1, -1 do
                 local c = (I and I.cos) and I.div(amp * I.cos(ang % 1024), 0x4000) or math.floor(amp * math.cos((ang % 1024) * TWO_PI / 1024.0))
                 self.chain_y_q[i] = half_peak + c
                 ang = ang + step_l
             end
             ang = step_r
-            for i = sp0 + 1, 19 do
+            for i = pressed_link + 1, 19 do
                 local c = (I and I.cos) and I.div(amp * I.cos(ang % 1024), 0x4000) or math.floor(amp * math.cos((ang % 1024) * TWO_PI / 1024.0))
                 self.chain_y_q[i] = half_peak + c
                 ang = ang + step_r
             end
         else
             local ang = 512 - step_l
-            for i = sp0 - 1, 1, -1 do
+            for i = pressed_link - 1, 1, -1 do
                 local c = (I and I.cos) and I.div(amp * I.cos(ang % 1024), 0x4000) or math.floor(amp * math.cos((ang % 1024) * TWO_PI / 1024.0))
                 self.chain_y_q[i] = half_peak + c
                 ang = ang - step_l
             end
             ang = 512 - step_r
-            for i = sp0 + 1, 19 do
+            for i = pressed_link + 1, 19 do
                 local c = (I and I.cos) and I.div(amp * I.cos(ang % 1024), 0x4000) or math.floor(amp * math.cos((ang % 1024) * TWO_PI / 1024.0))
                 self.chain_y_q[i] = half_peak + c
                 ang = ang - step_r
@@ -330,112 +487,25 @@ local function tick_chain_floor(self, players)
         self.chain_y[i] = self.chain_y_q[i] / 256.0
     end
 
-    -- 2. Boss7Chain_HandlePlayer: players standing/depressing/slam-eject on sphere chain (boss_7.c:1847-2029)
-    if I then
-        local delta_px = (self.chain_prev_delta_q or 0) / 256.0
-        for pi = 1, #players do
-            local pl = players[pi]
-            if pl and not pl.dead then
-                local p_idx = world_x_to_chain_idx(self, pl.x)
-                local link_y = self.origin_y + self.chain_y[p_idx]
-                local link_x = (self.origin_x - 160) + p_idx * 16
-                local hw = pl.half_width or 8
-                local hh = pl.half_height or 16
-                local p_inv = (I.band(pl.move_state or 0, MS_GRAVITY_SWITCHED) ~= 0)
-
-                -- Resolve inverted-gravity landing on underside of sphere chain (Player_CollideSolidSprite parity)
-                if p_inv and (pl.speed_y or 0) >= 0 and (pl.x + hw) >= (link_x - 10) and (pl.x - hw) <= (link_x + 10)
-                    and (pl.y - hh) <= (link_y + 11 + 4) and (pl.y - hh) >= (link_y - 11) and pl.y >= link_y then
-                    pl.y = math.ceil(link_y + 11 + hh)
-                    pl.speed_y = 0
-                    pl.in_air = false
-                end
-
-                local on_chain = (not pl.in_air)
-                    and (pl.x + hw) >= (self.origin_x - 160 - 10) and (pl.x - hw) <= (self.origin_x + 160 + 10)
-                    and (pl.y + hh) >= (link_y - 14) and (pl.y - hh) <= (link_y + 14)
-
-                if on_chain and self.chain_standing_idx == p_idx and delta_px ~= 0 then
-                    pl.y = pl.y - delta_px
-                end
-
-                if pi == 1 then
-                    local fast_land = (math.abs(self.prev_lead_vy_q or 0) > 0x300)
-                    self.prev_lead_vy_q = pl.speed_y_q or 0
-
-                    if self.chain_locked then
-                        if self.chain_pivot_b7 ~= 0 and self.hp > 0 and on_chain then
-                            local opposite = (self.inverted and not p_inv) or (not self.inverted and p_inv)
-                            if opposite and math.abs(p_idx - self.chain_pivot_b7) <= 3 then
-                                if pl.set_state then
-                                    pl:set_state("eject_spin_jump")
-                                end
-                                pl.speed_y = -4.0 -- -0x400 in boss_7.c:1956 (local-gravity upward/away)
-                            end
-                        end
-                    elseif on_chain then
-                        local prev_idx = self.chain_standing_idx
-                        if prev_idx == p_idx then
-                            if prev_idx ~= 0 and prev_idx ~= 20 then
-                                if math.abs(self.chain_vy_q[prev_idx]) <= 0x80 and math.abs(self.chain_y_q[prev_idx]) <= 0xE00 then
-                                    if self.chain_y_q[prev_idx] ~= 0 then
-                                        self.chain_vy_q[prev_idx] = -self.chain_acc_q
-                                    elseif p_inv then
-                                        self.chain_vy_q[prev_idx] = -0x400
-                                        self.chain_acc_q = 0x80
-                                    else
-                                        self.chain_vy_q[prev_idx] = 0x400
-                                        self.chain_acc_q = -0x80
-                                    end
-                                end
-                            end
-                        elseif ((prev_idx ~= -1 and math.abs(self.chain_y_q[prev_idx]) <= 0xE00) or fast_land) then
-                            if p_idx ~= 0 and p_idx ~= 20 then
-                                for k = 0, 20 do
-                                    if k ~= p_idx then
-                                        self.chain_vy_q[k] = 0
-                                    end
-                                end
-                                if not fast_land and math.abs(self.chain_y_q[p_idx]) <= 0xDFF then
-                                    self.chain_vy_q[p_idx] = 0x400
-                                else
-                                    self.chain_vy_q[p_idx] = CHAIN_IMPULSE_TABLE[p_idx] + 1
-                                end
-                                self.chain_b5 = p_idx
-                                if p_inv then
-                                    self.chain_vy_q[p_idx] = -self.chain_vy_q[p_idx]
-                                    self.chain_acc_q = 0x80
-                                else
-                                    self.chain_acc_q = -0x80
-                                end
-                            end
-                        end
-                        self.chain_standing_idx = p_idx
-                    else
-                        local prev_idx = self.chain_standing_idx
-                        if prev_idx ~= -1 and self.chain_y_q[prev_idx] ~= 0 then
-                            for k = 0, 20 do
-                                if k ~= prev_idx then
-                                    self.chain_vy_q[k] = 0
-                                end
-                            end
-                            if self.chain_vy_q[prev_idx] == 0 then
-                                self.chain_vy_q[prev_idx] = p_inv and -0x20 or 0x20
-                            end
-                        end
-                        self.chain_standing_idx = -1
-                    end
-                end
-            end
+    -- 2. Boss7Chain_HandlePlayer for the leader, then the partner (boss_7.c:1588-1592)
+    for pi = 1, #players do
+        local pl = players[pi]
+        if pl and not pl.dead then
+            handle_chain_player(self, pl, pi == 1)
         end
     end
 
-    -- Sync all 21 sphere-chain link sprites
+    -- Sync all 21 sphere-chain link sprites. Once the boss is out of lives the links are drawn only on 2 frames
+    -- in 4 until the chain breaks (blinkPhase, boss_7.c:1529, 1595). The links are only pictures: the solid
+    -- surface is the boss_7_chain object, so the blink leaves collision alone.
+    self.chain_blink_phase = ((self.chain_blink_phase or 0) + 1) % 4
+    local links_shown = (not self.defeated) or (self.chain_blink_phase & 2) == 0
     local start_x = self.origin_x - 160 -- 1032 - 160 = 872
     for i = 0, CHAIN_COUNT - 1 do
         local link = self:get_part("chain_" .. i)
         if link then
             link:set_pos(start_x + i * 16, self.origin_y + self.chain_y[i])
+            link:set_visible(links_shown)
         end
     end
 end
@@ -496,24 +566,43 @@ local function start_flip_anim(self, to_inverted)
     update_cockpit_attack_box(self, self.state ~= "wait_trigger" and self.state ~= "wait_drop" and self.state ~= "intro", var)
 end
 
+-- Cockpit variants 2/3 set their damage box on the first flip frame only, but a GBA hitbox stays until the next
+-- hitbox op (sprite.c:366-392), so the box covers all 12 frames of the flip and nothing needs to change here.
 local function step_flip_attack_box(self)
     self.flip_anim_frame = (self.flip_anim_frame or 0) + 1
-    if self.flip_anim_frame >= 4 then
-        update_cockpit_attack_box(self, true, -1)
-    end
 end
 
--- Sync cockpit/eggman to (boss_x, rail_y + launch_y) and docked gemerl to (boss_x, rail_y) (Boss7_UpdateSprites)
+-- Sync cockpit/eggman to (boss_x, rail_y + launch_y + fall_y) and docked gemerl to (boss_x, rail_y + fall_y)
+-- (Boss7_UpdateSprites: the dive offset moves only the pod, the defeat fall moves all three, boss_7.c:1180-1194)
 local function sync_boss_to_chain(self)
     local idx = world_x_to_chain_idx(self, self.boss_x)
     local rail_y = self.origin_y + (self.chain_y[idx] or 0.0)
+    local fall_y = self.fall_y or 0.0
     self.x = self.boss_x
-    self.y = rail_y + self.launch_y
+    self.y = rail_y + self.launch_y + fall_y
 
     local gm = self:get_part("gemerl")
     if gm then
-        gm:set_pos(self.boss_x, rail_y)
+        gm:set_pos(self.boss_x, rail_y + fall_y)
     end
+end
+
+-- Whether any escape sprite (Egg Mobile, Eggman, Gemerl) is still inside the camera view, with a sprite's
+-- half-size of margin.
+local function escape_parts_in_view(self)
+    local cam = sa3.camera
+    local margin = 40
+    for _, name in ipairs({ "egg_mobile", "eggman", "gemerl" }) do
+        local pt = self:get_part(name)
+        if pt and pt.visible ~= false then
+            local x, y = pt.x, pt.y
+            if x + margin >= cam.x and x - margin <= cam.x + cam.view_width
+                and y + margin >= cam.y and y - margin <= cam.y + cam.view_height then
+                return true
+            end
+        end
+    end
+    return false
 end
 
 -- Move Egg Gravity horizontally along the center rail within +/-140px (Boss7_StepSwing, boss_7.c:2416-2436)
@@ -593,11 +682,25 @@ local function check_spike_bounds(self, players)
     if not self.hurt_player or self.defeated then
         return
     end
+    local I = sa3.int
+    local charge_flags = MS_TAG_ACTION_CHARGING | MS_TAG_ACTION_CHARGED
     for i = 1, #players do
         local p = players[i]
         if p and not p.dead then
-            if p.y > 0x2C8 or p.y < 0x1C8 then -- > 712 or < 456
-                self:hurt_player(p)
+            if (p.invulnerable_frames or 0) <= 0 and (p.invincible_frames or 0) <= 0 then
+                if p.y > 0x2C8 or p.y < 0x1C8 then -- > 712 or < 456
+                    -- A spike hit cancels both players' tag-action charge; a charging partner drops back to idle
+                    -- (boss_7.c:1545-1555).
+                    local lead, partner = players[1], players[2]
+                    if lead and I.band(lead.move_state, charge_flags) ~= 0 then
+                        abort_tag_charge(lead)
+                    end
+                    if partner and I.band(partner.move_state, charge_flags) ~= 0 then
+                        abort_tag_charge(partner)
+                        partner:set_state("shared.ground") -- Player_EnterIdle
+                    end
+                    self:hurt_player(p)
+                end
             end
         end
     end
@@ -747,6 +850,7 @@ local def = {
         self.boss_x = self.origin_x
         self.launch_y = 0.0
         self.launch_vy = 0.0
+        self.fall_y = 0.0
         self.patrol_dir = 1
         self.inverted = false
         self.state = "wait_trigger" -- wait_trigger -> wait_drop -> intro -> patrol / flip / slam / hit_launch / rapid_spin
@@ -764,13 +868,12 @@ local def = {
         self.tube_cd = {}
         self.chain_broken = false
         self.chain_locked = false
-        self.chain_pivot_b7 = 0
+        self.chain_launch_link = 0
         self.chain_acc_q = 0
         self.chain_bounces = 0
-        self.chain_b5 = 0
+        self.chain_pressed_link = 0
         self.chain_prev_delta_q = 0
         self.chain_standing_idx = -1
-        self.prev_lead_vy_q = 0
         self.flip_anim_frame = 0
         self.chain_y = {}
         self.chain_y_q = {}
@@ -798,7 +901,7 @@ local def = {
             })
         end
 
-        -- Full 21-link solid sphere-chain floor spanning [872..1192] (Boss7Chain_TaskUpdate, boss_7.c:1494-1603)
+        -- Full 21-link sphere-chain floor spanning [872..1192] (Boss7Chain_TaskUpdate, boss_7.c:1494-1603)
         local start_x = self.origin_x - 160
         for i = 0, CHAIN_COUNT - 1 do
             self:add_part("chain_" .. i, {
@@ -806,11 +909,13 @@ local def = {
                 variant = 0,
                 x = start_x + i * 16,
                 y = self.origin_y,
-                solid = { x1 = -10, y1 = -11, x2 = 10, y2 = 11 },
                 oam_order = 23,
                 priority = 1,
             })
         end
+        -- The chain's solid surface (objects/boss_7_chain.lua), tested per player by handle_chain_player.
+        remove_chain_surface(self)
+        self.chain_surface = sa3.objects.spawn("boss_7_chain", self.origin_x, self.origin_y)
 
         -- Main Egg Gravity cockpit (ANIMATION_BOSS_7_COCKPIT, OAM 21, prio 1; origin={24,60} sits above rail)
         self:add_part("cockpit", {
@@ -858,7 +963,13 @@ local def = {
                 end
             end
 
+            -- The chain and the tubes are GBA tasks of their own (Boss7Chain_TaskUpdate, Boss7Tube_TaskPlayerEntry): the
+            -- chain stays solid and the tubes keep working until the chain breaks, whatever the boss is doing.
             local st = self.defeat_stage
+            if not self.chain_broken then
+                tick_gravity_tubes(self, players)
+                self:check_player_hits()
+            end
             if st == "return_to_rail" then
                 tick_chain_floor(self, players)
                 local landed = false
@@ -927,7 +1038,7 @@ local def = {
             elseif st == "fall" then
                 tick_chain_floor(self, players)
                 self.defeat_vy = self.defeat_vy + 0.25
-                self.launch_y = self.launch_y + self.defeat_vy
+                self.fall_y = self.fall_y + self.defeat_vy
                 self.defeat_ticks = self.defeat_ticks + 1
                 sync_boss_to_chain(self)
 
@@ -945,7 +1056,7 @@ local def = {
                 if (self.defeat_ticks % 64) == 0 then
                     self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
                 end
-                if math.floor(self.launch_y) > 300 then -- > 0x12C
+                if math.floor(self.fall_y) > 300 then -- > 0x12C
                     self:play_sound("se.boss_hit") -- SFX_BOSS_EXPLOSION
                     self.defeat_delay = 120 -- 0x78
                     for _, name in ipairs({ "cockpit", "eggman", "gemerl" }) do
@@ -955,6 +1066,7 @@ local def = {
                     self.defeat_stage = "post_fall_wait"
                 end
             elseif st == "post_fall_wait" then
+                tick_chain_floor(self, players)
                 if sa3 and sa3.stage_fx and sa3.stage_fx.set_dispcnt_bits then
                     if I and I.band(self.defeat_delay, 2) ~= 0 then
                         sa3.stage_fx.set_dispcnt_bits(0, 0x0100)
@@ -973,9 +1085,9 @@ local def = {
                         local link = self:get_part("chain_" .. i)
                         if link then
                             link:set_visible(false)
-                            link:set_box("solid", nil)
                         end
                     end
+                    remove_chain_surface(self, players)
                     self:play_sound("se.boss_7.slam") -- SFX_BOSS7_CHAIN
                     if I then
                         for i = 1, #players do
@@ -983,9 +1095,11 @@ local def = {
                             if p then
                                 local ms = I.band(p.move_state or 0, I.bnot(I.bor(MS_GRAVITY_SWITCHED, MS_DEAD)))
                                 p.move_state = ms
+                                abort_tag_charge(p)
                                 if p.set_state then
                                     p:set_state("spin_launch_rise")
                                 end
+                                p.launched_into_air = false
                                 local px_i = p.x_q and I.i(p.x_q) or math.floor(p.x)
                                 if px_i < 874 then
                                     p.x = 874
@@ -996,9 +1110,9 @@ local def = {
                             end
                         end
                     end
-                    if sa3 and sa3.camera then
-                        sa3.camera.max_y = 980
-                    end
+                    -- Let the camera follow everyone down to the goal floor (limitBottom = 980, boss_7.c:1124). The
+                    -- arena lock re-applies its limits every frame, so the new bottom goes through it.
+                    self:lock_arena(self.min_x, self.max_x, self.arena_min_y, 980)
                     self.x = self.boss_x
                     self.y = 0x3AE -- 942 (boss_7.c:1140)
                     self.defeat_stage = "escape"
@@ -1014,10 +1128,53 @@ local def = {
                         unlock_add_x = 480,
                         unlock_max_y = 980,
                     })
+                    -- start_escape hides every part; keep the gravity tubes visible until the leader falls past y 900
+                    -- (boss_7.c:1418-1426).
+                    self.tubes_hidden = false
+                    for i = 1, 4 do
+                        local tube = self:get_part("tube_" .. i)
+                        if tube then
+                            tube:set_visible(true)
+                        end
+                    end
                 end
             elseif st == "escape" then
+                if not self.tubes_hidden then
+                    local lead = players[1]
+                    if lead and not lead.dead and lead.y > 900 then
+                        self.tubes_hidden = true
+                        for i = 1, 4 do
+                            local tube = self:get_part("tube_" .. i)
+                            if tube then
+                                tube:set_visible(false)
+                            end
+                        end
+                    end
+                end
                 if escape.tick_escape(self) then
+                    -- Players are released and the fight is over (bossPhase = 0, boss_7.c:1148-1152)
                     clear_all_player_flags(players, true)
+                    self.players_released = true
+                    self:set_trigger_phase(0)
+                    self.defeat_stage = "post_escape"
+                end
+            elseif st == "post_escape" then
+                if not self.tubes_hidden then
+                    local lead = players[1]
+                    if lead and not lead.dead and lead.y > 900 then
+                        self.tubes_hidden = true
+                        for i = 1, 4 do
+                            local tube = self:get_part("tube_" .. i)
+                            if tube then
+                                tube:set_visible(false)
+                            end
+                        end
+                    end
+                end
+                -- On the GBA the escape ends at x 1280, always off screen there. A wider view can still show that
+                -- spot, so Eggman, the Egg Mobile and Gemerl keep flying until they are out of view.
+                self.x = self.x + 1.0
+                if not escape_parts_in_view(self) then
                     self:destroy()
                 end
             end
@@ -1033,7 +1190,7 @@ local def = {
             end
         end
 
-        -- 1. Wait for TriggerBossOrGoal camera settle (Boss7_TaskAwaitStart, boss_7.c:2061-2073)
+        -- 1. Wait for BossGoalTrigger camera settle (Boss7_TaskAwaitStart, boss_7.c:2061-2073)
         if self.state == "wait_trigger" then
             tick_chain_floor(self, players)
             sync_boss_to_chain(self)
@@ -1055,9 +1212,11 @@ local def = {
                         if I.band(ms, I.bor(MS_IGNORE_INPUT, MS_DEAD)) == 0 then
                             local py_q = p.y_q or math.floor(p.y * 256)
                             if py_q >= 0xD700 then -- 0xD7 in boss_7.c:428
-                                ms = I.bor(ms, MS_IGNORE_INPUT)
-                                ms = I.band(ms, I.bnot(MS_1000000))
-                                p.move_state = ms
+                                p.move_state = I.bor(ms, MS_IGNORE_INPUT)
+                                if I.band(ms, MS_TAG_ACTION_CHARGED) ~= 0 then
+                                    abort_tag_charge(p)
+                                end
+                                p.move_state = I.band(p.move_state, I.bnot(MS_1000000))
                                 if p.set_state then
                                     p:set_state("spin_launch_rise") -- Player_EnterCurledBounce (boss_7.c:436)
                                 end
@@ -1374,7 +1533,7 @@ local def = {
         self.flash_phase = false
         apply_hit_flash(self, true)
         set_eggman_anim(self, self.inverted and 8 or 5)
-        self:play_sound("se.boss_hit")
+        self:play_sound("se.boss_explosion") -- SFX_BOSS_HIT (0xEB, boss_7.c:735); the cue name is the port's
         escape.play_hit_voice(self, self.hit_count)
         escape.check_pinch(self, self.pinch_hp or 4, "mus.vs.7_boss_pinch")
     end,
@@ -1404,7 +1563,12 @@ local def = {
     end,
 
     on_despawn = function(self)
-        clear_all_player_flags(get_players(), true)
+        remove_chain_surface(self, get_players())
+        -- Only a boss removed mid-fight still holds the players; once released they may already be in the goal
+        -- sequence, which sets its own input lock.
+        if not self.players_released then
+            clear_all_player_flags(get_players(), true)
+        end
     end,
 }
 

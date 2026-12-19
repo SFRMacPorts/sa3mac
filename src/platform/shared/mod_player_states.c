@@ -3,324 +3,324 @@
 #include "game/shared/stage/player.h"
 #include "platform/shared/mod_player_states.h"
 
-void BossFinalPlayer_EnterTransformPose(PlayerActor *p);
+void BossFinalPlayer_CbCaughtHold(PlayerActor *p);
+void BossFinalPlayer_CbPoseHold(PlayerActor *p);
 void BossFinalPlayer_CbTransformHold(PlayerActor *p);
 void BossFinalPlayer_EnterCaughtPose(PlayerActor *p);
 void BossFinalPlayer_EnterIdlePose(PlayerActor *p);
-void BossFinalPlayer_CbPoseHold(PlayerActor *p);
-void BossFinalPlayer_CbCaughtHold(PlayerActor *p);
-void Player_EnterSpawnWait(PlayerActor *p);
-void PlayerState_SpawnWait(PlayerActor *p);
-void Player_EnterGoalReached(PlayerActor *p);
-void PlayerState_GoalAutoWalk(PlayerActor *p);
-void Player_EnterGoalVictoryPose(PlayerActor *p);
-void Player_EnterGoalRunOffRight(PlayerActor *p);
-void PlayerState_GoalRunOffRight(PlayerActor *p);
-void Player_EnterForcedSpinJump(PlayerActor *p);
-void Player_EnterItemBoxRebound(PlayerActor *p);
+void BossFinalPlayer_EnterTransformPose(PlayerActor *p);
+void PlayerEggman_EnterFlying(PlayerActor *p);
+void PlayerEggman_StartBounceBack(PlayerActor *p);
+void PlayerEggman_StartHurt(PlayerActor *p);
+void PlayerEggman_StartParalysis(PlayerActor *p);
+void PlayerEggman_StartRam(PlayerActor *p);
+void PlayerEggman_StartTagAssist(PlayerActor *p);
+void PlayerEggman_StartTagCharge(PlayerActor *p);
+void PlayerEggman_StateBounceBack(PlayerActor *p);
+void PlayerEggman_StateDying(PlayerActor *p);
+void PlayerEggman_StateFlying(PlayerActor *p);
+void PlayerEggman_StateFlyingRemote(PlayerActor *p);
+void PlayerEggman_StateHurt(PlayerActor *p);
+void PlayerEggman_StateParalysed(PlayerActor *p);
+void PlayerEggman_StateRam(PlayerActor *p);
+void PlayerEggman_StateRamRemote(PlayerActor *p);
+void PlayerEggman_StateTagAssist(PlayerActor *p);
+void PlayerEggman_StateTagCharge(PlayerActor *p);
+void PlayerEggman_StateTagChargeRemote(PlayerActor *p);
+void PlayerEggman_StateWaitForStart(PlayerActor *p);
+void PlayerExtraBoss_StartDeath(PlayerActor *p);
+void PlayerGimmick_EnterBonusUfoWarp(PlayerActor *p);
 void PlayerGimmick_EnterBouncyBarLaunch(PlayerActor *p);
-void PlayerGimmick_StateBouncyBarRise(PlayerActor *p);
-void Player_EnterLaunchUp(PlayerActor *p);
-void Player_EnterLaunchDiagonal(PlayerActor *p);
+void PlayerGimmick_EnterCapsuleSwitchBounce(PlayerActor *p);
+void PlayerGimmick_EnterDashRingDown(PlayerActor *p);
 void PlayerGimmick_EnterDashRingSideways(PlayerActor *p);
 void PlayerGimmick_EnterDashRingUp(PlayerActor *p);
-void PlayerGimmick_EnterDashRingDown(PlayerActor *p);
-void PlayerGimmick_EnterCapsuleSwitchBounce(PlayerActor *p);
-void PlayerMp_StateTeleportAwaitSync(PlayerActor *p);
-void PlayerGimmick_StartGrinding(PlayerActor *p);
-void PlayerGimmick_SpringLaunchFast(PlayerActor *p);
-void PlayerGimmick_SpringLaunchDownward(PlayerActor *p);
-void PlayerGimmick_SpringLaunchFastHammerBoost(PlayerActor *p);
-void PlayerGimmick_SpringLaunchDownwardHammerBoost(PlayerActor *p);
-void PlayerGimmick_JumpOffLiftHandle(PlayerActor *p);
-void PlayerGimmick_GrabLiftHandle(PlayerActor *p);
-void PlayerGimmick_GrabBungeeCord(PlayerActor *p);
-void PlayerGimmick_StateBungeeCord(PlayerActor *p);
-void PlayerGimmick_GrabWaggleCoil(PlayerActor *p);
-void PlayerGimmick_GrabPole(PlayerActor *p);
-void PlayerGimmick_StartBarSpinSlideRight(PlayerActor *p);
-void PlayerGimmick_StateBarSpinSlideRight(PlayerActor *p);
-void PlayerGimmick_StartBarSpinSlideLeft(PlayerActor *p);
-void PlayerGimmick_StateBarSpinSlideLeft(PlayerActor *p);
-void PlayerGimmick_StateBarSpin(PlayerActor *p);
-void PlayerGimmick_EnterWaterCannon(PlayerActor *p);
-void PlayerGimmick_StateWaterCannonLoad(PlayerActor *p);
-void PlayerGimmick_EnterWarpRing(PlayerActor *p);
 void PlayerGimmick_EnterFactoryRingWarp(PlayerActor *p);
-void PlayerGimmick_EnterBonusUfoWarp(PlayerActor *p);
-void PlayerGimmick_StateSuctionTravel(PlayerActor *p);
-void PlayerGimmick_StateSuctionExitApproach(PlayerActor *p);
-void PlayerGimmick_MountWheelClockwise(PlayerActor *p);
-void PlayerGimmick_StateWheelClockwise(PlayerActor *p);
-void PlayerGimmick_MountWheelCounterClockwise(PlayerActor *p);
-void PlayerGimmick_StateWheelCounterClockwise(PlayerActor *p);
-void PlayerGimmick_StateMazeEntryVertical(PlayerActor *p);
-void PlayerGimmick_StateMazeCornerTurn(PlayerActor *p);
-void PlayerGimmick_StateMazeExitApproach(PlayerActor *p);
-void PlayerGimmick_StateMazeExitPop(PlayerActor *p);
-void PlayerGimmick_StateRideUfoPlatform(PlayerActor *p);
-void PlayerGimmick_StateIceLauncherLoad(PlayerActor *p);
-void PlayerGimmick_LaunchFromTrampoline(PlayerActor *p);
 void PlayerGimmick_EnterForcedSlide(PlayerActor *p);
-void PlayerGimmick_StateForcedSlide(PlayerActor *p);
-void PlayerGimmick_GrabBouncyBar(PlayerActor *p);
-void PlayerState_GoalCoast(PlayerActor *p);
-void PlayerState_GoalVictoryPose(PlayerActor *p);
-void PlayerGimmick_LeaveGrindRail(PlayerActor *p);
-void Player_EnterSpinFall(PlayerActor *p);
-void PlayerGimmick_EnterPandaCart(PlayerActor *p);
-void PlayerGimmick_EnterMinecart(PlayerActor *p);
-void PlayerGimmick_StateMinecart(PlayerActor *p);
-void PlayerGimmick_StatePandaCart(PlayerActor *p);
-void PlayerGimmick_EnterMazeAimVertical(PlayerActor *p);
+void PlayerGimmick_EnterIceSlideLeft(PlayerActor *p);
+void PlayerGimmick_EnterIceSlideRight(PlayerActor *p);
 void PlayerGimmick_EnterMazeAimHorizontal(PlayerActor *p);
-void PlayerGimmick_StateMazeAimHorizontal(PlayerActor *p);
+void PlayerGimmick_EnterMazeAimVertical(PlayerActor *p);
 void PlayerGimmick_EnterMazeCorner(PlayerActor *p);
-void PlayerGimmick_StateMazeTravel(PlayerActor *p);
 void PlayerGimmick_EnterMazeExit(PlayerActor *p);
-void PlayerGimmick_EnterUfoPlatform(PlayerActor *p);
-void PlayerGimmick_StateIceLauncherFlight(PlayerActor *p);
-void PlayerState_Halted(PlayerActor *p);
-void PlayerGimmick_EnterSuctionDashUp(PlayerActor *p);
+void PlayerGimmick_EnterMinecart(PlayerActor *p);
+void PlayerGimmick_EnterPandaCart(PlayerActor *p);
+void PlayerGimmick_EnterSpecialSpringLaunch(PlayerActor *p);
+void PlayerGimmick_EnterSpringLaunch(PlayerActor *p);
+void PlayerGimmick_EnterSpringLaunchBoosted(PlayerActor *p);
+void PlayerGimmick_EnterSpringPlatformLaunch(PlayerActor *p);
 void PlayerGimmick_EnterSuctionDashDown(PlayerActor *p);
 void PlayerGimmick_EnterSuctionDashLeft(PlayerActor *p);
 void PlayerGimmick_EnterSuctionDashRight(PlayerActor *p);
-void PlayerGimmick_StateSuctionDashAlign(PlayerActor *p);
-void PlayerGimmick_EnterSuctionShotUp(PlayerActor *p);
+void PlayerGimmick_EnterSuctionDashUp(PlayerActor *p);
 void PlayerGimmick_EnterSuctionShotDown(PlayerActor *p);
 void PlayerGimmick_EnterSuctionShotLeft(PlayerActor *p);
 void PlayerGimmick_EnterSuctionShotRight(PlayerActor *p);
-void PlayerGimmick_StateSuctionShotFly(PlayerActor *p);
-void PlayerGimmick_StateFerrisWheelHang(PlayerActor *p);
-void PlayerGimmick_EnterIceSlideRight(PlayerActor *p);
-void PlayerGimmick_EnterIceSlideLeft(PlayerActor *p);
-void PlayerGimmick_StateIceSlide(PlayerActor *p);
-void Player_EnterCurledBounce(PlayerActor *p);
-void PlayerState_CurledBounce(PlayerActor *p);
-void PlayerGimmick_EnterSpringPlatformLaunch(PlayerActor *p);
-void PlayerGimmick_EnterSpringLaunch(PlayerActor *p);
-void PlayerGimmick_EnterSpringLaunchBoosted(PlayerActor *p);
-void PlayerGimmick_StateActRingWarp(PlayerActor *p);
-void PlayerState_AwaitStageExit(PlayerActor *p);
-void PlayerState_HeldByObject(PlayerActor *p);
-void PlayerGimmick_StateWaterfallAirborne(PlayerActor *p);
-void PlayerGimmick_StateOmochaoHold(PlayerActor *p);
-void PlayerMp_StateTeleportCountdown(PlayerActor *p);
-void PlayerEggman_StateParalysed(PlayerActor *p);
-void PlayerSuperSonic_StateWaitForStart(PlayerActor *p);
-void PlayerSuperSonic_StateFlying(PlayerActor *p);
-void PlayerEggman_StateWaitForStart(PlayerActor *p);
-void PlayerEggman_EnterFlying(PlayerActor *p);
-void PlayerSuperSonic_StartTagRelease(PlayerActor *p);
-void PlayerEggman_StartRam(PlayerActor *p);
-void PlayerEggman_StateFlyingRemote(PlayerActor *p);
-void PlayerIceLauncher_ResolveLanding(PlayerActor *p);
-void PlayerIceLauncher_EnterLaunch(PlayerActor *p);
-void PlayerGimmick_EnterSpecialSpringLaunch(PlayerActor *p);
-void PlayerGimmick_StateBouncyBarHold(PlayerActor *p);
-void PlayerGimmick_StateGrinding(PlayerActor *p);
-void PlayerGimmick_StateCorkscrew(PlayerActor *p);
-void PlayerGimmick_StateWaggleCoil(PlayerActor *p);
-void PlayerGimmick_StatePoleSlide(PlayerActor *p);
-void PlayerGimmick_StateSpecialSpringFlight(PlayerActor *p);
+void PlayerGimmick_EnterSuctionShotUp(PlayerActor *p);
+void PlayerGimmick_EnterUfoPlatform(PlayerActor *p);
+void PlayerGimmick_EnterWarpRing(PlayerActor *p);
+void PlayerGimmick_EnterWaterCannon(PlayerActor *p);
+void PlayerGimmick_GrabBouncyBar(PlayerActor *p);
+void PlayerGimmick_GrabBungeeCord(PlayerActor *p);
+void PlayerGimmick_GrabLiftHandle(PlayerActor *p);
+void PlayerGimmick_GrabPole(PlayerActor *p);
+void PlayerGimmick_GrabWaggleCoil(PlayerActor *p);
+void PlayerGimmick_JumpOffLiftHandle(PlayerActor *p);
+void PlayerGimmick_LaunchFromTrampoline(PlayerActor *p);
+void PlayerGimmick_LeaveGrindRail(PlayerActor *p);
+void PlayerGimmick_MountWheelClockwise(PlayerActor *p);
+void PlayerGimmick_MountWheelCounterClockwise(PlayerActor *p);
+void PlayerGimmick_SpringLaunchDownward(PlayerActor *p);
+void PlayerGimmick_SpringLaunchDownwardHammerBoost(PlayerActor *p);
+void PlayerGimmick_SpringLaunchFast(PlayerActor *p);
+void PlayerGimmick_SpringLaunchFastHammerBoost(PlayerActor *p);
+void PlayerGimmick_StartBarSpinSlideLeft(PlayerActor *p);
+void PlayerGimmick_StartBarSpinSlideRight(PlayerActor *p);
 void PlayerGimmick_StartBreathingAirBubble(PlayerActor *p);
-void PlayerGimmick_StateFactoryRingWarp(PlayerActor *p);
+void PlayerGimmick_StartGrinding(PlayerActor *p);
+void PlayerGimmick_StateActRingWarp(PlayerActor *p);
+void PlayerGimmick_StateBarSpin(PlayerActor *p);
+void PlayerGimmick_StateBarSpinSlideLeft(PlayerActor *p);
+void PlayerGimmick_StateBarSpinSlideRight(PlayerActor *p);
 void PlayerGimmick_StateBonusUfoWarp(PlayerActor *p);
-void PlayerState_ScriptedRunRight(PlayerActor *p);
+void PlayerGimmick_StateBouncyBarHold(PlayerActor *p);
+void PlayerGimmick_StateBouncyBarRise(PlayerActor *p);
+void PlayerGimmick_StateBungeeCord(PlayerActor *p);
+void PlayerGimmick_StateCorkscrew(PlayerActor *p);
+void PlayerGimmick_StateFactoryRingWarp(PlayerActor *p);
+void PlayerGimmick_StateFerrisWheelHang(PlayerActor *p);
+void PlayerGimmick_StateForcedSlide(PlayerActor *p);
+void PlayerGimmick_StateGrinding(PlayerActor *p);
+void PlayerGimmick_StateIceLauncherFlight(PlayerActor *p);
+void PlayerGimmick_StateIceLauncherLoad(PlayerActor *p);
+void PlayerGimmick_StateIceSlide(PlayerActor *p);
+void PlayerGimmick_StateMazeAimHorizontal(PlayerActor *p);
+void PlayerGimmick_StateMazeCornerTurn(PlayerActor *p);
+void PlayerGimmick_StateMazeEntryVertical(PlayerActor *p);
+void PlayerGimmick_StateMazeExitApproach(PlayerActor *p);
+void PlayerGimmick_StateMazeExitPop(PlayerActor *p);
+void PlayerGimmick_StateMazeTravel(PlayerActor *p);
+void PlayerGimmick_StateMinecart(PlayerActor *p);
+void PlayerGimmick_StateOmochaoHold(PlayerActor *p);
+void PlayerGimmick_StatePandaCart(PlayerActor *p);
+void PlayerGimmick_StatePoleSlide(PlayerActor *p);
+void PlayerGimmick_StateRideUfoPlatform(PlayerActor *p);
+void PlayerGimmick_StateSpecialSpringFlight(PlayerActor *p);
+void PlayerGimmick_StateSuctionDashAlign(PlayerActor *p);
+void PlayerGimmick_StateSuctionExitApproach(PlayerActor *p);
+void PlayerGimmick_StateSuctionShotFly(PlayerActor *p);
+void PlayerGimmick_StateSuctionTravel(PlayerActor *p);
+void PlayerGimmick_StateWaggleCoil(PlayerActor *p);
+void PlayerGimmick_StateWaterCannonLoad(PlayerActor *p);
+void PlayerGimmick_StateWaterfallAirborne(PlayerActor *p);
+void PlayerGimmick_StateWheelClockwise(PlayerActor *p);
+void PlayerGimmick_StateWheelCounterClockwise(PlayerActor *p);
+void PlayerIceLauncher_EnterLaunch(PlayerActor *p);
+void PlayerIceLauncher_ResolveLanding(PlayerActor *p);
+void PlayerMp_StateTeleportAwaitSync(PlayerActor *p);
+void PlayerMp_StateTeleportCountdown(PlayerActor *p);
+void PlayerState_AwaitStageExit(PlayerActor *p);
 void PlayerState_BreatheAirBubble(PlayerActor *p);
-void PlayerState_UncontrolledFall(PlayerActor *p);
+void PlayerState_CurledBounce(PlayerActor *p);
+void PlayerState_GoalAutoWalk(PlayerActor *p);
+void PlayerState_GoalCoast(PlayerActor *p);
+void PlayerState_GoalRunOffRight(PlayerActor *p);
+void PlayerState_GoalVictoryPose(PlayerActor *p);
+void PlayerState_Halted(PlayerActor *p);
+void PlayerState_HeldByObject(PlayerActor *p);
+void PlayerState_ScriptedRunRight(PlayerActor *p);
 void PlayerState_ScriptedWalkDone(PlayerActor *p);
+void PlayerState_SpawnWait(PlayerActor *p);
+void PlayerState_UncontrolledFall(PlayerActor *p);
 void PlayerSuperSonic_EnterFlying(PlayerActor *p);
+void PlayerSuperSonic_StartBounceBack(PlayerActor *p);
 void PlayerSuperSonic_StartDash(PlayerActor *p);
-void PlayerSuperSonic_StateDash(PlayerActor *p);
-void PlayerSuperSonic_StateTagCharge(PlayerActor *p);
-void PlayerSuperSonic_StateTagRelease(PlayerActor *p);
-void PlayerSuperSonic_StateHurt(PlayerActor *p);
-void PlayerSuperSonic_StateParalysed(PlayerActor *p);
 void PlayerSuperSonic_StartDashRebound(PlayerActor *p);
-void PlayerSuperSonic_StateDashRebound(PlayerActor *p);
-void PlayerEggman_StateTagCharge(PlayerActor *p);
-void PlayerEggman_StateTagChargeRemote(PlayerActor *p);
-void PlayerEggman_StartParalysis(PlayerActor *p);
-void PlayerExtraBoss_StartDeath(PlayerActor *p);
-void PlayerSuperSonic_StateDying(PlayerActor *p);
-void PlayerEggman_StateDying(PlayerActor *p);
-void PlayerEggman_StateFlying(PlayerActor *p);
-void PlayerSuperSonic_StartTagCharge(PlayerActor *p);
-void PlayerEggman_StartTagAssist(PlayerActor *p);
-void PlayerEggman_StateTagAssist(PlayerActor *p);
-void PlayerEggman_StateRam(PlayerActor *p);
-void PlayerEggman_StartBounceBack(PlayerActor *p);
-void PlayerEggman_StateBounceBack(PlayerActor *p);
 void PlayerSuperSonic_StartHurt(PlayerActor *p);
 void PlayerSuperSonic_StartParalysis(PlayerActor *p);
-void PlayerSuperSonic_StartBounceBack(PlayerActor *p);
+void PlayerSuperSonic_StartTagCharge(PlayerActor *p);
+void PlayerSuperSonic_StartTagRelease(PlayerActor *p);
 void PlayerSuperSonic_StateBounceBack(PlayerActor *p);
-void PlayerEggman_StartHurt(PlayerActor *p);
-void PlayerEggman_StateHurt(PlayerActor *p);
-void PlayerEggman_StartTagCharge(PlayerActor *p);
+void PlayerSuperSonic_StateDash(PlayerActor *p);
+void PlayerSuperSonic_StateDashRebound(PlayerActor *p);
+void PlayerSuperSonic_StateDying(PlayerActor *p);
+void PlayerSuperSonic_StateFlying(PlayerActor *p);
 void PlayerSuperSonic_StateFlyingRemote(PlayerActor *p);
-void PlayerEggman_StateRamRemote(PlayerActor *p);
+void PlayerSuperSonic_StateHurt(PlayerActor *p);
+void PlayerSuperSonic_StateParalysed(PlayerActor *p);
+void PlayerSuperSonic_StateTagCharge(PlayerActor *p);
+void PlayerSuperSonic_StateTagRelease(PlayerActor *p);
+void PlayerSuperSonic_StateWaitForStart(PlayerActor *p);
+void Player_EnterCurledBounce(PlayerActor *p);
+void Player_EnterForcedSpinJump(PlayerActor *p);
+void Player_EnterGoalReached(PlayerActor *p);
+void Player_EnterGoalRunOffRight(PlayerActor *p);
+void Player_EnterGoalVictoryPose(PlayerActor *p);
+void Player_EnterItemBoxRebound(PlayerActor *p);
+void Player_EnterLaunchDiagonal(PlayerActor *p);
+void Player_EnterLaunchUp(PlayerActor *p);
+void Player_EnterSpawnWait(PlayerActor *p);
+void Player_EnterSpinFall(PlayerActor *p);
 
 const ModPlayerState gModPlayerStates[] = {
-    { "PlayerCB_8081810", "super_sonic_transform", BossFinalPlayer_EnterTransformPose, "boss_final", "Sets anim0=0x125 (293 = PAS_SUPER_SONIC_TRANSFORMATION_0), zeroes air speed, installs empty PlayerCB_808183C; installed on gPlayers by boss_final cutscene event 100 (sent by the chaos-emerald cutscene when the player reaches screen centre)." },
-    { "PlayerCB_808183C", "super_sonic_transform_hold", BossFinalPlayer_CbTransformHold, "boss_final", "Empty body. Follow-up of PlayerCB_8081810 (player frozen while the transformation anim plays); also installed directly on the partner (speed zeroed) by boss_final cutscene event 200 to freeze them." },
-    { "PlayerCB_8081840", "final_boss_intro_stumble", BossFinalPlayer_EnterCaughtPose, "boss_final", "Zeroes all speeds, anim0=0x96 (150, SONIC SP_STAGE_TRIPPING_2), installs empty PlayerCB_8081894; set on both players by boss_final event 210, fired together with CreateScreenShake + SE_567 when the boss rises." },
-    { "PlayerCB_808186C", "final_boss_intro_stand", BossFinalPlayer_EnterIdlePose, "boss_final", "Zeroes all speeds, anim0=0 (PAS_IDLE), installs empty PlayerCB_8081894; set on both players by boss_final event 220 (boss has risen), released to Player_8005380 by event 250." },
-    { "PlayerCB_8081894", "final_boss_intro_frozen", BossFinalPlayer_CbPoseHold, "boss_final", "Empty body. Shared follow-up of PlayerCB_8081840 / PlayerCB_808186C: players hold their pose with no physics during the Hyper Egg Robo intro until event 250 restores Player_8005380." },
-    { "PlayerCB_80819BC", "final_boss_hand_grabbed", BossFinalPlayer_CbCaughtHold, "boss_final", "Empty body. Installed by sub_8081A10 (anim0=0x96, speeds zeroed) when the boss hand hitbox catches the player (boss_final.c:2162, player position then pinned to the hand); boss code tests callback==PlayerCB_80819BC and releases with Player_8005380 on event 150." },
-    { "Player_800522C", "stage_start_wait", Player_EnterSpawnWait, "", "Installed at spawn/respawn (player.c:13035, 4294, 4400); sets MOVESTATE_IGNORE_INPUT, idle anim 0 (or in-air spin anim 0x13 when act==2), then Player_80052C8; act_ring/factory_ring check for it." },
-    { "Player_80052C8", "stage_start_wait_update", PlayerState_SpawnWait, "", "Runs ground/air physics with input ignored while gStageData.unk4 is 1/8/2 (stage intro), then clears IGNORE_INPUT and goes to Player_8005380 (ground) or Player_800DB30 (air)." },
-    { "Player_8005BD4", "goal_walk_to_center", Player_EnterGoalReached, "goal_ring, goal_ring_impl", "Installed by goal_ring/goal_ring_impl; sets IGNORE_INPUT|MOVESTATE_200, unk5C=120 timer, gStageData.unk4=5, disengages boost, then Player_8005CB8." },
-    { "Player_8005CB8", "goal_walk_to_center_update", PlayerState_GoalAutoWalk, "", "Synthesises DPAD_LEFT/RIGHT input to steer the player to a fixed screen X (130-150 leader, 90-110 partner), idle anim when there; runs ground or air physics with input overridden." },
-    { "Player_8005E80", "goal_pose", Player_EnterGoalVictoryPose, "boss_final, goal_ring, goal_ring_impl", "Sets anim0 0x9D/0x9E (STAGE_CLEAR_NEUTRAL / STAGE_CLEAR_GOLD by medal time), plays per-character clear voice and MUS_STAGE_CLEAR*/TIME_ATTACK_CLEAR/FINAL_CLEAR, then Player_800D944; installed by goal_ring and boss_final after the unk5C timer." },
-    { "Player_800613C", "goal_run_off_right", Player_EnterGoalRunOffRight, "goal_ring_impl", "Installed by goal_ring_impl and when the goal timer ends with act==7 (boss act); sets IGNORE_INPUT|MOVESTATE_200, faces right, gStageData.unk4=5, then Player_80061D8." },
-    { "Player_80061D8", "goal_run_off_right_update", PlayerState_GoalRunOffRight, "", "Forces keyInput=DPAD_RIGHT every frame and runs ground physics (or air physics with FALL anim 0x18 until landing), never leaving the state: player runs off to the right after a boss act." },
-    { "Player_80068EC", "eject_spin_jump", Player_EnterForcedSpinJump, "boss_7", "Spin jump (MOVESTATE_JUMPING, anim 0x13/0x14, jump impulse along unk26, no jump sound) into sub_800DF10; installed when the minecart / panda cart ride ends (Player_800DC50 / Player_800DCB4) and by boss_7 with qSpeedAirY=-0x400." },
-    { "Player_80069E4", "itembox_bounce_spin_jump", Player_EnterItemBoxRebound, "itembox", "Installed by itembox.c when an attacking player (anim 0xAA/0xBB/0x100) breaks a box; same spin-jump setup as Player_80068EC but vertical speed scaled to ~5/16, then sub_800DF10." },
-    { "Player_8006DB8", "bouncy_bar_launch", PlayerGimmick_EnterBouncyBarLaunch, "bouncy_bar", "Installed by bouncy_bar.c:164; sets IN_AIR|MOVESTATE_20000000, keeps TAG_ACTION_CHARGED, 10-frame counter, anim 0x6C (JUMP) then Player_8006E70 (or sub_800E150 tag-action jump if charged)." },
-    { "Player_8006E70", "bouncy_bar_launch_update", PlayerGimmick_StateBouncyBarRise, "", "Follow-up of Player_8006DB8: same air physics as Player_8006C70 but counts idleAndCamCounter down from 10 and then switches to Player_8006F98 (drops the 0x20000000 flag)." },
-    { "Player_8006F98", "launched_air", Player_EnterLaunchUp, "button_spring, seesaw", "Generic 'thrown into the air' entry: clears IGNORE_INPUT, sets IN_AIR, anim 0x6C (JUMP) -> Player_8006C70 (or sub_800E150 if tag action charged); installed by button_spring.c, seesaw.c, Player_8006E70 and Player_800A438." },
-    { "Player_8007044", "button_spring_launch_fast", Player_EnterLaunchDiagonal, "button_spring", "Installed by button_spring.c:193 when qSpeedAirX > 640 (else Player_8006F98); sets IN_AIR, flips Y speed under switched gravity, unk2C_04=1, anim 109 (table entry named CORKSCREW_RUN) then sub_800DFA0." },
-    { "Player_8007110", "dash_ring_launch_side", PlayerGimmick_EnterDashRingSideways, "dash_ring", "Installed by dash_ring.c for the horizontal and up-diagonal directions; sets IN_AIR|IGNORE_INPUT|MOVESTATE_40000, anim0=0x6E (110, AIR_DASH), then sub_800DFA0." },
-    { "Player_80071A8", "dash_ring_launch_up", PlayerGimmick_EnterDashRingUp, "dash_ring", "Installed by dash_ring.c case 0 (qSpeedAirY negative, X=0, unk26=0x40); sets IN_AIR|IGNORE_INPUT|MOVESTATE_40000, anim 0x6C (JUMP), then Player_8006C70." },
-    { "Player_8007240", "dash_ring_launch_down", PlayerGimmick_EnterDashRingDown, "dash_ring", "Installed by dash_ring.c for the down and down-diagonal directions (positive qSpeedAirY); sets IN_AIR|IGNORE_INPUT|MOVESTATE_40000, anim0=0x18 (FALL), then sub_800DFA0." },
-    { "Player_80072D8", "bonus_capsule_switch_bounce", PlayerGimmick_EnterCapsuleSwitchBounce, "bonus_game_capsule", "Installed by bonus_game_capsule.c:1151 after pressing the capsule top switch (SE_BONUS_CAPSULE_SWITCH, qSpeedAirY=-2.0); sets IN_AIR, anim0=0x7F (127, BOUNCE_CAPSULE_TOP), then sub_800DFA0." },
-    { "Player_8008A8C", "mp_warp_item_wait", PlayerMp_StateTeleportAwaitSync, "", "Installed by sub_800ED50 (itembox item 15 and sio_stuff_x multiplayer sync); waits up to 32 frames for gUnknown_03001060 sync, stores another player's position in unkE8/unkEC then goes to Player_800ED80 which teleports there via Player_8008C1C." },
-    { "Player_80098D8", "grind", PlayerGimmick_StartGrinding, "grind_rail", "Pre-assigned. Sets MOVESTATE_GRINDING, anim0=111 GRINDING_NEUTRAL (177 for Sonic with Amy partner), plays SE_GRINDING, installs sub_80099FC; entered from grind_rail." },
-    { "Player_8009B4C", "spring_launch_up", PlayerGimmick_SpringLaunchFast, "spring, toy_balloon", "spring.c (non-boosted, upward directions, qSpeedAirX>640) and toy_balloon; sub_8009D74 sets air speed from gQSpringDirectionNormals by unkA4, anim0=109, then air state sub_800DFA0 (or tag-action jump sub_800E198 if charged)." },
-    { "Player_8009BF0", "spring_launch_down", PlayerGimmick_SpringLaunchDownward, "button_spring, spring", "spring.c branch for downward-facing directions (cases 1/5/7, shouldSwapVerticalAcceleration) and button_spring; same sub_8009D74 launch but anim0=0x18 FALL, then sub_800DFA0." },
-    { "Player_8009C94", "spring_launch_up_strong", PlayerGimmick_SpringLaunchFastHammerBoost, "spring", "spring.c branch with sb!=0 for upward directions: sub_8009D74 launch, then qSpeedAirX/Y increased by 1.5x, anim0=109, air state sub_800DFA0." },
-    { "Player_8009D04", "spring_launch_down_strong", PlayerGimmick_SpringLaunchDownwardHammerBoost, "spring", "spring.c branch with sb!=0 for downward directions: sub_8009D74 launch with speed x1.5 and anim0=0x18 FALL, then sub_800DFA0." },
-    { "Player_800A094", "lift_handle_jump_off", PlayerGimmick_JumpOffLiftHandle, "lift", "lift.c sets it when jump is pressed while holding the handle (qSpeedAirY=-Q(5)); sets MOVESTATE_JUMPING, clears MOVESTATE_10000000, anim0=0x13 SPIN_JUMP_A, air state sub_800DF10." },
-    { "Player_800A168", "lift_handle_hang", PlayerGimmick_GrabLiftHandle, "lift", "lift.c sets it when the player touches the lift handle sprite; anim0=0x7A HANDLE_HANGING, moveState |= 0x30000000, callback Player_800DF9C while the lift positions the player." },
-    { "Player_800A3C0", "bungee_cord", PlayerGimmick_GrabBungeeCord, "bungee_cord", "Set by bungee_cord.c; anim0=0x8A FALL_GRIP, MOVESTATE_20000000, qSpeedAirY=+Q(5), installs Player_800A438." },
-    { "Player_800A438", "bungee_cord_update", PlayerGimmick_StateBungeeCord, "", "Decelerates the downward stretch (-24, then -80 per frame) until qSpeedAirY<=-Q(10), then plays SE_591 and releases to Player_8006F98; jump can let go while still moving down." },
-    { "Player_800A4C8", "waggle_coil", PlayerGimmick_GrabWaggleCoil, "waggle_coil", "Set by waggle_coil.c after snapping the player to the coil; anim0=0x89, speeds zeroed, MOVESTATE_20000000, installs sub_800A540." },
-    { "Player_800A5B0", "pole_slide", PlayerGimmick_GrabPole, "pole", "Set by pole.c when crossing the pole centre; anim0=0x85 POLE_DANCE, qSpeedAirY=Q(1) slow slide down, plays SE_290, installs sub_800A62C." },
-    { "Player_800A690", "barrel_hang_right", PlayerGimmick_StartBarSpinSlideRight, "134", "Interactable 134 sets it with qSpeedAirX=+Q(1.5); anim0=0x8E BARREL_HANG, MOVESTATE_20000000, horizontal speed clamped to +/-Q(1), plays SE_607, installs Player_800A724." },
-    { "Player_800A724", "barrel_hang_right_update", PlayerGimmick_StateBarSpinSlideRight, "", "Advances unk26 by 8 per frame to pick the rotation frame (state1=unk26/26) while drifting sideways; jump stops SE_607 and launches at qSpeedAirY +/-Q(7) depending on rotation half." },
-    { "Player_800A7CC", "barrel_hang_left", PlayerGimmick_StartBarSpinSlideLeft, "134", "Interactable 134 sets it with qSpeedAirX=-Q(1.5); same setup as Player_800A690 (anim0=0x8E BARREL_HANG, SE_607) but installs Player_800A860." },
-    { "Player_800A860", "barrel_hang_left_update", PlayerGimmick_StateBarSpinSlideLeft, "", "Mirror of Player_800A724 with reversed frame order (state1 = 9 - unk26/26); jump stops SE_607 and launches vertically at +/-0x700." },
-    { "Player_800A98C", "barrel_spin_vertical_update", PlayerGimmick_StateBarSpin, "", "Follow-up of Player_800A90C (interactable 135, anim0=0x8E, SE_610): Y orbits qUnk74 by COS*24 as unk26 advances, sprite priority flips per half turn, after counter>0x180 player is thrown up (-Q(8)) or down (+Q(3)) to Player_800DB30." },
-    { "Player_800AAC0", "water_cannon", PlayerGimmick_EnterWaterCannon, "water_cannon", "Set by water_cannon.c with qUnk70/74 = cannon position; anim0=0xB SPIN_NEUTRAL, moveState |= 0x20000006, counter 60, installs Player_800AB48." },
-    { "Player_800AB48", "water_cannon_update", PlayerGimmick_StateWaterCannonLoad, "", "Pulls the player 1px/frame toward the cannon point for 60 frames, then fires straight up with qSpeedAirY=-Q(11), anim0=19, into Player_800E67C." },
-    { "Player_800AD24", "warp_ring_enter", PlayerGimmick_EnterWarpRing, "act_ring, final_zone_ring, special_spring", "act_ring, final_zone_ring and the partner at special_spring; MOVESTATE_IGNORE_INPUT|4000000, anim0=10 spin, speeds zeroed, camera locked, 90-frame counter, follow-up Player_800EAAC calls sub_8056120(gStageData.nextMapIndex)." },
-    { "Player_800AE14", "factory_ring_enter", PlayerGimmick_EnterFactoryRingWarp, "factory_ring", "factory_ring.c for player and partner; same frozen spin setup as Player_800AD24 (anim0=10, 90 frames, camera locked) but follow-up sub_800EAEC calls sub_8056168()." },
-    { "Player_800AEF4", "bonus_ufo_abducted", PlayerGimmick_EnterBonusUfoWarp, "bonus_ufo", "bonus_ufo.c after the UFO animation ends with unkA4 = destination index; MOVESTATE_IGNORE_INPUT, anim0=11 spin, 90 frames, follow-up sub_800EB14 calls sub_8056120(unkA4) to change map." },
-    { "Player_800B004", "suction_pipe_travel", PlayerGimmick_StateSuctionTravel, "", "Installed by Player_800E3EC (suction.c entry states, plays SE_594 after being pulled in); moves at fixed qSpeedGround=Q(12) along terrain angle unk26 with wall snapping (sub_800B0B0), anim0=11 spin." },
-    { "Player_800B128", "suction_pipe_exit_align", PlayerGimmick_StateSuctionExitApproach, "", "Installed by Player_800E468/E490/E4B8/E4E0 (suction.c exit, one per direction at speed 0xA00); slides 5px/frame to qUnk70/74, then plays SE_594 and goes to Player_800E564 which shoots the player out." },
-    { "Player_800B1B8", "orbit_wheel_ride_cw", PlayerGimmick_MountWheelClockwise, "116", "Interactable 116 (ia->unk18==0) after the player collides with it; anim0=0x8D, speeds zeroed, qUnk70/74 = object centre, installs Player_800B240." },
-    { "Player_800B240", "orbit_wheel_ride_cw_update", PlayerGimmick_StateWheelClockwise, "", "Player position is fixed on a radius-0x34 circle around qUnk70/74 at angle unk26, which advances +2 per frame (+4 with run anim 8 when holding right, held with left); jump detaches." },
-    { "Player_800B374", "orbit_wheel_ride_ccw", PlayerGimmick_MountWheelCounterClockwise, "116", "Interactable 116 when ia->unk18!=0; identical setup to Player_800B1B8 (anim0=0x8D) but installs Player_800B3FC." },
-    { "Player_800B3FC", "orbit_wheel_ride_ccw_update", PlayerGimmick_StateWheelCounterClockwise, "", "Mirror of Player_800B240: angle unk26 decreases by 2 per frame (4 when holding left), radius 0x34 around qUnk70/74; jump detaches." },
-    { "Player_800B5A4", "maze_launcher_aim_vertical_update", PlayerGimmick_StateMazeEntryVertical, "", "Installed by Player_800DD0C (maze.c sub_804D7F0 kinds 0/1, after sub_800B530 spin setup with 5s timer); qSpeedAirY alternates -/+0x800 every 32 frames, jump press or timeout plays SE_608 and fires via Player_800DDD0." },
-    { "Player_800B628", "maze_corner_turn", PlayerGimmick_StateMazeCornerTurn, "", "Installed by Player_800DDB4 from maze.c ApplyMazeCornerDirection (new speed preset, 10 frames); slides 2px/frame to the corner point qUnk70/74, then plays SE_608 and continues in Player_800DDD0 tube travel." },
-    { "Player_800B6C4", "maze_exit_align", PlayerGimmick_StateMazeExitApproach, "", "Installed by Player_800DE48 from maze.c end-direction code (30 frames); slides 2px/frame to qUnk70/74, then snaps there and installs Player_800B748." },
-    { "Player_800B748", "maze_exit_launch", PlayerGimmick_StateMazeExitPop, "", "After 30 more frames plays SE_608, offsets the player 28/32px in the exit direction, sets anim0 0x13/0x14 spin jump, MOVESTATE_IN_AIR and returns to air state sub_800DF10 (or tag-action jump)." },
-    { "Player_800B81C", "ufo_platform_ride_update", PlayerGimmick_StateRideUfoPlatform, "", "Installed by Player_800DE64 from ufo_platform.c (anim0=8 run, MOVESTATE_20000000); stays attached with ground handling, d-pad only turns facing, jump clears MOVESTATE_COLLIDING_ENT and stops SE_UFO_PLATFORM." },
-    { "Player_800B920", "ice_launcher_update", PlayerGimmick_StateIceLauncherLoad, "", "Pulls the player 2px/frame to the launcher for 30 frames, then fires up (-Q(12)) or diagonally (+/-Q(8), -0xB00) by qUnk70 low bits, anim0=0x8F FROZEN, sub_8003DF0(SE_604), then Player_800DEC4." },
-    { "Player_800BC38", "trampoline_bounce", PlayerGimmick_LaunchFromTrampoline, "trampoline", "Set by trampoline.c after boosting qSpeedAirY; sets IN_AIR, anim0 0x6C (JUMP) and continues in Player_8006C70, or anim 0x15 (JUMP_TAG_ACTION) + sub_800E198 when the tag action is charged." },
-    { "Player_800BCE0", "slope_slide", PlayerGimmick_EnterForcedSlide, "085", "Set by interactable 085/086 (085.c) on a grounded player; clears IN_AIR, anim0 0x8B, disengages boost, spawns the slide effect task (sub_8017914, loops SE_282) and installs Player_800BD88. Object 085 is unnamed, so the exact surface is inferred." },
-    { "Player_800BD88", "slope_slide_update", PlayerGimmick_StateForcedSlide, "", "Per-frame follow-up of Player_800BCE0: ground speed driven by SIN of the floor angle (unk26) with a forced minimum of Q(1) in facing direction, no input handling; leaves via sub_800EC68 when the 085 trigger is no longer touched or the player is airborne." },
-    { "Player_800BEE8", "bouncy_bar_hang", PlayerGimmick_GrabBouncyBar, "bouncy_bar", "Set by bouncy_bar.c after snapping the player to the bar; anim0 0x7A (HANDLE_HANGING), MOVESTATE_20000000, speeds reset, then the empty Player_nullsub_800EAA8 so the bar object drives the player." },
-    { "Player_800D8DC", "stage_goal_coast", PlayerState_GoalCoast, "", "Installed by Player_8005DAC (sets IGNORE_INPUT|MOVESTATE_200, gStageData.unk4=5, called from sio code when the act ends): grounded deceleration helpers or falling physics with RUN anim (8) on landing, frozen while MOVESTATE_10000000 is set." },
-    { "Player_800D944", "stage_clear_pose_wait", PlayerState_GoalVictoryPose, "", "Installed by Player_8005E80 after it sets STAGE_CLEAR anims 0x9D/0x9E, the clear jingle and voice; counts idleAndCamCounter (30) down and then calls sub_8002508 (ModEvent_StageClear / results). Objects test this callback to release the player." },
-    { "Player_800D978", "rail_end_dismount", PlayerGimmick_LeaveGrindRail, "grind_rail", "Set by grind_rail.c when a player with MOVESTATE_GRINDING reaches the rail-end region: clears GRINDING, resets layer, stops SE_GRINDING and calls Player_8005380 (ground)." },
-    { "Player_800DB30", "airborne_spin_ball", Player_EnterSpinFall, "deco_rock, enemy_unknown_code, ferris_wheel, platform_propelled, rotating_handle, windup_block, zone_warp", "Generic release-into-air entry used by many objects (rotating_handle, ferris_wheel, zone_warp, deco_rock...): sets MOVESTATE_JUMPING (0x6), spin anim 0x13/0x14 (SPIN_JUMP_A/B by |qSpeedAirX|), then sub_800DF10." },
-    { "Player_800DB7C", "panda_cart_ride", PlayerGimmick_EnterPandaCart, "panda_cart", "Set by panda_cart.c: speeds zeroed, MOVESTATE_20000000, anim0 0x90, boost off, plays SE_PANDA_CART, installs Player_800DCB4." },
-    { "Player_800DBE8", "minecart_ride", PlayerGimmick_EnterMinecart, "minecart", "Set by minecart.c: speeds zeroed, MOVESTATE_20000000, anim0 0x8D, plays SE_MINECART_ROLL, installs Player_800DC50." },
-    { "Player_800DC50", "minecart_ride_update", PlayerGimmick_StateMinecart, "", "Follow-up of Player_800DBE8: keeps SE_MINECART_ROLL playing; when MOVESTATE_COLLIDING_ENT (0x20) drops the player is lifted 32px and sent to Player_80068EC, or leaves via the jump check sub_801480C." },
-    { "Player_800DCB4", "panda_cart_ride_update", PlayerGimmick_StatePandaCart, "", "Follow-up of Player_800DB7C: waits while attached (MOVESTATE 0x20); on detach lifts 32px, stops SE_PANDA_CART and goes to Player_80068EC, or exits via jump check sub_801480C." },
-    { "Player_800DD0C", "maze_launcher_aim_vertical", PlayerGimmick_EnterMazeAimVertical, "maze", "Set by maze.c sub_804D7F0 kinds 0/1: sub_800B530 turns the player into a SPIN_NEUTRAL ball (5 s timer) and Player_800B5A4 toggles qSpeedAirY +-0x800 every 32 frames until jump is pressed or the timer ends (SE_608, Player_800DDD0)." },
-    { "Player_800DD28", "maze_launcher_aim_horizontal", PlayerGimmick_EnterMazeAimHorizontal, "maze", "Set by maze.c sub_804D7F0 kinds 2/3: sub_800B530 ball setup then installs Player_800DD44 (horizontal variant of Player_800B5A4)." },
-    { "Player_800DD44", "maze_launcher_aim_horizontal_update", PlayerGimmick_StateMazeAimHorizontal, "", "Follow-up of Player_800DD28: pulls the ball to the node (sub_800F170), toggles qSpeedAirX +-0x800 every 32 frames; jump press or timeout plays SE_608 and starts Player_800DDD0." },
-    { "Player_800DDB4", "maze_turn", PlayerGimmick_EnterMazeCorner, "maze", "Set by maze.c after assigning a fixed +-Q(8) direction: 10-frame timer, Player_800B628 pulls the ball to the node centre then fires it (SE_608) into Player_800DDD0." },
-    { "Player_800DDD0", "maze_travel", PlayerGimmick_StateMazeTravel, "", "Moves the ball by qSpeedAirX/Y each frame with no collision until it is >127px off-screen (then Player_8005380); maze.c, grind_rail.c, toggle_gravity.c and toggle_player_layer.c all special-case this callback as the in-maze travel state." },
-    { "Player_800DE48", "maze_exit", PlayerGimmick_EnterMazeExit, "maze", "Set by maze.c ApplyMazeEndDirection: 30-frame timer, Player_800B6C4 centres the ball, Player_800B748 then ejects it 28-32px with SE_608 into the normal air state (sub_800DF10)." },
-    { "Player_800DE64", "ufo_platform_ride", PlayerGimmick_EnterUfoPlatform, "ufo_platform", "Set by ufo_platform.c when standing/moving on the UFO: speeds zeroed, anim0 8, MOVESTATE_20000000, installs Player_800B81C which steers with the d-pad and stops SE_UFO_PLATFORM on jump." },
-    { "Player_800DEC4", "ice_launcher_flight", PlayerGimmick_StateIceLauncherFlight, "", "Installed by Player_800B920 right after the ice-launcher shot (anim0 0x8F FROZEN, SE_604, speeds Q(8)-Q(12)): air physics without input for 30 frames, then switches to Player_CollideGroundAfterIceLauncher." },
-    { "Player_800DF9C", "inert_wait", PlayerState_Halted, "", "Empty body. Installed by Player_800A168 for lift.c (anim 0x7A HANDLE_HANGING, MOVESTATE_30000000: hanging on the lift handle) and after death with no lives left / game over (sub_8002414) and in sio_stuff_x.c; the player is simply left untouched." },
-    { "Player_800E348", "suction_pull_in_up", PlayerGimmick_EnterSuctionDashUp, "suction", "suction.c sub_8043708 case 2 installs it after SE_SUCTION; calls Player_800AF98 (anim 11 SPIN_NEUTRAL, 60-frame timer), presets air speed (0,-0xC00) for the pipe ride, then runs Player_800E3EC." },
-    { "Player_800E370", "suction_pull_in_down", PlayerGimmick_EnterSuctionDashDown, "suction", "suction.c sub_8043708 case 3; same setup as 800E348 but preset air speed (0,+0xC00), then Player_800E3EC." },
-    { "Player_800E398", "suction_pull_in_left", PlayerGimmick_EnterSuctionDashLeft, "suction", "suction.c sub_8043708 case 1; same setup, preset air speed (-0xC00,-0x80), then Player_800E3EC." },
-    { "Player_800E3C4", "suction_pull_in_right", PlayerGimmick_EnterSuctionDashRight, "suction", "suction.c sub_8043708 case 0; same setup, preset air speed (+0xC00,+0x80), then Player_800E3EC." },
-    { "Player_800E3EC", "suction_pull_in_update", PlayerGimmick_StateSuctionDashAlign, "", "Per-frame follow-up of the four pull-in entries: moves player 2px/frame toward target qUnk70/qUnk74, on timer end stops SE_SUCTION, plays SE_594 and switches to Player_800B004 (pipe travel)." },
-    { "Player_800E468", "suction_eject_up", PlayerGimmick_EnterSuctionShotUp, "suction", "suction.c sub_80437A0 case 3 (suction with unk69 set, i.e. the other pipe end); sub_800E508 sets spin anim 11 + 30-frame timer, air speed (0,-0xA00), then Player_800B128 centres the player before release." },
-    { "Player_800E490", "suction_eject_down", PlayerGimmick_EnterSuctionShotDown, "suction", "suction.c sub_80437A0 case 2; same as 800E468 with air speed (0,+0xA00)." },
-    { "Player_800E4B8", "suction_eject_left", PlayerGimmick_EnterSuctionShotLeft, "suction", "suction.c sub_80437A0 case 0; same as 800E468 with air speed (-0xA00,0)." },
-    { "Player_800E4E0", "suction_eject_right", PlayerGimmick_EnterSuctionShotRight, "suction", "suction.c sub_80437A0 case 1; same as 800E468 with air speed (+0xA00,0)." },
-    { "Player_800E564", "suction_eject_release", PlayerGimmick_StateSuctionShotFly, "", "Installed by Player_800B128 after SE_594 with a 10-frame timer: adds the preset air speed to position each frame, then sets IN_AIR and hands over to the fall state sub_800DF10 (or sub_800E150 if tag action charged)." },
-    { "Player_800E5CC", "ferris_wheel_hang", PlayerGimmick_StateFerrisWheelHang, "", "Empty body. Installed only by Player_800BA78 (anim 0x8C HANGING_2, zero speed, MOVESTATE_20000000), which ferris_wheel.c calls on grabbing a gondola; the wheel checks this callback and the jump button to release." },
-    { "Player_800E5D0", "ice_slide_right", PlayerGimmick_EnterIceSlideRight, "127_and_128", "127_and_128.c installs it for grounded players in its zone; clears FACING_LEFT, ground speed +0x300, then sub_800F1C4 (anim PAS_ICE_SLIDE, SE_PANDA_CART) -> Player_800E604." },
-    { "Player_800E5EC", "ice_slide_left", PlayerGimmick_EnterIceSlideLeft, "127_and_128", "Mirror of 800E5D0: sets FACING_LEFT, ground speed -0x300, then sub_800F1C4 (PAS_ICE_SLIDE, SE_PANDA_CART)." },
-    { "Player_800E604", "ice_slide_update", PlayerGimmick_StateIceSlide, "", "Follow-up set by sub_800F1C4: keeps |ground speed| >= Q(3) and runs ground physics; stops SE_PANDA_CART when the callback changes. 127_and_128.c ends it via Player_8006824." },
-    { "Player_800E67C", "spin_launch_rise", Player_EnterCurledBounce, "boss_5, boss_7", "Sets IN_AIR|2, anim 0x13 SPIN_JUMP_A, zero ground speed, then Player_800E6CC. Entered after the water-cannon shot (Player_800AB48, Y speed -Q(11)), from boss_4/5/7 and ice_spike." },
-    { "Player_800E6CC", "spin_launch_rise_update", PlayerState_CurledBounce, "", "Airborne physics while rising in spin anim; when qSpeedAirY >= 0 switches to anim 0x18 FALL and Player_800DAF4. Also entered from Player_800BB34 (breakable_wall bounce) and pole.c release." },
-    { "Player_800E9A4", "spring_platform_launch", PlayerGimmick_EnterSpringPlatformLaunch, "spring_platform", "spring_platform.c installs it (normal case); sub_8009D74 then anim 0x6C JUMP -> Player_8006C70, or anim 0x15 JUMP_TAG_ACTION -> sub_800E198 when TAG_ACTION_CHARGED." },
-    { "Player_800EA0C", "spring_launch", PlayerGimmick_EnterSpringLaunch, "spring, toy_balloon", "spring.c and toy_balloon.c install it; body identical to 800E9A4: sub_8009D74, anim 0x6C JUMP -> Player_8006C70 (or tag-action jump anim 0x15 -> sub_800E198)." },
-    { "Player_800EA74", "spring_launch_boosted", PlayerGimmick_EnterSpringLaunchBoosted, "spring, spring_platform", "spring.c (sb != 0) and spring_platform.c (r5 set) install it; sub_8009D74, then multiplies both air speeds by 1.5, anim 0x6C JUMP -> Player_8006C70." },
-    { "Player_800EAAC", "warp_ring_fade_wait", PlayerGimmick_StateActRingWarp, "", "Installed by Player_800AD24 (special spring, act ring, final zone ring; anim 10, IGNORE_INPUT, 90-frame timer): counts down, then sub_8056120(gStageData.nextMapIndex) starts the fade to the next map and goes to Player_800EB4C." },
-    { "Player_800EB4C", "frozen_for_stage_exit", PlayerState_AwaitStageExit, "bonus_ufo", "Only sets charFlags.unk2C_40 = 1 each frame. Terminal state after the warp/fade waits above, special-spring-with-key exit (sub_800ACAC), bonus_ufo.c capture (anim 1 LOOK_UP) and a multiplayer packet in sio_stuff_x.c." },
-    { "Player_800EB58", "held_by_rocket_or_gemerl", PlayerState_HeldByObject, "", "Empty body. Installed by Player_800BE60 (rocket.c, anim 122 HANDLE_HANGING, MOVESTATE_10000000) and by Player_8009850 (gemerl_states.c grab, anim 0x66 HIT, zero speed); rocket.c checks this callback." },
-    { "Player_800EB5C", "waterfall_resist_airborne", PlayerGimmick_StateWaterfallAirborne, "waterfall_resist", "waterfall_resist.c installs it for airborne players inside the waterfall (anim 11 spin) and Player_8006CF0 (jump inside waterfall, SE_JUMP) falls into it; body is plain air physics after sub_8016F28." },
-    { "Player_800ED4C", "omochao_pick_pose", PlayerGimmick_StateOmochaoHold, "", "Empty body. Installed by Player_800ED14 (anim 163 PAS_SHARED_OMOCHAO_PICK_PICK_UP) and Player_800ED34 (anim PAS_SHARED_OMOCHAO_PICK_SIT_DOWN), both called from omochao.c." },
-    { "Player_800ED80", "mp_teleport_wait", PlayerMp_StateTeleportCountdown, "", "Second phase of Player_8008A8C (entered via sub_800ED50 from itembox.c / sio_stuff_x.c): for 32 frames sends a link packet every 8 frames (sub_802785C), then Player_8008C1C moves the player to the stored unkE8 position/layer." },
-    { "Player_800FA1C", "eggman_paralysed_update", PlayerEggman_StateParalysed, "", "Follow-up of sub_800F9C0: counts the 240 timer down, faster when the player alternates DPAD left/right, then clears bit 8 and returns to Player_80108FC (Eggman idle)." },
-    { "Player_801080C", "super_sonic_intro_wait", PlayerSuperSonic_StateWaitForStart, "", "Installed by Player_800F22C (Super Sonic init: anim PAS_SUPER_SONIC_MOVE_0, 50 rings, placed at camera edge); scrolls with camera until gStageData.unk4==3, then clears MOVESTATE_IGNORE_INPUT and goes to sub_800F2B0 (fly idle)." },
-    { "Player_801086C", "super_sonic_fly", PlayerSuperSonic_StateFlying, "", "Installed by sub_800F2B0 (anim PAS_SUPER_SONIC_MOVE_0); per frame sub_800FC30 d-pad free flight (anims 0x10E-0x110), boost engage, then checks trick button for tag-action charge (Player_800FE44) and jump/attack for 8-way dash (Player_800FED8)." },
-    { "Player_80108B8", "eggman_intro_wait", PlayerEggman_StateWaitForStart, "", "Installed by Player_800F7C0 (Eggman/Neo Eggmobile init: anim 300 PAS_NEO_EGGMOBILE_A); scrolls with camera until gStageData.unk4==3, then clears MOVESTATE_IGNORE_INPUT and goes to Player_80108FC." },
-    { "Player_80108FC", "eggman_fly", PlayerEggman_EnterFlying, "", "Entry: anim 0x12C (PAS_NEO_EGGMOBILE_A), zero speed, clears unk26/unk48, then installs sub_8010960 (or Player_8010F88 in co-op on player 1's console); every Eggman action state returns here." },
-    { "Player_80109C0", "super_sonic_tag_release", PlayerSuperSonic_StartTagRelease, "", "Installed by sub_800F4A4 when the charged trick button is released (>=120 frames); anim 0x123 (PAS_SUPER_SONIC_TAG_ACTION_1), recoil speed X=-0x200 for 20 frames (sub_800F55C) while Eggman is launched." },
-    { "Player_8010AA0", "eggman_tag_launch", PlayerEggman_StartRam, "", "Entered when Sonic releases the tag action (from sub_8010A3C / co-op sub_800F838); anim 304 (PAS_NEO_EGGMOBILE_E), speed X=+Q(8), SE_543, attack flag unk148.b.unk8=1." },
-    { "Player_8010F88", "eggman_coop_remote_fly", PlayerEggman_StateFlyingRemote, "", "Installed by Player_80108FC only in MP_STORY_COOP on player 1's console (Eggman is the partner's character); scrolls/clamps without input and, when synced unk26 becomes nonzero, spawns the charge effect and goes to sub_800F920." },
-    { "Player_CollideGroundAfterIceLauncher", "ice_launcher_frozen_fall", PlayerIceLauncher_ResolveLanding, "", "Installed by Player_800DEC4 30 frames after the ice-launcher shot (anim 0x8F FROZEN); runs air physics until IN_AIR clears, then spawns three CreateIceShiver shards, bounces (-Q(3)) and goes to Player_800DB30. ice_launcher.c re-catches a player in this state." },
-    { "Player_IceLauncherLaunch", "ice_launcher", PlayerIceLauncher_EnterLaunch, "ice_launcher", "Set by ice_launcher.c; anim0=0xB spin, moveState |= 0x20000006, speeds zeroed, 30-frame counter, installs Player_800B920." },
-    { "Player_UseSpecialSpringWithKey", "special_spring_launch", PlayerGimmick_EnterSpecialSpringLaunch, "special_spring", "special_spring.c when the player holds the key; MOVESTATE_IGNORE_INPUT, qSpeedAirY=-Q(5), anim0=0x6C JUMP, camera locked to current screen, installs sub_800ACAC." },
-    { "Player_nullsub_800EAA8", "bouncy_bar_hang_held", PlayerGimmick_StateBouncyBarHold, "", "Empty body. Installed by Player_800BEE8 (anim 0x7A HANDLE_HANGING, MOVESTATE_20000000), which bouncy_bar.c sets on grab; bouncy_bar.c tests for this callback." },
-    { "sub_80099FC", "grind_update", PlayerGimmick_StateGrinding, "", "Per-frame follow-up of Player_80098D8: rail physics, faces along qSpeedGround, stops SE_GRINDING and clears MOVESTATE_GRINDING on jump, leaving the rail, stopping or tag action." },
-    { "sub_800A2B8", "curved_dip_run_update", PlayerGimmick_StateCorkscrew, "", "Follow-up of Player_800A218 (interactable 081/082 exit edge): while |qSpeedGround|>=Q(4) the Y position follows a cosine curve from qUnk70/74 with anim0=0x81 CORKSCREW_RUN_2 frame chosen by angle (or SPIN_NEUTRAL when spinning); below that speed returns to ground." },
-    { "sub_800A540", "waggle_coil_update", PlayerGimmick_StateWaggleCoil, "", "Waits for the anim-over flag (0x4000) then flings the player with qSpeedAirX=+/-Q(3.5), qSpeedAirY=-Q(6), sets MOVESTATE_IN_AIR and goes to Player_800DAF4." },
-    { "sub_800A62C", "pole_slide_update", PlayerGimmick_StatePoleSlide, "", "Moves down the pole each frame; on jump (sub_801480C) stops SE_290 and hops off sideways at Q(3) in the d-pad direction, to Player_800DB30." },
-    { "sub_800ACAC", "special_spring_launch_update", PlayerGimmick_StateSpecialSpringFlight, "", "Flies until off-screen, then counts 90 frames and calls sub_80533F4(character) (special stage start, per code_1_3.h comment) and parks in Player_800EB4C." },
-    { "sub_800BBA0", "breathe_air_bubble", PlayerGimmick_StartBreathingAirBubble, "", "Installed by sub_8016D04, called only from air_bubbles.c with SE_158; zeroes all speeds, sets anim0 36 (BREATHE) and runs sub_800EC20 until the animation ends, then Player_8005380." },
-    { "sub_800EAEC", "factory_ring_fade_wait", PlayerGimmick_StateFactoryRingWarp, "", "Installed by Player_800AE14 (factory_ring.c; same frozen setup, 90-frame timer): counts down, then sub_8056168 (screen fade task) and Player_800EB4C." },
-    { "sub_800EB14", "bonus_ufo_abduct_wait", PlayerGimmick_StateBonusUfoWarp, "", "Installed by Player_800AEF4 (bonus_ufo.c, anim 11 spin, IGNORE_INPUT, 90 frames): sets charFlags.unk2C_40, then sub_8056120(p->unkA4) loads the bonus level and goes to Player_800EB4C." },
-    { "sub_800EBD8", "auto_run_right", PlayerState_ScriptedRunRight, "", "Only installed by sub_800EB9C (anim 8 RUN, Y forced to 177), which has no caller in src; forces ground speed Q(3) until X > 1643, then anim 1 LOOK_UP and sub_800F228." },
-    { "sub_800EC20", "breathe_air_bubble_update", PlayerState_BreatheAirBubble, "", "Installed by sub_800BBA0 (anim 36 BREATHE, zero speed), set by sub_8016D04 which air_bubbles.c calls with SE_158; ground physics until the anim ends, then Player_8005380." },
-    { "sub_800ECE0", "slope_slide_fall_off", PlayerState_UncontrolledFall, "", "Installed by sub_800EC68 (clears state flags, sets IN_AIR, boost off), called from Player_800BD88 (interactable 085 slide, anim 0x8B, SE_282) when the slide ends or the player leaves the ground; body is plain air physics." },
-    { "sub_800F228", "auto_run_right_end_frozen", PlayerState_ScriptedWalkDone, "", "Empty body. Only installed at the end of sub_800EBD8 (anim 1 LOOK_UP, speed 0); the entry sub_800EB9C has no caller in src." },
-    { "sub_800F2B0", "super_sonic_float", PlayerSuperSonic_EnterFlying, "", "Neutral Super Sonic state: Player_800D880, anim PAS_SUPER_SONIC_MOVE_0, zero speed, then Player_801086C (free flight); every other Super Sonic state returns here. Co-op non-host branch uses sub_8010F38." },
-    { "sub_800F378", "super_sonic_dash", PlayerSuperSonic_StartDash, "", "Set by Player_800FED8 from the D-pad direction index: anim from gUnknown_080CE5FC, speed from sQSuperSonicDashAccels (Q(8) in 8 directions), SE_112, boost off, then sub_800F3E8." },
-    { "sub_800F3E8", "super_sonic_dash_update", PlayerSuperSonic_StateDash, "", "Follow-up of sub_800F378: decelerates both axes by 0x64 per frame, swaps to the second dash anim at frame 8 and returns to sub_800F2B0 at frame 20." },
-    { "sub_800F4A4", "super_sonic_charge_hold", PlayerSuperSonic_StateTagCharge, "", "Installed by sub_801098C (anim 0x122 PAS_SUPER_SONIC_TAG_ACTION_0) on trick/R press: counts frames while R is held (cap 480); on release picks power 60/120/240 and goes to Player_80109C0, or back to float if under 120." },
-    { "sub_800F55C", "super_sonic_charge_release", PlayerSuperSonic_StateTagRelease, "", "Installed by Player_80109C0 (anim 0x123 PAS_SUPER_SONIC_TAG_ACTION_1, X speed -0x200, 20-frame timer): recoil drift, then back to sub_800F2B0." },
-    { "sub_800F5C8", "super_sonic_hurt_knockback", PlayerSuperSonic_StateHurt, "", "Installed by sub_8010BBC from the hit handler sub_801038C (anim 0x111, X speed -0x400, SE_578, 120 invulnerable frames): spins unk26, ends when framesInvulnerable <= 60." },
-    { "sub_800F634", "super_sonic_paralysed_update", PlayerSuperSonic_StateParalysed, "", "Installed by sub_8010C04 from sub_801038C (anim 0x124 PAS_SUPER_SONIC_PARALYSED, timer 240, SE_578): timer drops 1 per frame or 5 when D-pad/jump/attack is pressed, then back to float." },
-    { "sub_800F6C8", "super_sonic_dash_rebound", PlayerSuperSonic_StartDashRebound, "", "Set via sub_8010C88, called from boss_extra.c on a hitbox collision during a dash: reverses the dash velocity (negated sQSuperSonicDashAccels), clears dash flag, then sub_800F734." },
-    { "sub_800F734", "super_sonic_dash_rebound_update", PlayerSuperSonic_StateDashRebound, "", "Follow-up of sub_800F6C8: decelerates both axes by 0x64 per frame and returns to sub_800F2B0 when both reach zero." },
-    { "sub_800F838", "eggman_coop_charge_hold", PlayerEggman_StateTagCharge, "", "Installed by sub_8010DC4 for the non-Sonic extra-boss partner (Eggman, anims PAS_NEO_EGGMOBILE_*) in MP story co-op: counts frames while jump/attack(/trick) is held, on release picks level 2-4 -> Player_8010AA0, or Player_80108FC if under 120." },
-    { "sub_800F920", "eggman_coop_remote_charge", PlayerEggman_StateTagChargeRemote, "", "Installed only by Player_8010F88 (co-op P1 view of partner-controlled Eggman) when unk26!=0; switch on synced unk26: 1 keeps counting the tag-action charge timer, 2-4 set release power 60/120/240, play SE_543 and go to sub_8010FE0, 0 returns to Player_8010F88." },
-    { "sub_800F9C0", "eggman_paralysed", PlayerEggman_StartParalysis, "", "Installed by sub_801038C (extra-boss hit, arg!=1) for the non-Sonic player; sets anim 0x133 (PAS_NEO_EGGMOBILE_H), zero speed, 240-frame timer, SE_578 and status bit 8, mirroring Super Sonic's PAS_SUPER_SONIC_PARALYSED state." },
-    { "sub_80105F0", "extra_boss_death", PlayerExtraBoss_StartDeath, "boss_extra", "Set on both players by boss_extra.c and game_over.c (zone 8); sets MOVESTATE_DEAD, rings=0; Sonic gets anim 0x67, upward speed, SE_HIT_WITH_NO_RINGS + VOICE__SONIC__WHOA, then sub_80106E0; Eggman goes to sub_80107B4." },
-    { "sub_80106E0", "super_sonic_death_update", PlayerSuperSonic_StateDying, "", "Follow-up of sub_80105F0 for SONIC: moves the dead body with the scrolling camera, and when framesInvulnerable runs out decrements lives / ModEvent_LifeLoss or goes to game over (Player_800DF9C)." },
-    { "sub_80107B4", "eggman_death_update", PlayerEggman_StateDying, "", "Follow-up of sub_80105F0 for the non-Sonic (Neo Eggmobile) player: only drifts X backwards relative to the auto-scrolling camera and draws via sub_8010430; no input." },
-    { "sub_8010960", "eggman_fly_update", PlayerEggman_StateFlying, "", "Follow-up of Player_80108FC: sub_800FC30 d-pad free flight (Eggmobile anims 0x12C-0x12E), screen clamp, and Player_800FE44 which joins Sonic's tag-action charge." },
-    { "sub_801098C", "super_sonic_tag_charge", PlayerSuperSonic_StartTagCharge, "", "Installed by Player_800FE44 when Sonic presses the trick button; sets anim 0x122 (PAS_SUPER_SONIC_TAG_ACTION_0), zeroes the charge counters and installs sub_800F4A4 which counts while trick is held." },
-    { "sub_80109FC", "eggman_tag_charge_held", PlayerEggman_StartTagAssist, "", "Installed by Player_800FE44 on Eggman when Sonic's anim0 is 0x122 (tag charge); sets status bit 4 and spawns the ANIM_SUPER_TAG_ACTION_CHARGING effect (sub_800FF68)." },
-    { "sub_8010A3C", "eggman_tag_charge_held_update", PlayerEggman_StateTagAssist, "", "Follow-up of sub_80109FC: pins Eggman at Sonic's position +48px while Sonic's anim is 0x122; on 0x123 goes to Player_8010AA0 (launch), otherwise clears bit 4 and returns to Player_80108FC." },
-    { "sub_8010AE4", "eggman_tag_launch_update", PlayerEggman_StateRam, "", "Follow-up of Player_8010AA0: decelerates X by Q(0.25) per frame until 0, then clears the attack flag and bit 4 and returns to Player_80108FC." },
-    { "sub_8010B3C", "eggman_attack_rebound", PlayerEggman_StartBounceBack, "", "Installed by sub_8010C58 (called from boss_extra.c collision code) for the non-Sonic player; clears the launch attack flag and bit 4 and sets speed X=-0x800 (bounce back off the boss)." },
-    { "sub_8010B7C", "eggman_attack_rebound_update", PlayerEggman_StateBounceBack, "", "Follow-up of sub_8010B3C: X speed recovers by Q(0.5) per frame until 0, then returns to Player_80108FC." },
-    { "sub_8010BBC", "super_sonic_hurt", PlayerSuperSonic_StartHurt, "", "Installed by sub_801038C(arg 1) for SONIC with framesInvulnerable=120; anim 0x111 (PAS_SUPER_SONIC_MOVE_3), knockback X=-0x400, SE_578, status bit 2; follow-up sub_800F5C8 ends when invulnerability <= 60." },
-    { "sub_8010C04", "super_sonic_paralysed", PlayerSuperSonic_StartParalysis, "", "Installed by sub_801038C(arg != 1) for SONIC; anim 0x124 (PAS_SUPER_SONIC_PARALYSED), zero speed, 240-frame timer, SE_578, status bit 8; follow-up sub_800F634 shortens the timer on button mashing." },
-    { "sub_8010C98", "super_sonic_boss_hit_recoil", PlayerSuperSonic_StartBounceBack, "", "Installed by sub_8010C58 (boss_extra.c collision) for SONIC; clears the dash status bit 1 and sets speed X=-0x800 (bounce back after hitting the boss)." },
-    { "sub_8010CD0", "super_sonic_boss_hit_recoil_update", PlayerSuperSonic_StateBounceBack, "", "Follow-up of sub_8010C98: X speed recovers by Q(0.5) per frame until 0, then returns to sub_800F2B0 (Super Sonic fly); also re-engages boost mode." },
-    { "sub_8010D28", "eggman_hurt", PlayerEggman_StartHurt, "", "Installed by sub_801038C(arg 1) for the non-Sonic player with framesInvulnerable=120; anim 0x131 (PAS_NEO_EGGMOBILE_F), knockback X=-0x400, SE_578, status bit 2." },
-    { "sub_8010D70", "eggman_hurt_update", PlayerEggman_StateHurt, "", "Follow-up of sub_8010D28: spins unk26 by -0x10 per frame, and when framesInvulnerable <= 60 clears bit 2 and returns to Player_80108FC." },
-    { "sub_8010DC4", "eggman_coop_charge", PlayerEggman_StartTagCharge, "", "Installed by Player_800FE44 in GAME_MODE_MP_STORY_COOP when the Eggman player presses jump/attack/trick; sets unk26=1, zeroes the shared charge counters, spawns the charging effect and installs sub_800F838 (charge until release)." },
-    { "sub_8010F38", "super_sonic_coop_remote_fly", PlayerSuperSonic_StateFlyingRemote, "", "Installed by sub_800F2B0 only in MP_STORY_COOP when playerIndex!=0 (Super Sonic is the other console's character); just scrolls/clamps, engages boost and sets anim PAS_SUPER_SONIC_MOVE_3 or PAS_RESET from state1, no input read." },
-    { "sub_8010FE0", "eggman_coop_remote_launch", PlayerEggman_StateRamRemote, "", "Installed by sub_800F920 after the remote Eggman releases the charge (SE_543, attack flag set); waits with no input until synced unk26 returns to 0, clears the attack flag and goes back to Player_8010F88." },
+    { "BossFinalPlayer_CbCaughtHold", "final_boss_hand_grabbed", BossFinalPlayer_CbCaughtHold, "boss_final", "Empty body. Installed by BossFinalPlayer_EnterCaughtHold (animState=0x96, speeds zeroed) when the boss hand hitbox catches the player (boss_final.c:2162, player position then pinned to the hand); boss code tests stateFn==BossFinalPlayer_CbCaughtHold and releases with Player_EnterIdle on event 150." },
+    { "BossFinalPlayer_CbPoseHold", "final_boss_intro_frozen", BossFinalPlayer_CbPoseHold, "boss_final", "Empty body. Shared follow-up of BossFinalPlayer_EnterCaughtPose / BossFinalPlayer_EnterIdlePose: players hold their pose with no physics during the Hyper Egg Robo intro until event 250 restores Player_EnterIdle." },
+    { "BossFinalPlayer_CbTransformHold", "super_sonic_transform_hold", BossFinalPlayer_CbTransformHold, "boss_final", "Empty body. Follow-up of BossFinalPlayer_EnterTransformPose (player frozen while the transformation anim plays); also installed directly on the partner (speed zeroed) by boss_final cutscene event 200 to freeze them." },
+    { "BossFinalPlayer_EnterCaughtPose", "final_boss_intro_stumble", BossFinalPlayer_EnterCaughtPose, "boss_final", "Zeroes all speeds, animState=0x96 (150, SONIC SP_STAGE_TRIPPING_2), installs empty BossFinalPlayer_CbPoseHold; set on both players by boss_final event 210, fired together with ScreenShake_Start + SFX_FINAL_BOSS_APPEAR when the boss rises." },
+    { "BossFinalPlayer_EnterIdlePose", "final_boss_intro_stand", BossFinalPlayer_EnterIdlePose, "boss_final", "Zeroes all speeds, animState=0 (PAS_IDLE), installs empty BossFinalPlayer_CbPoseHold; set on both players by boss_final event 220 (boss has risen), released to Player_EnterIdle by event 250." },
+    { "BossFinalPlayer_EnterTransformPose", "super_sonic_transform", BossFinalPlayer_EnterTransformPose, "boss_final", "Sets animState=0x125 (293 = PAS_SUPER_SONIC_TRANSFORMATION_0), zeroes air speed, installs empty BossFinalPlayer_CbTransformHold; installed on gPlayers by boss_final cutscene event 100 (sent by the chaos-emerald cutscene when the player reaches screen centre)." },
+    { "PlayerEggman_EnterFlying", "eggman_fly", PlayerEggman_EnterFlying, "", "Entry: anim 0x12C (PAS_NEO_EGGMOBILE_A), zero speed, clears rotation/ringCollectBlocked, then installs PlayerEggman_StateFlying (or PlayerEggman_StateFlyingRemote in co-op on player 1's console); every Eggman action state returns here." },
+    { "PlayerEggman_StartBounceBack", "eggman_attack_rebound", PlayerEggman_StartBounceBack, "boss_extra", "Installed by PlayerExtraBoss_EnterBounceBack (called from boss_extra.c collision code) for the non-Sonic player; clears the launch attack flag and bit 4 and sets speed X=-0x800 (bounce back off the boss)." },
+    { "PlayerEggman_StartHurt", "eggman_hurt", PlayerEggman_StartHurt, "", "Installed by PlayerExtraBoss_TakeHit(arg 1) for the non-Sonic player with hurtGraceFrames=120; anim 0x131 (PAS_NEO_EGGMOBILE_F), knockback X=-0x400, SFX_PLAYER_PARALYZED, status bit 2." },
+    { "PlayerEggman_StartParalysis", "eggman_paralysed", PlayerEggman_StartParalysis, "", "Installed by PlayerExtraBoss_TakeHit (extra-boss hit, arg!=1) for the non-Sonic player; sets anim 0x133 (PAS_NEO_EGGMOBILE_H), zero speed, 240-frame timer, SFX_PLAYER_PARALYZED and status bit 8, mirroring Super Sonic's PAS_SUPER_SONIC_PARALYSED state." },
+    { "PlayerEggman_StartRam", "eggman_tag_launch", PlayerEggman_StartRam, "", "Entered when Sonic releases the tag action (from PlayerEggman_StateTagAssist / co-op PlayerEggman_StateTagCharge); anim 304 (PAS_NEO_EGGMOBILE_E), speed X=+Q(8), SFX_EGGMAN_RAM, attack flag bossData->eggmobile.isAttacking=1." },
+    { "PlayerEggman_StartTagAssist", "eggman_tag_charge_held", PlayerEggman_StartTagAssist, "", "Installed by PlayerExtraBoss_CheckTagChargeInput on Eggman when Sonic's animState is 0x122 (tag charge); sets status bit 4 and spawns the ANIMATION_SUPER_TAG_ACTION_CHARGING effect (PlayerFxSuperTagCharge_Create)." },
+    { "PlayerEggman_StartTagCharge", "eggman_coop_charge", PlayerEggman_StartTagCharge, "", "Installed by PlayerExtraBoss_CheckTagChargeInput in GAME_MODE_MP_STORY_COOP when the Eggman player presses jump/attack/trick; sets rotation=1, zeroes the shared charge counters, spawns the charging effect and installs PlayerEggman_StateTagCharge (charge until release)." },
+    { "PlayerEggman_StateBounceBack", "eggman_attack_rebound_update", PlayerEggman_StateBounceBack, "", "Follow-up of PlayerEggman_StartBounceBack: X speed recovers by Q(0.5) per frame until 0, then returns to PlayerEggman_EnterFlying." },
+    { "PlayerEggman_StateDying", "eggman_death_update", PlayerEggman_StateDying, "", "Follow-up of PlayerExtraBoss_StartDeath for the non-Sonic (Neo Eggmobile) player: only drifts X backwards relative to the auto-scrolling camera and draws via PlayerEggman_UpdateSprite; no input." },
+    { "PlayerEggman_StateFlying", "eggman_fly_update", PlayerEggman_StateFlying, "", "Follow-up of PlayerEggman_EnterFlying: PlayerExtraBoss_ApplyFlightInput d-pad free flight (Eggmobile anims 0x12C-0x12E), screen clamp, and PlayerExtraBoss_CheckTagChargeInput which joins Sonic's tag-action charge." },
+    { "PlayerEggman_StateFlyingRemote", "eggman_coop_remote_fly", PlayerEggman_StateFlyingRemote, "", "Installed by PlayerEggman_EnterFlying only in MP_STORY_COOP on player 1's console (Eggman is the partner's character); scrolls/clamps without input and, when synced rotation becomes nonzero, spawns the charge effect and goes to PlayerEggman_StateTagChargeRemote." },
+    { "PlayerEggman_StateHurt", "eggman_hurt_update", PlayerEggman_StateHurt, "", "Follow-up of PlayerEggman_StartHurt: spins rotation by -0x10 per frame, and when hurtGraceFrames <= 60 clears bit 2 and returns to PlayerEggman_EnterFlying." },
+    { "PlayerEggman_StateParalysed", "eggman_paralysed_update", PlayerEggman_StateParalysed, "", "Follow-up of PlayerEggman_StartParalysis: counts the 240 timer down, faster when the player alternates DPAD left/right, then clears bit 8 and returns to PlayerEggman_EnterFlying (Eggman idle)." },
+    { "PlayerEggman_StateRam", "eggman_tag_launch_update", PlayerEggman_StateRam, "", "Follow-up of PlayerEggman_StartRam: decelerates X by Q(0.25) per frame until 0, then clears the attack flag and bit 4 and returns to PlayerEggman_EnterFlying." },
+    { "PlayerEggman_StateRamRemote", "eggman_coop_remote_launch", PlayerEggman_StateRamRemote, "", "Installed by PlayerEggman_StateTagChargeRemote after the remote Eggman releases the charge (SFX_EGGMAN_RAM, attack flag set); waits with no input until synced rotation returns to 0, clears the attack flag and goes back to PlayerEggman_StateFlyingRemote." },
+    { "PlayerEggman_StateTagAssist", "eggman_tag_charge_held_update", PlayerEggman_StateTagAssist, "", "Follow-up of PlayerEggman_StartTagAssist: pins Eggman at Sonic's position +48px while Sonic's anim is 0x122; on 0x123 goes to PlayerEggman_StartRam (launch), otherwise clears bit 4 and returns to PlayerEggman_EnterFlying." },
+    { "PlayerEggman_StateTagCharge", "eggman_coop_charge_hold", PlayerEggman_StateTagCharge, "", "Installed by PlayerEggman_StartTagCharge for the non-Sonic extra-boss partner (Eggman, anims PAS_NEO_EGGMOBILE_*) in MP story co-op: counts frames while jump/attack(/trick) is held, on release picks level 2-4 -> PlayerEggman_StartRam, or PlayerEggman_EnterFlying if under 120." },
+    { "PlayerEggman_StateTagChargeRemote", "eggman_coop_remote_charge", PlayerEggman_StateTagChargeRemote, "", "Installed only by PlayerEggman_StateFlyingRemote (co-op P1 view of partner-controlled Eggman) when rotation!=0; switch on synced rotation: 1 keeps counting the tag-action charge timer, 2-4 set release power 60/120/240, play SFX_EGGMAN_RAM and go to PlayerEggman_StateRamRemote, 0 returns to PlayerEggman_StateFlyingRemote." },
+    { "PlayerEggman_StateWaitForStart", "eggman_intro_wait", PlayerEggman_StateWaitForStart, "", "Installed by PlayerEggman_StateSpawn (Eggman/Neo Eggmobile init: anim 300 PAS_NEO_EGGMOBILE_A); scrolls with camera until gStageData.stageState==3, then clears MOVE_FLAG_IGNORE_INPUT and goes to PlayerEggman_EnterFlying." },
+    { "PlayerExtraBoss_StartDeath", "extra_boss_death", PlayerExtraBoss_StartDeath, "boss_extra", "Set on both players by boss_extra.c and game_over.c (zone 8); sets MOVE_FLAG_DEAD, rings=0; Sonic gets anim 0x67, upward speed, SFX_HIT_WITH_NO_RINGS + SFX_VOICE_SONIC_WHOA, then PlayerSuperSonic_StateDying; Eggman goes to PlayerEggman_StateDying." },
+    { "PlayerGimmick_EnterBonusUfoWarp", "bonus_ufo_abducted", PlayerGimmick_EnterBonusUfoWarp, "bonus_ufo", "bonus_ufo.c after the UFO animation ends with gimmickArg = destination index; MOVE_FLAG_IGNORE_INPUT, animState=11 spin, 90 frames, follow-up PlayerGimmick_StateBonusUfoWarp calls RingWarp_Create(gimmickArg) to change map." },
+    { "PlayerGimmick_EnterBouncyBarLaunch", "bouncy_bar_launch", PlayerGimmick_EnterBouncyBarLaunch, "bouncy_bar", "Installed by bouncy_bar.c:164; sets IN_AIR|MOVE_FLAG_NO_PLAYER_BUMP, keeps TAG_ACTION_CHARGED, 10-frame counter, anim 0x6C (JUMP) then PlayerGimmick_StateBouncyBarRise (or Player_EnterTagChargedAirborne tag-action jump if charged)." },
+    { "PlayerGimmick_EnterCapsuleSwitchBounce", "bonus_capsule_switch_bounce", PlayerGimmick_EnterCapsuleSwitchBounce, "bonus_game_capsule", "Installed by bonus_game_capsule.c:1151 after pressing the capsule top switch (SFX_BONUS_CAPSULE_SWITCH, qSpeedAirY=-2.0); sets IN_AIR, animState=0x7F (127, BOUNCE_CAPSULE_TOP), then PlayerState_AirborneLaunched." },
+    { "PlayerGimmick_EnterDashRingDown", "dash_ring_launch_down", PlayerGimmick_EnterDashRingDown, "dash_ring", "Installed by dash_ring.c for the down and down-diagonal directions (positive qSpeedAirY); sets IN_AIR|IGNORE_INPUT|MOVE_FLAG_SPECIAL_LOCOMOTION, animState=0x18 (FALL), then PlayerState_AirborneLaunched." },
+    { "PlayerGimmick_EnterDashRingSideways", "dash_ring_launch_side", PlayerGimmick_EnterDashRingSideways, "dash_ring", "Installed by dash_ring.c for the horizontal and up-diagonal directions; sets IN_AIR|IGNORE_INPUT|MOVE_FLAG_SPECIAL_LOCOMOTION, animState=0x6E (110, AIR_DASH), then PlayerState_AirborneLaunched." },
+    { "PlayerGimmick_EnterDashRingUp", "dash_ring_launch_up", PlayerGimmick_EnterDashRingUp, "dash_ring", "Installed by dash_ring.c case 0 (qSpeedAirY negative, X=0, rotation=0x40); sets IN_AIR|IGNORE_INPUT|MOVE_FLAG_SPECIAL_LOCOMOTION, anim 0x6C (JUMP), then PlayerState_LaunchUpAirborne." },
+    { "PlayerGimmick_EnterFactoryRingWarp", "factory_ring_enter", PlayerGimmick_EnterFactoryRingWarp, "factory_ring", "factory_ring.c for player and partner; same frozen spin setup as PlayerGimmick_EnterWarpRing (animState=10, 90 frames, camera locked) but follow-up PlayerGimmick_StateFactoryRingWarp calls RingWarp_CreateFactory()." },
+    { "PlayerGimmick_EnterForcedSlide", "slope_slide", PlayerGimmick_EnterForcedSlide, "obj_085", "Set by interactable 085/086 (085.c) on a grounded player; clears IN_AIR, animState 0x8B, disengages boost, spawns the slide effect task (PlayerFx_SpawnSlideSpray, loops SFX_SLIDE_SPRAY) and installs PlayerGimmick_StateForcedSlide. Object 085 is unnamed, so the exact surface is inferred." },
+    { "PlayerGimmick_EnterIceSlideLeft", "ice_slide_left", PlayerGimmick_EnterIceSlideLeft, "obj_127_128", "Mirror of 800E5D0: sets FACING_LEFT, ground speed -0x300, then PlayerGimmick_StartForcedSlide (PAS_ICE_SKATE, SFX_PANDA_CART)." },
+    { "PlayerGimmick_EnterIceSlideRight", "ice_slide_right", PlayerGimmick_EnterIceSlideRight, "obj_127_128", "127_and_128.c installs it for grounded players in its zone; clears FACING_LEFT, ground speed +0x300, then PlayerGimmick_StartForcedSlide (anim PAS_ICE_SKATE, SFX_PANDA_CART) -> PlayerGimmick_StateIceSlide." },
+    { "PlayerGimmick_EnterMazeAimHorizontal", "maze_launcher_aim_horizontal", PlayerGimmick_EnterMazeAimHorizontal, "maze", "Set by maze.c MazeEnter_CapturePlayer kinds 2/3: PlayerGimmick_InitMazeEntry ball setup then installs PlayerGimmick_StateMazeAimHorizontal (horizontal variant of PlayerGimmick_StateMazeEntryVertical)." },
+    { "PlayerGimmick_EnterMazeAimVertical", "maze_launcher_aim_vertical", PlayerGimmick_EnterMazeAimVertical, "maze", "Set by maze.c MazeEnter_CapturePlayer kinds 0/1: PlayerGimmick_InitMazeEntry turns the player into a SPIN_NEUTRAL ball (5 s timer) and PlayerGimmick_StateMazeEntryVertical toggles qSpeedAirY +-0x800 every 32 frames until jump is pressed or the timer ends (SFX_MAZE_TRANSIT, PlayerGimmick_StateMazeTravel)." },
+    { "PlayerGimmick_EnterMazeCorner", "maze_turn", PlayerGimmick_EnterMazeCorner, "maze", "Set by maze.c after assigning a fixed +-Q(8) direction: 10-frame timer, PlayerGimmick_StateMazeCornerTurn pulls the ball to the node centre then fires it (SFX_MAZE_TRANSIT) into PlayerGimmick_StateMazeTravel." },
+    { "PlayerGimmick_EnterMazeExit", "maze_exit", PlayerGimmick_EnterMazeExit, "maze", "Set by maze.c MazeExit_SetPlayerDirection: 30-frame timer, PlayerGimmick_StateMazeExitApproach centres the ball, PlayerGimmick_StateMazeExitPop then ejects it 28-32px with SFX_MAZE_TRANSIT into the normal air state (PlayerState_Airborne)." },
+    { "PlayerGimmick_EnterMinecart", "minecart_ride", PlayerGimmick_EnterMinecart, "minecart", "Set by minecart.c: speeds zeroed, MOVE_FLAG_NO_PLAYER_BUMP, animState 0x8D, plays SFX_MINECART_ROLL, installs PlayerGimmick_StateMinecart." },
+    { "PlayerGimmick_EnterPandaCart", "panda_cart_ride", PlayerGimmick_EnterPandaCart, "panda_cart", "Set by panda_cart.c: speeds zeroed, MOVE_FLAG_NO_PLAYER_BUMP, animState 0x90, boost off, plays SFX_PANDA_CART, installs PlayerGimmick_StatePandaCart." },
+    { "PlayerGimmick_EnterSpecialSpringLaunch", "special_spring_launch", PlayerGimmick_EnterSpecialSpringLaunch, "special_spring", "special_spring.c when the player holds the key; MOVE_FLAG_IGNORE_INPUT, qSpeedAirY=-Q(5), animState=0x6C JUMP, camera locked to current screen, installs PlayerGimmick_StateSpecialSpringFlight." },
+    { "PlayerGimmick_EnterSpringLaunch", "spring_launch", PlayerGimmick_EnterSpringLaunch, "spring, toy_balloon", "spring.c and toy_balloon.c install it; body identical to 800E9A4: PlayerGimmick_ApplySpringVelocity, anim 0x6C JUMP -> PlayerState_LaunchUpAirborne (or tag-action jump anim 0x15 -> PlayerState_TagChargedAirborne)." },
+    { "PlayerGimmick_EnterSpringLaunchBoosted", "spring_launch_boosted", PlayerGimmick_EnterSpringLaunchBoosted, "spring, spring_platform", "spring.c (sb != 0) and spring_platform.c (r5 set) install it; PlayerGimmick_ApplySpringVelocity, then multiplies both air speeds by 1.5, anim 0x6C JUMP -> PlayerState_LaunchUpAirborne." },
+    { "PlayerGimmick_EnterSpringPlatformLaunch", "spring_platform_launch", PlayerGimmick_EnterSpringPlatformLaunch, "spring_platform", "spring_platform.c installs it (normal case); PlayerGimmick_ApplySpringVelocity then anim 0x6C JUMP -> PlayerState_LaunchUpAirborne, or anim 0x15 JUMP_TAG_ACTION -> PlayerState_TagChargedAirborne when TAG_ACTION_CHARGED." },
+    { "PlayerGimmick_EnterSuctionDashDown", "suction_pull_in_down", PlayerGimmick_EnterSuctionDashDown, "suction", "suction.c Suction_StartDash case 3; same setup as 800E348 but preset air speed (0,+0xC00), then PlayerGimmick_StateSuctionDashAlign." },
+    { "PlayerGimmick_EnterSuctionDashLeft", "suction_pull_in_left", PlayerGimmick_EnterSuctionDashLeft, "suction", "suction.c Suction_StartDash case 1; same setup, preset air speed (-0xC00,-0x80), then PlayerGimmick_StateSuctionDashAlign." },
+    { "PlayerGimmick_EnterSuctionDashRight", "suction_pull_in_right", PlayerGimmick_EnterSuctionDashRight, "suction", "suction.c Suction_StartDash case 0; same setup, preset air speed (+0xC00,+0x80), then PlayerGimmick_StateSuctionDashAlign." },
+    { "PlayerGimmick_EnterSuctionDashUp", "suction_pull_in_up", PlayerGimmick_EnterSuctionDashUp, "suction", "suction.c Suction_StartDash case 2 installs it after SFX_SUCTION; calls PlayerGimmick_InitSuctionIntake (anim 11 SPIN_NEUTRAL, 60-frame timer), presets air speed (0,-0xC00) for the pipe ride, then runs PlayerGimmick_StateSuctionDashAlign." },
+    { "PlayerGimmick_EnterSuctionShotDown", "suction_eject_down", PlayerGimmick_EnterSuctionShotDown, "suction", "suction.c Suction_StartShot case 2; same as 800E468 with air speed (0,+0xA00)." },
+    { "PlayerGimmick_EnterSuctionShotLeft", "suction_eject_left", PlayerGimmick_EnterSuctionShotLeft, "suction", "suction.c Suction_StartShot case 0; same as 800E468 with air speed (-0xA00,0)." },
+    { "PlayerGimmick_EnterSuctionShotRight", "suction_eject_right", PlayerGimmick_EnterSuctionShotRight, "suction", "suction.c Suction_StartShot case 1; same as 800E468 with air speed (+0xA00,0)." },
+    { "PlayerGimmick_EnterSuctionShotUp", "suction_eject_up", PlayerGimmick_EnterSuctionShotUp, "suction", "suction.c Suction_StartShot case 3 (suction with isOutlet set, i.e. the other pipe end); PlayerGimmick_PrepareSuctionShot sets spin anim 11 + 30-frame timer, air speed (0,-0xA00), then PlayerGimmick_StateSuctionExitApproach centres the player before release." },
+    { "PlayerGimmick_EnterUfoPlatform", "ufo_platform_ride", PlayerGimmick_EnterUfoPlatform, "ufo_platform", "Set by ufo_platform.c when standing/moving on the UFO: speeds zeroed, animState 8, MOVE_FLAG_NO_PLAYER_BUMP, installs PlayerGimmick_StateRideUfoPlatform which steers with the d-pad and stops SFX_UFO_PLATFORM on jump." },
+    { "PlayerGimmick_EnterWarpRing", "warp_ring_enter", PlayerGimmick_EnterWarpRing, "act_ring, final_zone_ring, special_spring", "act_ring, final_zone_ring and the partner at special_spring; MOVE_FLAG_IGNORE_INPUT|4000000, animState=10 spin, speeds zeroed, camera locked, 90-frame counter, follow-up PlayerGimmick_StateActRingWarp calls RingWarp_Create(gStageData.nextMapIndex)." },
+    { "PlayerGimmick_EnterWaterCannon", "water_cannon", PlayerGimmick_EnterWaterCannon, "water_cannon", "Set by water_cannon.c with qAnchorX/Y = cannon position; animState=0xB SPIN_NEUTRAL, moveState |= 0x20000006, counter 60, installs PlayerGimmick_StateWaterCannonLoad." },
+    { "PlayerGimmick_GrabBouncyBar", "bouncy_bar_hang", PlayerGimmick_GrabBouncyBar, "bouncy_bar", "Set by bouncy_bar.c after snapping the player to the bar; animState 0x7A (HANDLE_HANGING), MOVE_FLAG_NO_PLAYER_BUMP, speeds reset, then the empty PlayerGimmick_StateBouncyBarHold so the bar object drives the player." },
+    { "PlayerGimmick_GrabBungeeCord", "bungee_cord", PlayerGimmick_GrabBungeeCord, "bungee_cord", "Set by bungee_cord.c; animState=0x8A FALL_GRIP, MOVE_FLAG_NO_PLAYER_BUMP, qSpeedAirY=+Q(5), installs PlayerGimmick_StateBungeeCord." },
+    { "PlayerGimmick_GrabLiftHandle", "lift_handle_hang", PlayerGimmick_GrabLiftHandle, "lift", "lift.c sets it when the player touches the lift handle sprite; animState=0x7A HANDLE_HANGING, moveState |= 0x30000000, callback PlayerState_Halted while the lift positions the player." },
+    { "PlayerGimmick_GrabPole", "pole_slide", PlayerGimmick_GrabPole, "pole", "Set by pole.c when crossing the pole centre; animState=0x85 POLE_DANCE, qSpeedAirY=Q(1) slow slide down, plays SFX_POLE_SLIDE, installs PlayerGimmick_StatePoleSlide." },
+    { "PlayerGimmick_GrabWaggleCoil", "waggle_coil", PlayerGimmick_GrabWaggleCoil, "waggle_coil", "Set by waggle_coil.c after snapping the player to the coil; animState=0x89, speeds zeroed, MOVE_FLAG_NO_PLAYER_BUMP, installs PlayerGimmick_StateWaggleCoil." },
+    { "PlayerGimmick_JumpOffLiftHandle", "lift_handle_jump_off", PlayerGimmick_JumpOffLiftHandle, "lift", "lift.c sets it when jump is pressed while holding the handle (qSpeedAirY=-Q(5)); sets MOVE_FLAGS_JUMPING, clears MOVE_FLAG_OBJECT_CONTROLLED, animState=0x13 SPIN_JUMP_A, air state PlayerState_Airborne." },
+    { "PlayerGimmick_LaunchFromTrampoline", "trampoline_bounce", PlayerGimmick_LaunchFromTrampoline, "trampoline", "Set by trampoline.c after boosting qSpeedAirY; sets IN_AIR, animState 0x6C (JUMP) and continues in PlayerState_LaunchUpAirborne, or anim 0x15 (JUMP_TAG_ACTION) + PlayerState_TagChargedAirborne when the tag action is charged." },
+    { "PlayerGimmick_LeaveGrindRail", "rail_end_dismount", PlayerGimmick_LeaveGrindRail, "grind_rail", "Set by grind_rail.c when a player with MOVE_FLAG_GRINDING reaches the rail-end region: clears GRINDING, resets layer, stops SFX_GRINDING and calls Player_EnterIdle (ground)." },
+    { "PlayerGimmick_MountWheelClockwise", "orbit_wheel_ride_cw", PlayerGimmick_MountWheelClockwise, "obj_116", "Interactable 116 (ia->isCounterClockwise==0) after the player collides with it; animState=0x8D, speeds zeroed, qAnchorX/Y = object centre, installs PlayerGimmick_StateWheelClockwise." },
+    { "PlayerGimmick_MountWheelCounterClockwise", "orbit_wheel_ride_ccw", PlayerGimmick_MountWheelCounterClockwise, "obj_116", "Interactable 116 when ia->isCounterClockwise!=0; identical setup to PlayerGimmick_MountWheelClockwise (animState=0x8D) but installs PlayerGimmick_StateWheelCounterClockwise." },
+    { "PlayerGimmick_SpringLaunchDownward", "spring_launch_down", PlayerGimmick_SpringLaunchDownward, "button_spring, spring", "spring.c branch for downward-facing directions (cases 1/5/7, shouldSwapVerticalAcceleration) and button_spring; same PlayerGimmick_ApplySpringVelocity launch but animState=0x18 FALL, then PlayerState_AirborneLaunched." },
+    { "PlayerGimmick_SpringLaunchDownwardHammerBoost", "spring_launch_down_strong", PlayerGimmick_SpringLaunchDownwardHammerBoost, "spring", "spring.c branch with sb!=0 for downward directions: PlayerGimmick_ApplySpringVelocity launch with speed x1.5 and animState=0x18 FALL, then PlayerState_AirborneLaunched." },
+    { "PlayerGimmick_SpringLaunchFast", "spring_launch_up", PlayerGimmick_SpringLaunchFast, "spring, toy_balloon", "spring.c (non-boosted, upward directions, qSpeedAirX>640) and toy_balloon; PlayerGimmick_ApplySpringVelocity sets air speed from kSpringLaunchVectors by gimmickArg, animState=109, then air state PlayerState_AirborneLaunched (or tag-action jump PlayerState_TagChargedAirborne if charged)." },
+    { "PlayerGimmick_SpringLaunchFastHammerBoost", "spring_launch_up_strong", PlayerGimmick_SpringLaunchFastHammerBoost, "spring", "spring.c branch with sb!=0 for upward directions: PlayerGimmick_ApplySpringVelocity launch, then qSpeedAirX/Y increased by 1.5x, animState=109, air state PlayerState_AirborneLaunched." },
+    { "PlayerGimmick_StartBarSpinSlideLeft", "barrel_hang_left", PlayerGimmick_StartBarSpinSlideLeft, "obj_134", "Interactable 134 sets it with qSpeedAirX=-Q(1.5); same setup as PlayerGimmick_StartBarSpinSlideRight (animState=0x8E BARREL_HANG, SFX_BAR_SLIDE) but installs PlayerGimmick_StateBarSpinSlideLeft." },
+    { "PlayerGimmick_StartBarSpinSlideRight", "barrel_hang_right", PlayerGimmick_StartBarSpinSlideRight, "obj_134", "Interactable 134 sets it with qSpeedAirX=+Q(1.5); animState=0x8E BARREL_HANG, MOVE_FLAG_NO_PLAYER_BUMP, horizontal speed clamped to +/-Q(1), plays SFX_BAR_SLIDE, installs PlayerGimmick_StateBarSpinSlideRight." },
+    { "PlayerGimmick_StartBreathingAirBubble", "breathe_air_bubble", PlayerGimmick_StartBreathingAirBubble, "", "Installed by Player_InhaleAirBubble, called only from air_bubbles.c with SFX_AIR_BUBBLE_BREATH; zeroes all speeds, sets animState 36 (BREATHE) and runs PlayerState_BreatheAirBubble until the animation ends, then Player_EnterIdle." },
+    { "PlayerGimmick_StartGrinding", "grind", PlayerGimmick_StartGrinding, "grind_rail", "Pre-assigned. Sets MOVE_FLAG_GRINDING, animState=111 GRINDING_NEUTRAL (177 for Sonic with Amy partner), plays SFX_GRINDING, installs PlayerGimmick_StateGrinding; entered from grind_rail." },
+    { "PlayerGimmick_StateActRingWarp", "warp_ring_fade_wait", PlayerGimmick_StateActRingWarp, "", "Installed by PlayerGimmick_EnterWarpRing (special spring, act ring, final zone ring; anim 10, IGNORE_INPUT, 90-frame timer): counts down, then RingWarp_Create(gStageData.nextMapIndex) starts the fade to the next map and goes to PlayerState_AwaitStageExit." },
+    { "PlayerGimmick_StateBarSpin", "barrel_spin_vertical_update", PlayerGimmick_StateBarSpin, "", "Follow-up of PlayerGimmick_StartBarSpin (interactable 135, animState=0x8E, SFX_BAR_SPIN): Y orbits qAnchorY by COS*24 as rotation advances, sprite priority flips per half turn, after counter>0x180 player is thrown up (-Q(8)) or down (+Q(3)) to Player_EnterSpinFall." },
+    { "PlayerGimmick_StateBarSpinSlideLeft", "barrel_hang_left_update", PlayerGimmick_StateBarSpinSlideLeft, "", "Mirror of PlayerGimmick_StateBarSpinSlideRight with reversed frame order (state1 = 9 - rotation/26); jump stops SFX_BAR_SLIDE and launches vertically at +/-0x700." },
+    { "PlayerGimmick_StateBarSpinSlideRight", "barrel_hang_right_update", PlayerGimmick_StateBarSpinSlideRight, "", "Advances rotation by 8 per frame to pick the rotation frame (state1=rotation/26) while drifting sideways; jump stops SFX_BAR_SLIDE and launches at qSpeedAirY +/-Q(7) depending on rotation half." },
+    { "PlayerGimmick_StateBonusUfoWarp", "bonus_ufo_abduct_wait", PlayerGimmick_StateBonusUfoWarp, "", "Installed by PlayerGimmick_EnterBonusUfoWarp (bonus_ufo.c, anim 11 spin, IGNORE_INPUT, 90 frames): sets identityBits.hideLimbsOnce, then RingWarp_Create(p->gimmickArg) loads the bonus level and goes to PlayerState_AwaitStageExit." },
+    { "PlayerGimmick_StateBouncyBarHold", "bouncy_bar_hang_held", PlayerGimmick_StateBouncyBarHold, "", "Empty body. Installed by PlayerGimmick_GrabBouncyBar (anim 0x7A HANDLE_HANGING, MOVE_FLAG_NO_PLAYER_BUMP), which bouncy_bar.c sets on grab; bouncy_bar.c tests for this callback." },
+    { "PlayerGimmick_StateBouncyBarRise", "bouncy_bar_launch_update", PlayerGimmick_StateBouncyBarRise, "", "Follow-up of PlayerGimmick_EnterBouncyBarLaunch: same air physics as PlayerState_LaunchUpAirborne but counts idleLookTimer down from 10 and then switches to Player_EnterLaunchUp (drops the 0x20000000 flag)." },
+    { "PlayerGimmick_StateBungeeCord", "bungee_cord_update", PlayerGimmick_StateBungeeCord, "", "Decelerates the downward stretch (-24, then -80 per frame) until qSpeedAirY<=-Q(10), then plays SFX_BUNGEE_CORD and releases to Player_EnterLaunchUp; jump can let go while still moving down." },
+    { "PlayerGimmick_StateCorkscrew", "curved_dip_run_update", PlayerGimmick_StateCorkscrew, "", "Follow-up of PlayerGimmick_EnterCorkscrew (interactable 081/082 exit edge): while |qSpeedGround|>=Q(4) the Y position follows a cosine curve from qAnchorX/Y with animState=0x81 CORKSCREW_RUN_2 frame chosen by angle (or SPIN_NEUTRAL when spinning); below that speed returns to ground." },
+    { "PlayerGimmick_StateFactoryRingWarp", "factory_ring_fade_wait", PlayerGimmick_StateFactoryRingWarp, "", "Installed by PlayerGimmick_EnterFactoryRingWarp (factory_ring.c; same frozen setup, 90-frame timer): counts down, then RingWarp_CreateFactory (screen fade task) and PlayerState_AwaitStageExit." },
+    { "PlayerGimmick_StateFerrisWheelHang", "ferris_wheel_hang", PlayerGimmick_StateFerrisWheelHang, "", "Empty body. Installed only by PlayerGimmick_HangFromFerrisWheel (anim 0x8C HANGING_2, zero speed, MOVE_FLAG_NO_PLAYER_BUMP), which ferris_wheel.c calls on grabbing a gondola; the wheel checks this callback and the jump button to release." },
+    { "PlayerGimmick_StateForcedSlide", "slope_slide_update", PlayerGimmick_StateForcedSlide, "", "Per-frame follow-up of PlayerGimmick_EnterForcedSlide: ground speed driven by SIN of the floor angle (rotation) with a forced minimum of Q(1) in facing direction, no input handling; leaves via Player_EnterUncontrolledFall when the 085 trigger is no longer touched or the player is airborne." },
+    { "PlayerGimmick_StateGrinding", "grind_update", PlayerGimmick_StateGrinding, "", "Per-frame follow-up of PlayerGimmick_StartGrinding: rail physics, faces along qSpeedGround, stops SFX_GRINDING and clears MOVE_FLAG_GRINDING on jump, leaving the rail, stopping or tag action." },
+    { "PlayerGimmick_StateIceLauncherFlight", "ice_launcher_flight", PlayerGimmick_StateIceLauncherFlight, "", "Installed by PlayerGimmick_StateIceLauncherLoad right after the ice-launcher shot (animState 0x8F FROZEN, SFX_ICE_LAUNCHER_LOAD, speeds Q(8)-Q(12)): air physics without input for 30 frames, then switches to PlayerIceLauncher_ResolveLanding." },
+    { "PlayerGimmick_StateIceLauncherLoad", "ice_launcher_update", PlayerGimmick_StateIceLauncherLoad, "", "Pulls the player 2px/frame to the launcher for 30 frames, then fires up (-Q(12)) or diagonally (+/-Q(8), -0xB00) by qAnchorX low bits, animState=0x8F FROZEN, StageAudio_PlaySong(SFX_ICE_LAUNCHER_LOAD), then PlayerGimmick_StateIceLauncherFlight." },
+    { "PlayerGimmick_StateIceSlide", "ice_slide_update", PlayerGimmick_StateIceSlide, "", "Follow-up set by PlayerGimmick_StartForcedSlide: keeps |ground speed| >= Q(3) and runs ground physics; stops SFX_PANDA_CART when the callback changes. 127_and_128.c ends it via PlayerGimmick_LaunchFromIceSlide." },
+    { "PlayerGimmick_StateMazeAimHorizontal", "maze_launcher_aim_horizontal_update", PlayerGimmick_StateMazeAimHorizontal, "", "Follow-up of PlayerGimmick_EnterMazeAimHorizontal: pulls the ball to the node (PlayerGimmick_MazeStepTowardNode), toggles qSpeedAirX +-0x800 every 32 frames; jump press or timeout plays SFX_MAZE_TRANSIT and starts PlayerGimmick_StateMazeTravel." },
+    { "PlayerGimmick_StateMazeCornerTurn", "maze_corner_turn", PlayerGimmick_StateMazeCornerTurn, "", "Installed by PlayerGimmick_EnterMazeCorner from maze.c MazeCorner_SetPlayerDirection (new speed preset, 10 frames); slides 2px/frame to the corner point qAnchorX/Y, then plays SFX_MAZE_TRANSIT and continues in PlayerGimmick_StateMazeTravel tube travel." },
+    { "PlayerGimmick_StateMazeEntryVertical", "maze_launcher_aim_vertical_update", PlayerGimmick_StateMazeEntryVertical, "", "Installed by PlayerGimmick_EnterMazeAimVertical (maze.c MazeEnter_CapturePlayer kinds 0/1, after PlayerGimmick_InitMazeEntry spin setup with 5s timer); qSpeedAirY alternates -/+0x800 every 32 frames, jump press or timeout plays SFX_MAZE_TRANSIT and fires via PlayerGimmick_StateMazeTravel." },
+    { "PlayerGimmick_StateMazeExitApproach", "maze_exit_align", PlayerGimmick_StateMazeExitApproach, "", "Installed by PlayerGimmick_EnterMazeExit from maze.c end-direction code (30 frames); slides 2px/frame to qAnchorX/Y, then snaps there and installs PlayerGimmick_StateMazeExitPop." },
+    { "PlayerGimmick_StateMazeExitPop", "maze_exit_launch", PlayerGimmick_StateMazeExitPop, "", "After 30 more frames plays SFX_MAZE_TRANSIT, offsets the player 28/32px in the exit direction, sets animState 0x13/0x14 spin jump, MOVE_FLAG_IN_AIR and returns to air state PlayerState_Airborne (or tag-action jump)." },
+    { "PlayerGimmick_StateMazeTravel", "maze_travel", PlayerGimmick_StateMazeTravel, "", "Moves the ball by qSpeedAirX/Y each frame with no collision until it is >127px off-screen (then Player_EnterIdle); maze.c, grind_rail.c, toggle_gravity.c and toggle_player_layer.c all special-case this callback as the in-maze travel state." },
+    { "PlayerGimmick_StateMinecart", "minecart_ride_update", PlayerGimmick_StateMinecart, "", "Follow-up of PlayerGimmick_EnterMinecart: keeps SFX_MINECART_ROLL playing; when MOVE_FLAG_ON_ENTITY (0x20) drops the player is lifted 32px and sent to Player_EnterForcedSpinJump, or leaves via the jump check Player_TryJump." },
+    { "PlayerGimmick_StateOmochaoHold", "omochao_pick_pose", PlayerGimmick_StateOmochaoHold, "omochao", "Empty body. Installed by PlayerGimmick_EnterOmochaoPickUp (anim 163 PAS_SHARED_OMOCHAO_PICK_PICK_UP) and PlayerGimmick_EnterOmochaoSitDown (anim PAS_SHARED_OMOCHAO_PICK_SQUAT), both called from omochao.c." },
+    { "PlayerGimmick_StatePandaCart", "panda_cart_ride_update", PlayerGimmick_StatePandaCart, "", "Follow-up of PlayerGimmick_EnterPandaCart: waits while attached (MOVESTATE 0x20); on detach lifts 32px, stops SFX_PANDA_CART and goes to Player_EnterForcedSpinJump, or exits via jump check Player_TryJump." },
+    { "PlayerGimmick_StatePoleSlide", "pole_slide_update", PlayerGimmick_StatePoleSlide, "", "Moves down the pole each frame; on jump (Player_TryJump) stops SFX_POLE_SLIDE and hops off sideways at Q(3) in the d-pad direction, to Player_EnterSpinFall." },
+    { "PlayerGimmick_StateRideUfoPlatform", "ufo_platform_ride_update", PlayerGimmick_StateRideUfoPlatform, "", "Installed by PlayerGimmick_EnterUfoPlatform from ufo_platform.c (animState=8 run, MOVE_FLAG_NO_PLAYER_BUMP); stays attached with ground handling, d-pad only turns facing, jump clears MOVE_FLAG_ON_ENTITY and stops SFX_UFO_PLATFORM." },
+    { "PlayerGimmick_StateSpecialSpringFlight", "special_spring_launch_update", PlayerGimmick_StateSpecialSpringFlight, "", "Flies until off-screen, then counts 90 frames and calls SpecialStageEntry_Create(character) (special stage start, per stage_clear_results.h comment) and parks in PlayerState_AwaitStageExit." },
+    { "PlayerGimmick_StateSuctionDashAlign", "suction_pull_in_update", PlayerGimmick_StateSuctionDashAlign, "", "Per-frame follow-up of the four pull-in entries: moves player 2px/frame toward target qAnchorX/qAnchorY, on timer end stops SFX_SUCTION, plays SFX_SUCTION_EXIT and switches to PlayerGimmick_StateSuctionTravel (pipe travel)." },
+    { "PlayerGimmick_StateSuctionExitApproach", "suction_pipe_exit_align", PlayerGimmick_StateSuctionExitApproach, "", "Installed by PlayerGimmick_EnterSuctionShotUp/E490/E4B8/E4E0 (suction.c exit, one per direction at speed 0xA00); slides 5px/frame to qAnchorX/Y, then plays SFX_SUCTION_EXIT and goes to PlayerGimmick_StateSuctionShotFly which shoots the player out." },
+    { "PlayerGimmick_StateSuctionShotFly", "suction_eject_release", PlayerGimmick_StateSuctionShotFly, "", "Installed by PlayerGimmick_StateSuctionExitApproach after SFX_SUCTION_EXIT with a 10-frame timer: adds the preset air speed to position each frame, then sets IN_AIR and hands over to the fall state PlayerState_Airborne (or Player_EnterTagChargedAirborne if tag action charged)." },
+    { "PlayerGimmick_StateSuctionTravel", "suction_pipe_travel", PlayerGimmick_StateSuctionTravel, "", "Installed by PlayerGimmick_StateSuctionDashAlign (suction.c entry states, plays SFX_SUCTION_EXIT after being pulled in); moves at fixed qSpeedGround=Q(12) along terrain angle rotation with wall snapping (PlayerGimmick_SuctionTravelPushOutOfWall), animState=11 spin." },
+    { "PlayerGimmick_StateWaggleCoil", "waggle_coil_update", PlayerGimmick_StateWaggleCoil, "", "Waits for the anim-over flag (0x4000) then flings the player with qSpeedAirX=+/-Q(3.5), qSpeedAirY=-Q(6), sets MOVE_FLAG_IN_AIR and goes to Player_EnterFall." },
+    { "PlayerGimmick_StateWaterCannonLoad", "water_cannon_update", PlayerGimmick_StateWaterCannonLoad, "", "Pulls the player 1px/frame toward the cannon point for 60 frames, then fires straight up with qSpeedAirY=-Q(11), animState=19, into Player_EnterCurledBounce." },
+    { "PlayerGimmick_StateWaterfallAirborne", "waterfall_resist_airborne", PlayerGimmick_StateWaterfallAirborne, "waterfall_resist", "waterfall_resist.c installs it for airborne players inside the waterfall (anim 11 spin) and PlayerGimmick_JumpInWaterfall (jump inside waterfall, SFX_JUMP) falls into it; body is plain air physics after PlayerTag_AbortCharge." },
+    { "PlayerGimmick_StateWheelClockwise", "orbit_wheel_ride_cw_update", PlayerGimmick_StateWheelClockwise, "", "Player position is fixed on a radius-0x34 circle around qAnchorX/Y at angle rotation, which advances +2 per frame (+4 with run anim 8 when holding right, held with left); jump detaches." },
+    { "PlayerGimmick_StateWheelCounterClockwise", "orbit_wheel_ride_ccw_update", PlayerGimmick_StateWheelCounterClockwise, "", "Mirror of PlayerGimmick_StateWheelClockwise: angle rotation decreases by 2 per frame (4 when holding left), radius 0x34 around qAnchorX/Y; jump detaches." },
+    { "PlayerIceLauncher_EnterLaunch", "ice_launcher", PlayerIceLauncher_EnterLaunch, "ice_launcher", "Set by ice_launcher.c; animState=0xB spin, moveState |= 0x20000006, speeds zeroed, 30-frame counter, installs PlayerGimmick_StateIceLauncherLoad." },
+    { "PlayerIceLauncher_ResolveLanding", "ice_launcher_frozen_fall", PlayerIceLauncher_ResolveLanding, "", "Installed by PlayerGimmick_StateIceLauncherFlight 30 frames after the ice-launcher shot (anim 0x8F FROZEN); runs air physics until IN_AIR clears, then spawns three IceShiver_Spawn shards, bounces (-Q(3)) and goes to Player_EnterSpinFall. ice_launcher.c re-catches a player in this state." },
+    { "PlayerMp_StateTeleportAwaitSync", "mp_warp_item_wait", PlayerMp_StateTeleportAwaitSync, "", "Installed by PlayerMp_StartTeleport (itembox item 15 and sio_stuff_x multiplayer sync); waits up to 32 frames for gMpLinkSyncSession sync, stores another player's position in teleportDest.x/y then goes to PlayerMp_StateTeleportCountdown which teleports there via PlayerMp_TeleportToDestination." },
+    { "PlayerMp_StateTeleportCountdown", "mp_teleport_wait", PlayerMp_StateTeleportCountdown, "", "Second phase of PlayerMp_StateTeleportAwaitSync (entered via PlayerMp_StartTeleport from itembox.c / sio_stuff_x.c): for 32 frames sends a link packet every 8 frames (MpSync_QueueTeleportGoEvent), then PlayerMp_TeleportToDestination moves the player to the stored teleportDest position/layer." },
+    { "PlayerState_AwaitStageExit", "frozen_for_stage_exit", PlayerState_AwaitStageExit, "bonus_ufo", "Only sets identityBits.hideLimbsOnce = 1 each frame. Terminal state after the warp/fade waits above, special-spring-with-key exit (PlayerGimmick_StateSpecialSpringFlight), bonus_ufo.c capture (anim 1 LOOK_UP) and a multiplayer packet in sio_stuff_x.c." },
+    { "PlayerState_BreatheAirBubble", "breathe_air_bubble_update", PlayerState_BreatheAirBubble, "", "Installed by PlayerGimmick_StartBreathingAirBubble (anim 36 BREATHE, zero speed), set by Player_InhaleAirBubble which air_bubbles.c calls with SFX_AIR_BUBBLE_BREATH; ground physics until the anim ends, then Player_EnterIdle." },
+    { "PlayerState_CurledBounce", "spin_launch_rise_update", PlayerState_CurledBounce, "pole", "Airborne physics while rising in spin anim; when qSpeedAirY >= 0 switches to anim 0x18 FALL and Player_EnterFall. Also entered from PlayerGimmick_ReboundFromBreakableWall (breakable_wall bounce) and pole.c release." },
+    { "PlayerState_GoalAutoWalk", "goal_walk_to_center_update", PlayerState_GoalAutoWalk, "", "Synthesises DPAD_LEFT/RIGHT input to steer the player to a fixed screen X (130-150 leader, 90-110 partner), idle anim when there; runs ground or air physics with input overridden." },
+    { "PlayerState_GoalCoast", "stage_goal_coast", PlayerState_GoalCoast, "", "Installed by Player_EnterGoalReachedRemote (sets IGNORE_INPUT|MOVE_FLAG_EXITING_ACT, gStageData.stageState=5, called from sio code when the act ends): grounded deceleration helpers or falling physics with RUN anim (8) on landing, frozen while MOVE_FLAG_OBJECT_CONTROLLED is set." },
+    { "PlayerState_GoalRunOffRight", "goal_run_off_right_update", PlayerState_GoalRunOffRight, "", "Forces keyInput=DPAD_RIGHT every frame and runs ground physics (or air physics with FALL anim 0x18 until landing), never leaving the state: player runs off to the right after a boss act." },
+    { "PlayerState_GoalVictoryPose", "stage_clear_pose_wait", PlayerState_GoalVictoryPose, "", "Installed by Player_EnterGoalVictoryPose after it sets STAGE_CLEAR anims 0x9D/0x9E, the clear jingle and voice; counts idleLookTimer (30) down and then calls StageController_EnterResults (ModEvent_StageClear / results). Objects test this callback to release the player." },
+    { "PlayerState_Halted", "inert_wait", PlayerState_Halted, "", "Empty body. Installed by PlayerGimmick_GrabLiftHandle for lift.c (anim 0x7A HANDLE_HANGING, MOVESTATE_30000000: hanging on the lift handle) and after death with no lives left / game over (GameOver_Create) and in sio_stuff_x.c; the player is simply left untouched." },
+    { "PlayerState_HeldByObject", "held_by_rocket_or_gemerl", PlayerState_HeldByObject, "gemerl", "Empty body. Installed by PlayerGimmick_GrabRocketHandle (rocket.c, anim 122 HANDLE_HANGING, MOVE_FLAG_OBJECT_CONTROLLED) and by Player_FreezeInHitPose (gemerl_states.c grab, anim 0x66 HIT, zero speed); rocket.c checks this callback." },
+    { "PlayerState_ScriptedRunRight", "auto_run_right", PlayerState_ScriptedRunRight, "", "Only installed by Player_EnterScriptedRunRight (anim 8 RUN, Y forced to 177), which has no caller in src; forces ground speed Q(3) until X > 1643, then anim 1 LOOK_UP and PlayerState_ScriptedWalkDone." },
+    { "PlayerState_ScriptedWalkDone", "auto_run_right_end_frozen", PlayerState_ScriptedWalkDone, "", "Empty body. Only installed at the end of PlayerState_ScriptedRunRight (anim 1 LOOK_UP, speed 0); the entry Player_EnterScriptedRunRight has no caller in src." },
+    { "PlayerState_SpawnWait", "stage_start_wait_update", PlayerState_SpawnWait, "", "Runs ground/air physics with input ignored while gStageData.stageState is 1/8/2 (stage intro), then clears IGNORE_INPUT and goes to Player_EnterIdle (ground) or Player_EnterSpinFall (air)." },
+    { "PlayerState_UncontrolledFall", "slope_slide_fall_off", PlayerState_UncontrolledFall, "", "Installed by Player_EnterUncontrolledFall (clears state flags, sets IN_AIR, boost off), called from PlayerGimmick_StateForcedSlide (interactable 085 slide, anim 0x8B, SFX_SLIDE_SPRAY) when the slide ends or the player leaves the ground; body is plain air physics." },
+    { "PlayerSuperSonic_EnterFlying", "super_sonic_float", PlayerSuperSonic_EnterFlying, "", "Neutral Super Sonic state: Player_ClearTransientState, anim PAS_SUPER_SONIC_MOVE_0, zero speed, then PlayerSuperSonic_StateFlying (free flight); every other Super Sonic state returns here. Co-op non-host branch uses PlayerSuperSonic_StateFlyingRemote." },
+    { "PlayerSuperSonic_StartBounceBack", "super_sonic_boss_hit_recoil", PlayerSuperSonic_StartBounceBack, "", "Installed by PlayerExtraBoss_EnterBounceBack (boss_extra.c collision) for SONIC; clears the dash status bit 1 and sets speed X=-0x800 (bounce back after hitting the boss)." },
+    { "PlayerSuperSonic_StartDash", "super_sonic_dash", PlayerSuperSonic_StartDash, "", "Set by PlayerSuperSonic_CheckDashInput from the D-pad direction index: anim from kPlayerSuperSonicDashAnims, speed from kPlayerSuperDashVectors (Q(8) in 8 directions), SFX_AIR_DASH, boost off, then PlayerSuperSonic_StateDash." },
+    { "PlayerSuperSonic_StartDashRebound", "super_sonic_dash_rebound", PlayerSuperSonic_StartDashRebound, "boss_extra", "Set via PlayerSuperSonic_EnterDashRebound, called from boss_extra.c on a hitbox collision during a dash: reverses the dash velocity (negated kPlayerSuperDashVectors), clears dash flag, then PlayerSuperSonic_StateDashRebound." },
+    { "PlayerSuperSonic_StartHurt", "super_sonic_hurt", PlayerSuperSonic_StartHurt, "", "Installed by PlayerExtraBoss_TakeHit(arg 1) for SONIC with hurtGraceFrames=120; anim 0x111 (PAS_SUPER_SONIC_MOVE_3), knockback X=-0x400, SFX_PLAYER_PARALYZED, status bit 2; follow-up PlayerSuperSonic_StateHurt ends when invulnerability <= 60." },
+    { "PlayerSuperSonic_StartParalysis", "super_sonic_paralysed", PlayerSuperSonic_StartParalysis, "", "Installed by PlayerExtraBoss_TakeHit(arg != 1) for SONIC; anim 0x124 (PAS_SUPER_SONIC_PARALYSED), zero speed, 240-frame timer, SFX_PLAYER_PARALYZED, status bit 8; follow-up PlayerSuperSonic_StateParalysed shortens the timer on button mashing." },
+    { "PlayerSuperSonic_StartTagCharge", "super_sonic_tag_charge", PlayerSuperSonic_StartTagCharge, "", "Installed by PlayerExtraBoss_CheckTagChargeInput when Sonic presses the trick button; sets anim 0x122 (PAS_SUPER_SONIC_TAG_ACTION_0), zeroes the charge counters and installs PlayerSuperSonic_StateTagCharge which counts while trick is held." },
+    { "PlayerSuperSonic_StartTagRelease", "super_sonic_tag_release", PlayerSuperSonic_StartTagRelease, "", "Installed by PlayerSuperSonic_StateTagCharge when the charged trick button is released (>=120 frames); anim 0x123 (PAS_SUPER_SONIC_TAG_ACTION_1), recoil speed X=-0x200 for 20 frames (PlayerSuperSonic_StateTagRelease) while Eggman is launched." },
+    { "PlayerSuperSonic_StateBounceBack", "super_sonic_boss_hit_recoil_update", PlayerSuperSonic_StateBounceBack, "", "Follow-up of PlayerSuperSonic_StartBounceBack: X speed recovers by Q(0.5) per frame until 0, then returns to PlayerSuperSonic_EnterFlying (Super Sonic fly); also re-engages boost mode." },
+    { "PlayerSuperSonic_StateDash", "super_sonic_dash_update", PlayerSuperSonic_StateDash, "", "Follow-up of PlayerSuperSonic_StartDash: decelerates both axes by 0x64 per frame, swaps to the second dash anim at frame 8 and returns to PlayerSuperSonic_EnterFlying at frame 20." },
+    { "PlayerSuperSonic_StateDashRebound", "super_sonic_dash_rebound_update", PlayerSuperSonic_StateDashRebound, "", "Follow-up of PlayerSuperSonic_StartDashRebound: decelerates both axes by 0x64 per frame and returns to PlayerSuperSonic_EnterFlying when both reach zero." },
+    { "PlayerSuperSonic_StateDying", "super_sonic_death_update", PlayerSuperSonic_StateDying, "", "Follow-up of PlayerExtraBoss_StartDeath for SONIC: moves the dead body with the scrolling camera, and when hurtGraceFrames runs out decrements lives / ModEvent_LifeLoss or goes to game over (PlayerState_Halted)." },
+    { "PlayerSuperSonic_StateFlying", "super_sonic_fly", PlayerSuperSonic_StateFlying, "", "Installed by PlayerSuperSonic_EnterFlying (anim PAS_SUPER_SONIC_MOVE_0); per frame PlayerExtraBoss_ApplyFlightInput d-pad free flight (anims 0x10E-0x110), boost engage, then checks trick button for tag-action charge (PlayerExtraBoss_CheckTagChargeInput) and jump/attack for 8-way dash (PlayerSuperSonic_CheckDashInput)." },
+    { "PlayerSuperSonic_StateFlyingRemote", "super_sonic_coop_remote_fly", PlayerSuperSonic_StateFlyingRemote, "", "Installed by PlayerSuperSonic_EnterFlying only in MP_STORY_COOP when playerIndex!=0 (Super Sonic is the other console's character); just scrolls/clamps, engages boost and sets anim PAS_SUPER_SONIC_MOVE_3 or PAS_RESET from state1, no input read." },
+    { "PlayerSuperSonic_StateHurt", "super_sonic_hurt_knockback", PlayerSuperSonic_StateHurt, "", "Installed by PlayerSuperSonic_StartHurt from the hit handler PlayerExtraBoss_TakeHit (anim 0x111, X speed -0x400, SFX_PLAYER_PARALYZED, 120 invulnerable frames): spins rotation, ends when hurtGraceFrames <= 60." },
+    { "PlayerSuperSonic_StateParalysed", "super_sonic_paralysed_update", PlayerSuperSonic_StateParalysed, "", "Installed by PlayerSuperSonic_StartParalysis from PlayerExtraBoss_TakeHit (anim 0x124 PAS_SUPER_SONIC_PARALYSED, timer 240, SFX_PLAYER_PARALYZED): timer drops 1 per frame or 5 when D-pad/jump/attack is pressed, then back to float." },
+    { "PlayerSuperSonic_StateTagCharge", "super_sonic_charge_hold", PlayerSuperSonic_StateTagCharge, "", "Installed by PlayerSuperSonic_StartTagCharge (anim 0x122 PAS_SUPER_SONIC_TAG_ACTION_0) on trick/R press: counts frames while R is held (cap 480); on release picks power 60/120/240 and goes to PlayerSuperSonic_StartTagRelease, or back to float if under 120." },
+    { "PlayerSuperSonic_StateTagRelease", "super_sonic_charge_release", PlayerSuperSonic_StateTagRelease, "", "Installed by PlayerSuperSonic_StartTagRelease (anim 0x123 PAS_SUPER_SONIC_TAG_ACTION_1, X speed -0x200, 20-frame timer): recoil drift, then back to PlayerSuperSonic_EnterFlying." },
+    { "PlayerSuperSonic_StateWaitForStart", "super_sonic_intro_wait", PlayerSuperSonic_StateWaitForStart, "", "Installed by PlayerSuperSonic_StateSpawn (Super Sonic init: anim PAS_SUPER_SONIC_MOVE_0, 50 rings, placed at camera edge); scrolls with camera until gStageData.stageState==3, then clears MOVE_FLAG_IGNORE_INPUT and goes to PlayerSuperSonic_EnterFlying (fly idle)." },
+    { "Player_EnterCurledBounce", "spin_launch_rise", Player_EnterCurledBounce, "boss_4, boss_5, boss_7, ice_spike", "Sets IN_AIR|2, anim 0x13 SPIN_JUMP_A, zero ground speed, then PlayerState_CurledBounce. Entered after the water-cannon shot (PlayerGimmick_StateWaterCannonLoad, Y speed -Q(11)), from boss_4/5/7 and ice_spike." },
+    { "Player_EnterForcedSpinJump", "eject_spin_jump", Player_EnterForcedSpinJump, "boss_7", "Spin jump (MOVE_FLAGS_JUMPING, anim 0x13/0x14, jump impulse along rotation, no jump sound) into PlayerState_Airborne; installed when the minecart / panda cart ride ends (PlayerGimmick_StateMinecart / PlayerGimmick_StatePandaCart) and by boss_7 with qSpeedAirY=-0x400." },
+    { "Player_EnterGoalReached", "goal_walk_to_center", Player_EnterGoalReached, "goal_ring", "Installed by goal_ring/goal_ring_impl; sets IGNORE_INPUT|MOVE_FLAG_EXITING_ACT, goalPoseDelay=120 timer, gStageData.stageState=5, disengages boost, then PlayerState_GoalAutoWalk." },
+    { "Player_EnterGoalRunOffRight", "goal_run_off_right", Player_EnterGoalRunOffRight, "goal_ring", "Installed by goal_ring_impl and when the goal timer ends with act==7 (boss act); sets IGNORE_INPUT|MOVE_FLAG_EXITING_ACT, faces right, gStageData.stageState=5, then PlayerState_GoalRunOffRight." },
+    { "Player_EnterGoalVictoryPose", "goal_pose", Player_EnterGoalVictoryPose, "boss_final, goal_ring", "Sets animState 0x9D/0x9E (STAGE_CLEAR_NEUTRAL / STAGE_CLEAR_GOLD by medal time), plays per-character clear voice and BGM_STAGE_CLEAR*/TIME_ATTACK_CLEAR/FINAL_CLEAR, then PlayerState_GoalVictoryPose; installed by goal_ring and boss_final after the goalPoseDelay timer." },
+    { "Player_EnterItemBoxRebound", "itembox_bounce_spin_jump", Player_EnterItemBoxRebound, "itembox", "Installed by itembox.c when an attacking player (anim 0xAA/0xBB/0x100) breaks a box; same spin-jump setup as Player_EnterForcedSpinJump but vertical speed scaled to ~5/16, then PlayerState_Airborne." },
+    { "Player_EnterLaunchDiagonal", "button_spring_launch_fast", Player_EnterLaunchDiagonal, "button_spring", "Installed by button_spring.c:193 when qSpeedAirX > 640 (else Player_EnterLaunchUp); sets IN_AIR, flips Y speed under switched gravity, identityBits.launchedIntoAir=1, anim 109 (table entry named CORKSCREW_RUN) then PlayerState_AirborneLaunched." },
+    { "Player_EnterLaunchUp", "launched_air", Player_EnterLaunchUp, "button_spring, seesaw", "Generic 'thrown into the air' entry: clears IGNORE_INPUT, sets IN_AIR, anim 0x6C (JUMP) -> PlayerState_LaunchUpAirborne (or Player_EnterTagChargedAirborne if tag action charged); installed by button_spring.c, seesaw.c, PlayerGimmick_StateBouncyBarRise and PlayerGimmick_StateBungeeCord." },
+    { "Player_EnterSpawnWait", "stage_start_wait", Player_EnterSpawnWait, "", "Installed at spawn/respawn (player.c:13035, 4294, 4400); sets MOVE_FLAG_IGNORE_INPUT, idle anim 0 (or in-air spin anim 0x13 when act==2), then PlayerState_SpawnWait; act_ring/factory_ring check for it." },
+    { "Player_EnterSpinFall", "airborne_spin_ball", Player_EnterSpinFall, "boss_4, boss_6, boss_7, boss_final, deco_rock, ferris_wheel, knuckles, platform_propelled, rotating_handle, shared, sonic, tails, windup_block, zone_warp", "Generic release-into-air entry used by many objects (rotating_handle, ferris_wheel, zone_warp, deco_rock...): sets MOVE_FLAGS_JUMPING (0x6), spin anim 0x13/0x14 (SPIN_JUMP_A/B by |qSpeedAirX|), then PlayerState_Airborne." },
 };
 
 const int gModPlayerStateCount = (int)(sizeof(gModPlayerStates) / sizeof(gModPlayerStates[0]));

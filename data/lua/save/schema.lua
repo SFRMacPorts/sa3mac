@@ -8,7 +8,7 @@
 local M = {}
 
 M.SCHEMA_VERSION = 2
-M.MAX_COURSE_TIME = 36000 -- 10:00.00 in 60 Hz frames
+M.COURSE_TIME_LIMIT = 36000 -- 10:00.00 in 60 Hz frames
 M.MAX_TIME_RECORDS = 5
 M.MAX_VS_RECORDS = 10
 M.MAX_PLAYER_NAME_LEN = 6
@@ -793,7 +793,7 @@ function M.validate(data, campaign_id, slot)
             for i = 1, #list do
                 local rec = list[i]
                 if type(rec) == "table" then
-                    rec.time = clamp_int(rec.time, 0, 0xFFFF, M.MAX_COURSE_TIME)
+                    rec.time = clamp_int(rec.time, 0, 0xFFFF, M.COURSE_TIME_LIMIT)
                     if type(rec.leader) ~= "string" then
                         rec.leader = type(rec.character1) == "string" and rec.character1 or ""
                     end
@@ -923,7 +923,7 @@ function M.validate(data, campaign_id, slot)
     return data
 end
 
---- Marks a save 100% completed via Lua (replaces C CompleteSave & ModLoader_CompleteSaveKeepingIdentity).
+--- Marks a save 100% completed via Lua (replaces C SaveGame_GrantFullCompletion & ModLoader_CompleteSaveKeepingIdentity).
 --- Unlocks all vanilla & enabled custom characters, all vanilla & registered worlds,
 --- all stages + Gold/Silver/Bronze medals, all Chao, 9 Special Keys per zone, all Chaos Emeralds,
 --- Sound Test / Boss Time Attack / Extra Boss flags, and 9 lives.
@@ -1066,7 +1066,7 @@ end
 --- Returns 1-based rank if inserted into top `max_records`, else nil.
 function M.insert_time_record(data, stage_id, time_frames, leader_id, partner_id, max_records)
     max_records = max_records or M.MAX_TIME_RECORDS
-    local t = clamp_int(time_frames, 0, 0xFFFF, M.MAX_COURSE_TIME)
+    local t = clamp_int(time_frames, 0, 0xFFFF, M.COURSE_TIME_LIMIT)
     local l = type(leader_id) == "string" and leader_id or ""
     local p = type(partner_id) == "string" and partner_id or ""
 
@@ -1084,7 +1084,7 @@ function M.insert_time_record(data, stage_id, time_frames, leader_id, partner_id
             break
         end
         local cur = list[i]
-        local cur_t = (type(cur) == "table" and tonumber(cur.time)) or M.MAX_COURSE_TIME
+        local cur_t = (type(cur) == "table" and tonumber(cur.time)) or M.COURSE_TIME_LIMIT
         if not inserted and t < cur_t then
             next_list[#next_list + 1] = { time = t, leader = l, partner = p }
             rank = #next_list
@@ -1092,7 +1092,7 @@ function M.insert_time_record(data, stage_id, time_frames, leader_id, partner_id
         end
         if #next_list < max_records and type(cur) == "table" then
             next_list[#next_list + 1] = {
-                time = clamp_int(cur_t, 0, 0xFFFF, M.MAX_COURSE_TIME),
+                time = clamp_int(cur_t, 0, 0xFFFF, M.COURSE_TIME_LIMIT),
                 leader = type(cur.leader) == "string" and cur.leader or "",
                 partner = type(cur.partner) == "string" and cur.partner or "",
             }

@@ -1,7 +1,7 @@
 -- Zone 6 Boss: Egg Pinball (Cyber Track) — Full GBA-faithful Lua port
 -- Ported from src/game/sa3/bosses/boss_6.c.
 --
--- GBA C sprites (CreateEggPinball / Boss6_RenderParts / Boss6Ball_TaskFly / Task_Platform_OuterPlat):
+-- GBA C sprites (Boss6_Create / Boss6_RenderParts / Boss6Ball_TaskFly / Boss6Platform_TaskUpdate):
 --   - cockpit:         boss_6_cockpit (1248, var 0), ox=0, oy=0, OAM 17, prio 0 (NOT directly hurtable!)
 --   - hose:            boss_6_hose (1251, var 0), rotated around cockpit top, OAM 18, prio 0
 --   - gemerl:          boss_6_gemerl (1249, var 0), ox=0, oy=0, OAM 15, prio 0
@@ -16,7 +16,7 @@ local TWO_PI = math.pi * 2.0
 local INVULN_FRAMES = 180 -- 0xB4 in boss_6.c:1084
 local MAX_BALLS = 4
 local BALL_RADIUS = 8
-local TRAIL_LEN = 8 -- unk10[8] ring buffer in boss_6.c:25,699,1166
+local TRAIL_LEN = 8 -- Boss6Pinball.hoverTrail[8] ring buffer in boss_6.c:25,699,1166
 
 -- GBA Cyber Track arena constants relative to spawn (origin_x = 1492, origin_y = 160)
 local WALL_LEFT_OFF = -144.0   -- 1492 - 144 = 1348 (0x544 in boss_6.c:778)
@@ -155,9 +155,13 @@ local function sync_boss_parts(self)
         hose:set_rotation(angle_1024 * 360.0 / 1024.0)
     end
 
+    -- The shielding trails the boss's world position (boss_6.c:698-699: qWorldX/qWorldY + hoverTrail). During the
+    -- fight that is the arena home point; once defeated the boss falls and bounces from wherever it was hit.
     local slot = self.trail[self.trail_idx]
-    local sx = self.origin_x + (slot.x_q / 256.0)
-    local sy = self.base_y + (slot.y_q / 256.0)
+    local anchor_x = self.defeated and self.x or self.origin_x
+    local anchor_y = self.defeated and self.y or self.base_y
+    local sx = anchor_x + (slot.x_q / 256.0)
+    local sy = anchor_y + (slot.y_q / 256.0)
     local sl = self:get_part("shielding_l")
     local sr = self:get_part("shielding_r")
     if sl then sl:set_pos(sx, sy) end
@@ -180,7 +184,7 @@ local function despawn_ball(self, b)
     end
 end
 
--- Exact GBA pinball launch (CreateEggPinballBall, boss_6.c:709-757)
+-- Exact GBA pinball launch (Boss6Ball_Create, boss_6.c:709-757)
 local function spawn_ball(self)
     local I = sa3 and sa3.int
     for i = 1, MAX_BALLS do
@@ -476,7 +480,16 @@ local function player_on_plat(p, pl_x, top_y, bot_y)
     return math.abs(foot_y - surf_y) <= 4
 end
 
--- Exact GBA outer weight platforms (Task_Platform_OuterPlat, boss_6.c:958-1056)
+-- Whether any part of an outer platform (its solid box spans x -24..22, y -12..10) is inside the camera view.
+local function platform_in_view(self, x_off, st)
+    local cam = sa3.camera
+    local x = self.origin_x + x_off
+    local y = self.origin_y + PLAT_Y_OFF + st.drop
+    return x + 22 >= cam.x and x - 24 <= cam.x + cam.view_width
+        and y + 10 >= cam.y and y - 12 <= cam.y + cam.view_height
+end
+
+-- Exact GBA outer weight platforms (Boss6Platform_TaskUpdate, boss_6.c:958-1056)
 local function update_platforms(self, players)
     local lx = self.origin_x + PLAT_L_X_OFF
     local rx = self.origin_x + PLAT_R_X_OFF
@@ -509,7 +522,7 @@ local function update_platforms(self, players)
         end
 
         if st.force_rise then
-            -- boss_6.c:1022-1034: unk24 == 1000 pulls platforms back to top with standing players
+            -- boss_6.c:1022-1034: Boss6RidePlatform.command == 1000 pulls platforms back to top with standing players
             if st.drop > 0.0 then
                 local step = math.min(6.0, st.drop)
                 st.drop = st.drop - step
@@ -521,7 +534,7 @@ local function update_platforms(self, players)
                 end
             end
         elseif (st.elevator_grace or 0) == 1 then
-            -- boss_6.c:1007-1021: post-escape elevator mode (unk24 == 1) lifts standing players up to -96 px
+            -- boss_6.c:1007-1021: post-escape elevator mode (command == 1) lifts standing players up to -96 px
             if occupied then
                 if st.drop > -96.0 then
                     local step = math.min(6.0, st.drop + 96.0)
@@ -641,15 +654,15 @@ local def = {
         self.flash_qdelay = 0
         self.flash_phase = false
         self.flash_applied = nil
-        self.sway_angle = 0 -- unk4A
+        self.sway_angle = 0 -- hoverPhase
         self.sway_x = 0.0
         self.sway_y = 0.0
         self.sway_x_q = 0
         self.sway_y_q = 0
-        self.aim_angle = 0 -- unk58
-        self.hose_aim = 0.0 -- unk5A
-        self.fire_recoil = 0 -- unk46
-        self.fire_cd = 0 -- unk48
+        self.aim_angle = 0 -- hosePhase
+        self.hose_aim = 0.0 -- hoseAngle
+        self.fire_recoil = 0 -- ballRecoilTimer
+        self.fire_cd = 0 -- ballLaunchTimer
         self.plat_l = { drop = 0.0, grace = 0, occupied = false, force_rise = false }
         self.plat_r = { drop = 0.0, grace = 0, occupied = false, force_rise = false }
         self.state = "wait_drop" -- wait_drop -> wait_partner -> intro (180f) -> combat
@@ -898,12 +911,17 @@ local def = {
                     self.plat_r.force_rise = false
                     self.plat_l.elevator_grace = 10
                     self.plat_r.elevator_grace = 10
+                    -- Boss6_TaskDefeatRelease (boss_6.c:627-631): once the players are released the boss reports
+                    -- the fight over (*bossPhase = 0) and the trigger opens the rest of the stage at once.
+                    self.players_released = true
+                    self:set_trigger_phase(0)
                     self.defeat_stage = "post_escape"
                 end
             elseif st == "post_escape" then
-                local cam_x = (sa3 and sa3.camera and sa3.camera.x) or 0
-                local lead_x = (lead and lead.x) or 0
-                if cam_x > (self.origin_x + 600) or lead_x > (self.origin_x + 720) then
+                -- On the GBA the outer platforms are tasks of their own that outlive the boss. Here they are boss
+                -- parts, so keep the boss until neither platform is on screen, at any view size.
+                if not platform_in_view(self, PLAT_L_X_OFF, self.plat_l)
+                    and not platform_in_view(self, PLAT_R_X_OFF, self.plat_r) then
                     self:destroy()
                 end
             end
@@ -982,7 +1000,7 @@ local def = {
             self:play_sound("se.boss_6.beam") -- SFX_BOSS6_FIGHT
         end
 
-        -- Pause movement for first 30f of the 180f hit timer (boss_6.c:453: unk3E < 0x96)
+        -- Pause movement for first 30f of the 180f hit timer (boss_6.c:453: invincibilityTimer < 0x96)
         if self.hurt_anim_timer < 150 then
             if self.fire_recoil == 0 then
                 -- Aim hose back and forth (Boss6_UpdateHoseSway, boss_6.c:1191-1198)
@@ -1071,7 +1089,11 @@ local def = {
     end,
 
     on_despawn = function(self)
-        set_players_ignore_input(get_players(), false)
+        -- Only a boss removed mid-fight still holds the players; once released they may already be in the goal
+        -- sequence, which sets its own input lock.
+        if not self.players_released then
+            set_players_ignore_input(get_players(), false)
+        end
     end,
 }
 

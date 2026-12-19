@@ -14,7 +14,7 @@ local TM_MM_BG0    = 343
 local TM_MM_BG1    = 344
 local TM_MM_MP_BG2 = 346 -- Multi-Play affine backdrop
 
--- Main menu / multiplayer button anims by language (kMainMenuSpecialButtonAnims..080D6474)
+-- Main menu / multiplayer button anims by language (kMainMenuSpecialButtonAnims..kMainMenuResultsTimeAttackButton2Anims)
 local MM_ANIM_BY_LANG = {
     [0] = 1014, -- JP
     [1] = 1018, -- EN

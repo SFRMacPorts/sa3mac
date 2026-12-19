@@ -5,7 +5,7 @@
 --   - Full fadein intro sequence: BG1 fade from white -> BG2 "3" emblem affine zoom & alpha blend ->
 --     10-frame impact shake -> white flash -> final logo -> announcer voice -> Press Start idle
 --   - Exact Press Start blink timing, 25-frame rapid blink on START, black fade -> Main Menu (0, 1)
---   - 600-frame (10s) idle timeout -> LaunchDemoPlay()
+--   - 600-frame (10s) idle timeout -> Game_StartDemo()
 --   - Preserves mod extensibility (`menu_entries`, `demo_delay_frames`, `next_screen`, `on_demo`, `music`, etc.)
 
 local DISPLAY_CENTER_X = 120
@@ -40,7 +40,7 @@ local ALPHA_TABLE = {
 local SHAKE_X = { 3, -2, 1, -1, 2, -2, 1, -3, 3, 0 }
 local SHAKE_Y = { -1, 2, 3, -3, 1, -2, -1, 3, -2, 0 }
 
--- gTileInfo_PressStart[6]: Press Start sprite per language (0=JP..5=IT)
+-- kConnectionStatusPressStartTileLoads[6]: Press Start sprite per language (0=JP..5=IT)
 local PRESS_START_ANIM = {
     [0] = 1007,
     [1] = 1009,
@@ -129,8 +129,8 @@ local function open_or_fallback(ctx, screen_id, params)
     end
 end
 
-local function update_bg2_emblem(ctx, unk24, dx, dy)
-    local scale = unk24 >> 8
+local function update_bg2_emblem(ctx, q_logo_scale, dx, dy)
+    local scale = q_logo_scale >> 8
     ctx:bg_set_affine_gba(2, 0, scale, scale, 0x20, 0x28, 0xB4 + (dx or 0), 0x30 + (dy or 0))
 end
 
@@ -179,19 +179,19 @@ return {
         end
 
         local init_bld_cnt = (fade_mode == 1) and 0x3FFF or 0x3FBF
-        local q_unke = (fade_mode == 2) and 0x40 or 0x100
+        local q_fade_speed = (fade_mode == 2) and 0x40 or 0x100
 
         ctx.state = {
             phase = (fade_mode == 2) and "fade_in" or "fadeless_setup",
-            fade_mode = fade_mode,
-            q_unke = q_unke,
-            unk1 = 0,
-            unk6 = 0,
-            unk8 = 0,
-            unkA = 0,
-            unk10 = 0,
-            unk1E = 0x1E,
-            unk24 = 0,
+            fade_kind = fade_mode,
+            q_fade_speed = q_fade_speed,
+            shake_index = 0,
+            idle_timer = 0,
+            hold_timer = 0,
+            q_fade_y = 0,
+            q_alpha_index = 0,
+            blink_timer = 0x1E,
+            q_logo_scale = 0,
             bld_cnt = init_bld_cnt,
             bld_alpha = 0,
             bld_y = 0x0F,
@@ -233,46 +233,46 @@ return {
         local is_jp = (lang == 0)
 
         if st.phase == "fade_in" then
-            -- Task_TitleScreenMainWithFade (title_screen.c:255)
+            -- TitleScreen_TaskMainWithFade (title_screen.c:255)
             ctx:set_dispcnt(ctx:get_dispcnt() | DISPCNT_WIN0)
             st.winin = 0x22
             ctx:set_win(0, 0, 240, 0, 160, 0x22, 0)
 
-            if st.fade_mode == 0 or st.fade_mode == 2 then
+            if st.fade_kind == 0 or st.fade_kind == 2 then
                 st.bld_cnt = 0x3FBF
                 st.bld_y = 0x10
-                st.fade_mode = 3
-                st.unkA = 0x1000
-                st.unk24 = 0x40000
-            elseif st.fade_mode == 1 then
+                st.fade_kind = 3
+                st.q_fade_y = 0x1000
+                st.q_logo_scale = 0x40000
+            elseif st.fade_kind == 1 then
                 st.bld_cnt = 0x3FFF
                 st.bld_y = 0x10
-                st.fade_mode = 3
-                st.unkA = 0x1000
-                st.unk24 = 0x40000
+                st.fade_kind = 3
+                st.q_fade_y = 0x1000
+                st.q_logo_scale = 0x40000
             end
-            update_bg2_emblem(ctx, st.unk24, 0, 0)
+            update_bg2_emblem(ctx, st.q_logo_scale, 0, 0)
 
             if st.bld_y ~= 0 then
-                st.bld_y = (st.unkA >> 8) & 0xFFFF
-                st.unkA = (st.unkA - st.q_unke) & 0xFFFF
+                st.bld_y = (st.q_fade_y >> 8) & 0xFFFF
+                st.q_fade_y = (st.q_fade_y - st.q_fade_speed) & 0xFFFF
                 ctx:set_blend(st.bld_cnt, st.bld_alpha, st.bld_y)
 
                 if input_start() then
                     st.bld_y = 0
-                    st.q_unke = 0x100
+                    st.q_fade_speed = 0x100
                     ctx:set_blend(st.bld_cnt, st.bld_alpha, 0)
                     st.phase = "fadeless_setup"
                 end
             else
                 ctx:set_blend(st.bld_cnt, st.bld_alpha, 0)
-                if st.q_unke > 0xFF then
+                if st.q_fade_speed > 0xFF then
                     st.phase = "idle"
                 else
                     st.winin = 0x26
                     ctx:set_win(0, 0, 240, 0, 160, 0x26, 0)
                     st.bld_cnt = 0x2244
-                    st.unk10 = 0
+                    st.q_alpha_index = 0
                     st.bld_alpha = ALPHA_TABLE[1]
                     ctx:set_blend(st.bld_cnt, st.bld_alpha, 0)
                     st.phase = "emblem_zoom"
@@ -282,67 +282,67 @@ return {
         elseif st.phase == "emblem_zoom" then
             -- TitleScreen_TaskLogoZoom (title_screen.c:347)
             local done_cnt = 0
-            st.unk24 = st.unk24 - 0x2000
-            if st.unk24 < 0x10000 then
-                st.unk24 = 0x10000
+            st.q_logo_scale = st.q_logo_scale - 0x2000
+            if st.q_logo_scale < 0x10000 then
+                st.q_logo_scale = 0x10000
                 done_cnt = 1
             end
-            if (st.unk10 >> 8) > 0x0F then
-                st.unk10 = 0x1000
+            if (st.q_alpha_index >> 8) > 0x0F then
+                st.q_alpha_index = 0x1000
                 done_cnt = done_cnt + 1
             else
-                st.unk10 = st.unk10 + 0x100
-                if (st.unk10 >> 8) > 0x10 then
-                    st.unk10 = 0x1000
+                st.q_alpha_index = st.q_alpha_index + 0x100
+                if (st.q_alpha_index >> 8) > 0x10 then
+                    st.q_alpha_index = 0x1000
                     done_cnt = done_cnt + 1
                 end
             end
-            st.bld_alpha = ALPHA_TABLE[(st.unk10 >> 8) + 1] or ALPHA_TABLE[17]
+            st.bld_alpha = ALPHA_TABLE[(st.q_alpha_index >> 8) + 1] or ALPHA_TABLE[17]
             ctx:set_blend(st.bld_cnt, st.bld_alpha, st.bld_y)
-            update_bg2_emblem(ctx, st.unk24, 0, 0)
+            update_bg2_emblem(ctx, st.q_logo_scale, 0, 0)
             if done_cnt > 1 then
-                st.unk1 = 0
+                st.shake_index = 0
                 st.phase = "shake"
             end
 
         elseif st.phase == "shake" then
             -- TitleScreen_TaskLogoShake (title_screen.c:380)
-            local dx = SHAKE_X[st.unk1 + 1] or 0
-            local dy = SHAKE_Y[st.unk1 + 1] or 0
+            local dx = SHAKE_X[st.shake_index + 1] or 0
+            local dy = SHAKE_Y[st.shake_index + 1] or 0
             ctx:bg_scroll(1, -20 - dx, -8 - dy)
-            update_bg2_emblem(ctx, st.unk24, dx, dy)
-            st.unk1 = st.unk1 + 1
-            if st.unk1 > 9 then
+            update_bg2_emblem(ctx, st.q_logo_scale, dx, dy)
+            st.shake_index = st.shake_index + 1
+            if st.shake_index > 9 then
                 ctx:set_dispcnt(ctx:get_dispcnt() | DISPCNT_WIN0)
                 st.winin = st.winin | 0x26
                 ctx:set_win(0, 0, 240, 0, 160, st.winin, 0)
                 st.bld_cnt = 0x3FBF
                 st.bld_y = 0
-                st.fade_mode = 3
-                st.unkA = 0
-                st.q_unke = 0x200
+                st.fade_kind = 3
+                st.q_fade_y = 0
+                st.q_fade_speed = 0x200
                 ctx:set_blend(st.bld_cnt, st.bld_alpha, 0)
                 st.phase = "flash_white"
             end
 
         elseif st.phase == "flash_white" then
             -- TitleScreen_TaskFlashToWhite (title_screen.c:406)
-            update_bg2_emblem(ctx, st.unk24, 0, 0)
+            update_bg2_emblem(ctx, st.q_logo_scale, 0, 0)
             if st.bld_y <= 0x0E then
-                st.bld_y = (st.unkA >> 8) & 0xFFFF
-                st.unkA = (st.unkA + st.q_unke) & 0xFFFF
+                st.bld_y = (st.q_fade_y >> 8) & 0xFFFF
+                st.q_fade_y = (st.q_fade_y + st.q_fade_speed) & 0xFFFF
                 ctx:set_blend(st.bld_cnt, st.bld_alpha, st.bld_y)
                 return
             end
             st.bld_y = 0x0F
-            st.unkA = 0xF00
+            st.q_fade_y = 0xF00
             st.winin = st.winin | 0x33
             ctx:set_win(0, 0, 240, 0, 160, st.winin, 0)
             ctx:set_blend(st.bld_cnt, st.bld_alpha, 0x0F)
             st.phase = "fadeless_setup"
 
         elseif st.phase == "fadeless_setup" then
-            -- Task_TitleScreenMainFadeless (title_screen.c:421)
+            -- TitleScreen_TaskMainFadeless (title_screen.c:421)
             local dc = (ctx:get_dispcnt() & (~DISPCNT_BG2)) | DISPCNT_BG1 | DISPCNT_WIN0
             ctx:set_dispcnt(dc)
             ctx:set_bgcnt(1, BGCNT_BG1)
@@ -353,44 +353,44 @@ return {
             ctx:set_win(0, 0, 240, 0, 160, st.winin, 0)
             st.bld_cnt = 0x3FBF
             st.bld_y = 0x0F
-            st.unkA = 0xF00
+            st.q_fade_y = 0xF00
             ctx:set_blend(st.bld_cnt, st.bld_alpha, 0x0F)
             st.phase = "announcer_fade"
 
         elseif st.phase == "announcer_fade" then
-            -- Task_TitleAnnouncer (title_screen.c:461)
-            if st.q_unke > 0xFF then
+            -- TitleScreen_TaskAnnouncer (title_screen.c:461)
+            if st.q_fade_speed > 0xFF then
                 draw_copyright(ctx)
             end
             if st.bld_y == 0 then
-                st.unk8 = 0x3C
-                st.fade_mode = 0
+                st.hold_timer = 0x3C
+                st.fade_kind = 0
                 st.phase = "announcer_hold"
                 play_announcer()
                 return
             end
-            st.bld_y = (st.unkA >> 8) & 0xFFFF
-            st.unkA = (st.unkA - st.q_unke) & 0xFFFF
-            if st.unkA > 0xF00 then
-                st.unkA = 0
+            st.bld_y = (st.q_fade_y >> 8) & 0xFFFF
+            st.q_fade_y = (st.q_fade_y - st.q_fade_speed) & 0xFFFF
+            if st.q_fade_y > 0xF00 then
+                st.q_fade_y = 0
             end
             ctx:set_blend(st.bld_cnt, st.bld_alpha, st.bld_y)
             if input_start() then
-                st.unk8 = 0x3C
-                st.fade_mode = 0
+                st.hold_timer = 0x3C
+                st.fade_kind = 0
                 st.phase = "announcer_hold"
             end
 
         elseif st.phase == "announcer_hold" then
             -- TitleScreen_TaskHoldAfterAnnouncer (title_screen.c:329)
             draw_copyright(ctx)
-            if st.fade_mode == 0 and st.bld_y ~= 0 then
-                st.bld_y = (st.unkA >> 8) & 0xFFFF
-                st.unkA = (st.unkA - 0x100) & 0xFFFF
+            if st.fade_kind == 0 and st.bld_y ~= 0 then
+                st.bld_y = (st.q_fade_y >> 8) & 0xFFFF
+                st.q_fade_y = (st.q_fade_y - 0x100) & 0xFFFF
                 ctx:set_blend(st.bld_cnt, st.bld_alpha, st.bld_y)
             end
-            if st.unk8 ~= 0 then
-                st.unk8 = st.unk8 - 1
+            if st.hold_timer ~= 0 then
+                st.hold_timer = st.hold_timer - 1
                 return
             end
             st.phase = "idle"
@@ -403,16 +403,16 @@ return {
                 -- Mod custom quick-menu entries on title screen
                 if input_up() then
                     st.cursor = ((st.cursor - 2) % #entries) + 1
-                    st.unk6 = 0
+                    st.idle_timer = 0
                     play_cue(cfg.cursor_sfx or "se.dpad_select")
                 elseif input_down() then
                     st.cursor = (st.cursor % #entries) + 1
-                    st.unk6 = 0
+                    st.idle_timer = 0
                     play_cue(cfg.cursor_sfx or "se.dpad_select")
                 elseif input_confirm() then
                     play_cue(cfg.confirm_sfx or "se.select")
                     st.pending_action = entries[st.cursor]
-                    st.fade_mode = 0
+                    st.fade_kind = 0
                     st.phase = "fade_out"
                     return
                 end
@@ -431,23 +431,23 @@ return {
                     })
                 end
             else
-                if st.unk1E > 0x5A then
-                    st.unk1E = 0
+                if st.blink_timer > 0x5A then
+                    st.blink_timer = 0
                 end
-                if st.unk1E > 0x1D then
+                if st.blink_timer > 0x1D then
                     draw_press_start(ctx, lang)
                 end
 
                 if input_start() then
                     play_cue(cfg.confirm_sfx or "se.select")
-                    st.unk6 = 25
-                    st.unk1E = 2
+                    st.idle_timer = 25
+                    st.blink_timer = 2
                     st.phase = "start_blink"
                     return
                 end
 
                 local delay = cfg.demo_delay_frames or 600
-                if delay > 0 and st.unk6 >= delay then
+                if delay > 0 and st.idle_timer >= delay then
                     if type(cfg.on_demo) == "function" then
                         pcall(cfg.on_demo, ctx)
                     elseif type(st.params._launch_demo) == "function" then
@@ -456,47 +456,47 @@ return {
                     return
                 end
 
-                st.unk6 = st.unk6 + 1
-                st.unk1E = st.unk1E + 1
+                st.idle_timer = st.idle_timer + 1
+                st.blink_timer = st.blink_timer + 1
             end
 
         elseif st.phase == "start_blink" then
             -- TitleScreen_TaskStartPressed (title_screen.c:543)
             draw_copyright(ctx)
-            if st.unk1E > 7 then
-                st.unk1E = 0
+            if st.blink_timer > 7 then
+                st.blink_timer = 0
             end
-            if st.unk1E > 1 then
+            if st.blink_timer > 1 then
                 draw_press_start(ctx, lang)
             end
-            st.unk6 = st.unk6 - 1
-            st.unk1E = st.unk1E + 1
-            if st.unk6 == 0 then
-                st.fade_mode = 0
+            st.idle_timer = st.idle_timer - 1
+            st.blink_timer = st.blink_timer + 1
+            if st.idle_timer == 0 then
+                st.fade_kind = 0
                 st.phase = "fade_out"
             end
 
         elseif st.phase == "fade_out" then
             -- TitleScreen_TaskFadeToMenu (title_screen.c:302)
             st.bld_cnt = 0x3FFF
-            if st.fade_mode == 0 then
+            if st.fade_kind == 0 then
                 st.bld_y = 0
-                st.fade_mode = 2
-                st.unkA = 0
+                st.fade_kind = 2
+                st.q_fade_y = 0
             end
-            if st.unk1E > 7 then
-                st.unk1E = 0
+            if st.blink_timer > 7 then
+                st.blink_timer = 0
             end
-            if st.unk1E > 1 and st.pending_action == nil then
+            if st.blink_timer > 1 and st.pending_action == nil then
                 draw_press_start(ctx, lang)
             end
             draw_copyright(ctx)
-            st.unk8 = (st.unk8 - 1) & 0xFFFF
-            st.unk1E = st.unk1E + 1
+            st.hold_timer = (st.hold_timer - 1) & 0xFFFF
+            st.blink_timer = st.blink_timer + 1
 
             if st.bld_y < 0x0F then
-                st.bld_y = (st.unkA >> 8) & 0xFFFF
-                st.unkA = (st.unkA + 0x100) & 0xFFFF
+                st.bld_y = (st.q_fade_y >> 8) & 0xFFFF
+                st.q_fade_y = (st.q_fade_y + 0x100) & 0xFFFF
                 ctx:set_blend(st.bld_cnt, st.bld_alpha, st.bld_y)
             else
                 ctx:set_blend(0x3FFF, 0, 0x0F)

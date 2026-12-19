@@ -13,7 +13,7 @@ local TM_OPT_BG0 = 349
 local TM_ST_BG1  = 357
 local TM_OPT_BG2 = 358
 
--- Authentic GBA Sound Test sprites (sound_test.c: kSoundTestControlsHintTiles..080D7740)
+-- Authentic GBA Sound Test sprites (sound_test.c: kSoundTestControlsHintTiles..kSoundTestSpeakerTile)
 local ST_CTRL_BY_LANG   = { [0] = 1034, [1] = 1051, [2] = 1053, [3] = 1052, [4] = 1055, [5] = 1054 }
 local ST_PROMPT_BY_LANG = { [0] = 1033, [1] = 1046, [2] = 1048, [3] = 1047, [4] = 1050, [5] = 1049 }
 local ST_HEADER_BY_LANG = { [0] = 1035, [1] = 1056, [2] = 1056, [3] = 1057, [4] = 1059, [5] = 1058 }
@@ -169,7 +169,7 @@ return {
             ctx:bg_scroll(0, st.bg0_x >> 8, st.bg0_y >> 8)
         end
 
-        -- Wait for Options BG1 to slide past -30 before initializing Sound Test UI (Task_SoundTest)
+        -- Wait for Options BG1 to slide past -30 before initializing Sound Test UI (SoundTest_TaskBoot)
         if st.phase == "wait_slide" then
             if bg1x > -30 then
                 if sa3.ui and sa3.ui.options_fill_sound_test_pal then

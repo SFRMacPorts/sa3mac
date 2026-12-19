@@ -1,4 +1,4 @@
--- Vanilla camera behavior (`camera.c:UpdateCamera` & `UpdateCameraMultiplayer` -> Lua, Step 4A-2).
+-- Vanilla camera behavior (`camera.c:Camera_FollowLocalPlayer` & `Camera_FollowLinkedPlayer` -> Lua, Step 4A-2).
 --
 -- Registered through `sa3.camera` (Rule 13 verbs). Mods can tune following speed, deadzones,
 -- or look-ahead via `sa3.camera.overwrite("default", { deadzone_x = 16, speed_y = 16 })`,

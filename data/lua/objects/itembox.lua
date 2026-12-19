@@ -1,4 +1,4 @@
--- Item Box (MapEntity_Itembox: 1-Up, 5/10/Random Rings, Speed Shoes, Invincibility, Shield, Magnet Shield, MP items).
+-- Item Box (EntityPlacementIndexed: 1-Up, 5/10/Random Rings, Speed Shoes, Invincibility, Shield, Magnet Shield, MP items).
 -- 1:1 GBA parity port of src/game/sa3/itembox.c.
 
 local ICON_VARIANTS = {
@@ -56,7 +56,7 @@ local function q8_high(res)
     return sa3.int.s16(res & 0xFF00)
 end
 
--- Exact port of Itembox_CollisionPlayer (expands player's attack box vertically by +-4px).
+-- Exact port of ItemBox_CollidePlayer (expands player's attack box vertically by +-4px).
 local function itembox_collide_player(spr, p)
     if p.dead then return false end
     local sl, st, sr, sb = spr:box(0)
@@ -77,7 +77,7 @@ local function update_mp_icon(self, force_sp)
     local mode = sa3.stage and sa3.stage.game_mode or 0
     if mode ~= 6 then -- not GAME_MODE_MP_MULTI_PACK
         if not force_sp then return end
-        if self.me_index == 0 then
+        if self.item_kind == 0 then
             local p_lead = sa3.players.get(sa3.stage.player_index)
             local anim_name, var = sa3.objects.itembox_icon(p_lead and p_lead.character or 0)
             self.s2.anim = anim_name
@@ -86,7 +86,7 @@ local function update_mp_icon(self, force_sp)
             self.s2.pal_id = sa3.stage.player_index
         else
             self.s2.anim = (self.config and self.config.icon_anim) or "item_box_type"
-            self.s2.variant = ICON_VARIANTS[self.me_index] or 10
+            self.s2.variant = ICON_VARIANTS[self.item_kind] or 10
         end
         self.s2:update()
         return
@@ -113,11 +113,11 @@ local function update_mp_icon(self, force_sp)
         if m == 3 or m == 8 or m == 13 then alt = 1 end
     end
 
-    self.me_index = MP_CYCLE_ITEMS[slot][alt + 1]
+    self.item_kind = MP_CYCLE_ITEMS[slot][alt + 1]
     self.s.variant = alt
     self.s:update()
     self.s2.anim = (self.config and self.config.icon_anim) or "item_box_type"
-    self.s2.variant = ICON_VARIANTS[self.me_index] or 10
+    self.s2.variant = ICON_VARIANTS[self.item_kind] or 10
     self.s2:update()
 end
 
@@ -129,7 +129,7 @@ local function check_player_break(self, wx, wy)
     for i = 0, 1 do
         local p = (i == 0) and p0 or p1
         if p and p.interactive then
-            local some_idx = p.some_index
+            local some_idx = p.input_source
             local can_glide = (p.char_id == "knuckles") -- Knuckles ability bit check
             local cdef = sa3.characters and sa3.characters.get and sa3.characters.get(p.char_id)
             if cdef and cdef.abilities and cdef.abilities.can_glide ~= nil then
@@ -175,7 +175,7 @@ local function check_player_break(self, wx, wy)
                                     self.recipient = partner_thrown and partner or p
                                     return true
                                 else
-                                    if some_idx == 1 and p:anim2_is("knucklehead") then
+                                    if some_idx == 1 and p:anim_index_is("knucklehead") then
                                         self.break_kind = 1
                                         p.move_state = p.move_state | 0x4000 | 4
                                         p:set_state("itembox_bounce_spin_jump")
@@ -272,7 +272,7 @@ local function begin_break(self, wx, wy)
         end
         sa3.objects.player_play_song(bp, cfg.sound or "se.itembox")
         local mode = sa3.stage and sa3.stage.game_mode or 0
-        if mode >= 5 and self.from_map_entity and (bp.some_index == 1 or bp.some_index == 2) then
+        if mode >= 5 and self.from_map_entity and (bp.input_source == 1 or bp.input_source == 2) then
             sa3.objects.mp_notify_itembox_break(self)
         end
     end
@@ -306,7 +306,7 @@ return {
             me_idx = 17
         end
 
-        self.me_index = me_idx
+        self.item_kind = me_idx
         self.icon_y_q = 0
         self.timer = 0
         self.phase = 0 -- 0=intact, 1=rising, 2=holding
@@ -377,9 +377,9 @@ return {
             local t = self.timer
             self.timer = t + 1
             if t >= 60 then
-                if self.recipient and self.me_index >= 0 and self.me_index <= 15 then
-                    if sa3.objects.fire_item_box_event(self.recipient, self.me_index) then
-                        self.recipient:give_item(self.me_index)
+                if self.recipient and self.item_kind >= 0 and self.item_kind <= 15 then
+                    if sa3.objects.fire_item_box_event(self.recipient, self.item_kind) then
+                        self.recipient:give_item(self.item_kind)
                     end
                 end
                 self.timer = 0

@@ -1,5 +1,5 @@
 -- Vanilla Sonic Advance 3 Ending Sequence, Epilogue & Cliffhanger (screens/ending_sequence.lua).
--- Full-Lua GBA port of CreateCredRelatedStrc90, CreditsWipe_Create, CreditsGemerlCream_Create, CreditsTitleCard_Create, and CreditsEndScreen_Create
+-- Full-Lua GBA port of CreditsScrollBg_Create, CreditsWipe_Create, CreditsGemerlCream_Create, CreditsTitleCard_Create, and CreditsEndScreen_Create
 -- from 048cca61:credits_sequence.c.
 --
 -- Modes:

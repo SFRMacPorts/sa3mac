@@ -28,13 +28,13 @@ typedef struct {
 
 static const PaletteSet kSets[] = {
     { "stage_ui_singlepak_palettes/char_%d.pal", 4, 16, &kStageUiSinglePakRivalPalettes[0][0] },
-    { "data_1_3/gOptionsBgPalette.pal", 1, 256, kOptionsMenuBackdropPalette },
-    { "data_1_2_2/gPalette_080D206C.pal", 1, 16, kHariisenPalette },
-    { "data_1_2_2/gPalette_080D208C.pal", 1, 16, kHariisenFlashPalette },
-    { "data_1_4/gPalette_080DBD90.pal", 1, 32, kNewGameOpeningResultPaletteSlot0 },
-    { "data_1_4/gPalette_080DBDD0.pal", 1, 32, kNewGameOpeningResultPaletteSlot1 },
-    { "data_1_4/gPalette_080DBE10.pal", 1, 32, kNewGameOpeningResultPaletteSlot2 },
-    { "gb_player_gfx/sPalette_082B5344.pal", 1, 256, kGbPlayerLogoPalette },
+    { "data_1_3/kOptionsMenuBackdropPalette.pal", 1, 256, kOptionsMenuBackdropPalette },
+    { "data_1_2_2/kHariisenPalette.pal", 1, 16, kHariisenPalette },
+    { "data_1_2_2/kHariisenFlashPalette.pal", 1, 16, kHariisenFlashPalette },
+    { "data_1_4/kNewGameOpeningResultPaletteSlot0.pal", 1, 32, kNewGameOpeningResultPaletteSlot0 },
+    { "data_1_4/kNewGameOpeningResultPaletteSlot1.pal", 1, 32, kNewGameOpeningResultPaletteSlot1 },
+    { "data_1_4/kNewGameOpeningResultPaletteSlot2.pal", 1, 32, kNewGameOpeningResultPaletteSlot2 },
+    { "gb_player_gfx/kGbPlayerLogoPalette.pal", 1, 256, kGbPlayerLogoPalette },
 };
 
 #define FILE_COUNT   (4 + 7)

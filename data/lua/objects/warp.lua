@@ -4,7 +4,7 @@
 local I = sa3.int
 
 local PLAY_MODE_SOLO       = 0
-local MS_IGNORE_OR_1000000 = 0x09000000 -- MOVE_FLAG_IGNORE_INPUT | MOVE_FLAG_TAG_SUMMONED
+local MS_IGNORE_OR_TAG_SUMMONED = 0x09000000 -- MOVE_FLAG_IGNORE_INPUT | MOVE_FLAG_TAG_SUMMONED
 local MS_PULL_FLAGS        = 0x10000002 -- MOVE_FLAG_OBJECT_CONTROLLED | MOVE_FLAG_SPINNING
 
 local SLOT_DEFAULTS = {
@@ -83,7 +83,7 @@ return {
         self.portal_id = (type(props.portal_id) == "string" and props.portal_id ~= "") and props.portal_id
             or SLOT_DEFAULTS[slot] or ("warp_" .. tostring(slot))
         self.phase = "idle"
-        self.unk8 = 0
+        self.counter = 0
     end,
 
     on_update = function(self)
@@ -97,10 +97,10 @@ return {
         if self.phase == "spin_wait" then
             local p = sa3.player()
             if p then
-                p.unk2c_40 = 1
+                p.hide_limbs_once = 1
             end
-            self.unk8 = self.unk8 + 1
-            if self.unk8 >= 120 then
+            self.counter = self.counter + 1
+            if self.counter >= 120 then
                 self.phase = "exec"
             end
             return
@@ -142,7 +142,7 @@ return {
             return
         end
 
-        -- Idle (Task_WarpMain): only active for player_index == 0.
+        -- Idle (Warp_TaskDetectPlayer): only active for player_index == 0.
         if sa3.stage.player_index ~= 0 then
             return
         end
@@ -157,11 +157,11 @@ return {
             return
         end
 
-        if I.band(p.move_state, MS_IGNORE_OR_1000000) == 0 then
+        if I.band(p.move_state, MS_IGNORE_OR_TAG_SUMMONED) == 0 then
             local px = I.asr(p.x_q, 8)
             local py = I.asr(p.y_q, 8)
             if wx <= px and (wx + self.box_w) >= px and wy <= py and (wy + self.box_h) >= py then
-                if self.warp_slot == 2 and self.unk8 == 0 then
+                if self.warp_slot == 2 and self.counter == 0 then
                     sa3.objects.player_reset_move_fx(p)
                     p.move_state = I.bor(p.move_state, MS_PULL_FLAGS)
                     p:set_anim("spin_neutral")

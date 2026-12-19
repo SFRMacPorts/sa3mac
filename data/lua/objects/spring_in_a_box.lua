@@ -72,7 +72,7 @@ return {
 
     on_spawn = function(self, props)
         local cfg = self.config or {}
-        self.phase = 0 -- 0=closed/shaking (Task_SpringInABox), 1=popped (SpringInABox_TaskPop)
+        self.phase = 0 -- 0=closed/shaking (SpringInABox_TaskIdle), 1=popped (SpringInABox_TaskPop)
         self.shaking = 0
         self.timer = 0
         self.power_param = (props and props.u2) or 0
@@ -148,7 +148,7 @@ return {
                             p:hurt()
                         else
                             p.speed_y_q = -(6 * 256) - self.power_param * 32
-                            p.flag_2c04 = true
+                            p.launched_into_air = true
                             sa3.objects.player_enter_action(p, "spring_box_launch")
                         end
                     end

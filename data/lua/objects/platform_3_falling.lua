@@ -1,5 +1,5 @@
 -- 4-platform rotating conveyor loop (id "platform_3_falling", vanilla id 103).
--- 1:1 GBA parity with platform_3_falling.c (PlatformMaybeFalling) using sa3.ObjectSprite.
+-- 1:1 GBA parity with platform_3_falling.c (PlatformTreadEntity) using sa3.ObjectSprite.
 
 local I = sa3.int
 local OBJ = sa3.objects
@@ -13,8 +13,8 @@ return {
         self.spawn_ix = math.floor(self.x)
         self.spawn_iy = math.floor(self.y)
         local u4 = I.u8(props.u4 or 0)
-        self.unk_b0 = 2
-        self.unk_b1 = (u4 >> 7) & 1
+        self.reserved_b0 = 2
+        self.forward_direction = (u4 >> 7) & 1
         self.timer = 0
         self.off_x = {  40,  40, -40, -40 }
         self.off_y = {  18, -24,  18, -24 }
@@ -65,7 +65,7 @@ return {
                 ny = -26
             end
 
-            if self.unk_b1 == 0 then
+            if self.forward_direction == 0 then
                 nx = -nx
             end
 

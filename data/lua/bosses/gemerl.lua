@@ -43,7 +43,7 @@ local DASH_PARAMS = {
     [4] = { 1024, 17 },
 }
 
--- kGemerlJumpParams[0..4]: { jump_vy, neg_grav, dive_speed, unk3, rot_step } indexed by hp
+-- kGemerlJumpParams[0..4]: { jump_vy, neg_grav, dive_speed, unused, rot_step } indexed by hp
 local JUMP_PARAMS = {
     [0] = { -3072, -192, 2048, 128, 210 },
     [1] = { -3072, -192, 2048, 128, 210 },
@@ -52,13 +52,13 @@ local JUMP_PARAMS = {
     [4] = { -2048,  -80, 1024,  64, 108 },
 }
 
--- Zone attack selection tables (kGemerlZone2AttackStates/2C/3C/4C)
+-- Zone attack selection tables (kGemerlZone2AttackStates / kGemerlZone4AttackStates / kGemerlZone6AttackStates / kGemerlFinalAttackStates)
 local ZONE_2_ATTACKS     = { [0] = 18, [1] = 49 }
 local ZONE_4_ATTACKS     = { [0] = 18, [1] = 24, [2] = 1, [3] = 1 }
 local ZONE_6_ATTACKS     = { [0] = 27, [1] = 32, [2] = 1, [3] = 1 }
 local ZONE_FINAL_ATTACKS = { [0] = 27, [1] = 39, [2] = 1, [3] = 32 }
 
--- Missile attack tables (gemerl_attacks.c: kGemerlAttackBehaviors/B78/B88/BB0/BD8/BEC)
+-- Missile attack tables (gemerl_attacks.c: kGemerlAttackBehaviors, kGemerlExplosionOffsets, kGemerlDropColumnX, kGemerlRiseOffsetX, kGemerlSweepSpeeds, kGemerlAccelTable)
 local ATTACK_COUNTS = {
     [0] = 3, [1] = 10, [2] = 5, [3] = 10, [4] = 6,
     [5] = 4, [6] = 7,  [7] = 7, [8] = 6,
@@ -72,7 +72,7 @@ local PAT67_ACCEL    = {
     [1] = { [0] = 56, [1] = 48, [2] = 40, [3] = 32, [4] = 40, [5] = 48, [6] = 56 },
 }
 
--- gGemerlStates[0..54] (gemerl_states_data.c)
+-- kGemerlStateTable[0..54] (gemerl_states_data.c)
 local STATE_DATA = {
     [0]  = { d = {  60,  80, 100, 120 }, fc = false, anim = "gemerl_idle",             var = 0 },
     [1]  = { d = {  60,  80, 100, 120 }, fc = true,  anim = "gemerl_idle",             var = 1 },
@@ -205,9 +205,6 @@ local function is_player_uncollidable(p)
     if role ~= 1 and role ~= 2 and role ~= 4 then
         return true
     end
-    if p.state == "shared.hurt" or p.state == "hurt" then
-        return true
-    end
     return false
 end
 
@@ -240,7 +237,7 @@ local function hurt_player_on_box(boss, p, x1, y1, x2, y2)
     return true
 end
 
--- Exact Player_ReboundFromEnemyHit(Player *p): bounce player after hitting Gemerl.
+-- Exact Player_ReboundFromEnemyHit(PlayerActor *p): bounce player after hitting Gemerl.
 local function bounce_player_gba(p)
     if not p then return end
     local ms = I.bor(p.move_state or 0, MS_4000)
@@ -283,10 +280,10 @@ local function grab_player_gba(p, face_right)
     end
     ms = I.bor(ms, MS_COLLIDING_ENT)
     p.move_state = ms
-    p.flag0 = 0
-    p.flags_61 = 0
-    p.b99 = 0
-    p.b9a = 0
+    p.reserved_2b_bit5 = 0
+    p.air_action_phase = 0
+    p.reserved_99 = 0
+    p.reserved_9a = 0
     p.cam_offset_y_q = 0
     p:set_anim("hit")
     p.speed_x_q = 0
@@ -639,7 +636,7 @@ local function spawn_missile(self, pattern, slot, extra)
     })
     local m = {
         pattern = pattern,
-        phase = 1, -- 1 = callbackA, 2 = callbackB, 3 = exploding
+        phase = 1, -- 1 = primaryStepFn, 2 = secondaryStepFn, 3 = exploding
         slot = slot,
         extra = extra,
         qx = qx,
@@ -1078,17 +1075,19 @@ local function check_hit_body(self, vulnerable, attack_first)
 
     local was_hit = false
     if hx1 and self.check_attack_overlap then
-        -- Check Cheese overlap on hurtbox 0 (matches IsCollidingWithCheese)
+        -- Check Cheese overlap on hurtbox 0 (matches BossCommon_IsCheeseColliding)
         local p_hit, by_cheese = self:check_attack_overlap(hx1, hy1, hx2, hy2)
         if by_cheese then
             was_hit = true
         end
     end
 
+    -- One flag for both players: once the leader has hit Gemerl or been hurt by him, the partner is not checked this
+    -- frame (canHurt, gemerl_states.c:1287-1322).
+    local can_check_other = true
     for pi = 0, 1 do
         local p = sa3.player(pi)
         if p and not is_player_uncollidable(p) then
-            local can_check_other = true
             if attack_first and ax1 then
                 if hurt_player_on_box(self, p, ax1, ay1, ax2, ay2) then
                     can_check_other = false
@@ -1103,11 +1102,12 @@ local function check_hit_body(self, vulnerable, attack_first)
                         p_atk = true
                     end
                 end
+                -- In the Alt order only the attack box clears the flag (gemerl_states.c:1355-1368)
                 if p_atk then
                     was_hit = true
-                    can_check_other = false
+                    if not attack_first then can_check_other = false end
                     bounce_player_gba(p)
-                elseif hurt_player_on_box(self, p, hx1, hy1, hx2, hy2) then
+                elseif hurt_player_on_box(self, p, hx1, hy1, hx2, hy2) and not attack_first then
                     can_check_other = false
                 end
             end
@@ -1133,6 +1133,7 @@ local function take_damage(self)
     self:play_sound("se.gemerl.laser") -- SFX_GEMERL_HIT
 
     if self.g_hp <= 0 then
+        self:defeat() -- the boss_defeated event belongs to the last hit, not the end of the fly-off
         for pi = 0, 1 do
             if self.grabbed[pi] then
                 local p = sa3.player(pi)
@@ -1263,22 +1264,37 @@ STATE_FN[7] = function(self)
 end
 
 STATE_FN[8] = function(self)
-    if self.qx > i_to_q(sa3.camera.max_x + 16) then
+    local cam = sa3.camera
+    -- The GBA frees Gemerl's sprite once he is 16 px past maxX, the right edge of its screen, and ends the fight 120
+    -- frames later (gemerl_states.c:441-453). The fight still ends on that clock, but a wider view still shows him
+    -- there, so he flies on, hidden only 16 px past the view's own right edge, and the boss goes once he is hidden.
+    -- The edge is latched: the arena unlock at the end of the fight moves maxX.
+    if not self.flyoff_past_edge and self.qx > i_to_q(cam.max_x + 16) then
+        self.flyoff_past_edge = true
+    end
+    if not self.hidden and q_to_i(self.qx) > cam.x + cam.view_width + 16 then
         self.hidden = true
-        self.state_timer = self.state_timer - 1
-        if self.state_timer == 0 then
+    end
+    if self.flyoff_past_edge then
+        if self.state_timer > 0 then
+            self.state_timer = self.state_timer - 1
+            if self.state_timer == 0 then
+                self:set_trigger_phase(0)
+            end
+        end
+        if self.state_timer == 0 and self.hidden then
             return true
         end
     else
         self.facing_right = true
         set_vx(self, 0x200)
-        if ((sa3.stage.timer or 0) % 8) == 0 then
-            local ang = I.band(gba_rand32(), 0x3FF)
-            local rad = I.band(gba_rand32(), 0xF)
-            local ox = asr(gba_cos(ang) * rad, 6)
-            local oy = asr(gba_sin(ang) * rad, 6)
-            spawn_particle(self, "small_dust_particle", 0, q_to_i(self.qx + ox), q_to_i(self.qy + oy), 0x10, ang, 16, 0)
-        end
+    end
+    if not self.hidden and ((sa3.stage.timer or 0) % 8) == 0 then
+        local ang = I.band(gba_rand32(), 0x3FF)
+        local rad = I.band(gba_rand32(), 0xF)
+        local ox = asr(gba_cos(ang) * rad, 6)
+        local oy = asr(gba_sin(ang) * rad, 6)
+        spawn_particle(self, "small_dust_particle", 0, q_to_i(self.qx + ox), q_to_i(self.qy + oy), 0x10, ang, 16, 0)
     end
     return false
 end
@@ -2045,10 +2061,17 @@ local gemerl_def = {
 
     on_intro = function(self)
         local zone = sa3.stage and sa3.stage.zone or 0
+        if zone == ZONE_INDEX_FINALE then
+            -- The Altar Emerald loads as act 1, where hits cost no rings and cannot kill; from this fight on it counts
+            -- as act 3 (gemerl_states.c:142-145), for Hyper Egg Robo too.
+            sa3.stage.act = 3
+        end
         local act = sa3.stage and sa3.stage.act or 0
         local start_x = math.floor(self.x + 0.5)
         local start_y
-        if zone == ZONE_INDEX_FINALE or (zone == ZONE_INDEX_0 and act == ACT_SLOT_BOSS) then
+        -- Spawned at the camera's top limit, above the GBA screen, until the intro fall starts (gemerl_states.c:95-96)
+        self.waits_above_view = (zone == ZONE_INDEX_FINALE or (zone == ZONE_INDEX_0 and act == ACT_SLOT_BOSS))
+        if self.waits_above_view then
             start_y = sa3.camera.min_y or 0
         else
             start_y = math.floor(self.y + 0.5) - 116
@@ -2062,7 +2085,7 @@ local gemerl_def = {
         self.vy = 0
         self.rot = 0
         self.facing_right = false
-        self.hidden = false
+        self.hidden = self.waits_above_view
         self.hitstop = 0
         self.g_invuln = 0
         self.flash_timer = 0
@@ -2090,7 +2113,7 @@ local gemerl_def = {
         self.phase_mode = "init" -- same-frame on_update -> 1f Gemerl_TaskStart -> intro -> combat
         self.hitboxes_cleared = false
 
-        -- Clear player powerups on spawn (CreateGemerl lines 155-161)
+        -- Clear player powerups on spawn (Gemerl_Create lines 155-161)
         for pi = 0, 3 do
             local p = sa3.player(pi)
             if p then
@@ -2178,6 +2201,11 @@ local gemerl_def = {
             clamp_x_to_camera(self)
             local draw_x, draw_y = q_to_i(self.qx), q_to_i(self.qy)
             if self.g_invuln > 0 then self.g_invuln = self.g_invuln - 1 end
+            -- On the GBA he waits above its screen; a taller view would show him hanging there, so he is drawn only
+            -- once the fall has started.
+            if self.waits_above_view then
+                self.hidden = not self.intro_fall_started
+            end
             sync_main_sprite(self, draw_x, draw_y)
             self.hitboxes_cleared = false
 
@@ -2190,6 +2218,7 @@ local gemerl_def = {
             end
 
             if (self.trigger_phase or 2) == 2 and players_in_trigger_zone(sa3.stage and sa3.stage.zone or self.zone) then
+                self.intro_fall_started = true
                 local fn = STATE_FN[self.state_id]
                 if fn and not fn(self) then
                     self.phase_mode = "combat"
@@ -2203,7 +2232,7 @@ local gemerl_def = {
         end
 
         -- Active combat loop (Gemerl_TaskDefeated)
-        -- In GBA, spr78 (dust) and sprA0 (shield/cloud) are only updated and
+        -- In GBA, sprDashDust (dust) and sprImpactFx (shield/cloud) are only updated and
         -- displayed on frames where the active state calls Gemerl_DisplayDashDust /
         -- Gemerl_DisplayHitSpark / Gemerl_DisplayMuzzleFlash; hide and pause them otherwise.
         self.dust_drawn = false
@@ -2255,6 +2284,17 @@ local gemerl_def = {
     on_despawn = function(self)
         self:stop_sound("se.gemerl.dash")
         self:stop_sound("se.gemerl.warp")
+        -- A boss removed while carrying a player (only possible from a mod) lets go of them
+        for pi = 0, 1 do
+            if self.grabbed and self.grabbed[pi] then
+                self.grabbed[pi] = false
+                local p = sa3.player(pi)
+                if p and not p.dead then
+                    p:clear_colliding()
+                    p:set_state("shared.ground")
+                end
+            end
+        end
         for i = #self.missiles, 1, -1 do
             destroy_missile(self, i)
         end

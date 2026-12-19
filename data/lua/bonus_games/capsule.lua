@@ -9,7 +9,7 @@ return {
     music = "mus.minigame",
     use_vanilla_c = true,
     tunables = {
-        time_limit_frames = 1800, -- 30 seconds (TIME(0, 30))
+        time_limit_frames = 1800, -- 30 seconds (DURATION_FRAMES(0, 30))
         target_scores = { 5, 8, 12, 15, 18, 22, 25 }, -- per zone 1..7 (kBonusCapsuleTargetScores)
         lives_tier_fast_frames = 900, -- >= 15s left -> 5 lives
         lives_tier_mid_frames = 300,  -- >= 5s left  -> 2 lives

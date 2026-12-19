@@ -183,7 +183,7 @@ return {
         if self.phase == 0 then
             local wx = I.i(self.qx)
             local wy = I.i(self.qy)
-            local sp10 = 0
+            local on_top_this_frame = 0
 
             for i = 1, 2 do
                 local p = targets[i]
@@ -191,7 +191,7 @@ return {
                     local res = spr:collide_solid(p, 0, wx, wy)
                     if (res & 0x10000) ~= 0 then
                         p.y_q = p.y_q + I.s16(I.shl(res + 1, 8))
-                        sp10 = sp10 | (1 << (i - 1))
+                        on_top_this_frame = on_top_this_frame | (1 << (i - 1))
                     elseif col.is_player_interactive(p) then
                         spr:collide_hurt(p, 1, wx, wy)
                     end
@@ -216,7 +216,7 @@ return {
                 end
             end
 
-            if (self.standing_mask ~= 0 and sp10 == 0) or trig1 or trig2 then
+            if (self.standing_mask ~= 0 and on_top_this_frame == 0) or trig1 or trig2 then
                 self.phase = 1
             end
 
@@ -225,7 +225,7 @@ return {
                 return
             end
 
-            self.standing_mask = sp10
+            self.standing_mask = on_top_this_frame
             if self.standing_mask ~= 0 then
                 spr:update()
             end

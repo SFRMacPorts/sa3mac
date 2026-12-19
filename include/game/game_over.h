@@ -5,7 +5,7 @@
 
 // The module name is very probably different, because it covers more than the Game Over screen.
 
-void StageController_TaskVsResolveWinner(void); // PlayerActor-related (PlayerActor.unk90.main gets set to this in goal_ring IA)
+void StageController_TaskVsResolveWinner(void); // Installed as taskStageController->entryFn by mp_link_sync when a VS round ends
 
 void StageController_WarpToZoneAct1(u8 zone);
 void StageController_DestroyPlayersAndCamera(void);

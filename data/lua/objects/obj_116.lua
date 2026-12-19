@@ -1,5 +1,5 @@
 -- Interactable 116 (orbit wheel capture trigger).
--- 1:1 port of src/game/sa3/interactables/116.c.
+-- 1:1 port of src/game/sa3/interactables/wheel_zone.c.
 
 local function sp_players()
     local p0 = sa3.player()
@@ -99,8 +99,8 @@ return {
                                 p.angle = I.u8(I.band(-(p.angle + 0x80), I.bnot(1)))
                             end
                             objs.player_reset_move_fx(p)
-                            p.q_unk70 = self.wx * 256
-                            p.q_unk74 = self.wy * 256
+                            p.anchor_x_q = self.wx * 256
+                            p.anchor_y_q = self.wy * 256
                             if self.ccw then
                                 p:set_state("orbit_wheel_ride_ccw")
                             else

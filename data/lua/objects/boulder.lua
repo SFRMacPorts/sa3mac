@@ -18,7 +18,7 @@ local function sp_players()
     return p0, p0.partner
 end
 
-local function init_boulder_sprite(self)
+local function init_sprite(self)
     local s = self.spr
     s.anim = "boulder"
     s.variant = 0
@@ -64,12 +64,12 @@ local function update_terrain(self)
     local col = sa3.collision
     local objs = sa3.objects
 
-    local r8_0 = self.angle
-    local theta = (r8_0 * 4) & 1023
+    local saved_angle = self.angle
+    local theta = (saved_angle * 4) & 1023
     local sin_val = I.asr(I.sin(theta) * 5, 4)
     local cos_val = I.asr(I.cos(theta) * 5, 4)
 
-    local quad = I.u8(r8_0 + 0x20) >> 6
+    local quad = I.u8(saved_angle + 0x20) >> 6
     local sl = (self.state == 1) and 4 or 8
     local res, ang = 0, 0
 
@@ -207,9 +207,9 @@ return {
         self.q_speed = 0
         self.q_vx = 0
         self.q_vy = 0
-        self.state = 0 -- unk7A
-        self.angle = 0 -- unk7B
-        self.debris_timer = 0 -- unk7C
+        self.state = 0 -- BoulderEntity.state
+        self.angle = 0 -- BoulderEntity.surfaceAngle
+        self.debris_timer = 0 -- BoulderEntity.debrisFrame
         self.debris = {}
 
         self.spr = self:add_sprite({
@@ -294,7 +294,7 @@ return {
         -- State machine (Boulder_StepState)
         if self.state == 0 then
             objs.stop_se(SFX_BOULDER)
-            init_boulder_sprite(self)
+            init_sprite(self)
         elseif self.state == 1 or self.state == 2 or self.state == 3 then
             update_terrain(self)
             update_velocity(self)

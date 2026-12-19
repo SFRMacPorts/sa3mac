@@ -658,7 +658,7 @@ static int ChooseForStart(int askedSlot)
 
 static bool32 PlayerAccepts(int player, int slot)
 {
-    /* All 4 GBA SA3 m4a players have checkSongPriority == 0 (gMPlayTable[0..3].unk_A == 0),
+    /* All 4 GBA SA3 m4a players have checkSongPriority == 0 (set from gMPlayTable[0..3]),
      * so any new song/SFX replaces the current song on its player unconditionally.
      * Cue priority is still used for voice-ceiling stealing in StartVoice(). */
     (void)player;

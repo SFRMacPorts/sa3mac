@@ -44,11 +44,11 @@ local function merge_modsave_json(data, modsave, char_json)
                             local list = data.time_records[sid]
                             for k = 1, r0 + 1 do
                                 if list[k] == nil then
-                                    list[k] = { time = schema.MAX_COURSE_TIME, leader = "", partner = "" }
+                                    list[k] = { time = schema.COURSE_TIME_LIMIT, leader = "", partner = "" }
                                 end
                             end
                             list[r0 + 1] = {
-                                time = math.floor(tonumber(entry.time) or schema.MAX_COURSE_TIME),
+                                time = math.floor(tonumber(entry.time) or schema.COURSE_TIME_LIMIT),
                                 leader = type(entry.character1) == "string" and entry.character1 or "",
                                 partner = type(entry.character2) == "string" and entry.character2 or "",
                             }
@@ -191,12 +191,12 @@ function M.from_gba(raw, campaign_id, slot)
                         for r = 1, schema.MAX_TIME_RECORDS do
                             local rec = at[r]
                             if type(rec) == "table" then
-                                local t = math.floor(tonumber(rec.time) or schema.MAX_COURSE_TIME)
+                                local t = math.floor(tonumber(rec.time) or schema.COURSE_TIME_LIMIT)
                                 local c1 = tonumber(rec.character1)
                                 local c2 = tonumber(rec.character2)
                                 local l = (c1 ~= nil and schema.VANILLA_CHARS[c1]) or ""
                                 local p = (c2 ~= nil and schema.VANILLA_CHARS[c2]) or ""
-                                if t < schema.MAX_COURSE_TIME or l ~= "" or p ~= "" then
+                                if t < schema.COURSE_TIME_LIMIT or l ~= "" or p ~= "" then
                                     any_real = true
                                 end
                                 list[r] = { time = t, leader = l, partner = p }

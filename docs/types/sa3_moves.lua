@@ -114,7 +114,7 @@ function Sa3PartnerAiRegistry.info(id) end
 ---@class Sa3PartnerAi
 ---@field state table Mutable Lua scratch table persisted for the current stage (read-only reference).
 ---@field tunables table Read-only reference to the active partner AI's `tunables` table.
----@field mode integer AI state/mode enum (`ai->unk0`).
+---@field mode integer AI state/mode enum (`ai->actionId`).
 ---@field offset_x_q integer Follow X offset in Q24.8.
 ---@field offset_y_q integer Follow Y offset in Q24.8.
 ---@field frame_count integer AI frame counter.
@@ -256,7 +256,7 @@ function Sa3Companion:draw_sprite() end
 --- Clear the companion's active hitboxes.
 function Sa3Companion:hitboxes_clear() end
 
---- Broadcast MP Cheese ownership transfer to `player` (`sub_80276A8`).
+--- Broadcast MP Cheese ownership transfer to `player` (`MpSync_QueueOpponentChoiceEvent`).
 ---@param player Sa3Player
 function Sa3Companion:send_mp_owner(player) end
 
@@ -320,8 +320,8 @@ function Sa3Companion:destroy() end
 ---@field rotation number Ground/surface angle in degrees.
 ---@field ground_angle number Alias for `rotation`.
 ---@field on_ground boolean Inverse of `in_air`.
----@field jumping boolean Whether `MOVESTATE_JUMPING` is set (read-only).
----@field grinding boolean Whether `MOVESTATE_GRINDING` is set (read-only).
+---@field jumping boolean Whether `MOVE_FLAGS_JUMPING` is set (read-only).
+---@field grinding boolean Whether `MOVE_FLAG_GRINDING` is set (read-only).
 ---@field gravity_flipped boolean Whether gravity is inverted.
 ---@field input_locked boolean Whether player input is ignored.
 ---@field tag_charging boolean Whether tag action is charging (read-only).
@@ -380,20 +380,20 @@ function Sa3Companion:destroy() end
 ---@field cam_offset_x_q integer Camera X offset in Q24.8.
 ---@field cam_offset_y_q integer Camera Y offset in Q24.8.
 ---@field spindash_q integer Spindash charge velocity in Q24.8.
----@field items integer Active item flags (`unk13C`).
----@field items2 integer Secondary item flags (`unk13D`).
+---@field items integer Active shield/item flags (`p->shieldFlags`).
+---@field items2 integer Shield currently drawn (`p->displayedShield`).
 ---@field tag_delay integer Tag action delay timer.
 ---@field tag_charge integer Tag action charge timer.
----@field flag0 boolean `charFlags.someFlag0`.
----@field flag1 boolean `charFlags.someFlag1`.
----@field flag_2c04 boolean `charFlags.unk2C_04`.
----@field sub_count integer `charFlags.state0_subCount` (`0..15`).
----@field flags_2d integer `charFlags.unk2D_0` (`0..15`).
----@field flags_61 integer `p->unk61`.
----@field b99 integer `p->unk99`.
----@field b9a integer `p->unk9A`.
----@field b5a integer `p->unk5A`.
----@field b5b integer `p->unk5B`.
+---@field reserved_2b_bit5 boolean `identityBits.reserved2BBit5`.
+---@field force_anim_restart boolean `identityBits.forceAnimRestart`.
+---@field launched_into_air boolean `identityBits.launchedIntoAir`.
+---@field state_step integer `identityBits.stateStep` (`0..15`).
+---@field grind_rail_id integer `identityBits.grindRailId` (`0..15`).
+---@field air_action_phase integer `identityBits.airActionPhase`.
+---@field reserved_99 integer `p->reserved99`.
+---@field reserved_9a integer `p->reserved9A`.
+---@field dust_spawn_counter integer `p->dustSpawnCounter`.
+---@field sfx_timer integer `p->sfxTimer`.
 ---@field cheese_lent boolean Whether companion (Cheese) is currently lent.
 ---@field air_timer_a integer Air move timer A.
 ---@field air_timer_b integer Air move timer B.
@@ -403,65 +403,65 @@ function Sa3Companion:destroy() end
 ---@field homing_y_q integer Homing target Y in Q24.8.
 ---@field homing_dist integer Distance to homing target.
 ---@field has_attack_companion boolean Whether character has an attack companion (read-only).
----@field some_index integer `p->someIndex`.
----@field q_unk38 integer `p->qUnk38`.
----@field q_unk3c integer `p->qUnk3C`.
----@field q_unk70 integer `p->qUnk70`.
----@field q_unk74 integer `p->qUnk74`.
----@field unk44 integer `p->unk44`.
----@field unk48 integer `p->unk48`.
----@field unk58 integer `p->unk58`.
----@field unk59 integer `p->unk59`.
----@field unk5c integer `p->unk5C`.
----@field unk5d integer `p->unk5D`.
----@field unk62 integer `p->unk62`.
----@field unk64 integer `p->unk64`.
----@field unk66 integer `p->unk66`.
----@field unk68 integer `p->unk68`.
----@field unk69 integer `p->unk69`.
----@field unk98 integer `p->unk98`.
----@field unk9b integer `p->unk9B`.
----@field unk_a0 integer `p->unkA0`.
----@field unk_a2 integer `p->unkA2`.
----@field unk_a4 integer `p->unkA4`.
----@field unk_a8 integer `p->unkA8` (partner-assist / homing target X in Q24.8, or `-1`).
----@field unk_ac integer `p->unkAC` (partner-assist / homing target Y in Q24.8, or `-1`).
----@field unk148_a_unk0 integer Safe `p->unk148.ptr->a.unk0` (Nonaggression boss state; `0` otherwise).
----@field unk148_a_unk2 integer Safe `p->unk148.ptr->a.unk2` (Nonaggression Sonic tag charge timer; `0` otherwise).
----@field unk148_a_unk7 integer Safe `p->unk148.ptr->a.unk7` (Nonaggression 0-lives death flag; `0` otherwise).
----@field unk148_a_unk8 integer Safe `p->unk148.ptr->a.unk8` (Nonaggression Sonic paralysis/action state; `0` otherwise).
----@field unk148_a_unkc integer Safe `p->unk148.ptr->a.unkC` (Nonaggression cooldown; `0` otherwise).
----@field unk148_b_unk8 integer Safe `p->unk148.ptr->b.unk8` (Nonaggression Eggman launched-shell flag; `0` otherwise).
+---@field input_source integer `identityBits.inputSource`.
+---@field tag_join_x_q integer `p->qTagJoinX` (Q24.8).
+---@field tag_join_y_q integer `p->qTagJoinY` (Q24.8).
+---@field anchor_x_q integer `p->qAnchorX` (Q24.8).
+---@field anchor_y_q integer `p->qAnchorY` (Q24.8).
+---@field tag_join_timer integer `p->tagJoinTimer`.
+---@field ring_collect_blocked integer `p->ringCollectBlocked`.
+---@field reserved_58 integer `p->reserved58`.
+---@field reserved_59 integer `p->reserved59`.
+---@field goal_pose_delay integer `p->goalPoseDelay`.
+---@field pad_5d integer `p->pad5D`.
+---@field timer_confusion integer `p->timerConfusion`.
+---@field reserved_64 integer `p->reserved64`.
+---@field timer_invisibility integer `p->timerInvisibility`.
+---@field reserved_68 integer `p->reserved68`.
+---@field reserved_69 integer `p->reserved69`.
+---@field pad_98 integer `p->pad98`.
+---@field pad_9b integer `p->pad9B`.
+---@field sprite_scale_x_q integer `p->qSpriteScaleX`.
+---@field sprite_scale_y_q integer `p->qSpriteScaleY`.
+---@field gimmick_arg integer `p->gimmickArg`.
+---@field homing_target_x_q integer `p->qHomingTargetX` (partner-assist / homing target X in Q24.8, or `-1`).
+---@field homing_target_y_q integer `p->qHomingTargetY` (partner-assist / homing target Y in Q24.8, or `-1`).
+---@field super_sonic_charge_frames integer Safe `p->moveScratch.bossData->superSonic.chargeFrames` (Nonaggression boss state; `0` otherwise).
+---@field super_sonic_tag_power_frames integer Safe `p->moveScratch.bossData->superSonic.tagPowerFrames` (Nonaggression Sonic tag charge timer; `0` otherwise).
+---@field super_sonic_out_of_lives integer Safe `p->moveScratch.bossData->superSonic.outOfLives` (Nonaggression 0-lives death flag; `0` otherwise).
+---@field super_sonic_paralysis_timer integer Safe `p->moveScratch.bossData->superSonic.paralysisTimer` (Nonaggression Sonic paralysis/action state; `0` otherwise).
+---@field super_sonic_boost_engage_delay integer Safe `p->moveScratch.bossData->superSonic.boostEngageDelay` (Nonaggression cooldown; `0` otherwise).
+---@field eggmobile_is_attacking integer Safe `p->moveScratch.bossData->eggmobile.isAttacking` (Nonaggression Eggman launched-shell flag; `0` otherwise).
 ---@field scratch8 Sa3Scratch8 8-byte move scratch buffer.
----@field move_u8_1 integer Move state scratch byte 1 (`unk148.arr_u8[0]`).
----@field move_u8_2 integer Move state scratch byte 2 (`unk148.arr_u8[1]`).
----@field move_u8_3 integer Move state scratch byte 3 (`unk148.arr_u8[2]`).
----@field move_u8_4 integer Move state scratch byte 4 (`unk148.arr_u8[3]`).
----@field move_s16_1 integer Move state scratch s16 1 (`unk148.arr_s16[0]`).
----@field move_s16_2 integer Move state scratch s16 2 (`unk148.arr_s16[1]`).
----@field move2_u8_1 integer Secondary move scratch byte 1 (`unk14C.arr_u8[0]`).
----@field move2_u8_2 integer Secondary move scratch byte 2 (`unk14C.arr_u8[1]`).
----@field move2_u8_3 integer Secondary move scratch byte 3 (`unk14C.arr_u8[2]`).
----@field move2_u8_4 integer Secondary move scratch byte 4 (`unk14C.arr_u8[3]`).
----@field move2_s16_1 integer Secondary move scratch s16 1 (`unk14C.arr_s16[0]`).
----@field move2_s16_2 integer Secondary move scratch s16 2 (`unk14C.arr_s16[1]`).
+---@field move_u8_1 integer Move state scratch byte 1 (`moveScratch.scratchBytes[0]`).
+---@field move_u8_2 integer Move state scratch byte 2 (`moveScratch.scratchBytes[1]`).
+---@field move_u8_3 integer Move state scratch byte 3 (`moveScratch.scratchBytes[2]`).
+---@field move_u8_4 integer Move state scratch byte 4 (`moveScratch.scratchBytes[3]`).
+---@field move_s16_1 integer Move state scratch s16 1 (`moveScratch.scratchHalves[0]`).
+---@field move_s16_2 integer Move state scratch s16 2 (`moveScratch.scratchHalves[1]`).
+---@field move2_u8_1 integer Secondary move scratch byte 1 (`moveScratch2.scratchBytes[0]`).
+---@field move2_u8_2 integer Secondary move scratch byte 2 (`moveScratch2.scratchBytes[1]`).
+---@field move2_u8_3 integer Secondary move scratch byte 3 (`moveScratch2.scratchBytes[2]`).
+---@field move2_u8_4 integer Secondary move scratch byte 4 (`moveScratch2.scratchBytes[3]`).
+---@field move2_s16_1 integer Secondary move scratch s16 1 (`moveScratch2.scratchHalves[0]`).
+---@field move2_s16_2 integer Secondary move scratch s16 2 (`moveScratch2.scratchHalves[1]`).
 -- Stage object & interactable parity fields (`mod_objects.c`)
----@field visible boolean Player visibility (inverse of `MOVESTATE_10000000`).
+---@field visible boolean Player visibility (inverse of `MOVE_FLAG_OBJECT_CONTROLLED`).
 ---@field frame integer Current body sprite frame number (`spriteInfoBody->s.frameNum`).
 ---@field sprite_rotation integer Raw 10-bit body sprite transform rotation (`0..1023`).
 ---@field sprite_scale_x number Body sprite horizontal transform scale (`1.0` = normal).
 ---@field sprite_scale_y number Body sprite vertical transform scale (`1.0` = normal).
----@field standing_on_object boolean Whether `MOVESTATE_COLLIDING_ENT` is set (writing `false` also clears `sprColliding`).
----@field has_colliding_ent boolean `true` when `MOVESTATE_COLLIDING_ENT` is set and `sprColliding ~= NULL` (read-only).
----@field rolling boolean `true` when `MOVESTATE_2` (curled/rolling) is set (read-only).
+---@field standing_on_object boolean Whether `MOVE_FLAG_ON_ENTITY` is set (writing `false` also clears `sprColliding`).
+---@field has_colliding_ent boolean `true` when `MOVE_FLAG_ON_ENTITY` is set and `touchedSprite ~= NULL` (read-only).
+---@field rolling boolean `true` when `MOVE_FLAG_SPINNING` (curled/rolling) is set (read-only).
 ---@field attacking boolean `true` when curled, boosting, invincible, or attack hitbox is active (read-only).
----@field interactable_immune boolean `true` when interactables should ignore this player (`sub_802C0D4`, read-only).
----@field interactive boolean `true` when the player can interact with stage entities (`!sub_802C080`, read-only).
----@field unk2c_02 integer Raw `charFlags.unk2C_02` bit (`0` or `1`).
----@field unk2c_40 integer Raw `charFlags.unk2C_40` bit (`0` or `1`).
----@field anim2 integer Secondary character animation state (`charFlags.anim2`).
----@field state0_other integer Raw `charFlags.state0_other` value (`0..7`).
----@field sub_high_bit integer Raw `charFlags.state0_subHighBit` bit (`0` or `1`).
+---@field interactable_immune boolean `true` when interactables should ignore this player (`EntitiesManager_IsPlayerIntangible`, read-only).
+---@field interactive boolean `true` when the player can interact with stage entities (`!EntitiesManager_IsPlayerOutOfLocalPlay`, read-only).
+---@field slide_zone_contact integer Raw `identityBits.slideZoneContact` bit (`0` or `1`).
+---@field hide_limbs_once integer Raw `identityBits.hideLimbsOnce` bit (`0` or `1`).
+---@field anim_index integer Secondary character animation state (`identityBits.animIndex`).
+---@field state_mode integer Raw `identityBits.stateMode` value (`0..7`).
+---@field state_extra_bit integer Raw `identityBits.stateExtraBit` bit (`0` or `1`).
 ---@field partner_thrown boolean `true` when the player's partner is in its throw animation slot (read-only).
 ---@field no_itembox_bounce boolean `true` if the player's active move disables item-box bounce (read-only).
 ---@field break_tier integer Active move's breakable-object tier (`1..3`, read-only).
@@ -618,7 +618,7 @@ function Sa3Player:apply_slope() end
 ---@return string? ev
 function Sa3Player:sensor(dir, offset_x, offset_y) end
 
---- Run a raw player-relative terrain sensor probe without water-surface side effects (`sub_80110E8`).
+--- Run a raw player-relative terrain sensor probe without water-surface side effects (`Player_ProbeTerrainRaw`).
 ---@param dir integer
 ---@return integer dist
 ---@return integer angle
@@ -702,7 +702,7 @@ function Sa3Player:show_slot(slot, restart) end
 --- Check whether secondary animation slot matches `anim_id`.
 ---@param anim_id integer|string
 ---@return boolean
-function Sa3Player:anim2_is(anim_id) end
+function Sa3Player:anim_index_is(anim_id) end
 
 --- Test for a solid wall in front of the player.
 ---@param dir? integer

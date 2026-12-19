@@ -9,7 +9,7 @@
 --   - Tracks enemy defeats via `on_target_defeated` / `enemy_defeated` hook and
 --     checks player death ("MISS!") & timeout ("TIME UP!")
 --   - Awards tiered 1-UP lives with character life icons (`life_icons`, `bonus_ui_x`)
---     and `se.bonus_1up_counter`, then warps back to the Zone Hub (`ACT_HUB`).
+--     and `se.bonus_1up_counter`, then warps back to the Zone Hub (`ACT_SLOT_HUB_AREA`).
 
 local I = sa3.int
 local OBJ = sa3.objects
@@ -142,7 +142,7 @@ local function with_hud_pass(fn)
 end
 
 local function display_digit(self, variant, sx, sy)
-    local spr = self.spr_timer[variant + 1]
+    local spr = self.timer_sprites[variant + 1]
     if not spr then return end
     spr:update()
     spr:display(sx, sy)
@@ -324,9 +324,9 @@ return {
         })
 
         -- 21 timer digit sprites (0..9 big, 10..19 small centiseconds, 20 decimal point)
-        self.spr_timer = {}
+        self.timer_sprites = {}
         for v = 0, 20 do
-            self.spr_timer[v + 1] = self:add_sprite({
+            self.timer_sprites[v + 1] = self:add_sprite({
                 anim = "bonus_ui_timer_digits",
                 variant = v,
                 priority = 0,
@@ -358,7 +358,7 @@ return {
             }
         end
 
-        OBJ.set_stage_field("unk4", 2)
+        OBJ.set_stage_field("stage_state", 2)
     end,
 
     on_enemy_defeated = function(self)
@@ -408,7 +408,7 @@ return {
 
         if phase == "disabled_exit" then
             lock_players_input(false)
-            OBJ.set_stage_field("unk4", 6)
+            OBJ.set_stage_field("stage_state", 6)
             self.exit_fade_q = self.exit_fade_q + 128
             sa3.stage_fx.set_blend(0x00BF, 0, math.min(16, I.asr(self.exit_fade_q, 8)))
             if self.exit_fade_q >= 4096 then
@@ -418,7 +418,7 @@ return {
         end
 
         if phase == "intro" then
-            OBJ.set_stage_field("unk4", 1)
+            OBJ.set_stage_field("stage_state", 1)
             lock_players_input(true)
             self.phase_timer = self.phase_timer - 1
             if self.phase_timer <= 0 then
@@ -437,8 +437,8 @@ return {
                 set_status_tile(self, 0) -- START!
                 self.status_timer = 128
                 self.phase = "play"
-                OBJ.set_stage_field("unk4", 3)
-                OBJ.set_stage_field("unk85", 1)
+                OBJ.set_stage_field("stage_state", 3)
+                OBJ.set_stage_field("hud_hidden", 1)
             elseif self.phase_timer == 120 then
                 self.status_timer = 60
                 set_status_tile(self, 5) -- "2"
@@ -452,7 +452,7 @@ return {
         end
 
         if phase == "play" then
-            -- Sync any additional kills recorded by CreateBonusFlower / MP SIO packets (gBonusGameDefeatedCount)
+            -- Sync any additional kills recorded by BonusFlower_Create / MP SIO packets (gBonusGameDefeatedCount)
             local flower_kills = OBJ.get_stage_field("bonus_enemies_defeated") or 0
             local delta = flower_kills - (self.prev_flower_kills or 0)
             if delta > 0 then
@@ -488,7 +488,7 @@ return {
                 self.finished = true
                 self.status_timer = 128
                 lock_players_input(false)
-                OBJ.set_stage_field("unk4", 6)
+                OBJ.set_stage_field("stage_state", 6)
 
                 if self.defeated >= self.target_enemies then
                     set_status_tile(self, 1, 60) -- CLEAR!
@@ -513,7 +513,7 @@ return {
                 self.phase_timer = 60
                 lock_players_input(false)
                 set_status_tile(self, 3) -- MISS!
-                OBJ.set_stage_field("unk4", 6)
+                OBJ.set_stage_field("stage_state", 6)
                 self.phase = "miss_wait"
                 draw_hud(self)
                 return
@@ -522,7 +522,7 @@ return {
             local prev_st = self.status_timer
             draw_status(self, false)
             if prev_st ~= 0 and self.status_timer == 0 then
-                OBJ.set_stage_field("unk85", 0)
+                OBJ.set_stage_field("hud_hidden", 0)
             end
             draw_hud(self)
             return

@@ -22,7 +22,7 @@ end
 
 local function resolve_zone()
     local act = sa3.stage and sa3.stage.act or 0
-    if act == 9 then -- ACT_BONUS_ENEMIES
+    if act == 9 then -- ACT_SLOT_BONUS_ENEMIES
         return 0
     end
     local zone = sa3.stage and sa3.stage.zone or 0
@@ -96,7 +96,7 @@ return {
         local wy = math.floor(self.y + 0.5)
 
         if self.broken then
-            -- BreakableWall_TaskBreaking + Task_Debris
+            -- BreakableWall_TaskBreaking + BreakableWall_TaskDebrisFlight
             if self.break_timer == 0 then
                 local count = sa3.players.count()
                 for i = 0, count - 1 do
@@ -159,11 +159,11 @@ return {
             return
         end
 
-        -- Task_BreakableWall
+        -- BreakableWall_TaskCollide
         local p0 = sa3.players.get(sa3.stage.player_index)
         local p1 = p0 and p0.partner
-        local unk4 = sa3.objects.get_stage_field("unk4")
-        local can_attack = (unk4 ~= 6 and unk4 ~= 7 and unk4 ~= 8)
+        local stage_state = sa3.objects.get_stage_field("stage_state")
+        local can_attack = (stage_state ~= 6 and stage_state ~= 7 and stage_state ~= 8)
 
         for i = 0, 1 do
             local p = (i == 0) and p0 or p1

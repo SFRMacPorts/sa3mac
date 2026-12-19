@@ -17,7 +17,7 @@ local SPEED_TABLE = {
     [4] = 216, [5] = 240, [6] = 255, [7] = 120,
 }
 
--- gQSpringDirectionNormals[10][2] (Q(UNITVEC2_X), -Q(UNITVEC2_Y))
+-- kSpringLaunchVectors[10][2] (Q(HEADING_UNIT_X), -Q(HEADING_UNIT_Y))
 local DIR_NORMALS = {
     [0] = {    0, -256 },
     [1] = {    0,  256 },
@@ -155,7 +155,7 @@ return {
 
                         local norm = DIR_NORMALS[dir] or DIR_NORMALS[0]
                         local mag = SPEED_TABLE[self.speed_idx] or 120
-                        p.flag_2c04 = true
+                        p.launched_into_air = true
                         if norm[1] ~= 0 then
                             p.speed_x_q = sa3.int.asr(mag * norm[1], 4)
                         end

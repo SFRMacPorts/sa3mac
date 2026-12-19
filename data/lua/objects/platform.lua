@@ -136,10 +136,10 @@ end
 -- Exact port of PlatformShared_UpdatePosition (platform_shared.c).
 local function update_shared_pos(self)
     local timer = OBJ.get_stage_field("timer")
-    local unk2a = self.unk2a
-    local theta = self.unk28
-    if unk2a ~= 0 then
-        theta = (theta + unk2a * timer) & 1023
+    local speed_multiplier = self.speed_multiplier
+    local theta = self.phase
+    if speed_multiplier ~= 0 then
+        theta = (theta + speed_multiplier * timer) & 1023
     else
         theta = ((timer + (theta >> 2)) % 256) * 4
     end
@@ -165,7 +165,7 @@ local function check_cull(self)
     return false
 end
 
--- Exact port of DrawPlatformShared (platform_shared.c).
+-- Exact port of PlatformShared_Draw (platform_shared.c).
 local function draw_shared(self)
     local wx = I.i(self.q_x)
     local wy = I.i(self.q_y)
@@ -202,7 +202,7 @@ local function resolve_falling_player_collision(self, p, res)
         if COL.player_crush_up(p) < 0 and COL.is_player_interactive(p) then
             p:kill()
         end
-    elseif self.flags_3 and (res & 0x20000) ~= 0 then
+    elseif self.solid_all_sides and (res & 0x20000) ~= 0 then
         if (p.move_state & MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
             p.y_q = p.y_q - 1024 + I.s16(res << 8)
         else
@@ -223,7 +223,7 @@ local function resolve_falling_player_collision(self, p, res)
         end
     end
 
-    if self.flags_3 and (res & 0xC0000) ~= 0 then
+    if self.solid_all_sides and (res & 0xC0000) ~= 0 then
         local dx_q = I.s16(res & 0xFF00)
         p.x_q = p.x_q + dx_q
         p.speed_x_q = 0
@@ -258,7 +258,7 @@ local function update_idle(self)
     local q_dy = prev_y - self.q_y
     local q_init_dy = q_dy
 
-    local sp10 = 0
+    local rider_state = 0
     local single_pak = (sa3.stage.game_mode == PLAY_MODE_MP_ONE_CART)
     local p0, p1 = get_sp_players()
 
@@ -274,18 +274,18 @@ local function update_idle(self)
                         q_dy = q_dy - 1024
                     end
                     p.y_q = p.y_q - q_dy
-                    sp10 = 1
+                    rider_state = 1
 
-                    if self.flags_2 then
+                    if self.falls_on_ride then
                         -- MovingPlatform_BeginFall
-                        self.kind_a = 0
+                        self.rider_frames = 0
                         if check_cull(self) then
                             return
                         end
                         self.state = "falling_1"
                     end
-                elseif sp10 == 0 then
-                    sp10 = -1
+                elseif rider_state == 0 then
+                    rider_state = -1
                 end
 
                 local res = spr:collide_solid(p, 0, I.i(self.q_x), I.i(self.q_y))
@@ -296,27 +296,27 @@ local function update_idle(self)
                     p.angle = 0
 
                     if not single_pak then
-                        if (sp10 == 1 and q_init_dy > 512) or (sp10 ~= 1 and q_init_dy > 0) then
+                        if (rider_state == 1 and q_init_dy > 512) or (rider_state ~= 1 and q_init_dy > 0) then
                             if COL.player_crush_up(p) < 0 and COL.is_player_interactive(p) then
                                 p:kill()
                             end
                         end
                     end
-                elseif self.flags_3 then
+                elseif self.solid_all_sides then
                     if (res & 0x20000) ~= 0 then
                         local q_off_y = (res & 0xFF00) * 256
                         if (p.move_state & MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
-                            local pad = (sp10 == 1) and 1536 or 1024
+                            local pad = (rider_state == 1) and 1536 or 1024
                             p.y_q = p.y_q - pad + q_off_y
                         else
-                            local pad = (sp10 == 1) and 1536 or 1024
+                            local pad = (rider_state == 1) and 1536 or 1024
                             p.y_q = p.y_q + pad + q_off_y
-                            if (sp10 == 1 and q_init_dy < 512) or (sp10 ~= 1 and q_init_dy < 0) then
+                            if (rider_state == 1 and q_init_dy < 512) or (rider_state ~= 1 and q_init_dy < 0) then
                                 p.y_q = p.y_q - q_init_dy
                             end
                         end
 
-                        if (sp10 == 1 and q_init_dy < 512) or (sp10 ~= 1 and q_init_dy < 0) then
+                        if (rider_state == 1 and q_init_dy < 512) or (rider_state ~= 1 and q_init_dy < 0) then
                             p.speed_y_q = -q_init_dy
                         else
                             p.speed_y_q = 0
@@ -381,15 +381,15 @@ local function update_idle(self)
         end
     end
 
-    if sp10 ~= 0 then
-        if sp10 == 1 and self.kind_a < 16 then
-            self.kind_a = self.kind_a + 1
-        elseif sp10 == -1 and self.kind_a > 0 then
-            self.kind_a = self.kind_a - 1
+    if rider_state ~= 0 then
+        if rider_state == 1 and self.rider_frames < 16 then
+            self.rider_frames = self.rider_frames + 1
+        elseif rider_state == -1 and self.rider_frames > 0 then
+            self.rider_frames = self.rider_frames - 1
         end
     end
 
-    local q_dip = I.asr(I.sin(self.kind_a * 16), 5)
+    local q_dip = I.asr(I.sin(self.rider_frames * 16), 5)
     self.q_y = self.q_y + q_dip
 
     if not check_cull(self) then
@@ -400,8 +400,8 @@ end
 local function update_falling_1(self)
     local spr = self.spr
     local prev_y = self.q_y
-    self.q_y = prev_y + self.kind_a * 42
-    self.kind_a = (self.kind_a + 1) & 0xFF
+    self.q_y = prev_y + self.rider_frames * 42
+    self.rider_frames = (self.rider_frames + 1) & 0xFF
     local q_dy = prev_y - self.q_y
 
     local p0, p1 = get_sp_players()
@@ -421,18 +421,18 @@ local function update_falling_1(self)
         return
     end
 
-    if self.flags_4 then
+    if self.lands_on_terrain then
         local dist = terrain_probe_simple_v(I.i(self.q_y), I.i(self.q_x), 1, 8)
         if dist <= 0 then
             self.q_y = self.q_y - dist * 256
-            self.kind_a = 0xFF
+            self.rider_frames = 0xFF
             self.state = "falling_2"
         end
     end
 
     draw_shared(self)
 
-    if self.kind_a >= 30 and self.kind_a ~= 0xFF then
+    if self.rider_frames >= 30 and self.rider_frames ~= 0xFF then
         self.state = "falling_2"
     end
 end
@@ -440,9 +440,9 @@ end
 local function update_falling_2(self)
     local spr = self.spr
     local prev_y = self.q_y
-    if self.kind_a ~= 0xFF then
-        self.q_y = prev_y + self.kind_a * 42
-        self.kind_a = (self.kind_a + 1) & 0xFF
+    if self.rider_frames ~= 0xFF then
+        self.q_y = prev_y + self.rider_frames * 42
+        self.rider_frames = (self.rider_frames + 1) & 0xFF
     end
     local q_dy = prev_y - self.q_y
 
@@ -463,13 +463,13 @@ local function update_falling_2(self)
         return
     end
 
-    if self.flags_4 and self.kind_a ~= 0xFF then
+    if self.lands_on_terrain and self.rider_frames ~= 0xFF then
         local _, _, _, b = spr:box(0)
         local hb_bottom = b and (math.floor(b) - math.floor(spr.y)) or 0
         local dist = terrain_probe_simple_v(I.i(self.q_y) + hb_bottom, I.i(self.q_x), 1, 8)
         if dist <= 0 then
             self.q_y = self.q_y + dist * 256
-            self.kind_a = 0xFF
+            self.rider_frames = 0xFF
         end
     end
 
@@ -511,10 +511,10 @@ return {
         self.q_x = ix * 256
         self.q_y = iy * 256
 
-        self.unk28 = compute_initial_phase(shared_kind, ix, iy, s0, s1, u2, u3)
+        self.phase = compute_initial_phase(shared_kind, ix, iy, s0, s1, u2, u3)
         self.shared_kind = shared_kind
-        self.kind_a = 0
-        self.flags_lo = kind_a & 3
+        self.rider_frames = 0
+        self.style_slot = kind_a & 3
 
         local q_top = self.q_y + (s1 * 8) * 256
         local q_half_h = (u3 * 4) * 256
@@ -525,28 +525,28 @@ return {
         self.q_mid_x = q_left + q_half_w
         self.q_mid_y = q_top + q_half_h
 
-        local unk2a = 6
+        local speed_multiplier = 6
         for bit = 0, 4 do
             if (u4 & (1 << bit)) ~= 0 then
-                unk2a = bit + 1
+                speed_multiplier = bit + 1
                 break
             end
         end
-        self.unk2a = unk2a
+        self.speed_multiplier = speed_multiplier
 
         local make_wood = false
         if kind_a == 0 then
-            self.flags_3 = (u4 & 0x80) ~= 0
-            self.flags_2 = false
-            self.flags_4 = false
+            self.solid_all_sides = (u4 & 0x80) ~= 0
+            self.falls_on_ride = false
+            self.lands_on_terrain = false
         elseif kind_a == 1 then
-            self.flags_3 = false
-            self.flags_2 = true
-            self.flags_4 = false
+            self.solid_all_sides = false
+            self.falls_on_ride = true
+            self.lands_on_terrain = false
         else
-            self.flags_3 = true
-            self.flags_2 = (u4 & 0x80) ~= 0
-            self.flags_4 = (u4 & 0x40) ~= 0
+            self.solid_all_sides = true
+            self.falls_on_ride = (u4 & 0x80) ~= 0
+            self.lands_on_terrain = (u4 & 0x40) ~= 0
             make_wood = (u4 & 0x20) ~= 0
         end
 
@@ -556,7 +556,7 @@ return {
         local act = sa3.stage.act or 0
 
         if game_mode ~= PLAY_MODE_MP_ONE_CART then
-            if self.flags_lo == 2 then
+            if self.style_slot == 2 then
                 if act == ACT_SLOT_BONUS_ENEMIES then
                     anim, variant = "platform_bonus", 0
                 elseif make_wood then

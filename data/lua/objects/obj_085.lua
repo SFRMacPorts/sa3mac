@@ -1,5 +1,5 @@
 -- Interactable 085 / 086 (forced slope-slide trigger volume).
--- 1:1 port of src/game/sa3/interactables/085.c.
+-- 1:1 port of src/game/sa3/interactables/forced_slide_zone.c.
 
 local function sp_players()
     local p0 = sa3.player()
@@ -71,7 +71,7 @@ return {
                         else
                             p.move_state = p.move_state | 0x1 -- set MOVE_FLAG_FACING_LEFT
                         end
-                        p.unk2c_02 = 1
+                        p.slide_zone_contact = 1
                         if not is_sliding then
                             p:set_state("slope_slide")
                         end

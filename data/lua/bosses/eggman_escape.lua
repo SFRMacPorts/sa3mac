@@ -13,7 +13,7 @@
 
 local M = {}
 
--- Exact GBA PlayVoiceEggmanHit (eggman_escape.c:1141): alternates OW / YOU_LITTLE
+-- Exact GBA BossCommon_PlayEggmanHitVoice (eggman_escape.c:1141): alternates OW / YOU_LITTLE
 local HIT_VOICES = {
     "voice.eggman.ow",
     "voice.eggman.you_little",
@@ -39,12 +39,12 @@ local EFFECT_PARTICLES = {
     [9] = { anim = "explosion_1273", variant = 1 },
 }
 
--- MOVESTATE_* bitmasks (include/constants/move_states.h)
+-- MOVE_FLAG_* bitmasks (include/constants/move_states.h)
 local MOVE_FLAG_DEAD = 0x00000100
 local MOVE_FLAG_TAG_ACTION_CHARGED = 0x00800000
 local MOVE_FLAG_TAG_SUMMONED = 0x01000000
 
--- Zone-specific rise thresholds matching EggmanEscape_TaskRiseDefault/B8C/C60/D40/DFC (++unk0 > threshold)
+-- Zone-specific rise thresholds matching EggmanEscape_TaskRiseDefault / RiseHanging / RiseHovering / RiseThenFinish / RiseLong (++timer > threshold)
 local ZONE_RISE_FRAMES = {
     [1] = 50,  -- EggmanEscape_TaskRiseDefault (> 0x32 -> 51 frames)
     [2] = 100, -- EggmanEscape_TaskRiseHovering (> 100 -> 101 frames)

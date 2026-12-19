@@ -394,13 +394,13 @@ static int Player_ShowSlot(lua_State *L)
     return 0;
 }
 
-static int Player_Anim2Is(lua_State *L)
+static int Player_AnimIndexIs(lua_State *L)
 {
     PlayerActor *p = ModLuaApi_CheckPlayer(L, 1);
     const char *slotName = luaL_checkstring(L, 2);
     int slot = ModChar_FindSlot(slotName);
     if (slot < 0) {
-        return luaL_error(L, "player:anim2_is: unknown animation slot '%s'", slotName);
+        return luaL_error(L, "player:anim_index_is: unknown animation slot '%s'", slotName);
     }
     lua_pushboolean(L, ModChar_IsSlotAnim(p, slot, p->identityBits.animIndex) != 0);
     return 1;
@@ -992,7 +992,7 @@ static const luaL_Reg kPlayerMoveMethods[] = {
     { "set_anim", Player_SetAnim },
     { "anim_is", Player_AnimIs },
     { "show_slot", Player_ShowSlot },
-    { "anim2_is", Player_Anim2Is },
+    { "anim_index_is", Player_AnimIndexIs },
     { "wall_test", Player_WallTest },
     { "partner_is_carrying", Player_PartnerIsCarrying },
     { "sound_continue", Player_SoundContinue },

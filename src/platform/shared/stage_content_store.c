@@ -27,10 +27,10 @@
 #define SINGLEPAK_BUF_MAX 8192
 
 typedef struct {
-    u16 unk0;
-    u16 unk2;
-    u8 unk4;
-} StageGoalProgress;
+    u16 goalX;
+    u16 goalY;
+    u8 progressAlongY;
+} StageGoalProgress; /* StageUiCourseGoal */
 
 const TerrainCollisionData *kTerrainCollisionByLevel[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
 const void *kEntitiesInteractablePlacementsByLevel[VANILLA_NUM_LEVEL_IDS] __attribute__((aligned(4)));
@@ -240,7 +240,7 @@ static u8 *PackRegionBuffer(const ParsedObj *objs, size_t objCount, u16 regionsX
 
         for (size_t r = 0; r < regionCount; r++) {
             if (counts[r] > 0) {
-                /* Offset is relative to payload + 4 (DATA_START / es->interactables - 8) */
+                /* Offset is relative to payload + 4 (RING_DATA_BASE / es->interactables - 8) */
                 offsets[r] = regionStarts[r] - 4u;
                 cursors[r] = regionStarts[r];
             } else {
@@ -508,9 +508,9 @@ static bool32 ParseContentsLua(const char *fullPath, ContentsData *out, char *er
         const JsonValue *gp = Json_Get(lvl, "goal_progress");
         if (gp != NULL && gp->type == JSON_OBJECT) {
             slot->hasGoalProgress = TRUE;
-            slot->goalProgress.unk0 = (u16)Json_GetInt(gp, "x", 0);
-            slot->goalProgress.unk2 = (u16)Json_GetInt(gp, "y", 0);
-            slot->goalProgress.unk4 = (u8)Json_GetInt(gp, "axis", 0);
+            slot->goalProgress.goalX = (u16)Json_GetInt(gp, "x", 0);
+            slot->goalProgress.goalY = (u16)Json_GetInt(gp, "y", 0);
+            slot->goalProgress.progressAlongY = (u8)Json_GetInt(gp, "axis", 0);
         }
     }
 

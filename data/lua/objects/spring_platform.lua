@@ -112,8 +112,8 @@ return {
         self.q_mid_y = q_top + self.q_half_h
 
         self.speed_mul = sa3.objects.first_set_bit(u4, 5) + 1
-        self.data4_bits67 = (u4 >> 6) & 0xF
-        self.data4_bit5 = (u4 >> 5) & 1
+        self.strength_tier = (u4 >> 6) & 0xF
+        self.y_flipped = (u4 >> 5) & 1
 
         local zone = sa3.stage and sa3.stage.zone or 0
         local anim_name = (zone == 3) and (cfg.anim or "spring_platform_4") or (cfg.anim_zone6 or "spring_platform_6")
@@ -121,7 +121,7 @@ return {
         self.sprite = self:add_sprite({
             anim = anim_name,
             variant = 0,
-            flip_v = (self.data4_bit5 ~= 0),
+            flip_v = (self.y_flipped ~= 0),
             priority = 1,
             oam_order = 24,
             speed = 1.0,
@@ -157,7 +157,7 @@ return {
                     else
                         p:set_state("spring_platform_launch")
                     end
-                    p.unk_a4 = (self.data4_bit5 << 4) | (self.data4_bits67 & 0xF)
+                    p.gimmick_arg = (self.y_flipped << 4) | (self.strength_tier & 0xF)
                     sa3.objects.player_play_song(p, cfg.sound or "se.spring")
                 else
                     local res = spr:collide_rect(p, 0, 0, 1, wx, wy)
@@ -205,7 +205,7 @@ return {
             return
         end
 
-        -- DrawPlatformShared
+        -- PlatformShared_Draw
         spr:update()
         local vw = sa3.camera.view_width or 240
         local vh = sa3.camera.view_height or 160

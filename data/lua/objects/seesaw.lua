@@ -107,7 +107,7 @@ local function snap_player_to_board(self, p, max_dx)
 end
 
 -- Exact port of Seesaw_UpdateBall: counterweight ball physics.
-local function update_ball(self, arg0, arg1)
+local function update_ball(self, side_flag, is_swinging)
     local wx = self.world_x
     local wy = self.world_y
     local s2 = self.spr_ball
@@ -132,13 +132,13 @@ local function update_ball(self, arg0, arg1)
 
     if self.ball_q_y >= q_surf_y then
         self.ball_q_y = q_surf_y
-        if arg1 ~= 0 then
-            if (arg0 ~= 0 and wx < bx) or (arg0 == 0 and wx > bx) then
+        if is_swinging ~= 0 then
+            if (side_flag ~= 0 and wx < bx) or (side_flag == 0 and wx > bx) then
                 self.ball_q_vy = -1536 -- -Q(6)
                 self.ball_q_vx = (wx > I.i(self.ball_q_x)) and 160 or -160
             end
         else
-            if (arg0 ~= 0 and wx > bx) or (arg0 == 0 and wx < bx) then
+            if (side_flag ~= 0 and wx > bx) or (side_flag == 0 and wx < bx) then
                 trigger = 1
             end
         end
@@ -162,7 +162,7 @@ local function update_ball(self, arg0, arg1)
 end
 
 -- Exact port of Seesaw_UpdateWaiting: idle board collision check.
-local function check_idle_board(self, arg0)
+local function check_idle_board(self, side_flag)
     local spr = self.spr
     local wx = self.world_x
     local wy = self.world_y
@@ -184,7 +184,7 @@ local function check_idle_board(self, arg0)
             else
                 local enter_board = false
                 if not spr:is_player_standing(p) then
-                    if arg0 ~= 0 and (coll & 0x80000) ~= 0 then
+                    if side_flag ~= 0 and (coll & 0x80000) ~= 0 then
                         if (p.keys & DPAD_RIGHT) ~= 0 then
                             p.x_q = p.x_q + 256
                             p.move_state = p.move_state | MOVE_FLAG_PUSHING
@@ -192,7 +192,7 @@ local function check_idle_board(self, arg0)
                         p.x_q = p.x_q + I.s16(coll & 0xFF00)
                         p.ground_speed_q = 0
                         p.speed_x_q = 0
-                    elseif arg0 == 0 and (coll & 0x40000) ~= 0 then
+                    elseif side_flag == 0 and (coll & 0x40000) ~= 0 then
                         if (p.keys & DPAD_LEFT) ~= 0 then
                             p.x_q = p.x_q - 256
                             p.move_state = p.move_state | MOVE_FLAG_PUSHING
@@ -218,7 +218,7 @@ local function check_idle_board(self, arg0)
 
                 if enter_board and self.on_board[i] then
                     local px = I.i(p.x_q)
-                    if (arg0 ~= 0 and wx > px) or (arg0 == 0 and wx < px) then
+                    if (side_flag ~= 0 and wx > px) or (side_flag == 0 and wx < px) then
                         local saved_vy = p.speed_y_q
                         local saved_y = p.y_q
                         if (spr:collide_solid(p, 0, wx, wy) & 0x10000) ~= 0 then
@@ -251,12 +251,12 @@ local function check_idle_board(self, arg0)
         end
     end
 
-    trigger = trigger | update_ball(self, arg0, 0)
+    trigger = trigger | update_ball(self, side_flag, 0)
     return trigger
 end
 
 -- Exact port of Seesaw_UpdateSwinging: tilting board collision & launch.
-local function update_tilting_board(self, arg0)
+local function update_tilting_board(self, side_flag)
     local spr = self.spr
     local wx = self.world_x
     local wy = self.world_y
@@ -277,7 +277,7 @@ local function update_tilting_board(self, arg0)
             else
                 local enter_board = false
                 if not spr:is_player_standing(p) then
-                    if arg0 ~= 0 and (coll & 0x80000) ~= 0 then
+                    if side_flag ~= 0 and (coll & 0x80000) ~= 0 then
                         if (p.keys & DPAD_RIGHT) ~= 0 then
                             p.x_q = p.x_q + 256
                             p.move_state = p.move_state | MOVE_FLAG_PUSHING
@@ -285,7 +285,7 @@ local function update_tilting_board(self, arg0)
                         p.x_q = p.x_q + I.s16(coll & 0xFF00)
                         p.ground_speed_q = 0
                         p.speed_x_q = 0
-                    elseif arg0 == 0 and (coll & 0x40000) ~= 0 then
+                    elseif side_flag == 0 and (coll & 0x40000) ~= 0 then
                         if (p.keys & DPAD_LEFT) ~= 0 then
                             p.x_q = p.x_q - 256
                             p.move_state = p.move_state | MOVE_FLAG_PUSHING
@@ -311,13 +311,13 @@ local function update_tilting_board(self, arg0)
 
                 if enter_board and self.on_board[i] then
                     local px = I.i(p.x_q)
-                    local launch_side = (arg0 ~= 0 and wx < px) or (arg0 == 0 and wx > px)
+                    local launch_side = (side_flag ~= 0 and wx < px) or (side_flag == 0 and wx > px)
                     if launch_side then
                         if snap_player_to_board(self, p, 0x30) == 1 then
                             spr:detach_player(p)
                             local dist_x = math.abs(I.i(p.x_q) - wx)
                             p.speed_y_q = I.s16(I.asr(-(dist_x << 10), 5) - 1280)
-                            p.flag_2c04 = true
+                            p.launched_into_air = true
                             p:set_state("launched_air")
                             OBJ.player_play_song(p, "se.waggle_coil")
                         end
@@ -335,7 +335,7 @@ local function update_tilting_board(self, arg0)
         end
     end
 
-    update_ball(self, arg0, 1)
+    update_ball(self, side_flag, 1)
 end
 
 -- Exact port of Seesaw_Display: draw board + counterweight ball or cull.

@@ -1,5 +1,5 @@
 -- Waypoint-following platform (id "platform_on_a_path", vanilla id 101).
--- 1:1 GBA parity with platform_on_a_path.c including exact vanilla sPlatformPathTable waypoints.
+-- 1:1 GBA parity with platform_on_a_path.c including exact vanilla kPlatformPathZoneTable waypoints.
 
 local I = sa3.int
 local COL = sa3.collision
@@ -84,8 +84,8 @@ return {
         self.path_idx = 2
         self.q_target_x = path[1][1] * 256
         self.q_target_y = path[1][2] * 256
-        self.q_eps = path[1][3] & 0xFF
-        self.delay = 0
+        self.q_move_speed = path[1][3] & 0xFF
+        self.wait_frames = 0
 
         local anim = props.anim
         if anim == nil then
@@ -116,28 +116,28 @@ return {
 
         local q_dx = 0
         local q_dy = 0
-        local q_eps = self.q_eps << 4
+        local q_move_speed = self.q_move_speed << 4
 
         if self.active then
             local prev_x = self.q_x
             local prev_y = self.q_y
 
             if self.q_x < self.q_target_x then
-                self.q_x = self.q_x + q_eps
+                self.q_x = self.q_x + q_move_speed
             elseif self.q_x > self.q_target_x then
-                self.q_x = self.q_x - q_eps
+                self.q_x = self.q_x - q_move_speed
             end
 
             if self.q_y < self.q_target_y then
-                self.q_y = self.q_y + q_eps
+                self.q_y = self.q_y + q_move_speed
             elseif self.q_y > self.q_target_y then
-                self.q_y = self.q_y - q_eps
+                self.q_y = self.q_y - q_move_speed
             end
 
-            if math.abs(self.q_x - self.q_target_x) < q_eps then
+            if math.abs(self.q_x - self.q_target_x) < q_move_speed then
                 self.q_x = self.q_target_x
             end
-            if math.abs(self.q_y - self.q_target_y) < q_eps then
+            if math.abs(self.q_y - self.q_target_y) < q_move_speed then
                 self.q_y = self.q_target_y
             end
 
@@ -145,23 +145,23 @@ return {
             if node ~= nil and node[1] ~= ROUTE_MARK_END and node[2] ~= ROUTE_MARK_END
                 and self.q_x == self.q_target_x and self.q_y == self.q_target_y then
                 if node[1] == ROUTE_MARK_WAIT then
-                    if node[2] <= self.delay then
-                        self.delay = 0
+                    if node[2] <= self.wait_frames then
+                        self.wait_frames = 0
                         self.path_idx = self.path_idx + 1
                         local next_node = self.path[self.path_idx]
                         if next_node ~= nil then
                             self.q_target_x = next_node[1] * 256
                             self.q_target_y = next_node[2] * 256
-                            self.q_eps = next_node[3] & 0xFF
+                            self.q_move_speed = next_node[3] & 0xFF
                             self.path_idx = self.path_idx + 1
                         end
                     else
-                        self.delay = self.delay + 1
+                        self.wait_frames = self.wait_frames + 1
                     end
                 else
                     self.q_target_x = node[1] * 256
                     self.q_target_y = node[2] * 256
-                    self.q_eps = node[3] & 0xFF
+                    self.q_move_speed = node[3] & 0xFF
                     self.path_idx = self.path_idx + 1
                 end
             end

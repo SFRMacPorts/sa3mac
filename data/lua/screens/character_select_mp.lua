@@ -730,7 +730,7 @@ return {
         local roster = st.roster
         local count = #roster
 
-        -- Host abort via SDC_EC::unk17 == 0x22 / 0x23 (CharSelectMp_TaskInit).
+        -- Host abort via CharSelectLinkData::linkPhase == 0x22 / 0x23 (CharSelectMp_TaskInit).
         if st.mode_id == 0x22 or st.mode_id == 0x23 then
             ctx:close()
             return

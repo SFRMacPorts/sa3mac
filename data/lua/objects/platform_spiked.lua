@@ -84,11 +84,11 @@ return {
         self.q_mid_x = self.q_left + self.q_half_w
         self.q_mid_y = self.q_top + self.q_half_h
 
-        self.unk16 = compute_initial_phase(0, ix, iy, s0, s1, u2, u3)
-        self.unk14 = 0
+        self.phase = compute_initial_phase(0, ix, iy, s0, s1, u2, u3)
+        self.theta = 0
         self.q_x = ix * 256
         self.q_y = iy * 256
-        self.unk18 = OBJ.first_set_bit(u4, 6) + 1
+        self.speed_multiplier = OBJ.first_set_bit(u4, 6) + 1
 
         self.spr = self:add_sprite({
             anim = props.anim or "platform_spiked",
@@ -106,15 +106,15 @@ return {
         local q_y0 = self.q_y
         local timer = OBJ.get_stage_field("timer")
 
-        if self.unk18 > 0 then
-            self.unk14 = (timer * self.unk18 + self.unk16) & 1023
+        if self.speed_multiplier > 0 then
+            self.theta = (timer * self.speed_multiplier + self.phase) & 1023
         else
-            self.unk14 = ((timer + (self.unk16 // 4)) & 0xFF) << 2
+            self.theta = ((timer + (self.phase // 4)) & 0xFF) << 2
         end
 
         local prev_x = self.q_x
         local prev_y = self.q_y
-        local sv = I.sin(self.unk14)
+        local sv = I.sin(self.theta)
         self.q_x = self.q_mid_x + I.asr(sv * self.q_half_w, 14)
         self.q_y = self.q_mid_y + I.asr(sv * self.q_half_h, 14)
 

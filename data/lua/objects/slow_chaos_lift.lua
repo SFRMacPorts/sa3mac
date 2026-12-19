@@ -6,7 +6,7 @@ local COL = sa3.collision
 
 local MOVE_FLAG_EXITING_ACT = 0x200
 
-local function update_anim_or_destroy(self)
+local function display_or_destroy(self)
     local wx = I.i(self.q_x)
     local wy = I.i(self.q_y)
     self.x = wx
@@ -58,7 +58,7 @@ local function update_idle(self)
         end
     end
 
-    update_anim_or_destroy(self)
+    display_or_destroy(self)
 end
 
 local function update_dropping(self)
@@ -66,17 +66,17 @@ local function update_dropping(self)
     local off_y, angle = COL.terrain_scan_v(I.i(self.q_y), I.i(self.q_x), 0, 8)
     if off_y <= 0 then
         self.q_y = self.q_y + off_y * 256
-        self.unk64 = (angle * 4) & 0xFFFF
-        self.q_unk66 = 320 -- Q(1.25)
-        self.q_unk68 = I.s16(I.asr(I.cos(self.unk64 & 1023) * self.q_unk66, 14))
-        self.q_unk6a = I.s16(I.asr(I.sin(self.unk64 & 1023) * self.q_unk66, 14))
-        self.q_x = self.q_x + self.q_unk68
-        self.q_y = self.q_y + self.q_unk6a
+        self.angle = (angle * 4) & 0xFFFF
+        self.q_speed = 320 -- Q(1.25)
+        self.q_vel_x = I.s16(I.asr(I.cos(self.angle & 1023) * self.q_speed, 14))
+        self.q_vel_y = I.s16(I.asr(I.sin(self.angle & 1023) * self.q_speed, 14))
+        self.q_x = self.q_x + self.q_vel_x
+        self.q_y = self.q_y + self.q_vel_y
         self.state = "tracking"
     else
-        self.q_unk6a = self.q_unk66
-        self.q_y = self.q_y + self.q_unk6a
-        self.q_unk66 = I.s16(self.q_unk66 + 48) -- Q(0.1875)
+        self.q_vel_y = self.q_speed
+        self.q_y = self.q_y + self.q_vel_y
+        self.q_speed = I.s16(self.q_speed + 48) -- Q(0.1875)
     end
 
     local wx = I.i(self.q_x)
@@ -89,11 +89,11 @@ local function update_dropping(self)
         local p = (i == 0) and p0 or p1
         if p ~= nil and COL.is_player_active(p) then
             if spr:is_player_standing(p) then
-                if self.unk64 < 512 then
+                if self.angle < 512 then
                     p.y_q = p.y_q + 2048 -- Q(8)
                 end
-                p.x_q = p.x_q + self.q_unk68
-                p.y_q = p.y_q + self.q_unk6a
+                p.x_q = p.x_q + self.q_vel_x
+                p.y_q = p.y_q + self.q_vel_y
 
                 if (p.move_state & MOVE_FLAG_EXITING_ACT) == 0 and COL.player_crush_up(p) < 0 then
                     p:kill()
@@ -114,12 +114,12 @@ local function update_dropping(self)
         end
     end
 
-    update_anim_or_destroy(self)
+    display_or_destroy(self)
 end
 
 local function update_tracking(self)
     local spr = self.spr
-    local dir = ((self.unk64 + 128) & 1023) >> 8
+    local dir = ((self.angle + 128) & 1023) >> 8
     local dist, angle
 
     if dir == 0 then
@@ -136,12 +136,12 @@ local function update_tracking(self)
         self.q_x = self.q_x + dist * 256
     end
 
-    self.unk64 = (angle * 4) & 0xFFFF
-    self.q_unk66 = 320 -- Q(1.25)
-    self.q_unk68 = I.s16(I.asr(I.cos(self.unk64 & 1023) * self.q_unk66, 14))
-    self.q_unk6a = I.s16(I.asr(I.sin(self.unk64 & 1023) * self.q_unk66, 14))
-    self.q_x = self.q_x + self.q_unk68
-    self.q_y = self.q_y + self.q_unk6a
+    self.angle = (angle * 4) & 0xFFFF
+    self.q_speed = 320 -- Q(1.25)
+    self.q_vel_x = I.s16(I.asr(I.cos(self.angle & 1023) * self.q_speed, 14))
+    self.q_vel_y = I.s16(I.asr(I.sin(self.angle & 1023) * self.q_speed, 14))
+    self.q_x = self.q_x + self.q_vel_x
+    self.q_y = self.q_y + self.q_vel_y
 
     local wx = I.i(self.q_x)
     local wy = I.i(self.q_y)
@@ -154,8 +154,8 @@ local function update_tracking(self)
         if p ~= nil and COL.is_player_active(p) then
             if spr:is_player_standing(p) then
                 p.y_q = p.y_q + 512 -- Q(2)
-                p.x_q = p.x_q + self.q_unk68
-                p.y_q = p.y_q + self.q_unk6a
+                p.x_q = p.x_q + self.q_vel_x
+                p.y_q = p.y_q + self.q_vel_y
 
                 if COL.player_crush_up(p) < 0 then
                     p:kill()
@@ -176,7 +176,7 @@ local function update_tracking(self)
         end
     end
 
-    update_anim_or_destroy(self)
+    display_or_destroy(self)
 end
 
 return {
@@ -188,10 +188,10 @@ return {
         local iy = math.floor(self.y)
         self.q_x = ix * 256
         self.q_y = iy * 256
-        self.unk64 = 0
-        self.q_unk66 = 0x30
-        self.q_unk68 = 0
-        self.q_unk6a = 0
+        self.angle = 0
+        self.q_speed = 0x30
+        self.q_vel_x = 0
+        self.q_vel_y = 0
         self.state = "idle"
 
         local anim = props.anim or "slow_lift_7"

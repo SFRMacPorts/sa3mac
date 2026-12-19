@@ -39,7 +39,7 @@ local BLDCNT_DARKEN_ALL = 0x00FF
 local FADE_FRAMES = 16
 
 -- Authentic GBA BG palette for credits_hint (kCreditsEndPalette, rows 0..4 = 80 colors).
--- Applied after DrawBackground in CreditsEndBg_TaskLoadScreen (credits_sequence.c:6250).
+-- Applied after BgLayer_RenderTilemap in CreditsEndBg_TaskLoadScreen (credits_sequence.c:6250).
 local BG_PALETTE_DA360 = {
     -- Row 0
     0x0000, 0x7FFF, 0x77BD, 0x6F7B, 0x6739, 0x5EF7, 0x56B5, 0x4E73,

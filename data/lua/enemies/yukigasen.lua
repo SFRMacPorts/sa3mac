@@ -66,8 +66,8 @@ return {
     priority = 1,
     hp = 1,
     score = 100,
-    cooldown = 60,      -- YUKIGASEN_COOLDOWN_FAST = TIME(0, 1)
-    high_cooldown = 120, -- YUKIGASEN_COOLDOWN_SLOW = TIME(0, 2)
+    cooldown = 60,      -- YUKIGASEN_INITIAL_DELAY_SHORT = DURATION_FRAMES(0, 1)
+    high_cooldown = 120, -- YUKIGASEN_INITIAL_DELAY_LONG = DURATION_FRAMES(0, 2)
     projectile_anim = "snowman_proj",
 
     on_spawn = function(self, data)

@@ -63,7 +63,7 @@ return {
                 if self.from_map_entity then
                     sa3.objects.player_reset_move_fx(p)
                     sa3.objects.set_stage_field("next_map_index", LEVEL_ID_ALTAR_EMERALD)
-                    sa3.objects.set_stage_field("unkc", 0)
+                    sa3.objects.set_stage_field("next_warp_id", 0)
                     p:set_state("warp_ring_enter")
 
                     local partner = p.partner
@@ -72,7 +72,7 @@ return {
                     end
 
                     sa3.objects.player_play_song(p, "se.big_warp_ring")
-                    if (sa3.stage.game_mode or 0) >= 5 and p.some_index == 1 then
+                    if (sa3.stage.game_mode or 0) >= 5 and p.input_source == 1 then
                         sa3.objects.mp_notify_stage_warp(LEVEL_ID_ALTAR_EMERALD, 0, 0)
                     end
                 elseif self.hub_id and sa3.hubs and sa3.hubs.enter_portal then

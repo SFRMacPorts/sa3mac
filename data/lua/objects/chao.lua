@@ -67,7 +67,7 @@ return {
         props = props or {}
         self.state = "idle"
         self.timer = 0
-        self.unk73 = 2
+        self.phase_counter = 2
         self.fade_q = 0
         self.blend = 16
         self.notif = nil
@@ -79,15 +79,15 @@ return {
         self.world_id = props.world_id or ""
 
         local u4 = props.u4 or 0
-        local chao_kind = props.chao_index or I.band(u4, 0xF)
+        local chao_slot = props.chao_index or I.band(u4, 0xF)
         local is_playground = (props.kind == "playground") or (props.index == 143)
         self.is_playground = is_playground
-        self.chao_kind = chao_kind
+        self.chao_slot = chao_slot
 
         local zone = sa3.stage and sa3.stage.zone or 0
         local mode = sa3.stage and sa3.stage.game_mode or PLAY_MODE_SOLO
         local chao_mask = (sa3.save and sa3.save.get_chao) and sa3.save:get_chao(zone) or 0
-        local already_collected = (I.band(chao_mask, I.shl(1, chao_kind)) ~= 0)
+        local already_collected = (I.band(chao_mask, I.shl(1, chao_slot)) ~= 0)
 
         local pose
         if is_playground then
@@ -98,7 +98,7 @@ return {
                 end
             end
             local zone_tbl = PLAYGROUND_CHAO_DATA[zone] or PLAYGROUND_CHAO_DATA[0]
-            local entry = zone_tbl[chao_kind] or { 3, 0 }
+            local entry = zone_tbl[chao_slot] or { 3, 0 }
             pose = props.pose or entry[1]
             self.world_y = self.world_y - entry[2]
         else
@@ -169,8 +169,8 @@ return {
                     sa3.stage_fx.set_blend(BLDCNT_WHITE_FADE, 0, I.asr(self.fade_q, 8))
                 else
                     sa3.stage_fx.set_blend(BLDCNT_WHITE_FADE, 0, 16)
-                    self.unk73 = self.unk73 - 1
-                    if self.unk73 <= 0 then
+                    self.phase_counter = self.phase_counter - 1
+                    if self.phase_counter <= 0 then
                         sa3.objects.save_if_dirty()
                         local zone = sa3.stage.zone
                         local count = (sa3.save and sa3.save.get_chao_count) and sa3.save:get_chao_count(zone) or 1
@@ -194,8 +194,8 @@ return {
                 end
             elseif self.state == "flash_out" then
                 self.fade_q = math.min(4096, self.fade_q + 512)
-                local bld_y = math.max(0, 16 - I.asr(self.fade_q, 8))
-                sa3.stage_fx.set_blend(BLDCNT_WHITE_FADE, 0, bld_y)
+                local fade_amount = math.max(0, 16 - I.asr(self.fade_q, 8))
+                sa3.stage_fx.set_blend(BLDCNT_WHITE_FADE, 0, fade_amount)
                 if self.fade_q >= 4096 then
                     sa3.stage_fx.clear_blend()
                     self.blend = 16
@@ -254,9 +254,9 @@ return {
                             partner.move_state = I.band(partner.move_state, I.bnot(MOVE_FLAG_OBJECT_CONTROLLED))
                         end
                     end
-                    sa3.objects.set_stage_field("unk4", 3)
-                    sa3.objects.set_stage_field("unkb9", 0)
-                    sa3.objects.set_stage_field("unk85", 0)
+                    sa3.objects.set_stage_field("stage_state", 3)
+                    sa3.objects.set_stage_field("pause_owner_mask", 0)
+                    sa3.objects.set_stage_field("hud_hidden", 0)
                     if p and p.drown_timer < 6 then
                         sa3.objects.resume_drowning_bgm()
                     end
@@ -272,18 +272,18 @@ return {
                 local zone = sa3.stage.zone
                 if sa3.save and sa3.save.set_chao then
                     local mask = sa3.save:get_chao(zone)
-                    sa3.save:set_chao(zone, I.bor(mask, I.shl(1, self.chao_kind)))
+                    sa3.save:set_chao(zone, I.bor(mask, I.shl(1, self.chao_slot)))
                 end
                 if (not self.from_map_entity) and self.world_id ~= "" and sa3.collectibles and sa3.collectibles.collect then
-                    sa3.collectibles.collect("chao", self.world_id, self.chao_kind)
+                    sa3.collectibles.collect("chao", self.world_id, self.chao_slot)
                 end
 
                 p.cam_offset_y_q = 0
                 self.owns_win_blend = true
                 sa3.stage_fx.set_blend(BLDCNT_WHITE_FADE, 0, 0)
-                sa3.objects.set_stage_field("unk4", 4)
-                sa3.objects.set_stage_field("unkb9", I.shl(1, sa3.stage.player_index or 0))
-                sa3.objects.set_stage_field("unk85", 1)
+                sa3.objects.set_stage_field("stage_state", 4)
+                sa3.objects.set_stage_field("pause_owner_mask", I.shl(1, sa3.stage.player_index or 0))
+                sa3.objects.set_stage_field("hud_hidden", 1)
                 p.move_state = I.bor(p.move_state, MOVE_FLAG_OBJECT_CONTROLLED)
                 local partner = p.partner
                 if partner and partner.role == 2 then
@@ -292,7 +292,7 @@ return {
 
                 self.state = "flash_in"
                 self.fade_q = 0
-                self.unk73 = 2
+                self.phase_counter = 2
                 return
             end
         end

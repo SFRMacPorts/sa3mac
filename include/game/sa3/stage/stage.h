@@ -56,7 +56,7 @@ typedef enum {
 
 /*                0x030008A0                */
 typedef struct {
-    /* 0x00 */ u8 language; // @NOTE: unk0 and unk1 referenced as single u16 before; union?
+    /* 0x00 */ u8 language; // @NOTE: language and difficulty referenced as single u16 before; union?
     /* 0x01 */ u8 difficulty;
     /* 0x02 */ u8 disableTimeLimit;
     /* 0x03 */ u8 playMode; // (0x0: normal, 0x1: Demo, 0x2: ???, 0x3: Time Attack,

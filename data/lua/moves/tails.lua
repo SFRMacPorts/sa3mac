@@ -39,10 +39,10 @@ local function reset_action_flags(p)
         end
     end
     p.move_state = band(p.move_state, CLEAR_ACTION_MASK)
-    p.flag0 = false
-    p.flags_61 = 0
-    p.b99 = 0
-    p.b9a = 0
+    p.reserved_2b_bit5 = false
+    p.air_action_phase = 0
+    p.reserved_99 = 0
+    p.reserved_9a = 0
     p.cam_offset_y_q = 0
 end
 
@@ -87,7 +87,7 @@ local function check_bounds(p)
         return true
     end
 
-    local min_x, min_y, max_x, max_y = sa3.camera.bounds()
+    local min_x, min_y, max_x, max_y = sa3.camera.player_bounds()
 
     if p:below_stage() then
         p.move_state = bor(p.move_state, 0x100)
@@ -507,7 +507,7 @@ return {
         on_update = function(p)
             uncurl_centred(p)
             p.move2_s16_1 = p:tunable("duration") or 240
-            p.flags_61 = 1
+            p.air_action_phase = 1
             p.speed_y_q = 0
             p:set_anim("fly")
             p:set_boost(false)
@@ -532,20 +532,20 @@ return {
             if p.move2_s16_1 ~= 0 then
                 p.move2_s16_1 = p.move2_s16_1 - 1
             end
-            if p.flags_61 ~= 1 then
+            if p.air_action_phase ~= 1 then
                 if p.speed_y_q < flap_cap then
-                    p.flags_61 = 1
+                    p.air_action_phase = 1
                 else
                     p.speed_y_q = p.speed_y_q - flap_accel
-                    local next_f = u8(p.flags_61 + 1)
-                    p.flags_61 = next_f
+                    local next_f = u8(p.air_action_phase + 1)
+                    p.air_action_phase = next_f
                     if next_f == 0x20 then
-                        p.flags_61 = 1
+                        p.air_action_phase = 1
                     end
                 end
             else
                 if p:pressed("jump") and p.speed_y_q >= flap_cap and p.move2_s16_1 ~= 0 then
-                    p.flags_61 = 2
+                    p.air_action_phase = 2
                 end
                 p.speed_y_q = p.speed_y_q + grav
             end
@@ -568,7 +568,7 @@ return {
                                 dropped = true
                             end
                         else
-                            if not partner:anim2_is("hanging") and not partner:anim2_is("hanging_turn") then
+                            if not partner:anim_index_is("hanging") and not partner:anim_index_is("hanging_turn") then
                                 dropped = true
                             end
                         end
@@ -598,7 +598,7 @@ return {
             reset_action_flags(p)
             uncurl_centred(p)
             p.move2_s16_1 = p:tunable("duration") or 120
-            p.flags_61 = 1
+            p.air_action_phase = 1
             p:set_boost(false)
 
             local sx = p:tunable("speed_x_q") or 256
@@ -680,7 +680,7 @@ return {
             reset_action_flags(p)
             uncurl_centred(p)
             p.move2_s16_1 = p:tunable("duration") or 120
-            p.flags_61 = 1
+            p.air_action_phase = 1
             p.speed_y_q = p:tunable("launch_speed_y_q") or -512
             p.speed_x_q = 0
             p:set_boost(false)
@@ -706,20 +706,20 @@ return {
             if p.move2_s16_1 ~= 0 then
                 p.move2_s16_1 = p.move2_s16_1 - 1
             end
-            if p.flags_61 ~= 1 then
+            if p.air_action_phase ~= 1 then
                 if p.speed_y_q < flap_cap then
-                    p.flags_61 = 1
+                    p.air_action_phase = 1
                 else
                     p.speed_y_q = p.speed_y_q - flap_accel
-                    local next_f = u8(p.flags_61 + 1)
-                    p.flags_61 = next_f
+                    local next_f = u8(p.air_action_phase + 1)
+                    p.air_action_phase = next_f
                     if next_f == 0x20 then
-                        p.flags_61 = 1
+                        p.air_action_phase = 1
                     end
                 end
             else
                 if p:pressed("jump") and p.speed_y_q >= flap_cap and p.move2_s16_1 ~= 0 then
-                    p.flags_61 = 2
+                    p.air_action_phase = 2
                 end
                 p.speed_y_q = p.speed_y_q + grav
             end
@@ -747,7 +747,7 @@ return {
             reset_action_flags(p)
             uncurl_centred(p)
             p.move2_s16_1 = p:tunable("duration") or 240
-            p.flags_61 = 1
+            p.air_action_phase = 1
             p:set_anim("null_32")
             p:set_boost(false)
             p.move_state = bor(p.move_state, 0x40004)
@@ -772,27 +772,27 @@ return {
             if p.move2_s16_1 ~= 0 then
                 p.move2_s16_1 = p.move2_s16_1 - 1
             end
-            if p.flags_61 ~= 1 then
+            if p.air_action_phase ~= 1 then
                 if p.speed_y_q < flap_cap then
-                    p.flags_61 = 1
+                    p.air_action_phase = 1
                 else
                     p.speed_y_q = p.speed_y_q - flap_accel
-                    local next_f = u8(p.flags_61 + 1)
-                    p.flags_61 = next_f
+                    local next_f = u8(p.air_action_phase + 1)
+                    p.air_action_phase = next_f
                     if next_f == 0x20 then
-                        p.flags_61 = 1
+                        p.air_action_phase = 1
                     end
                 end
             else
                 if p:pressed("jump") and p.speed_y_q >= flap_cap and p.move2_s16_1 ~= 0 then
-                    p.flags_61 = 2
+                    p.air_action_phase = 2
                 end
                 p.speed_y_q = p.speed_y_q + grav
             end
 
             if not p:anim_is("fly_exhausted") and p.move2_s16_1 <= 0xEE and p:pressed("attack") then
                 p.anim_step = 1
-                p.flag1 = true
+                p.force_anim_restart = true
                 p:set_state("tails.attack_fly_attack")
                 return
             end
@@ -821,15 +821,15 @@ return {
             if p.move2_s16_1 ~= 0 then
                 p.move2_s16_1 = p.move2_s16_1 - 1
             end
-            if p.flags_61 ~= 1 then
+            if p.air_action_phase ~= 1 then
                 if p.speed_y_q < -384 then
-                    p.flags_61 = 1
+                    p.air_action_phase = 1
                 else
                     p.speed_y_q = p.speed_y_q - 48
-                    local next_f = u8(p.flags_61 + 1)
-                    p.flags_61 = next_f
+                    local next_f = u8(p.air_action_phase + 1)
+                    p.air_action_phase = next_f
                     if next_f == 0x20 then
-                        p.flags_61 = 1
+                        p.air_action_phase = 1
                     end
                 end
             else
@@ -864,7 +864,7 @@ return {
             reset_action_flags(p)
             uncurl_centred(p)
             p.move2_s16_1 = p:tunable("duration") or 240
-            p.flags_61 = 1
+            p.air_action_phase = 1
             p:set_anim("swim")
             p:set_boost(false)
             p.move_state = band(bor(p.move_state, 0x40004), bnot(8))
@@ -889,20 +889,20 @@ return {
             if p.move2_s16_1 ~= 0 then
                 p.move2_s16_1 = p.move2_s16_1 - 1
             end
-            if p.flags_61 ~= 1 then
+            if p.air_action_phase ~= 1 then
                 if p.speed_y_q < flap_cap then
-                    p.flags_61 = 1
+                    p.air_action_phase = 1
                 else
                     p.speed_y_q = p.speed_y_q - flap_accel
-                    local next_f = u8(p.flags_61 + 1)
-                    p.flags_61 = next_f
+                    local next_f = u8(p.air_action_phase + 1)
+                    p.air_action_phase = next_f
                     if next_f == 0x20 then
-                        p.flags_61 = 1
+                        p.air_action_phase = 1
                     end
                 end
             else
                 if p:pressed("jump") and p.speed_y_q >= flap_cap and p.move2_s16_1 ~= 0 then
-                    p.flags_61 = 2
+                    p.air_action_phase = 2
                 end
                 p.speed_y_q = p.speed_y_q + grav
             end
@@ -952,7 +952,7 @@ return {
                 p.move_u8_1 = 0
             end
             p.move2_s16_1 = p:tunable("duration") or 240
-            p.flags_61 = 1
+            p.air_action_phase = 1
             p:set_anim("swim_dash")
             p:set_boost(false)
             p.angle = 0
@@ -995,20 +995,20 @@ return {
             if p.move2_s16_1 ~= 0 then
                 p.move2_s16_1 = p.move2_s16_1 - 1
             end
-            if p.flags_61 ~= 1 then
+            if p.air_action_phase ~= 1 then
                 if p.speed_y_q < flap_cap then
-                    p.flags_61 = 1
+                    p.air_action_phase = 1
                 else
                     p.speed_y_q = p.speed_y_q - flap_accel
-                    local next_f = u8(p.flags_61 + 1)
-                    p.flags_61 = next_f
+                    local next_f = u8(p.air_action_phase + 1)
+                    p.air_action_phase = next_f
                     if next_f == 0x20 then
-                        p.flags_61 = 1
+                        p.air_action_phase = 1
                     end
                 end
             else
                 if p:pressed("jump") and p.speed_y_q >= flap_cap and p.move2_s16_1 ~= 0 then
-                    p.flags_61 = 2
+                    p.air_action_phase = 2
                 end
                 p.speed_y_q = p.speed_y_q + grav
             end
@@ -1105,7 +1105,7 @@ return {
 
             if p.move2_s16_2 == 0 then
                 p.anim_step = 2
-                p.flag1 = true
+                p.force_anim_restart = true
                 p:set_state("tails.tail_spin_end")
                 p.move2_s16_1 = 0
                 p:stop_sound("tail_spin")
@@ -1114,7 +1114,7 @@ return {
             if p.move2_s16_1 > (p:tunable("max_frames") or 179) then
                 local dizzy = p:tunable("dizzy_frames") or 120
                 p.anim_step = 1
-                p.flag1 = true
+                p.force_anim_restart = true
                 p:stop_sound("tail_spin")
                 p:set_state("tails.tail_spin_dizzy")
                 p.move2_s16_2 = dizzy
@@ -1175,7 +1175,7 @@ return {
             p.move2_s16_2 = p.move2_s16_2 - 1
             if p.move2_s16_2 == 0 then
                 p.anim_step = 3
-                p.flag1 = true
+                p.force_anim_restart = true
                 p:set_state("tails.tail_spin_end")
                 return
             end

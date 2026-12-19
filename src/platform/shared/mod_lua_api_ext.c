@@ -43,7 +43,7 @@ extern void PlayerBoost_Cancel(PlayerActor *p);
 
 #define Q8_TO_NUM(q) ((lua_Number)(q) / 256.0)
 
-/* PlayerActor::unk13C */
+/* PlayerActor::shieldFlags */
 #define PLAYER_ITEM_SHIELD        0x10
 #define PLAYER_ITEM_MAGNET_SHIELD 0x20
 #define PLAYER_ITEM_INVINCIBLE    0x40
@@ -912,6 +912,10 @@ bool32 ModLuaApiExt_StageSet(lua_State *L, const char *k)
         gStageData.checkpointTime = (u32)ClampArg(L, 3, 0, 0xFFFF);
     } else if (strcmp(k, "state") == 0) {
         gStageData.stageState = (u8)ClampArg(L, 3, 0, 255);
+    } else if (strcmp(k, "act") == 0) {
+        /* The act slot the running stage counts as (e.g. the Altar Emerald's Gemerl turns act 1, where hits cost
+         * no rings, into act 3); the loaded level does not change. */
+        gStageData.act = (u8)ClampArg(L, 3, 0, ZONE_ACT_COUNT - 1);
     } else {
         if (ModLuaMoves_StageSet(L, k)) {
             return TRUE;

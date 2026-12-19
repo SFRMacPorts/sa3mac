@@ -62,7 +62,7 @@
 --- Options accepted by `ctx:draw_gba_sprite(anim, variant, x, y, opts)`.
 ---@class Sa3ScreenGbaSpriteOpts
 ---@field key? string|integer Cache key so the sprite preserves animation state across frames.
----@field oam_flags? integer Raw GBA OAM flags (`SPRITE_OAM_ORDER(n)`).
+---@field oam_flags? integer Raw GBA OAM flags (`SPRITE_OAM_ORDER_BITS(n)`).
 ---@field frame_flags? integer Raw GBA sprite `frameFlags`.
 ---@field flip_h? boolean Horizontal flip.
 ---@field flip_v? boolean Vertical flip.
@@ -99,7 +99,7 @@
 ---@field set_blend fun(self: Sa3ScreenContext, bldcnt: integer, bldalpha?: integer, bldy?: integer)
 ---@field set_hblank_copy fun(self: Sa3ScreenContext, target: "bldalpha"|"win0h"|"bg2hofs"|"bg1hofs"|"bg0hofs", values: integer[]) Arm per-scanline HBlank DMA copy to a hardware register (`"win0h"` unpacks 16-bit `(left<<8)|right` values into `winreg_t` `WIN_RANGE`).
 ---@field clear_hblank_copy fun(self: Sa3ScreenContext) Disarm per-scanline HBlank DMA copy.
----@field draw_bg_sprite fun(self: Sa3ScreenContext, anim: string|integer, variant?: integer, x: integer, y: integer, bg?: integer, vram_off?: integer, frame_flags?: integer): boolean Render a sprite into BG tilemap VRAM (`UpdateSpriteAnimation_BG`).
+---@field draw_bg_sprite fun(self: Sa3ScreenContext, anim: string|integer, variant?: integer, x: integer, y: integer, bg?: integer, vram_off?: integer, frame_flags?: integer): boolean Render a sprite into BG tilemap VRAM (`BgAnim_StepSprite`).
 ---@field confirm_team fun(self: Sa3ScreenContext, leader_id: string, partner_id: string, transition?: "none"|"mp"|"factory"|"coop_map"|"opening"|"time_records"|"main_menu"|"map")
 
 ---@class Sa3ScreenDef
@@ -155,7 +155,7 @@
 ---@class Sa3Stage
 ---@field hud_state fun(): table Return live HUD snapshot (`rings`, `lives`, `timer`, `chao_count`, `special_keys`, `emerald_collected`, `mp_players`, etc.).
 ---@field results_state fun(p1_char?: integer, p2_char?: integer): table Return live Stage Clear Results snapshot.
----@field results_finish fun(action?: "act_clear"|"boss_clear"|"set_unk85", val?: integer) Signal the C host that the Lua Results screen has completed, start the post-boss clear banner (`"boss_clear"` -> `sub_8053128`), or pass `("set_unk85", val)` to update `gStageData.unk85`.
+---@field results_finish fun(action?: "act_clear"|"boss_clear"|"set_hud_hidden", val?: integer) Signal the C host that the Lua Results screen has completed, start the post-boss clear banner (`"boss_clear"` -> `BossClear_Create`), or pass `("set_hud_hidden", val)` to update `gStageData.hudHidden`.
 
 -- ============================================================================
 -- Stages & Stage Effects (Step 4A-1 / 4A-2)
@@ -238,13 +238,13 @@
 ---@field set_parallax_mask fun(mask: integer)
 ---@field get_parallax_mask fun(): integer
 ---@field set_disp_cnt_mask fun(bits: integer, replace?: boolean)
----@field set_dispcnt_bits fun(set_mask?: integer, clear_mask?: integer) Set and/or clear raw `gDispCnt` bits (e.g. `WIN0_ON`/`BG0_ON`).
----@field get_dispcnt fun(): integer Return current `gDispCnt` bitmask.
+---@field set_dispcnt_bits fun(set_mask?: integer, clear_mask?: integer) Set and/or clear raw `gDisplayControl` bits (e.g. `WIN0_ON`/`BG0_ON`).
+---@field get_dispcnt fun(): integer Return current `gDisplayControl` bitmask.
 ---@field set_win fun(win_idx: 0|1, x0: number, x1: number, y0: number, y1: number, winin?: integer, winout?: integer) Configure hardware window 0 or 1 bounds (`0..65535`) and optional `WININ`/`WINOUT` masks.
 ---@field clear_win fun(clear_dispcnt?: boolean|integer) Clear hardware window registers and optionally clear `DISPCNT` window/mask bits (defaults to `WIN0_ON | WIN1_ON`).
----@field set_blend fun(bldcnt: integer, bldalpha?: integer, bldy?: integer) Configure hardware blend registers (`gBldRegs`).
----@field get_blend fun(): integer, integer, integer Return `(bldCnt, bldAlpha, bldY)`.
----@field clear_blend fun() Zero all hardware blend registers (`gBldRegs`).
+---@field set_blend fun(bldcnt: integer, bldalpha?: integer, bldy?: integer) Configure hardware blend registers (`gBlendRegs`).
+---@field get_blend fun(): integer, integer, integer Return `(bldCnt, bldAlpha, fadeAmount)`.
+---@field clear_blend fun() Zero all hardware blend registers (`gBlendRegs`).
 ---@field set_hblank fun(target: "bg0_x"|"bg0_y"|"bg1_x"|"bg1_y"|"bg2_x"|"bg2_y"|"bg3_x"|"bg3_y"|"win0_h"|"win1_h", values: (integer|{ [1]: number, [2]: number })[]) Arm HBlank copy (`"win0_h"`/`"win1_h"` accept `{left, right}` pairs or `WIN_RANGE` integers, clearing unused rows to `0`).
 ---@field get_hblank_lines fun(bg: integer|"bg0"|"bg1"|"fg"|"bg"|"hi"|"lo"|"stage_fg"|"stage_bg"): integer
 ---@field clear_hblank fun()
@@ -285,11 +285,11 @@
 -- ============================================================================
 
 ---@class Sa3Rng
----@field next fun(): integer Advance and return next 32-bit deterministic RNG value (`PseudoRandom32`).
+---@field next fun(): integer Advance and return next 32-bit deterministic RNG value (`LCG_NEXT_U32`).
 ---@field range fun(min: integer, max: integer): integer Inclusive deterministic integer in `[min, max]`.
 ---@field float fun(): number Deterministic float in `[0.0, 1.0)`.
----@field state fun(): integer Return current raw 32-bit `gPseudoRandom` state without advancing.
----@field seed fun(val: integer) Set `gPseudoRandom` seed (deterministic replays/tests).
+---@field state fun(): integer Return current raw 32-bit `gRngState` state without advancing.
+---@field seed fun(val: integer) Set `gRngState` seed (deterministic replays/tests).
 
 ---@class Sa3Mp
 ---@field is_multiplayer fun(): boolean
@@ -335,9 +335,9 @@
 ---@field look? string|Sa3LookDef|false Look ID or inline effect table.
 ---@field underwater? string|Sa3LookDef|nil Underwater colour list ID or look.
 ---@field visible? boolean Initial visibility (default `true`).
----@field auto_update? boolean When `true` (default), `Task_LuaObjectMain` calls `update()` & `display()` automatically inside `TasksExec()`.
+---@field auto_update? boolean When `true` (default), `Task_LuaObjectMain` calls `update()` & `display()` automatically inside `Tasks_RunAll()`.
 ---@field frame_flags? integer Raw GBA `Sprite.frameFlags` bitmask.
----@field update_on_spawn? boolean When `true`, immediately run `UpdateSpriteAnimation` during `add_sprite` so hitboxes/frames are populated on frame 0.
+---@field update_on_spawn? boolean When `true`, immediately run `SpriteAnim_Step` during `add_sprite` so hitboxes/frames are populated on frame 0.
 
 --- Heap-backed, in-task GBA sprite owned by a Lua stage object (`obj:add_sprite(...)`).
 --- Provides a stable `&spr->s` address for `Player::sprColliding`, 16 hitbox slots (`0..15`),
@@ -354,7 +354,7 @@
 ---@field speed number Playback speed multiplier (`0.0..15.0`).
 ---@field flip_h boolean Horizontal flip flag.
 ---@field flip_v boolean Vertical flip flag.
----@field mosaic boolean GBA mosaic flag (`SPRITE_FLAG_MASK_MOSAIC`).
+---@field mosaic boolean GBA mosaic flag (`FRAME_BIT_MASK_MOSAIC`).
 ---@field rotation number Rotation angle in degrees (clears raw 10-bit mode on write).
 ---@field rotation_q integer Raw 10-bit GBA rotation angle (`0..1023`, enables raw mode on write).
 ---@field scale number Write-only uniform scale setter (`scale_x = scale_y = v`).
@@ -369,7 +369,7 @@
 ---@field underwater string|Sa3LookDef|nil Underwater colour list ID or look.
 ---@field visible boolean Visibility flag.
 ---@field auto_update boolean Whether `Task_LuaObjectMain` automatically updates and submits this sprite each frame.
----@field anim_over boolean `true` when `SPRITE_FLAG_MASK_ANIM_OVER` is set (read-only).
+---@field anim_over boolean `true` when `FRAME_BIT_MASK_ANIM_OVER` is set (read-only).
 ---@field frame integer Current animation frame index (`s.frameNum`, read-only).
 ---@field frame_flags integer Raw GBA `s.frameFlags` bitmask (writing syncs `flip_h`, `flip_v`, `mosaic`, `priority`).
 local Sa3ObjectSprite = {}
@@ -405,7 +405,7 @@ function Sa3ObjectSprite:set_hitbox(slot, left, top, right, bottom) end
 ---@param slot? integer
 function Sa3ObjectSprite:clear_hitbox(slot) end
 
---- Advance the sprite's GBA animation (`UpdateSpriteAnimation`); returns `true` when `anim_over` is set.
+--- Advance the sprite's GBA animation (`SpriteAnim_Step`); returns `true` when `anim_over` is set.
 ---@return boolean anim_over
 function Sa3ObjectSprite:update() end
 
@@ -414,7 +414,7 @@ function Sa3ObjectSprite:update() end
 ---@param wy? number
 function Sa3ObjectSprite:display(wx, wy) end
 
---- Exact GBA player hitbox overlap check (`sub_8020700`).
+--- Exact GBA player hitbox overlap check (`Player_HitboxOverlapsSprite`).
 ---@param player Sa3Player
 ---@param hb_idx? integer Sprite hitbox slot (default `0`).
 ---@param player_hb_idx? integer Player hitbox slot (default `0`).
@@ -423,7 +423,7 @@ function Sa3ObjectSprite:display(wx, wy) end
 ---@return boolean hit
 function Sa3ObjectSprite:collide_player(player, hb_idx, player_hb_idx, wx, wy) end
 
---- Exact GBA solid platform/wall collision & standing resolution (`sub_8020950`); returns `COLL_FLAG_*` bitmask.
+--- Exact GBA solid platform/wall collision & standing resolution (`Player_CollideSolidSprite`); returns `COLL_FLAG_*` bitmask.
 ---@param player Sa3Player
 ---@param param4? integer GBA collision mode flags (default `0`).
 ---@param wx? number Override world X (defaults to `spr.x`).
@@ -431,7 +431,7 @@ function Sa3ObjectSprite:collide_player(player, hb_idx, player_hb_idx, wx, wy) e
 ---@return integer mask
 function Sa3ObjectSprite:collide_solid(player, param4, wx, wy) end
 
---- Exact GBA hitbox-vs-hitbox directional collision (`sub_8020874`); returns `COLL_FLAG_*` bitmask.
+--- Exact GBA hitbox-vs-hitbox directional collision (`Player_GetSpriteHitboxContact`); returns `COLL_FLAG_*` bitmask.
 ---@param player Sa3Player
 ---@param hb_idx? integer Sprite hitbox slot (default `0`).
 ---@param player_hb_idx? integer Player hitbox slot (default `0`).
@@ -441,7 +441,7 @@ function Sa3ObjectSprite:collide_solid(player, param4, wx, wy) end
 ---@return integer mask
 function Sa3ObjectSprite:collide_rect(player, hb_idx, player_hb_idx, param6, wx, wy) end
 
---- Exact GBA damaging hazard collision (`sub_8020CE0`); returns `true` if `player` was hurt.
+--- Exact GBA damaging hazard collision (`Player_HurtOnSpriteHitbox`); returns `true` if `player` was hurt.
 ---@param player Sa3Player
 ---@param hb_idx? integer Sprite hitbox slot (default `0`).
 ---@param wx? number Override world X (defaults to `spr.x`).
@@ -454,16 +454,16 @@ function Sa3ObjectSprite:collide_hurt(player, hb_idx, wx, wy) end
 ---@return boolean standing
 function Sa3ObjectSprite:is_player_standing(player) end
 
---- Detach `player` from this sprite (`ResolvePlayerSpriteCollision`), restoring airborne state if standing on it.
+--- Detach `player` from this sprite (`PlayerCollision_DetachFromSprite`), restoring airborne state if standing on it.
 ---@param player Sa3Player
 function Sa3ObjectSprite:detach_player(player) end
 
---- Attach `player` onto this sprite (`MOVESTATE_COLLIDING_ENT` + `p->sprColliding = &spr->s`, optionally clearing `MOVESTATE_IN_AIR`).
+--- Attach `player` onto this sprite (`MOVE_FLAG_ON_ENTITY` + `p->sprColliding = &spr->s`, optionally clearing `MOVE_FLAG_IN_AIR`).
 ---@param player Sa3Player
 ---@param clear_in_air? boolean
 function Sa3ObjectSprite:attach_player(player, clear_in_air) end
 
---- Exact GBA Cheese attack collision check (`sub_805C510`).
+--- Exact GBA Cheese attack collision check (`Badnik_IsHitByCheese`).
 ---@param require_lent? boolean When `true`, require `CMS_LENT` (`0x4`) in addition to `CMS_ATTACKING` (`0x2`).
 ---@param wx? number Override world X (defaults to `spr.x`).
 ---@param wy? number Override world Y (defaults to `spr.y`).
@@ -511,11 +511,11 @@ function Sa3ObjectInstance:sprites() end
 --- Sync every attached sprite's `(x, y)` to `(self.x + spr.offset_x, self.y + spr.offset_y)`.
 function Sa3ObjectInstance:sync_sprites() end
 
---- Write a raw signed 8-bit state into the backing `MapEntity.x` slot (e.g. `-3` for permanent destruction/collection).
+--- Write a raw signed 8-bit state into the backing `EntityPlacement.x` slot (e.g. `-3` for permanent destruction/collection).
 ---@param val_s8 integer
 function Sa3ObjectInstance:set_map_entity_state(val_s8) end
 
---- Despawn this object immediately; pass `true` or `{ respawn = true }` to restore the backing `MapEntity` slot so it can respawn when re-entering view.
+--- Despawn this object immediately; pass `true` or `{ respawn = true }` to restore the backing `EntityPlacement` slot so it can respawn when re-entering view.
 ---@param respawn_or_opts? boolean|{ respawn?: boolean }
 function Sa3ObjectInstance:despawn(respawn_or_opts) end
 
@@ -570,30 +570,30 @@ function Sa3ObjectInstance:distance_to(target) end
 
 --- Stage state fields accessible via `sa3.objects.get_stage_field` / `set_stage_field`.
 ---@alias Sa3StageFieldName
----| "unk4"
----| "unk5"
----| "unkc"
----| "unk21"
----| "unk85"
----| "unk86"
----| "unk8c"
----| "unk8f"
+---| "stage_state"
+---| "vs_outcomes"
+---| "next_warp_id"
+---| "last_checkpoint_id"
+---| "hud_hidden"
+---| "special_key_variant"
+---| "bonus_capsule_score"
+---| "item_box_claimed"
 ---| "mp_itembox_group"
 ---| "mp_itembox_timer"
 ---| "mp_itembox_kind"
 ---| "mp_chao_group"
----| "unkb9"
----| "unkbc"
----| "unkbd"
----| "unkbe"
+---| "pause_owner_mask"
+---| "intro_obj_flags"
+---| "arena_recheck_pending"
+---| "bonus_games_played"
 ---| "spring_timer_bits"
 ---| "platform_timer_bits"
 ---| "spring_timer"
 ---| "platform_timer"
----| "unk4e"
----| "unk5e"
----| "unk6e"
----| "flag_sp_key"
+---| "wheel_raise_levels"
+---| "wheel_platform_levels"
+---| "wheel_drain_speeds"
+---| "act_sp_key_taken"
 ---| "next_map_index"
 ---| "warp_id"
 ---| "mp_opponent_index"
@@ -613,43 +613,43 @@ function Sa3ObjectInstance:distance_to(target) end
 ---@field query_rect fun(x: number, y: number, w: number, h: number, filter_id?: string): Sa3ObjectInstance[]
 ---@field count fun(id?: string): integer
 ---@field all fun(id?: string): Sa3ObjectInstance[]
----@field cos fun(angle10: integer): integer Exact GBA `COS_24_8(angle10)` lookup (Q24.8).
----@field sin fun(angle10: integer): integer Exact GBA `SIN_24_8(angle10)` lookup (Q24.8).
----@field first_set_bit fun(val: integer, max_bits?: integer): integer Exact GBA `GetFirstSetBitIndex(val, max_bits)` (default `max_bits = 8`).
----@field player_play_song fun(player: Sa3Player, song_or_cue: integer|string): boolean Play a player-owned sound/song (`Player_PlaySong`).
----@field player_stop_song fun(player: Sa3Player, song_or_cue: integer|string) Stop a player-owned sound/song (`Player_StopSong`).
----@field play_se fun(song_or_cue: integer|string) Play a stage sound effect (`sub_8003DF0`).
----@field stop_se fun(song_or_cue: integer|string) Stop a stage sound effect (`sub_8003E28`).
----@field play_se_loop fun(song_or_cue: integer|string) Start/keep alive a looping stage sound effect (`sub_8003E0C`).
+---@field cos fun(angle10: integer): integer Exact GBA `COS_AS_Q8(angle10)` lookup (Q24.8).
+---@field sin fun(angle10: integer): integer Exact GBA `SIN_AS_Q8(angle10)` lookup (Q24.8).
+---@field first_set_bit fun(val: integer, max_bits?: integer): integer Exact GBA `FIRST_SET_BIT(val, max_bits)` (default `max_bits = 8`).
+---@field player_play_song fun(player: Sa3Player, song_or_cue: integer|string): boolean Play a player-owned sound/song (`PlayerSfx_Start`).
+---@field player_stop_song fun(player: Sa3Player, song_or_cue: integer|string) Stop a player-owned sound/song (`PlayerSfx_Stop`).
+---@field play_se fun(song_or_cue: integer|string) Play a stage sound effect (`StageAudio_PlaySong`).
+---@field stop_se fun(song_or_cue: integer|string) Stop a stage sound effect (`StageAudio_StopSong`).
+---@field play_se_loop fun(song_or_cue: integer|string) Start/keep alive a looping stage sound effect (`StageAudio_PlaySongOrContinue`).
 ---@field stop_all_se fun() Stop all active stage sound effects (`m4aMPlayAllStop`).
----@field teardown_stage_for_warp fun() Full stage teardown before warping (`sub_8003D2C`, `TasksDestroyAll`, queue pauses).
----@field show_zone_name fun(zone: integer, act: integer, unk?: integer, set_hub?: boolean) Show zone/act name banner (`StageIntro_ShowZoneName`).
----@field mp_notify_task90 fun() Notify MP stage task (`Task_800303C`).
----@field mp_coop_goal_check fun(): boolean Story Co-op goal sync (`sub_8079FFC`).
----@field mp_coop_goal_ready fun(): boolean Story Co-op goal ready (`sub_807A074`).
----@field mp_notify_stage_warp fun(level: integer, warp_id?: integer, arg2?: integer) Broadcast MP stage warp (`sub_80275B8`).
----@field mp_coop_warp_player fun() Trigger Story Co-op slot-2 warp (`sub_8004D30`).
----@field mp_notify_checkpoint fun(cp_id: integer, x: integer, y: integer) Broadcast MP checkpoint (`sub_80274F4`).
----@field mp_notify_itembox_break fun(self: Sa3ObjectInstance) Broadcast MP item box break (`sub_8027538`).
----@field mp_notify_itembox_effect fun(kind: integer, player_idx: integer, flags: integer) Broadcast MP item box effect (`sub_80276F4` / `sub_80296F8`).
+---@field teardown_stage_for_warp fun() Full stage teardown before warping (`StageController_DestroyPlayersAndCamera`, `TASKS_DESTROY_EVERY`, queue pauses).
+---@field show_zone_name fun(zone: integer, act: integer, unk?: integer, set_hub?: boolean) Show zone/act name banner (`StageIntro_PresentZoneBanner`).
+---@field mp_notify_task90 fun() Notify MP stage task (`StageController_TaskVsResolveWinner`).
+---@field mp_coop_goal_check fun(): boolean Story Co-op goal sync (`BossCommon_BeginCoopRegroup`).
+---@field mp_coop_goal_ready fun(): boolean Story Co-op goal ready (`BossCommon_PollCoopRegroup`).
+---@field mp_notify_stage_warp fun(level: integer, warp_id?: integer, arg2?: integer) Broadcast MP stage warp (`MpSync_QueueWarpRingEvent`).
+---@field mp_coop_warp_player fun() Trigger Story Co-op slot-2 warp (`PlayerMp_RequestCharacterSelect`).
+---@field mp_notify_checkpoint fun(cp_id: integer, x: integer, y: integer) Broadcast MP checkpoint (`MpSync_QueueCheckpointEvent`).
+---@field mp_notify_itembox_break fun(self: Sa3ObjectInstance) Broadcast MP item box break (`MpSync_QueueEntityRemovedEvent`).
+---@field mp_notify_itembox_effect fun(kind: integer, player_idx: integer, flags: integer) Broadcast MP item box effect (`MpSync_QueueItemBoxEvent` / `VsMosaic_Start`).
 ---@field mp_itembox_type_next fun(): integer Advance and return MP item box rotation index.
----@field mp_notify_chao_collect fun(player_idx: integer) Broadcast MP Chao collection (`sub_80276A8`).
----@field mp_notify_extra_life fun() Broadcast MP 1-Up (`sub_8027834`).
----@field spawn_mp_chao fun(player: Sa3Player, wx: number, wy: number) Spawn MP Chao (`CreateNewMPChao`).
----@field pause_drowning_bgm fun() Pause drowning countdown music (`sub_80299FC`).
----@field resume_drowning_bgm fun() Resume drowning countdown music (`sub_8029A18`).
----@field save_if_dirty fun(): boolean Flush save if dirty (`sub_8001E58`).
----@field notif_new fun(prompt_spr: Sa3ObjectSprite?, text_id: integer): Sa3NotificationText Create GBA sprite-font notification box (`sub_80236C8`).
+---@field mp_notify_chao_collect fun(player_idx: integer) Broadcast MP Chao collection (`MpSync_QueueOpponentChoiceEvent`).
+---@field mp_notify_extra_life fun() Broadcast MP 1-Up (`MpSync_QueueLivesSyncEvent`).
+---@field spawn_mp_chao fun(player: Sa3Player, wx: number, wy: number) Spawn MP Chao (`SinglePakChao_Spawn`).
+---@field pause_drowning_bgm fun() Pause drowning countdown music (`MusManager_StopAndSuspend`).
+---@field resume_drowning_bgm fun() Resume drowning countdown music (`MusManager_ResumeWithSong`).
+---@field save_if_dirty fun(): boolean Flush save if dirty (`SaveGame_WriteIfChanged`).
+---@field notif_new fun(prompt_spr: Sa3ObjectSprite?, text_id: integer): Sa3NotificationText Create GBA sprite-font notification box (`NotificationText_Init`).
 ---@field bonus_capsule_halves_new fun(): Sa3BonusCapsuleHalves Create broken bonus capsule halves renderer.
 ---@field ui_overlay_offset fun(): integer, integer Return centered `(ox, oy)` UI overlay offset (`VideoConfig_GetUiOverlayOffset`).
----@field player_reset_move_fx fun(player: Sa3Player) Reset active player move/tag visual effects (`sub_8016F28`).
+---@field player_reset_move_fx fun(player: Sa3Player) Reset active player move/tag visual effects (`PlayerTag_AbortCharge`).
 ---@field player_enter_action fun(player: Sa3Player, action: Sa3PlayerEnterAction, arg1?: integer, arg2?: integer) Invoke one of the 12 C player interactable entry helpers.
 ---@field player_is_state fun(player: Sa3Player, state_name: string): boolean Return `true` if `player` is currently running state `state_name`.
 ---@field itembox_icon fun(char_id: integer): string, integer Return `(anim_name, variant)` for `char_id`'s 1-UP item box icon.
----@field get_stage_field fun(name: Sa3StageFieldName, idx?: integer): integer Read raw `gStageData` stage state, timer, or flag field (`idx` required for indexed arrays like `spring_timer`, `platform_timer`, `unk4e`, `unk5e`, `unk6e`, `unkbe`).
+---@field get_stage_field fun(name: Sa3StageFieldName, idx?: integer): integer Read raw `gStageData` stage state, timer, or flag field (`idx` required for indexed arrays like `spring_timer`, `platform_timer`, `wheel_raise_levels`, `wheel_platform_levels`, `wheel_drain_speeds`, `bonus_games_played`).
 ---@field set_stage_field fun(name: Sa3StageFieldName, val: integer, idx?: integer) Write raw `gStageData` stage state, timer, or flag field.
----@field cheese_register_target fun(wx: number, wy: number) Register world position `(wx, wy)` as a target for Cheese (`sub_8004DD8`).
----@field register_homing_target fun(wx: number, wy: number) Register world position `(wx, wy)` for Sonic/Knuckles/Cheese homing scans (`sub_8004428`).
+---@field cheese_register_target fun(wx: number, wy: number) Register world position `(wx, wy)` as a target for Cheese (`Player_OfferCheeseFetchTarget`).
+---@field register_homing_target fun(wx: number, wy: number) Register world position `(wx, wy)` for Sonic/Knuckles/Cheese homing scans (`Player_OfferTarget`).
 ---@field fire_item_box_event fun(player: Sa3Player, kind: integer): boolean Fire the `"item_box"` mod event hook; returns `false` if cancelled.
 ---@field fire_checkpoint_event fun(player: Sa3Player, wx: number, wy: number) Fire the `"checkpoint"` mod event hook.
 
@@ -672,24 +672,24 @@ function Sa3ObjectInstance:distance_to(target) end
 ---@field players_in_rect fun(x: number, y: number, w: number, h: number): Sa3Player[] Return active players overlapping `(x, y, w, h)` using their live collision box.
 ---@field entities_in_rect fun(x: number, y: number, w: number, h: number, filter_id?: string): Sa3ObjectInstance[] Return live objects overlapping `(x, y, w, h)`.
 ---@field resolve_solid fun(player: Sa3Player, box_or_height_fn: { x: number, y: number, w?: number, h?: number, width?: number, height?: number }|{ left: number, top: number, right: number, bottom: number }|(fun(px: number): number?, number?), opts?: { one_way?: boolean, carry_x?: number, carry_y?: number, apply?: boolean }): Sa3SolidContact? Resolve solid/one-way box or height-function collision against `player`.
----@field is_world_pt_active fun(x: number, y: number): boolean Exact GBA `IsWorldPtActive(x, y)`.
----@field is_pt_or_screen_active fun(wx: number, wy: number, sx: number, sy: number): boolean Exact GBA `sub_802C140(wx, wy, sx, sy)` active-range check for moving entities.
----@field is_player_active fun(player: Sa3Player): boolean Exact GBA `!sub_802C0D4(player)`.
----@field is_player_interactive fun(player: Sa3Player): boolean Exact GBA `!sub_802C080(player)`.
----@field is_player_valid_role fun(player: Sa3Player): boolean `true` when `player.some_index` is `1`, `2`, or `4`.
----@field terrain_col fun(y: integer, x: integer, layer?: integer): integer, integer Raw GBA column probe (`sub_801EE64(y, x, layer)` -> `dist, angle`).
----@field terrain_row fun(x: integer, y: integer, layer?: integer): integer, integer Raw GBA row probe (`sub_801ED24(x, y, layer)` -> `dist, angle`).
----@field terrain_scan_v fun(y: integer, x: integer, layer?: integer, step?: integer): integer, integer Raw GBA multi-tile vertical scan (`sub_801E4E4` + `sub_801EE64` -> `dist, angle`).
----@field terrain_scan_h fun(x: integer, y: integer, layer?: integer, step?: integer): integer, integer Raw GBA multi-tile horizontal scan (`sub_801E4E4` + `sub_801ED24` -> `dist, angle`).
----@field is_in_water fun(x: number, y: number): boolean, integer Exact GBA `IsInWater(x, y)` returning `(in_water, surface_y)`.
----@field is_screen_pt_active_128 fun(sx: number, sy: number): boolean Exact GBA `IsScreenPtActive128px(sx, sy)`.
----@field is_screen_pt_active_32 fun(sx: number, sy: number): boolean Exact GBA `IsScreenPtActive32px(sx, sy)`.
----@field player_crush_up fun(player: Sa3Player): integer Exact GBA upward terrain crush distance (`sub_801226C`).
----@field player_crush_down fun(player: Sa3Player): integer Exact GBA downward terrain crush distance (`sub_8012368`).
----@field player_crush_left fun(player: Sa3Player): integer Exact GBA leftward terrain crush distance (`sub_801246C`).
----@field player_crush_right fun(player: Sa3Player): integer Exact GBA rightward terrain crush distance (`sub_8012550`).
----@field player_terrain_snap fun(player: Sa3Player) Snap player cleanly onto nearby terrain (`Player_8012FE0`).
----@field player_sensor fun(dir: integer, player: Sa3Player): integer, integer, integer Exact GBA player terrain sensor (`sub_80110E8` -> `dist, angle, flags`).
+---@field is_world_pt_active fun(x: number, y: number): boolean Exact GBA `EntitiesManager_IsWorldPosInRange(x, y)`.
+---@field is_pt_or_screen_active fun(wx: number, wy: number, sx: number, sy: number): boolean Exact GBA `EntitiesManager_IsWorldOrScreenPtActive(wx, wy, sx, sy)` active-range check for moving entities.
+---@field is_player_active fun(player: Sa3Player): boolean Exact GBA `!EntitiesManager_IsPlayerIntangible(player)`.
+---@field is_player_interactive fun(player: Sa3Player): boolean Exact GBA `!EntitiesManager_IsPlayerOutOfLocalPlay(player)`.
+---@field is_player_valid_role fun(player: Sa3Player): boolean `true` when `player.input_source` is `1`, `2`, or `4`.
+---@field terrain_col fun(y: integer, x: integer, layer?: integer): integer, integer Raw GBA column probe (`Terrain_ProbeTileAngleAlongY(y, x, layer)` -> `dist, angle`).
+---@field terrain_row fun(x: integer, y: integer, layer?: integer): integer, integer Raw GBA row probe (`Terrain_ProbeTileAngleAlongX(x, y, layer)` -> `dist, angle`).
+---@field terrain_scan_v fun(y: integer, x: integer, layer?: integer, step?: integer): integer, integer Raw GBA multi-tile vertical scan (`Terrain_ScanSurfaceDistance` + `Terrain_ProbeTileAngleAlongY` -> `dist, angle`).
+---@field terrain_scan_h fun(x: integer, y: integer, layer?: integer, step?: integer): integer, integer Raw GBA multi-tile horizontal scan (`Terrain_ScanSurfaceDistance` + `Terrain_ProbeTileAngleAlongX` -> `dist, angle`).
+---@field is_in_water fun(x: number, y: number): boolean, integer Exact GBA `Water_ContainsPoint(x, y)` returning `(in_water, surface_y)`.
+---@field is_screen_pt_active_128 fun(sx: number, sy: number): boolean Exact GBA `EntitiesManager_IsScreenPosInWideMargin(sx, sy)`.
+---@field is_screen_pt_active_32 fun(sx: number, sy: number): boolean Exact GBA `EntitiesManager_IsScreenPosInNarrowMargin(sx, sy)`.
+---@field player_crush_up fun(player: Sa3Player): integer Exact GBA upward terrain crush distance (`Player_ProbeCrushCeiling`).
+---@field player_crush_down fun(player: Sa3Player): integer Exact GBA downward terrain crush distance (`Player_ProbeCrushFloor`).
+---@field player_crush_left fun(player: Sa3Player): integer Exact GBA leftward terrain crush distance (`Player_ProbeCrushLeftWall`).
+---@field player_crush_right fun(player: Sa3Player): integer Exact GBA rightward terrain crush distance (`Player_ProbeCrushRightWall`).
+---@field player_terrain_snap fun(player: Sa3Player) Snap player cleanly onto nearby terrain (`Player_SetStandingHitbox`).
+---@field player_sensor fun(dir: integer, player: Sa3Player): integer, integer, integer Exact GBA player terrain sensor (`Player_ProbeTerrainRaw` -> `dist, angle, flags`).
 
 -- ============================================================================
 -- Enemies, Projectiles & Bosses (Step 4B-2 / 4B-3)
@@ -727,7 +727,7 @@ function Sa3ObjectInstance:distance_to(target) end
 ---@field auto_collide boolean Automatically run standard badnik-vs-player collision.
 ---@field auto_despawn boolean Automatically despawn when outside region bounds.
 ---@field armored boolean Armored flag (blocks normal spin attacks).
----@field keep_palette boolean Preserve sprite palette flag (`SPRITE_FLAG_MASK_18`).
+---@field keep_palette boolean Preserve sprite palette flag (`FRAME_BIT_MASK_SKIP_PALETTE_LOAD`).
 ---@field sprite_offset_x integer Draw X offset in pixels.
 ---@field sprite_offset_y integer Draw Y offset in pixels.
 ---@field despawn_offset_x integer Screen X offset applied to `check_cam_range` / offscreen despawn.
@@ -1227,7 +1227,7 @@ function Sa3BossInstance:kill_nonaggression_players() end
 ---@return boolean hit
 function Sa3BossInstance:check_extra_eggman_hit(part_name) end
 
---- Register world coordinates `(wx, wy)` (in pixels, fractional allowed) as an active homing/partner/Cheese target (`sub_8004D68`).
+--- Register world coordinates `(wx, wy)` (in pixels, fractional allowed) as an active homing/partner/Cheese target (`Player_OfferEnemyTarget`).
 ---@param wx number
 ---@param wy number
 function Sa3BossInstance:register_homing_target(wx, wy) end
@@ -1372,12 +1372,12 @@ function Sa3BossInstance:destroy() end
 ---@class Sa3CutsceneGbaSpriteOpts
 ---@field x? integer Initial screen X coordinate.
 ---@field y? integer Initial screen Y coordinate.
----@field oam_flags? integer Raw GBA OAM flags (`SPRITE_OAM_ORDER(n)`).
+---@field oam_flags? integer Raw GBA OAM flags (`SPRITE_OAM_ORDER_BITS(n)`).
 ---@field frame_flags? integer Raw GBA `Sprite.frameFlags`.
 ---@field anim_speed? integer Raw Q4.4 animation speed (`16` = 1.0x).
 ---@field colors_group? string Colour group name for `Colors_Row(group, row)`.
 ---@field colors_row? integer Palette row index for `colors_group` (default `0`).
----@field update? boolean Run `UpdateSpriteAnimation` immediately on creation.
+---@field update? boolean Run `SpriteAnim_Step` immediately on creation.
 
 --- Raw GBA OAM sprite handle created by `cs:gba_sprite(...)` (`mod_cutscenes_gba.c`).
 ---@class Sa3CutsceneGbaSprite
@@ -1418,11 +1418,11 @@ function Sa3CutsceneGbaSprite:set_colors_row(group, row) end
 --- Reset animation (`prevVariant = -1`).
 function Sa3CutsceneGbaSprite:reset_anim() end
 
---- Advance GBA sprite animation (`UpdateSpriteAnimation`) and return the `AnimCmdResult` integer.
+--- Advance GBA sprite animation (`SpriteAnim_Step`) and return the `AnimStepResult` integer.
 ---@return integer result
 function Sa3CutsceneGbaSprite:update() end
 
---- Apply affine `TransformSprite` with `(rotation, q_scale_x, q_scale_y [, x, y])`.
+--- Apply affine `SpriteXform_Apply` with `(rotation, q_scale_x, q_scale_y [, x, y])`.
 ---@param rotation integer
 ---@param q_scale_x integer
 ---@param q_scale_y integer
@@ -1430,7 +1430,7 @@ function Sa3CutsceneGbaSprite:update() end
 ---@param y? integer
 function Sa3CutsceneGbaSprite:transform(rotation, q_scale_x, q_scale_y, x, y) end
 
---- Submit this sprite to OAM (`DisplaySprite`).
+--- Submit this sprite to OAM (`SpriteDraw_Emit`).
 function Sa3CutsceneGbaSprite:display() end
 
 --- Cutscene sequencer & GBA PPU hardware context (`cs`) passed to `Sa3CutsceneDef.run`.
@@ -1468,39 +1468,39 @@ function Sa3CutsceneGbaSprite:display() end
 ---@field unlock_character fun(self: Sa3CutsceneContext, char_id: string): boolean
 ---@field set_flag fun(self: Sa3CutsceneContext, key: string, val: any)
 ---@field get_flag fun(self: Sa3CutsceneContext, key: string): any
--- GBA PPU / HBlank / NotificationText / Portrait hardware bridge (`mod_cutscenes_gba.c`)
+-- GBA PPU / HBlank / NotifTextState / Portrait hardware bridge (`mod_cutscenes_gba.c`)
 ---@field gba_sprite fun(self: Sa3CutsceneContext, anim: integer, variant?: integer, opts?: Sa3CutsceneGbaSpriteOpts): Sa3CutsceneGbaSprite Create a raw GBA OAM sprite handle.
----@field set_dispcnt fun(self: Sa3CutsceneContext, val: integer) Write `gDispCnt`.
----@field get_dispcnt fun(self: Sa3CutsceneContext): integer Read `gDispCnt`.
----@field set_bgcnt fun(self: Sa3CutsceneContext, bg: integer, val: integer) Write `gBgCntRegs[bg]` (`0..3`).
----@field bg_scroll fun(self: Sa3CutsceneContext, bg: integer, x: integer, y: integer) Write `gBgScrollRegs[bg]` (`0..3`).
+---@field set_dispcnt fun(self: Sa3CutsceneContext, val: integer) Write `gDisplayControl`.
+---@field get_dispcnt fun(self: Sa3CutsceneContext): integer Read `gDisplayControl`.
+---@field set_bgcnt fun(self: Sa3CutsceneContext, bg: integer, val: integer) Write `gBgControlRegs[bg]` (`0..3`).
+---@field bg_scroll fun(self: Sa3CutsceneContext, bg: integer, x: integer, y: integer) Write `gBgScrollShadow[bg]` (`0..3`).
 ---@field bg_load_tilemap fun(self: Sa3CutsceneContext, bg: integer, tilemap_id: integer, tiles_off?: integer, map_off?: integer, flags?: integer, target_x?: integer, target_y?: integer) Load a GBA tilemap onto BG `0..3`.
 ---@field bg_clear_tilemap fun(self: Sa3CutsceneContext, bg: integer, fill_tile?: integer, x0?: integer, y0?: integer, x1?: integer, y1?: integer) Configure BG tilemap clear region for `bg` (`0..3`).
 ---@field zero_bg_char_tile0 fun(self: Sa3CutsceneContext, bg: integer) Zero-fill character tile 0 of `bg` (`0..3`).
----@field set_win_reg fun(self: Sa3CutsceneContext, reg: integer, val: integer) Write `gWinRegs[reg]` (`0..5`).
----@field or_win_reg fun(self: Sa3CutsceneContext, reg: integer, val: integer) Bitwise-OR `val` into `gWinRegs[reg]` (`0..5`).
----@field set_blend fun(self: Sa3CutsceneContext, bldcnt?: integer, bldalpha?: integer, bldy?: integer) Update `gBldRegs` (`nil` preserves a register).
----@field get_bld_y fun(self: Sa3CutsceneContext): integer Read `gBldRegs.bldY`.
----@field set_bg_color fun(self: Sa3CutsceneContext, idx: integer, color555: integer, raw_direct?: boolean) Write BG palette entry `0..255` (converted via `sub_80C4C0C` unless `raw_direct` is true).
+---@field set_win_reg fun(self: Sa3CutsceneContext, reg: integer, val: integer) Write `gWindowRegs[reg]` (`0..5`).
+---@field or_win_reg fun(self: Sa3CutsceneContext, reg: integer, val: integer) Bitwise-OR `val` into `gWindowRegs[reg]` (`0..5`).
+---@field set_blend fun(self: Sa3CutsceneContext, bldcnt?: integer, bldalpha?: integer, bldy?: integer) Update `gBlendRegs` (`nil` preserves a register).
+---@field get_bld_y fun(self: Sa3CutsceneContext): integer Read `gBlendRegs.fadeAmount`.
+---@field set_bg_color fun(self: Sa3CutsceneContext, idx: integer, color555: integer, raw_direct?: boolean) Write BG palette entry `0..255` (converted via `PaletteFilter_MapColor` unless `raw_direct` is true).
 ---@field clear_bg_pal01 fun(self: Sa3CutsceneContext) Zero hardware `BG_PLTT[0..1]`.
----@field apply_road_palette fun(self: Sa3CutsceneContext, pal_id: integer) Load boot/opening 3D road palette `0..7` into `gBgPalette[0..31]`.
----@field apply_unlock_bg_palette fun(self: Sa3CutsceneContext, idx: integer) Load character-unlock BG palette `0..2` into `gBgPalette[16..47]`.
+---@field apply_road_palette fun(self: Sa3CutsceneContext, pal_id: integer) Load boot/opening 3D road palette `0..7` into `gBgPaletteShadow[0..31]`.
+---@field apply_unlock_bg_palette fun(self: Sa3CutsceneContext, idx: integer) Load character-unlock BG palette `0..2` into `gBgPaletteShadow[16..47]`.
 ---@field set_native_viewport fun(self: Sa3CutsceneContext, enable: boolean) Toggle forced 240x160 native GBA viewport for pixel-exact cutscenes.
 ---@field init_hblank_road fun(self: Sa3CutsceneContext) Allocate/initialize HBlank affine perspective road tables.
 ---@field update_hblank_road fun(self: Sa3CutsceneContext, horizon_y: integer, cam_x: integer, scroll_x: integer, scroll_y: integer) Arm and update per-scanline BG2 perspective road HBlank DMA.
 ---@field clear_hblank fun(self: Sa3CutsceneContext) Disarm cutscene HBlank DMA copy.
----@field notif_begin fun(self: Sa3CutsceneContext, slot: 0|1, text_id: integer, x: integer, y: integer, auto_advance?: boolean) Start a GBA `NotificationText` typewriter sequence in slot `0` or `1`.
----@field notif_step fun(self: Sa3CutsceneContext, slot?: 0|1): boolean Advance `NotificationText` slot; returns `true` when finished.
----@field notif_draw fun(self: Sa3CutsceneContext, slot?: 0|1) Draw `NotificationText` slot sprites (`sub_80239A8`).
----@field notif_has_chars fun(self: Sa3CutsceneContext, slot?: 0|1): boolean Return `true` if `NotificationText` slot has visible characters.
----@field notif_clear fun(self: Sa3CutsceneContext, slot?: 0|1) Clear visible characters in `NotificationText` slot.
----@field portrait_spawn fun(self: Sa3CutsceneContext, tag: integer, mode: integer, qx: integer, qy: integer) Spawn the GBA big character portrait task (`CreateSomeTask_809BF3C`).
+---@field notif_begin fun(self: Sa3CutsceneContext, slot: 0|1, text_id: integer, x: integer, y: integer, auto_advance?: boolean) Start a GBA `NotifTextState` typewriter sequence in slot `0` or `1`.
+---@field notif_step fun(self: Sa3CutsceneContext, slot?: 0|1): boolean Advance `NotifTextState` slot; returns `true` when finished.
+---@field notif_draw fun(self: Sa3CutsceneContext, slot?: 0|1) Draw `NotifTextState` slot sprites (`NotificationText_Draw`).
+---@field notif_has_chars fun(self: Sa3CutsceneContext, slot?: 0|1): boolean Return `true` if `NotifTextState` slot has visible characters.
+---@field notif_clear fun(self: Sa3CutsceneContext, slot?: 0|1) Clear visible characters in `NotifTextState` slot.
+---@field portrait_spawn fun(self: Sa3CutsceneContext, tag: integer, mode: integer, qx: integer, qy: integer) Spawn the GBA big character portrait task (`CharPortrait_Create`).
 ---@field portrait_update fun(self: Sa3CutsceneContext, tag?: integer, mode?: integer, qx?: integer, qy?: integer) Update live parameters of the active portrait task.
 ---@field portrait_close fun(self: Sa3CutsceneContext) Dismiss the active portrait task.
 ---@field stop_all_audio fun(self: Sa3CutsceneContext) Stop all active m4a players (`m4aMPlayAllStop`).
 ---@field play_m4a fun(self: Sa3CutsceneContext, song_id: integer) Start a numeric m4a song/SFX (`m4aSongNumStart`).
 ---@field fade_m4a fun(self: Sa3CutsceneContext, speed?: integer) Fade out BGM and SE1..SE3 m4a players (default `speed = 5`).
----@field set_stage_unk7 fun(self: Sa3CutsceneContext, val: integer) Write `gStageData.unk7` (e.g. boot intro START-skip gate).
+---@field set_opening_skippable fun(self: Sa3CutsceneContext, val: integer) Write `gStageData.openingSkippable` (e.g. boot intro START-skip gate).
 ---@field get_stage_info fun(self: Sa3CutsceneContext): { zone: integer, act: integer, player_index: integer, language: integer, display_width: integer, display_height: integer } Return current stage/language/viewport metadata.
 ---@field pressed_a fun(self: Sa3CutsceneContext): boolean Return `true` if GBA `A` button was pressed this frame.
 ---@field pressed_start fun(self: Sa3CutsceneContext): boolean Return `true` if GBA `START` button was pressed this frame.
@@ -1716,7 +1716,7 @@ function Sa3CutsceneGbaSprite:display() end
 ---@field emerald_index integer 1-based emerald index (`zone + 1`).
 ---@field world_id string Canonical world string ID (e.g. `"route_99"`).
 ---@field collected_emeralds integer Bitmask of collected campaign emeralds on entry.
----@field select_mode boolean `true` when entered from Special Stage Select (`gStageData.unkD ~= 0`).
+---@field select_mode boolean `true` when entered from Special Stage Select (`gStageData.specialStageFromMenu ~= 0`).
 ---@field demo_mode boolean `true` during attract/demo playback.
 
 --- Status snapshot returned by `ss:get_status()` / accepted by `ss:set_status(...)`.
@@ -1724,7 +1724,7 @@ function Sa3CutsceneGbaSprite:display() end
 ---@field mode2_active? boolean Whether Mode-2 / Mode-7 rotating floor is active.
 ---@field can_pause? boolean Whether pressing `START` can open the pause menu.
 ---@field in_results? boolean Whether the special stage is currently showing results.
----@field stage_state? integer Mirrors `gStageData.unk4` (`3` = active, `9` = checkpoint, `6` = ending).
+---@field stage_state? integer Mirrors `gStageData.stageState` (`3` = active, `9` = checkpoint, `6` = ending).
 
 --- Input snapshot returned by `ss:input()`.
 ---@class Sa3SpecialStageInput
@@ -1853,24 +1853,24 @@ function Sa3SpecialStageContext:set_status(status) end
 ---@return Sa3SpecialStageStatus
 function Sa3SpecialStageContext:get_status() end
 
---- Write `gStageData.unk4` (`3` = active, `9` = checkpoint, `6` = ending).
+--- Write `gStageData.stageState` (`3` = active, `9` = checkpoint, `6` = ending).
 ---@param v integer
 function Sa3SpecialStageContext:set_stage_state(v) end
 
---- Write `gDispCnt`.
+--- Write `gDisplayControl`.
 ---@param disp_cnt integer
 function Sa3SpecialStageContext:set_mode(disp_cnt) end
 
---- Read `gDispCnt`.
+--- Read `gDisplayControl`.
 ---@return integer
 function Sa3SpecialStageContext:get_mode() end
 
---- Write `gBgCntRegs[layer]`.
+--- Write `gBgControlRegs[layer]`.
 ---@param layer integer BG layer (`0..3`).
 ---@param bg_cnt integer
 function Sa3SpecialStageContext:set_bgcnt(layer, bg_cnt) end
 
---- Write `gBgScrollRegs[layer]`.
+--- Write `gBgScrollShadow[layer]`.
 ---@param layer integer BG layer (`0..3`).
 ---@param sx integer
 ---@param sy integer
@@ -1974,7 +1974,7 @@ function Sa3SpecialStageContext:clear_floor_hblank() end
 ---@return integer? row
 function Sa3SpecialStageContext:project_3d(x_q16, y_q16, z_q12, cam_x_q16, cam_y_q16, angle10, half_w, half_h, depth_bias, horizon_shift_y) end
 
---- Set hardware color blending registers (`gBldRegs`).
+--- Set hardware color blending registers (`gBlendRegs`).
 ---@param bld_cnt integer
 ---@param bld_alpha integer
 ---@param bld_y integer
@@ -1990,12 +1990,12 @@ function Sa3SpecialStageContext:set_blend(bld_cnt, bld_alpha, bld_y) end
 ---@param winout? integer
 function Sa3SpecialStageContext:set_win(win_idx, x0, x1, y0, y1, winin, winout) end
 
---- Set `gWinRegs[WINREG_WININ]` (`win0_mask | (win1_mask << 8)`).
+--- Set `gWindowRegs[WINREG_WININ]` (`win0_mask | (win1_mask << 8)`).
 ---@param win0_mask integer
 ---@param win1_mask? integer
 function Sa3SpecialStageContext:set_winin(win0_mask, win1_mask) end
 
---- Set `gWinRegs[WINREG_WINOUT]`.
+--- Set `gWindowRegs[WINREG_WINOUT]`.
 ---@param val integer
 function Sa3SpecialStageContext:set_winout(val) end
 
@@ -2134,7 +2134,7 @@ function Sa3SpecialStageContext:finish(opts) end
 ---@field has_override fun(id: string): boolean Return `true` if `id` is overridden to run standalone Lua bonus-game callbacks.
 ---@field consume_result fun(): boolean, integer, integer, boolean Consume the pending bonus-game result `(ready, lives, warp_id, skip_fade)`.
 
---- GBA `NotificationText` dialogue renderer (`sa3.objects.notif_new`).
+--- GBA `NotifTextState` dialogue renderer (`sa3.objects.notif_new`).
 ---@class Sa3NotificationText
 ---@field step fun(self: Sa3NotificationText): boolean
 ---@field draw fun(self: Sa3NotificationText)

@@ -47,9 +47,9 @@ local MS_20000000         = 0x20000000
 local MS_RESET_MASK = I.bnot(0x23AEF45E)
 
 -- Timing constants
-local TAG_ACTION_INPUT_WINDOW    = 30    -- TIME(0, 0.5)
-local TAG_ACTION_CHARGE_DURATION = 60    -- TIME(0, 1.0)
-local COURSE_TIME_LIMIT          = 36000 -- TIME(10, 0)
+local TAG_ACTION_INPUT_WINDOW    = 30    -- DURATION_FRAMES(0, 0.5)
+local TAG_ACTION_CHARGE_DURATION = 60    -- DURATION_FRAMES(0, 1.0)
+local COURSE_TIME_LIMIT          = 36000 -- DURATION_FRAMES(10, 0)
 local HOMING_NO_TARGET           = 0xFFFFFFFF
 
 local function iabs(x)
@@ -65,7 +65,7 @@ local function is_multiplayer()
     return m == "mp_story_coop" or m == "mp_multi_pack" or m == "mp_single_pack"
 end
 
--- SongStopCheck_inline(p, SFX_PLAYER_LOOP_STOP)
+-- PlayerSfx_StopIfOnWater(p, SFX_PLAYER_LOOP_STOP)
 local function song_stop_check(p)
     if not is_mp_single_pack() and I.band(p.move_state, MS_1000) ~= 0 then
         p:stop_sound("water_run", "se.water_run")
@@ -76,10 +76,10 @@ end
 local function reset_move_entry(p)
     song_stop_check(p)
     p.move_state = I.band(p.move_state, MS_RESET_MASK)
-    p.flag0 = false
-    p.flags_61 = 0
-    p.b99 = 0
-    p.b9a = 0
+    p.reserved_2b_bit5 = false
+    p.air_action_phase = 0
+    p.reserved_99 = 0
+    p.reserved_9a = 0
     p.cam_offset_y_q = 0
 end
 
@@ -210,8 +210,8 @@ local function tag_charge_check(p)
             end
         end
     else
-        if I.band(p.ability_bits, 0x800000) ~= 0 and p.flag_2c04 and p.tag_delay ~= 0 and p.tag_delay < TAG_ACTION_INPUT_WINDOW then
-            p.flag_2c04 = false
+        if I.band(p.ability_bits, 0x800000) ~= 0 and p.launched_into_air and p.tag_delay ~= 0 and p.tag_delay < TAG_ACTION_INPUT_WINDOW then
+            p.launched_into_air = false
             p.tag_delay = 0
             air_trick_check(p)
         else
@@ -247,7 +247,7 @@ local function bounds_check(p)
     local qx = p.x_q
     local qy = p.y_q
     local died = false
-    local min_x, min_y, max_x, max_y = sa3.camera.bounds()
+    local min_x, min_y, max_x, max_y = sa3.camera.player_bounds()
 
     if p:below_stage() then
         p.move_state = I.bor(p.move_state, MS_DEAD)
@@ -349,7 +349,7 @@ local function ground_brake(p)
         result = "brake_tag_action"
     else
         if next_speed >= 512 then
-            if p.sub_count > 3 then
+            if p.state_step > 3 then
                 result = "brake_sliding"
             elseif I.band(p.move_state, MS_TAG_CHARGED) ~= 0 then
                 result = "brake_tag_action"
@@ -451,9 +451,9 @@ local function ground_movement(p)
 
     if not is_mp_single_pack() then
         if I.band(p.move_state, MS_TAG_CHARGED) ~= 0 then
-            if p.sub_count > 3 then
+            if p.state_step > 3 then
                 p.ground_speed_q = (I.band(p.move_state, MS_FACING_LEFT) ~= 0) and -0x700 or 0x700
-                p.sub_count = 3
+                p.state_step = 3
             end
             if anim_slot == "brake" or anim_slot == "brake_sliding" then
                 anim_slot = "brake_tag_action"
@@ -563,7 +563,7 @@ local function apply_jump_impulse(p, impulse)
     local idx = ang * 4
     p.speed_x_q = p.speed_x_q + I.i(I.mul(impulse, I.cos24_8(idx)))
     p.speed_y_q = p.speed_y_q + I.i(I.mul(impulse, I.sin24_8(idx)))
-    p.flag_2c04 = false
+    p.launched_into_air = false
     p:sound_continue("jump")
     p.anim_done = false
 end
@@ -723,7 +723,7 @@ local function idle_timer_check(p)
                 return true
             end
         else
-            p.idle_frames = 360 -- TIME(0, 6)
+            p.idle_frames = 360 -- DURATION_FRAMES(0, 6)
         end
     end
     return false
@@ -799,8 +799,8 @@ local function skid_dust_step(p)
         and (role == 1 or role == 2 or role == 4)
         and (p:anim_is("brake") or p:anim_is("brake_sliding") or p:anim_is("brake_tag_action"))
     then
-        local c = I.mod(p.b5a + 1, 16)
-        p.b5a = c
+        local c = I.mod(p.dust_spawn_counter + 1, 16)
+        p.dust_spawn_counter = c
         if I.band(c, 3) == 3 then
             p:effect("skid_dust")
         end
@@ -877,7 +877,7 @@ end
 local function air_anim_step(p)
     local step = p.anim_step
     if p:anim_is("spin_jump_a") or p:anim_is("spin_jump_b") then
-        local is_spin2 = p:anim2_is("spin_jump_a") or p:anim2_is("spin_jump_b")
+        local is_spin2 = p:anim_index_is("spin_jump_a") or p:anim_index_is("spin_jump_b")
         if step == 0 and p.anim_done and is_spin2 then
             p.anim_step = 1
             p.move_state = I.bor(p.move_state, MS_2)
@@ -906,7 +906,7 @@ local function air_anim_step(p)
         else
             dist = sa3.terrain.probe_far(I.i(p.y_q) + p.half_height, I.i(p.x_q), p.layer, 8)
         end
-        local is_tag2 = p:anim2_is("jump_tag_action")
+        local is_tag2 = p:anim_index_is("jump_tag_action")
         if is_tag2 and step == 0 then
             p.anim_step = 1
             return
@@ -948,10 +948,10 @@ local function enter_partner_death(partner)
     partner.speed_x_q = 0
     partner.speed_y_q = 0
 
-    if sa3.stage.level_timer == (COURSE_TIME_LIMIT - 1) and sa3.stage.unk2 == 0 then
-        partner.invulnerable_frames = 600 -- TIME(0, 10)
+    if sa3.stage.level_timer == (COURSE_TIME_LIMIT - 1) and sa3.stage.disable_time_limit == 0 then
+        partner.invulnerable_frames = 600 -- DURATION_FRAMES(0, 10)
     else
-        partner.invulnerable_frames = 120 -- TIME(0, 2)
+        partner.invulnerable_frames = 120 -- DURATION_FRAMES(0, 2)
     end
 
     partner:set_state("shared.partner_death_update")
@@ -976,7 +976,7 @@ return {
             end
             p.idle_frames = 360
             p:set_anim("idle")
-            p.flags_2d = 0
+            p.grind_rail_id = 0
             p:set_boost(false)
             p:set_state("shared.stand_idle")
             p:run_state()
@@ -1024,9 +1024,9 @@ return {
             reset_move_entry(p)
             p:move_shape("standing", "feet")
             p:set_anim("run")
-            p.b5a = 0
+            p.dust_spawn_counter = 0
             p.idle_frames = 0
-            p.flags_2d = 0
+            p.grind_rail_id = 0
             p:set_state("shared.run_update")
             p:run_state()
         end,
@@ -1332,8 +1332,8 @@ return {
     -- 18. PlayerState_Crouch
     ["shared.crouch_update"] = {
         on_update = function(p)
-            local is_down = p:anim2_is("look_down")
-            local is_tag_down = (not is_down) and p:anim2_is("tag_action_hold_look_down")
+            local is_down = p:anim_index_is("look_down")
+            local is_tag_down = (not is_down) and p:anim_index_is("tag_action_hold_look_down")
 
             if spindash_start_check(p) then
                 p.move_state = I.band(p.move_state, I.bnot(MS_TAG_CHARGED))
@@ -1463,8 +1463,8 @@ return {
     -- 20. PlayerState_LookUp
     ["shared.look_up_update"] = {
         on_update = function(p)
-            local is_up = p:anim2_is("look_up")
-            local is_tag_up = (not is_up) and p:anim2_is("tag_action_hold_look_up")
+            local is_up = p:anim_index_is("look_up")
+            local is_tag_up = (not is_up) and p:anim_index_is("tag_action_hold_look_up")
 
             if I.band(p.move_state, MS_TAG_CHARGED) ~= 0 then
                 if not tag_charge_check(p) then
@@ -1709,7 +1709,7 @@ return {
     -- 26. PlayerState_Spindash
     ["shared.spin_dash_charge_update"] = {
         on_update = function(p)
-            local is_sd_anim = p:anim2_is("spin_dash")
+            local is_sd_anim = p:anim_index_is("spin_dash")
             if I.band(p.keys, DPAD_DOWN) == 0 then
                 p.move_state = I.band(p.move_state, I.bnot(MS_10))
                 local lvl = I.asr(p.spindash_q, 8)
@@ -1741,7 +1741,7 @@ return {
                     vel = max_q
                 end
                 p.anim_step = 1
-                p.flag1 = true
+                p.force_anim_restart = true
                 p:sound("spindash_charge")
             end
             p.spindash_q = vel
@@ -1840,7 +1840,7 @@ return {
             end
 
             p.anim_done = false
-            p.flags_2d = 0
+            p.grind_rail_id = 0
             p:set_boost(false)
             p.ground_speed_q = 0
             p.move_state = I.bxor(p.move_state, MS_FACING_LEFT)
@@ -1949,7 +1949,7 @@ return {
         end,
     },
 
-    -- 33. Player_HitWithoutRingsUpdate
+    -- 33. PlayerDeath_ApplyDeathState
     ["shared.death"] = {
         on_update = function(p)
             if not p:death_event() then
@@ -1967,12 +1967,12 @@ return {
             p.speed_y_q = -p:death_impulse_q(I.band(p.move_state, MS_80) ~= 0)
             p.cam_offset_y_q = 0
 
-            if sa3.stage.level_timer == (COURSE_TIME_LIMIT - 1) and sa3.stage.unk2 == 0 then
-                p.invulnerable_frames = 600 -- TIME(0, 10)
+            if sa3.stage.level_timer == (COURSE_TIME_LIMIT - 1) and sa3.stage.disable_time_limit == 0 then
+                p.invulnerable_frames = 600 -- DURATION_FRAMES(0, 10)
             elseif I.band(p.move_state, MS_80) ~= 0 and sa3.stage.mode == "single_player" then
-                p.invulnerable_frames = 180 -- TIME(0, 3)
+                p.invulnerable_frames = 180 -- DURATION_FRAMES(0, 3)
             else
-                p.invulnerable_frames = 120 -- TIME(0, 2)
+                p.invulnerable_frames = 120 -- DURATION_FRAMES(0, 2)
             end
 
             drop_tag_charge(p)
@@ -2103,7 +2103,7 @@ return {
             p.ground_speed_q = 0
             p.move_state = I.bor(p.move_state, MS_8000)
             p:set_anim("atk_piko_piko")
-            p.b5b = p:tunable("sound_delay") or 10
+            p.sfx_timer = p:tunable("sound_delay") or 10
             p:effect("hearts_tag")
             p:set_state("shared.tag_attack_update")
             p:run_state()
@@ -2125,9 +2125,9 @@ return {
                 apply_phys_event(p, p:collide_ground())
                 slip_off_check(p)
 
-                if p.b5b ~= 0 then
-                    p.b5b = p.b5b - 1
-                    if p.b5b == 0 then
+                if p.sfx_timer ~= 0 then
+                    p.sfx_timer = p.sfx_timer - 1
+                    if p.sfx_timer == 0 then
                         p:sound("tag_attack", "se.amy.piko_piko_neutral")
                     end
                 end

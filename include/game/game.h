@@ -77,7 +77,7 @@
             BoundCheck(LIVES_CLAMP_TARGET);                                                                                                 \
                                                                                                                                            \
             if (_restartMusic)                                                                                                             \
-                gMusManagerRequests.unk3 = 0x10 | 0x0;                                                                                      \
+                gMusManagerRequests.oneUpJingleRequest = 0x10 | 0x0;                                                                                      \
         }                                                                                                                                  \
     }
 

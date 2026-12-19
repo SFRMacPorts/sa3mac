@@ -7,7 +7,7 @@
  * `team_size` & `is_hub`, and Lua `boss_unlock` predicates.
  *
  * Replaces hard-coded `LEVEL_ID_OF(zone, act) = zone * 10 + act`, `zone < 7`,
- * `kGameMedalTimeThresholds`, and `currentLevel == 1 || currentLevel == 11` hub checks.
+ * `kGameMedalTimeThresholds`, and `mapId == 1 || mapId == 11` hub checks.
  * Strictly OS-agnostic C99 (Rule W7); zero fixed world/act count caps (Rule 14).
  */
 

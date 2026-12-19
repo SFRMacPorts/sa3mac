@@ -1,5 +1,5 @@
 -- Scattered Rings (id: rings_scatter).
--- Ported from src/game/gRingBurstTask.c (Step 4B-1b) preserving plan/steps/rings.md:
+-- Ported from src/game/ring_burst.c (Step 4B-1b) preserving plan/steps/rings.md:
 --   1. Exact GBA scatter speeds, 32-ring cap (16 in VS/Single-Pak), alternate mirroring,
 --      gravity-flip support, and deterministic sa3.rng bounce-vs-fall-through choice.
 --   2. Wide-view visibility: drawn across the full viewport (sa3.camera.view_width x sa3.camera.view_height)
@@ -53,20 +53,20 @@ return {
         local anim_id = cfg.anim or sa3.sprites.find("ring") or "ring"
 
         -- Exact GBA RingBurst_ScatterFromPlayer angle & speed progression
-        local var_r3 = 0x488
+        local angle_state = 0x488
         local vx_q, vy_q = 0, 0
         for i = 0, count - 1 do
-            if var_r3 >= 0 then
-                local shift = var_r3 >> 8
+            if angle_state >= 0 then
+                local shift = angle_state >> 8
                 if shift > 5 then
                     shift = 9 - shift
                 end
-                local ang = (var_r3 & 0xFF) * 4
+                local ang = (angle_state & 0xFF) * 4
                 vx_q = math.floor(gba_sin_q14(ang) / (2 ^ shift))
                 vy_q = math.floor(gba_cos_q14(ang) / (2 ^ shift))
                 vx_q = vx_q - math.floor(vx_q / 4)
                 vy_q = vy_q - math.floor(vy_q / 4)
-                var_r3 = (var_r3 + 0x10) | 0x80
+                angle_state = (angle_state + 0x10) | 0x80
             end
 
             local r_vx = vx_q / 256.0
@@ -75,10 +75,10 @@ return {
                 r_vy = -r_vy
             end
 
-            var_r3 = -var_r3
+            angle_state = -angle_state
             vx_q = -vx_q
 
-            -- Deterministic bounce-vs-fall-through + 4-frame staggered phase (matches sub->unk10)
+            -- Deterministic bounce-vs-fall-through + 4-frame staggered phase (matches particle->phaseFlags)
             local can_bounce = ((sa3.rng.next() & 0x10000) ~= 0)
 
             local spr = self:add_sprite({
@@ -91,6 +91,10 @@ return {
                 oam_order = 16,
             })
 
+            local init_dist = grav_flip
+                and sa3.collision.ceil_dist(self.x, self.y - 8, layer, 8)
+                or sa3.collision.floor_dist(self.x, self.y + 8, layer, 8)
+
             self.rings[i + 1] = {
                 x = self.x,
                 y = self.y,
@@ -100,6 +104,7 @@ return {
                 layer = layer,
                 can_bounce = can_bounce,
                 bounce_phase = i & 3,
+                in_solid = (init_dist < 0),
                 sprite = spr,
             }
         end
@@ -122,19 +127,63 @@ return {
                 r.y = r.y + r.vy
                 r.vy = r.vy + grav
 
-                -- Floor / ceiling bounce for rings that collide with terrain (matches !(7 & unk10))
-                if r.can_bounce and (r.bounce_phase & 3) == 0 then
-                    if not self.gravity_flipped and r.vy > 0 then
-                        local dist = sa3.collision.floor_dist(r.x, r.y + 8, r.layer)
-                        if dist <= 0 then
-                            r.y = r.y + dist
-                            r.vy = r.vy * BOUNCE_DAMP
+                -- Floor / ceiling bounce for rings that collide with terrain (matches !(7 & particle->phaseFlags)).
+                -- Track when a ring enters solid terrain (spawns inside walls or rises into ceilings)
+                -- so it falls cleanly out instead of snapping upward through solid tiles.
+                if r.can_bounce then
+                    if not self.gravity_flipped then
+                        if r.vy > 0 then
+                            if r.in_solid then
+                                if sa3.collision.floor_dist(r.x, r.y + 8, r.layer, 8) > 0 then
+                                    r.in_solid = false
+                                end
+                            elseif (r.bounce_phase & 3) == 0 then
+                                local dist = sa3.collision.floor_dist(r.x, r.y + 8, r.layer, 8)
+                                if dist <= 0 then
+                                    local max_drop = math.floor(r.vy * 4) + 2
+                                    if max_drop < 8 then max_drop = 8 end
+                                    if dist > -17 and (-dist) <= max_drop then
+                                        r.y = r.y + dist
+                                        r.vy = r.vy * BOUNCE_DAMP
+                                    else
+                                        r.in_solid = true
+                                    end
+                                end
+                            end
+                        else
+                            local dist = sa3.collision.floor_dist(r.x, r.y + 8, r.layer, 8)
+                            if dist < 0 then
+                                r.in_solid = true
+                            elseif dist > 0 then
+                                r.in_solid = false
+                            end
                         end
-                    elseif self.gravity_flipped and r.vy < 0 then
-                        local dist = sa3.collision.ceil_dist(r.x, r.y - 8, r.layer)
-                        if dist <= 0 then
-                            r.y = r.y - dist
-                            r.vy = r.vy * BOUNCE_DAMP
+                    else
+                        if r.vy < 0 then
+                            if r.in_solid then
+                                if sa3.collision.ceil_dist(r.x, r.y - 8, r.layer, 8) > 0 then
+                                    r.in_solid = false
+                                end
+                            elseif (r.bounce_phase & 3) == 0 then
+                                local dist = sa3.collision.ceil_dist(r.x, r.y - 8, r.layer, 8)
+                                if dist <= 0 then
+                                    local max_rise = math.floor((-r.vy) * 4) + 2
+                                    if max_rise < 8 then max_rise = 8 end
+                                    if dist > -17 and (-dist) <= max_rise then
+                                        r.y = r.y - dist
+                                        r.vy = r.vy * BOUNCE_DAMP
+                                    else
+                                        r.in_solid = true
+                                    end
+                                end
+                            end
+                        else
+                            local dist = sa3.collision.ceil_dist(r.x, r.y - 8, r.layer, 8)
+                            if dist < 0 then
+                                r.in_solid = true
+                            elseif dist > 0 then
+                                r.in_solid = false
+                            end
                         end
                     end
                 end
@@ -145,7 +194,7 @@ return {
                     local hits = sa3.collision.players_in_rect(r.x - 8, r.y - 8, 16, 16)
                     for j = 1, #hits do
                         local p = hits[j]
-                        local partner_dead = (p.some_index == 2) and p.partner and p.partner.dead
+                        local partner_dead = (p.input_source == 2) and p.partner and p.partner.dead
                         local still_hurt = (p.anim_state == 0x66) and ((p.frames_invulnerable or 0) ~= 0)
                         if (not p.dead) and (not partner_dead) and (not still_hurt) then
                             p:give_rings(1)

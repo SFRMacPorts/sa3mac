@@ -370,6 +370,29 @@ static int Stage_AddRings(lua_State *L)
     return 1;
 }
 
+/* Reads integer crop field `key` from the table at the top of the stack; `required` fields have no default of 0.
+ * Positions may be negative (signed 32-bit); sizes are 0 or more. */
+static s32 BgLayerOpts_CropField(lua_State *L, const char *key, bool32 required, bool32 isSize)
+{
+    lua_getfield(L, -1, key);
+    lua_Integer v = 0;
+    if (lua_isnil(L, -1)) {
+        if (required) {
+            luaL_error(L, "sa3.stage.set_bg_layer_opts: crop.%s is required", key);
+        }
+    } else {
+        if (!lua_isinteger(L, -1)) {
+            luaL_error(L, "sa3.stage.set_bg_layer_opts: crop.%s must be an integer", key);
+        }
+        v = lua_tointeger(L, -1);
+    }
+    if (v < (isSize ? 0 : INT32_MIN) || v > INT32_MAX) {
+        luaL_error(L, "sa3.stage.set_bg_layer_opts: crop.%s out of range (%s)", key, isSize ? "0..2147483647" : "signed 32-bit");
+    }
+    lua_pop(L, 1);
+    return (s32)v;
+}
+
 static int Stage_SetBgLayerOpts(lua_State *L)
 {
     ModLua_DenyInAudioScope(L, "sa3.stage.set_bg_layer_opts");
@@ -517,6 +540,23 @@ static int Stage_SetBgLayerOpts(lua_State *L)
     }
     lua_pop(L, 1);
 
+    lua_getfield(L, 2, "crop");
+    if (!lua_isnil(L, -1)) {
+        int t = lua_type(L, -1);
+        if (t == LUA_TBOOLEAN && !lua_toboolean(L, -1)) {
+            rt->hasCrop = FALSE;
+        } else if (t == LUA_TTABLE) {
+            rt->cropX = BgLayerOpts_CropField(L, "x", FALSE, FALSE);
+            rt->cropY = BgLayerOpts_CropField(L, "y", FALSE, FALSE);
+            rt->cropWidth = BgLayerOpts_CropField(L, "width", TRUE, TRUE);
+            rt->cropHeight = BgLayerOpts_CropField(L, "height", TRUE, TRUE);
+            rt->hasCrop = TRUE;
+        } else {
+            return luaL_error(L, "sa3.stage.set_bg_layer_opts: crop must be a table {x, y, width, height} or false");
+        }
+    }
+    lua_pop(L, 1);
+
     return 0;
 }
 
@@ -561,6 +601,18 @@ static int Stage_GetBgLayerOpts(lua_State *L)
     if (rt->hasScrollY) {
         lua_pushinteger(L, rt->scrollY);
         lua_setfield(L, -2, "scroll_y");
+    }
+    if (rt->hasCrop) {
+        lua_createtable(L, 0, 4);
+        lua_pushinteger(L, rt->cropX);
+        lua_setfield(L, -2, "x");
+        lua_pushinteger(L, rt->cropY);
+        lua_setfield(L, -2, "y");
+        lua_pushinteger(L, rt->cropWidth);
+        lua_setfield(L, -2, "width");
+        lua_pushinteger(L, rt->cropHeight);
+        lua_setfield(L, -2, "height");
+        lua_setfield(L, -2, "crop");
     }
     return 1;
 }
@@ -670,6 +722,12 @@ static int Camera_Index(lua_State *L)
         lua_pushinteger(L, gDisplayWidth);
     } else if (strcmp(k, "view_height") == 0) {
         lua_pushinteger(L, gDisplayHeight);
+    } else if (strcmp(k, "player_min_x") == 0) {
+        if (gCameraPlayerMinX == CAMERA_PLAYER_MIN_X_NONE) {
+            lua_pushnil(L);
+        } else {
+            lua_pushinteger(L, gCameraPlayerMinX);
+        }
     } else if (!ModLuaApiExt_CameraGet(L, k)) {
         lua_pushnil(L);
     }
@@ -694,6 +752,8 @@ static int Camera_NewIndex(lua_State *L)
         gCameraState.limitTop = ClampInt(L, 3, -0x8000, 0xFFFFF);
     } else if (strcmp(k, "max_y") == 0) {
         gCameraState.limitBottom = ClampInt(L, 3, -0x8000, 0xFFFFF);
+    } else if (strcmp(k, "player_min_x") == 0) {
+        gCameraPlayerMinX = lua_isnil(L, 3) ? CAMERA_PLAYER_MIN_X_NONE : ClampInt(L, 3, -0x7FFF, 0xFFFFF);
     } else if (strcmp(k, "zoom") == 0) {
         return luaL_error(L, "camera field 'zoom' is read-only (zoom is the player's setting)");
     } else {

@@ -80,9 +80,9 @@ local function trigger_dash_ring(self, p, i)
         return false
     end
 
-    p.flag_2c04 = true
+    p.launched_into_air = true
     local spd = self.speed_mul << 9 -- 4 << 9 = 2048 = Q(8)
-    local dir_case = (self.unk71 & 0xF) - 1
+    local dir_case = (self.launch_type & 0xF) - 1
 
     if dir_case == 0 then
         p.anim_prev = -1
@@ -180,7 +180,7 @@ return {
         self.s1 = (props and props.s1) or 0
         self.u2 = (props and props.u2) or 0
         self.u3 = (props and props.u3) or 0
-        self.unk71 = (props and props.u4) or 8
+        self.launch_type = (props and props.u4) or 8
         self.speed_mul = 4
         self.angle = 0
 
@@ -196,7 +196,7 @@ return {
         self.saved_vx = { [0] = 0, [1] = 0 }
         self.saved_vy = { [0] = 0, [1] = 0 }
 
-        local ring_type = self.unk71 & 0xF
+        local ring_type = self.launch_type & 0xF
         local v_front, v_back = 2, 3
         local flip_h, flip_v = false, false
         if ring_type == 2 then
@@ -243,7 +243,7 @@ return {
             local p = sa3.players.get((i == 0) and pindex or other)
             if p and sa3.collision.is_player_valid_role(p) and sa3.collision.is_player_active(p) then
                 if self.active[i] == 1 then
-                    if (self.unk71 & 0xF) > 2 then
+                    if (self.launch_type & 0xF) > 2 then
                         if self.facing[i] == -1 then
                             p.facing_left = true
                         elseif self.facing[i] == 1 then

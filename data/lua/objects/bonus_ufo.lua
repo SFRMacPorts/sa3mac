@@ -82,12 +82,12 @@ return {
 
         self.portal_id = props.portal_id or SLOT_PORTALS[slot] or ("bonus_ufo_" .. tostring(slot))
         self.ufo_act = UFO_ACTS[slot] or ACT_SLOT_BOSS
-        self.unkB2 = 60
-        self.unkB3 = 0
+        self.warp_delay = 60
+        self.ray_active = 0
         self.phase = "idle"
 
         local stage_bits = (sa3.save and sa3.save.get_stage_bits) and sa3.save:get_stage_bits(zone) or 0
-        local unk_be = sa3.objects.get_stage_field("unkbe", zone)
+        local played_flags = sa3.objects.get_stage_field("bonus_games_played", zone)
         local base_var
         if self.ufo_act == ACT_SLOT_BOSS then
             if I.band(stage_bits, 0x8) ~= 0 then
@@ -97,8 +97,8 @@ return {
             else
                 base_var = 7 -- locked
             end
-        elseif (self.ufo_act == ACT_SLOT_BONUS_CAPSULE and I.band(unk_be, 0x1) == 0)
-            or (self.ufo_act == ACT_SLOT_BONUS_ENEMIES and I.band(unk_be, 0x2) == 0) then
+        elseif (self.ufo_act == ACT_SLOT_BONUS_CAPSULE and I.band(played_flags, 0x1) == 0)
+            or (self.ufo_act == ACT_SLOT_BONUS_ENEMIES and I.band(played_flags, 0x2) == 0) then
             base_var = 0
         else
             base_var = 3
@@ -153,15 +153,15 @@ return {
         local p = sa3.player()
 
         if self.phase == "abduct_close" then
-            if self.ray_left.anim_over and self.unkB3 ~= 0 then
-                self.unkB3 = 0
+            if self.ray_left.anim_over and self.ray_active ~= 0 then
+                self.ray_active = 0
                 set_ufo_variant(self, self.base_variant + 2)
                 sa3.objects.stop_se("se.bonus_ufo")
             elseif self.ufo_left.anim_over and self.ufo_left.variant ~= (self.base_variant + 3) then
                 set_ufo_variant(self, self.base_variant + 3)
                 if self.from_map_entity then
                     if p then
-                        p.unk_a4 = self.ufo_act + sa3.stage.zone * 10
+                        p.gimmick_arg = self.ufo_act + sa3.stage.zone * 10
                         p:set_state("bonus_ufo_abducted")
                     end
                 elseif self.hub_id and sa3.hubs and sa3.hubs.enter_portal then
@@ -169,14 +169,14 @@ return {
                 end
             end
 
-            if draw_ufo(self) and self.unkB3 ~= 0 then
+            if draw_ufo(self) and self.ray_active ~= 0 then
                 draw_ray(self)
             end
             return
         end
 
         if self.phase == "abduct_pull" then
-            if self.unkB2 == 0 then
+            if self.warp_delay == 0 then
                 if p then
                     local qwx = I.shl(self.world_x, 8)
                     local qwy = I.shl(self.world_y, 8)
@@ -195,7 +195,7 @@ return {
                     end
                 end
             else
-                self.unkB2 = self.unkB2 - 1
+                self.warp_delay = self.warp_delay - 1
             end
 
             if draw_ufo(self) then
@@ -204,17 +204,17 @@ return {
             return
         end
 
-        -- Idle (Task_BonusUfoMain)
+        -- Idle (BonusUfo_TaskWatchPlayers)
         local zone = sa3.stage.zone
         if zone > 6 then zone = 0 end
         local stage_bits = (sa3.save and sa3.save.get_stage_bits) and sa3.save:get_stage_bits(zone) or 0
-        local unk_be = sa3.objects.get_stage_field("unkbe", zone)
+        local played_flags = sa3.objects.get_stage_field("bonus_games_played", zone)
 
         local available
         if self.from_map_entity then
             available = (self.ufo_act == ACT_SLOT_BOSS and I.band(stage_bits, 0x7) == 0x7)
-                or (self.ufo_act == ACT_SLOT_BONUS_CAPSULE and I.band(unk_be, 0x1) == 0)
-                or (self.ufo_act == ACT_SLOT_BONUS_ENEMIES and I.band(unk_be, 0x2) == 0)
+                or (self.ufo_act == ACT_SLOT_BONUS_CAPSULE and I.band(played_flags, 0x1) == 0)
+                or (self.ufo_act == ACT_SLOT_BONUS_ENEMIES and I.band(played_flags, 0x2) == 0)
         else
             available = (not (self.hub_id and sa3.hubs and sa3.hubs.is_portal_unlocked))
                 or sa3.hubs.is_portal_unlocked(self.hub_id, self.portal_id)
@@ -228,13 +228,13 @@ return {
                 and abs_gs < 0x80
                 and p.x_q > self.q_left and p.x_q < self.q_right
                 and p.y_q > self.q_top and p.y_q < self.q_bottom then
-                sa3.objects.set_stage_field("unk4", 8)
+                sa3.objects.set_stage_field("stage_state", 8)
                 sa3.objects.player_reset_move_fx(p)
                 sa3.objects.play_se("se.bonus_ufo")
 
                 p:set_anim("look_up")
                 p:set_state("frozen_for_stage_exit")
-                self.unkB3 = 1
+                self.ray_active = 1
 
                 if self.ufo_act == ACT_SLOT_BOSS then
                     if I.band(stage_bits, 0x8) ~= 0 then

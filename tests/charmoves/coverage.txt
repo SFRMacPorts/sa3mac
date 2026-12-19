@@ -110,7 +110,7 @@ amy_big_hammer_attack: amy_alone
 amy_hammer_attack_air: amy_alone
 amy_hammer_spin_air: amy_alone
 amy_hammer_dive: amy_alone
-amy_air_hang_jump: amy_alone (entered by the recorder: amy.air_hang_jump is Amy's jump_air variant 2 (unkC & 0x180 == 0x80), which no pair with Amy as leader has (her pairs give variants 1, 3 and 4); nothing else enters it)
+amy_air_hang_jump: amy_alone (entered by the recorder: amy.air_hang_jump is Amy's jump_air variant 2 (teamAbilities & 0x180 == 0x80), which no pair with Amy as leader has (her pairs give variants 1, 3 and 4); nothing else enters it)
 amy_hammer_jump: amy_alone
 amy_float_fall: amy_alone
 amy_leap_update: amy_alone
@@ -147,7 +147,7 @@ spin_roll_update: sonic_alone knuckles_alone
 hurt_knockback: sonic_alone
 death: sonic_alone sonic_partner tails_partner knuckles_partner cream_partner amy_partner
 death_update: sonic_alone sonic_partner tails_partner knuckles_partner cream_partner amy_partner
-partner_death_update: sonic_partner tails_partner knuckles_partner cream_partner amy_partner (entered by the recorder: the game puts the partner in it when the leader dies only in the multiplayer modes (Player_HitWithoutRings and its hurt counterpart, GAME_MODE_IS_MULTI_PLAYER); entered on the partner the frame after the leader dies)
+partner_death_update: sonic_partner tails_partner knuckles_partner cream_partner amy_partner (entered by the recorder: the game puts the partner in it when the leader dies only in the multiplayer modes (PlayerDeath_EnterDying and its hurt counterpart, PLAY_MODE_IS_LINKED); entered on the partner the frame after the leader dies)
 skid_turn_around: sonic_alone sonic_partner tails_partner knuckles_partner cream_partner amy_partner
 skid_turn_around_update: sonic_alone sonic_partner tails_partner knuckles_partner cream_partner amy_partner
 airborne_update: sonic_alone sonic_partner tails_alone tails_partner knuckles_alone knuckles_partner cream_alone cream_partner amy_alone amy_partner

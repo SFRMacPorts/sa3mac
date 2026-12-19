@@ -24,18 +24,18 @@ typedef struct {
     u8 variant;
     u8 pad;
     u16 numTiles;
-    u16 unk6;
+    u16 pad6;
 } MiscTileInfo3; /* matches TileLoadEntryAnimFirst16 (8 bytes) */
 
 typedef struct {
-    s16 unk0;
-    s16 unk2;
-    s16 unk4;
-    s16 unk6;
-    s16 unk8;
-    s16 unkA;
-    s8 unkC;
-    u8 unkD[3];
+    s16 id;
+    s16 x;
+    s16 depth;
+    s16 height;
+    s16 swayX;
+    s16 swayHeight;
+    s8 kind;
+    u8 pad[3];
 } MiscSpStageObj; /* matches SpecialStageObjectEntry (16 bytes) */
 
 u8 kLinkDebugAsciiGlyphs[0x200] __attribute__((aligned(4)));
@@ -182,19 +182,13 @@ static bool32 ParseSpCourseFile(const char *fullPath, SpCourseBuf *out, char *er
     }
     for (size_t i = 0; i < n; i++) {
         const JsonValue *o = arr->items[i];
-        objs[i].unk0 = (s16)Json_GetInt(o, "unk0", 0);
-        objs[i].unk2 = (s16)Json_GetInt(o, "unk2", 0);
-        objs[i].unk4 = (s16)Json_GetInt(o, "unk4", 0);
-        objs[i].unk6 = (s16)Json_GetInt(o, "unk6", 0);
-        objs[i].unk8 = (s16)Json_GetInt(o, "unk8", 0);
-        objs[i].unkA = (s16)Json_GetInt(o, "unkA", 0);
-        objs[i].unkC = (s8)Json_GetInt(o, "unkC", 0);
-        const JsonValue *d = Json_Get(o, "unkD");
-        if (d != NULL && d->type == JSON_ARRAY) {
-            for (size_t k = 0; k < 3 && k < d->count; k++) {
-                objs[i].unkD[k] = (u8)((int)d->items[k]->numVal & 0xFF);
-            }
-        }
+        objs[i].id = (s16)Json_GetInt(o, "id", 0);
+        objs[i].x = (s16)Json_GetInt(o, "x", 0);
+        objs[i].depth = (s16)Json_GetInt(o, "depth", 0);
+        objs[i].height = (s16)Json_GetInt(o, "height", 0);
+        objs[i].swayX = (s16)Json_GetInt(o, "sway_x", 0);
+        objs[i].swayHeight = (s16)Json_GetInt(o, "sway_height", 0);
+        objs[i].kind = (s8)Json_GetInt(o, "kind", 0);
     }
     Json_Free(root);
     out->objects = objs;
@@ -213,7 +207,7 @@ static bool32 ParseTileInfo3Array(const JsonValue *arr, MiscTileInfo3 *out, size
         out[i].variant = (u8)Json_GetInt(o, "variant", 0);
         out[i].pad = 0;
         out[i].numTiles = (u16)Json_GetInt(o, "num_tiles", 0);
-        out[i].unk6 = (u16)Json_GetInt(o, "unk6", 0);
+        out[i].pad6 = 0;
     }
     return TRUE;
 }

@@ -14,10 +14,10 @@ local function reset_flags(p)
         end
     end
     p.move_state = I.band(p.move_state, RESET_FLAGS_MASK)
-    p.flag0 = false
-    p.flags_61 = 0
-    p.b99 = 0
-    p.b9a = 0
+    p.reserved_2b_bit5 = false
+    p.air_action_phase = 0
+    p.reserved_99 = 0
+    p.reserved_9a = 0
     p.cam_offset_y_q = 0
 end
 
@@ -53,7 +53,7 @@ local function check_bounds(p)
         return true
     end
 
-    local min_x, min_y, max_x, max_y = sa3.camera.bounds()
+    local min_x, min_y, max_x, max_y = sa3.camera.player_bounds()
 
     if p:below_stage() then
         p.move_state = I.bor(p.move_state, 0x100)
@@ -242,8 +242,8 @@ local function check_tag_and_trick(p)
             end
         end
     else
-        if I.band(p.ability_bits, 0x800000) ~= 0 and p.flag_2c04 and p.tag_delay ~= 0 and p.tag_delay < 30 then
-            p.flag_2c04 = false
+        if I.band(p.ability_bits, 0x800000) ~= 0 and p.launched_into_air and p.tag_delay ~= 0 and p.tag_delay < 30 then
+            p.launched_into_air = false
             p.tag_delay = 0
             if p:can_air_trick() and I.band(p.move_state, 0x4) ~= 0 and I.band(p.ability_bits, 0x800000) ~= 0 then
                 local mv = p:bound_move("trick")
@@ -543,7 +543,7 @@ return {
                     if v < cap then
                         v = cap
                     end
-                    p.flag1 = true
+                    p.force_anim_restart = true
                     p:sound("amy_spindash_charge")
                 end
                 p.spindash_q = v
@@ -585,7 +585,7 @@ return {
             p.ground_speed_q = 0
             p.speed_x_q = 0
             p.speed_y_q = 0
-            p.b5b = p:tunable("sound_delay")
+            p.sfx_timer = p:tunable("sound_delay")
             p.move_state = I.bor(p.move_state, 0x8000)
             p:set_anim("big_hammer_attack")
             p:set_state("amy.hammer_attack_update")
@@ -598,9 +598,9 @@ return {
         break_tier = 3,
         sound_events = { "hammer_big" },
         on_update = function(p)
-            if p.b5b ~= 0 then
-                local s = I.u8(p.b5b - 1)
-                p.b5b = s
+            if p.sfx_timer ~= 0 then
+                local s = I.u8(p.sfx_timer - 1)
+                p.sfx_timer = s
                 if s == 0 then
                     p:sound("hammer_big")
                 end
@@ -630,7 +630,7 @@ return {
             p.move_state = I.bor(p.move_state, 0x8004)
             p:set_anim("atk_air")
             p.move_s16_1 = p:tunable("duration")
-            p.b5b = p:tunable("sound_delay")
+            p.sfx_timer = p:tunable("sound_delay")
             p:effect("hearts_hammer_ground")
             p:set_state("amy.hammer_attack_air_update")
             p:run_state()
@@ -648,9 +648,9 @@ return {
                 p.move_state = I.band(p.move_state, I.bnot(0x8000))
                 p:set_state("shared.airborne_keep_anim")
             end
-            if p.b5b ~= 0 then
-                local s = I.u8(p.b5b - 1)
-                p.b5b = s
+            if p.sfx_timer ~= 0 then
+                local s = I.u8(p.sfx_timer - 1)
+                p.sfx_timer = s
                 if s == 0 then
                     p:sound("hammer_air")
                 end
@@ -678,7 +678,7 @@ return {
             p.move_state = I.bor(p.move_state, 0x8004)
             p:set_anim("atk_piko_piko_air")
             p.move_s16_1 = p:tunable("duration")
-            p.b5b = p:tunable("sound_delay")
+            p.sfx_timer = p:tunable("sound_delay")
             p:effect("hearts_hammer_air")
             p:set_state("amy.hammer_spin_air_update")
             p:run_state()
@@ -699,9 +699,9 @@ return {
                 p.move_state = I.band(p.move_state, I.bnot(0x8000))
                 p:set_state("shared.airborne_keep_anim")
             else
-                if p.b5b ~= 0 then
-                    local s = I.u8(p.b5b - 1)
-                    p.b5b = s
+                if p.sfx_timer ~= 0 then
+                    local s = I.u8(p.sfx_timer - 1)
+                    p.sfx_timer = s
                     if s == 0 then
                         p:sound("hammer_air")
                     end
@@ -813,7 +813,7 @@ return {
             p.speed_x_q = 0
             p.angle = 0
             p:set_anim("unnamed_29")
-            p.flags_61 = 1
+            p.air_action_phase = 1
             p:set_boost(false)
             p.move_s16_1 = p:tunable("hang_frames")
             p.move_state = I.bor(p.move_state, 0x4)
@@ -885,7 +885,7 @@ return {
             p:move_shape("standing", "feet")
             p.speed_y_q = 0
             p:set_anim("null_74")
-            p.flags_61 = 1
+            p.air_action_phase = 1
             p:set_boost(false)
             p.move_s16_1 = p:tunable("windup_frames")
             p:effect("hearts_hammer_spin")
@@ -930,7 +930,7 @@ return {
             p:move_shape("standing", "feet")
             p.speed_y_q = 0
             p:set_anim("null_31")
-            p.flags_61 = 1
+            p.air_action_phase = 1
             p:set_boost(false)
             p.move_state = I.bor(p.move_state, 0x40004)
             p:set_state("amy.float_fall_update")
@@ -947,7 +947,7 @@ return {
         on_update = function(p)
             if not p:button("jump") then
                 p.anim_step = 1
-                p.flag1 = true
+                p.force_anim_restart = true
                 p:set_state("shared.airborne_keep_anim")
                 return
             end

@@ -66,7 +66,7 @@ return {
                                 sa3.objects.mp_notify_stage_warp(1, sa3.stage.zone, 1)
                             end
 
-                            sa3.objects.set_stage_field("unk4", 8)
+                            sa3.objects.set_stage_field("stage_state", 8)
                         elseif self.hub_id and sa3.hubs and sa3.hubs.enter_portal then
                             self.custom_triggered = true
                             self.custom_timer = 0

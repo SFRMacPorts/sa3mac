@@ -71,7 +71,7 @@ return {
                     and spr:collide_player(p, 0, 0, wx, wy)
                 then
                     sa3.objects.player_play_song(p, cfg.sound or "se.speed_booster")
-                    p.b99 = 0
+                    p.reserved_99 = 0
                     p.cam_offset_y_q = 0
 
                     local q_spd

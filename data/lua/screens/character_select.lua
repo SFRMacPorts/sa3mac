@@ -772,7 +772,7 @@ return {
         local roster = st.roster
         local count = #roster
 
-        -- Match GBA Task_CharacterSelectInit (+ CharSelect_TaskLinkSetup for coop/mp_2) frame delay before fade-in.
+        -- Match GBA CharSelect_TaskInit (+ CharSelect_TaskLinkSetup for coop/mp_2) frame delay before fade-in.
         if st.init_delay and st.init_delay > 0 then
             st.init_delay = st.init_delay - 1
             return
@@ -890,7 +890,7 @@ return {
             end
 
         elseif st.phase == "confirm_leader_1" then
-            -- Matches GBA CharSelect_TaskConfirmPlayer (1-frame leader lock-in: CharSelect_UpdateNameAffine runs before qUnk4C = Q(300)).
+            -- Matches GBA CharSelect_TaskConfirmPlayer (1-frame leader lock-in: CharSelect_UpdateNameAffine runs before qNameBgX = Q(300)).
             -- The spin name holds its angle this frame while the static leader name (BG1) comes on, then leaves.
             ctx:set_dispcnt(ctx:get_dispcnt() | DISPCNT_BG1_ON)
             draw_bg2_cx = st.bg2_cx
@@ -899,7 +899,7 @@ return {
             st.phase = "confirm_leader_2"
 
         elseif st.phase == "confirm_leader_2" then
-            -- Matches GBA Task_SetupPartnerCharIndices (1-frame partner BG2/palette load; no CharSelect_StepNameAngle).
+            -- Matches GBA CharSelect_TaskPreparePartner (1-frame partner BG2/palette load; no CharSelect_StepNameAngle).
             st.partner_idx = next_distinct_index(0, 1, count, st.leader_idx)
             st.partner_id = roster[st.partner_idx].id
             st.leader_x = DISPLAY_CENTER_X
@@ -1312,7 +1312,7 @@ return {
             or prev_phase == "back_to_leader" or prev_phase == "back_to_leader_finish"
             or prev_phase == "confirm_setup" or prev_phase == "confirm_converge")
 
-        -- Draw portraits first (matches GBA CharPortrait_TaskUpdate priority 0xFF before CharacterSelect 0x100).
+        -- Draw portraits first (matches GBA CharPortrait_TaskUpdate priority 0xFF before CharSelectMenu 0x100).
         if is_leader_phase then
             draw_char_portrait(ctx, leader, draw_leader_x, portrait_y, 0x40, false, false, "p1", nil)
             draw_wheel_strip(ctx, st, cfg, draw_leader_idx, nil)
@@ -1423,7 +1423,7 @@ return {
             end
         end
 
-        -- Draw selection arrows (matches GBA CharSelect_DrawArrows in Task_CharSelect_FadeIn / CharSelect_TaskChoosePlayer / CharSelect_TaskChoosePartner).
+        -- Draw selection arrows (matches GBA CharSelect_DrawArrows in CharSelect_TaskFadeIn / CharSelect_TaskChoosePlayer / CharSelect_TaskChoosePartner).
         if prev_phase == "fade_in" or prev_phase == "select_leader" or prev_phase == "select_partner" then
             local cx = (prev_phase == "select_partner") and 180 or DISPLAY_CENTER_X
             local bob = math.floor(st.arrow_bob)

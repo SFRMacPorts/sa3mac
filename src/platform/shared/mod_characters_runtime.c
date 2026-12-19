@@ -29,7 +29,7 @@ static struct {
     s32 slot;
     s32 variant; /* -1: the slot's own; else 0..65535 */
     s16 speed;
-    s16 anim0;
+    s16 animState;
 } sPlay[MULTI_ROSTER_SIZE];
 
 void ModCharInternal_ResetPlayOverlay(void) { memset(sPlay, 0, sizeof(sPlay)); }
@@ -656,7 +656,7 @@ void ModChar_PlaySlot(PlayerActor *p, int slot, int variant, int speed, bool32 r
     sPlay[idx].slot = slot;
     sPlay[idx].variant = variant;
     sPlay[idx].speed = (s16)speed;
-    sPlay[idx].anim0 = (s16)p->identityBits.animState;
+    sPlay[idx].animState = (s16)p->identityBits.animState;
 }
 
 void ModChar_ApplyPlay(PlayerActor *p, SpriteInstanceHb2 *s, AnimIndex *anim, u16 *variant)
@@ -667,7 +667,7 @@ void ModChar_ApplyPlay(PlayerActor *p, SpriteInstanceHb2 *s, AnimIndex *anim, u1
     if (idx < 0 || !sPlay[idx].active) {
         return;
     }
-    if (p->identityBits.animState != sPlay[idx].anim0 || !ModChar_PlayerSlot(p, sPlay[idx].slot, &a, &v)) {
+    if (p->identityBits.animState != sPlay[idx].animState || !ModChar_PlayerSlot(p, sPlay[idx].slot, &a, &v)) {
         sPlay[idx].active = FALSE; /* the state changed: its own animation again */
         return;
     }

@@ -87,7 +87,7 @@ return {
     cancel_sfx = "se.abort",
     cursor_sfx = "se.dpad_select",
     countdown_seconds = 10,
-    auto_exit_frames = 420, -- GAME_OVER_SCREEN_DURATION = TIME(0, 7)
+    auto_exit_frames = 420, -- GAME_OVER_HOLD_FRAMES = TIME(0, 7)
     allow_skip = false,
     title_screen = "title",
 
@@ -164,13 +164,13 @@ return {
                     st.frame = 0
                 end
             elseif st.in_stage then
-                -- Exact GBA GameOver_TaskSlideIn: slide 1px/frame up to cx for 420 frames, then fade via ScreenFade
+                -- Exact GBA GameOver_TaskSlideIn: slide 1px/frame up to cx for 420 frames, then fade via ScreenFadeState
                 local limit = cfg.auto_exit_frames or 420
                 if st.frame >= limit or (cfg.allow_skip and st.frame >= 60 and input_confirm()) then
                     st.pending = "quit"
                     st.phase = "fade_out"
                     if sa3.ui and sa3.ui.fade_new then
-                        -- GameOver_StartFadeOut: window=0, flags=1, brightness=0, speed=Q(0.5)=128, bldCnt=0xBF, bldAlpha=0
+                        -- GameOver_StartFadeOut: windowId=0, flags=1, level=0, speed=Q(0.5)=128, blendCtrlValue=0xBF, blendAlphaValue=0
                         st.fade_obj = sa3.ui.fade_new(0, 1, 0, 128, 0xBF, 0)
                         st.fade_obj:update()
                     else
@@ -234,7 +234,7 @@ return {
                 return
             end
             if st.in_stage and not st.can_continue then
-                -- GBA GameOver_TaskFadeOut does not draw GAME/OVER sprites during the ScreenFade out
+                -- GBA GameOver_TaskFadeOut does not draw GAME/OVER sprites during the ScreenFadeState out
                 if hud_pass then sa3.ui.end_hud_pass() end
                 return
             end

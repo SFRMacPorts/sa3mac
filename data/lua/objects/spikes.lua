@@ -38,7 +38,7 @@ end
 local function resolve_anim(cfg, single_pak)
     if not single_pak then
         local zone = sa3.stage and sa3.stage.zone or 0
-        if zone == 3 then -- ZONE_4
+        if zone == 3 then -- ZONE_INDEX_3
             return cfg.anim_zone4 or "spikes_4"
         end
     end
@@ -152,7 +152,7 @@ return {
             end
 
             local mask = (kind == 4) and 0x10000 or 0x20000
-            local sp14 = timer - 60
+            local phase_time = timer - 60
 
             for i = 0, 1 do
                 if not (single_pak and i ~= 0) then
@@ -160,9 +160,9 @@ return {
                     if p and sa3.collision.is_player_valid_role(p) and sa3.collision.is_player_active(p) then
                         local res = spr:collide_solid(p, 0, wx, wy)
                         if res ~= 0 then
-                            if (res & mask) ~= 0 or sp14 < 5 then
+                            if (res & mask) ~= 0 or phase_time < 5 then
                                 res = collide_narrow_x(spr, p, wx, wy)
-                                if (res & mask) ~= 0 or (res ~= 0 and sp14 < 5) then
+                                if (res & mask) ~= 0 or (res ~= 0 and phase_time < 5) then
                                     if p.invulnerable_frames == 0 and p.invincible_frames == 0 then
                                         if p.interactive then
                                             p:hurt()
@@ -176,7 +176,7 @@ return {
                             end
 
                             if sa3.collision.is_player_active(p) then
-                                if sp14 < 5 then
+                                if phase_time < 5 then
                                     local _, by1, _, by2 = spr:box(0)
                                     if mask ~= 0x20000 then
                                         if not p.standing_on_object then
@@ -219,7 +219,7 @@ return {
             return
         end
 
-        -- Task_Spikes7 (static directional spikes: kind 0..3)
+        -- Spikes_TaskHurtPlayers (static directional spikes: kind 0..3)
         for i = 0, 1 do
             local p = (i == 0) and p0 or p1
             if p and sa3.collision.is_player_valid_role(p) and sa3.collision.is_player_active(p) then

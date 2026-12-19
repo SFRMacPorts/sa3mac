@@ -1,7 +1,7 @@
 -- Special Key (IA 141).
 -- 1:1 GBA port of special_key.c.
 -- Spawns in Single Player once all 10 Chao in the current zone are rescued
--- and sets gStageData.flagSpKey = 1 upon collection.
+-- and sets gStageData.actSpKeyTaken = 1 upon collection.
 
 local I = sa3.int
 
@@ -30,12 +30,12 @@ return {
         if self.from_map_entity then
             local zone = sa3.stage.zone
             local chao_mask = (sa3.save and sa3.save.get_chao) and sa3.save:get_chao(zone) or 0
-            local flag_sp_key = sa3.objects.get_stage_field("flag_sp_key")
-            local unk86 = sa3.objects.get_stage_field("unk86")
-            local parity_ok = (I.band(bits, 1) == I.band(unk86, 1))
+            local act_sp_key_taken = sa3.objects.get_stage_field("act_sp_key_taken")
+            local key_variant = sa3.objects.get_stage_field("special_key_variant")
+            local parity_ok = (I.band(bits, 1) == I.band(key_variant, 1))
 
             if sa3.stage.game_mode ~= PLAY_MODE_SOLO
-                or flag_sp_key ~= 0
+                or act_sp_key_taken ~= 0
                 or chao_mask ~= CHAO_FOUND_MASK_FULL
                 or not parity_ok then
                 -- GBA SpecialKey_Create always marks map entity initialized.
@@ -81,7 +81,7 @@ return {
             self.spr.anim = "ring_collect_effect"
             self.spr.variant = 0
             self.collecting = true
-            sa3.objects.set_stage_field("flag_sp_key", 1)
+            sa3.objects.set_stage_field("act_sp_key_taken", 1)
             sa3.objects.play_se(cue)
             if (not self.from_map_entity) and sa3.collectibles and sa3.collectibles.collect then
                 sa3.collectibles.collect("special_key", self.world_id, 1)
@@ -91,7 +91,7 @@ return {
 
         -- Cheese companion collection check (matches special_key.c Cheese branch: require_lent=true).
         if self.spr and self.spr:collide_cheese(true, wx, wy) then
-            sa3.objects.set_stage_field("flag_sp_key", 1)
+            sa3.objects.set_stage_field("act_sp_key_taken", 1)
             sa3.objects.play_se(cue)
             if (not self.from_map_entity) and sa3.collectibles and sa3.collectibles.collect then
                 sa3.collectibles.collect("special_key", self.world_id, 1)

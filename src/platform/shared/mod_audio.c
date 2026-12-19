@@ -771,7 +771,7 @@ bool32 ModAudio_SelfTest(void)
     EXPECT(ModAudio_RomIndexCueName(612) != NULL && strcmp(ModAudio_RomIndexCueName(612), "unnamed.cue_612") == 0,
            "song 612 ROM index mismatch");
     {
-        static const char *const kBad[] = { "", "rom.", "rom.829", "rom.-1", "rom.01", "se.no_such_cue", "SE_RING_OLD", "ring" };
+        static const char *const kBad[] = { "", "rom.", "rom.829", "rom.-1", "rom.01", "se.no_such_cue", "SFX_RING_OLD", "ring" };
         ModAudioCueInfo info;
         u16 far = 0xFFFF;
         for (unsigned i = 0; i < sizeof(kBad) / sizeof(kBad[0]); i++) {
@@ -795,7 +795,7 @@ bool32 ModAudio_SelfTest(void)
         EXPECT(ring >= MOD_AUDIO_CUE_BASE && jump >= MOD_AUDIO_CUE_BASE && sel >= MOD_AUDIO_CUE_BASE && spring >= MOD_AUDIO_CUE_BASE,
                "vanilla SFX cues missing (%d,%d,%d,%d)", ring, jump, sel, spring);
         EXPECT(extralife == oneUp && oneUp >= MOD_AUDIO_CUE_BASE, "alias mus.extralife (%d) != mus.1_up (%d)", extralife, oneUp);
-        EXPECT(ModAudio_FindCueByRomIndex(SFX_RING_OLD) == ring, "FindCueByRomIndex(SE_RING_OLD) mismatch");
+        EXPECT(ModAudio_FindCueByRomIndex(SFX_RING_OLD) == ring, "FindCueByRomIndex(SFX_RING_OLD) mismatch");
         EXPECT(ModAudio_GetCueInfo(ring, &info) && info.bus == MOD_AUDIO_BUS_SFX && info.player != 0, "se.ring_old: bus %d player %d",
                (int)info.bus, info.player);
         EXPECT(ModAudio_GetCueInfo(r99, &info) && info.bus == MOD_AUDIO_BUS_MUSIC && info.player == 0,

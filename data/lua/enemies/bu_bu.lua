@@ -1,4 +1,4 @@
--- BuBu (id "bu_bu") — ground-patrolling pig badnik that inhales nearby scattered rings.
+-- BuBuBadnik (id "bu_bu") — ground-patrolling pig badnik that inhales nearby scattered rings.
 -- Ported from src/game/sa3/enemies/bu_bu.c.
 
 return {

@@ -14,13 +14,13 @@ TaskNode *Boss5_Create(u8 *bossPhase, s32 worldX, s32 worldY)
 }
 
 bool8 Test_InspectEggChaser(s32 *outBossY, s32 *outMaceY, s32 outChainY[8], s32 *outPlatCount, s32 *outMinPlatY, s32 *outMaxPlatY,
-                            u8 *outUnk1B, bool8 *outInCombat)
+                            u8 *outWrappedY, bool8 *outInCombat)
 {
     if (gStageData.bossTask == NULL) {
         return FALSE;
     }
     if (ModBosses_IsLuaTask(gStageData.bossTask)) {
-        return ModBosses_InspectEggChaser(outBossY, outMaceY, outChainY, outPlatCount, outMinPlatY, outMaxPlatY, outUnk1B,
+        return ModBosses_InspectEggChaser(outBossY, outMaceY, outChainY, outPlatCount, outMinPlatY, outMaxPlatY, outWrappedY,
                                           outInCombat)
             ? TRUE
             : FALSE;

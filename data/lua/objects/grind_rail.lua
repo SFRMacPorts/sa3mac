@@ -102,8 +102,8 @@ return {
         self.u2 = (props and props.u2) or 0
         self.u3 = (props and props.u3) or 0
         local u4 = (props and props.u4) or 0
-        self.unkC = u4 >> 6
-        self.unkD = 1 + sa3.objects.first_set_bit(u4, 6)
+        self.orientation = u4 >> 6
+        self.rail_id = 1 + sa3.objects.first_set_bit(u4, 6)
     end,
 
     on_update = function(self)
@@ -137,7 +137,7 @@ return {
                         if p.grinding then
                             p:set_state("rail_end_dismount")
                         end
-                        p.layer = 1 -- PLAYER_LAYER_BACK
+                        p.layer = 1 -- PLAYER_LAYER_ID_BACK
                     end
                 end
             end
@@ -165,8 +165,8 @@ return {
         local width = self.u2 * TILE_WIDTH
         local height = self.u3 * TILE_WIDTH
         local kind = self.rail_kind
-        local unkC = self.unkC
-        local unkD = self.unkD
+        local orientation = self.orientation
+        local rail_id = self.rail_id
 
         for i = 0, 1 do
             if not (single_pak and i ~= 0) then
@@ -177,13 +177,13 @@ return {
                     and not sa3.objects.player_is_state(p, "panda_cart_ride_update")
                     and (p.speed_y_q >= 0 or not p.in_air)
                     and p.anim_state ~= 238 and p.anim_state ~= 239
-                    and (unkC ~= 3 or p.gravity_flipped)
+                    and (orientation ~= 3 or p.gravity_flipped)
                     and p.x_q >= q_left and p.x_q <= q_right
                     and p.y_q >= q_top and p.y_q <= q_bottom
                 then
                     local inside = (kind == 0) or check_rail_triangle(q_left, q_top, width, height, kind, p)
-                    if inside and p.flags_2d ~= unkD then
-                        p.layer = 0 -- PLAYER_LAYER_FRONT
+                    if inside and p.grind_rail_id ~= rail_id then
+                        p.layer = 0 -- PLAYER_LAYER_ID_FRONT
                         local anim0 = p.anim_state
                         local threshold = sa3.int.i(p.speed_y_q)
                         if anim0 == 231 or anim0 == 232 or anim0 == 234 then
@@ -202,14 +202,14 @@ return {
                             if dist < threshold then
                                 snapped = true
                             else
-                                p.layer = 1 -- PLAYER_LAYER_BACK
+                                p.layer = 1 -- PLAYER_LAYER_ID_BACK
                             end
                         else
                             dist, angle = sa3.terrain.probe_far(py - hh, px, 0, "up")
                             if dist < threshold then
                                 snapped = true
                             else
-                                p.layer = 1 -- PLAYER_LAYER_BACK
+                                p.layer = 1 -- PLAYER_LAYER_ID_BACK
                             end
                         end
 
@@ -221,7 +221,7 @@ return {
                                 p.y_q = p.y_q + dist * 256
                             end
                             p.angle = angle
-                            p.unk_a4 = unkD
+                            p.gimmick_arg = rail_id
                             p:set_state("grind")
                             return
                         end

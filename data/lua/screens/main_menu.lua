@@ -1,10 +1,10 @@
 -- Main Menu & Time Attack Results Menu (`main_menu`).
 -- Registered in sa3.screens as "main_menu" (auto-loaded from screens/main_menu.lua).
 -- Matches GBA src/game/sa3/main_menu.c (and /tmp/sa3_decomp_ref/src/game/sa3/main_menu.c) 1:1:
---   - All 6 init_arg1 entry paths (0=1P sub, 1=Main, 2=TA results, 3=Boss TA results, 4=MP sub, 5=TA sub)
+--   - All 6 entryMode paths via params.entry_mode (0=1P sub, 1=Main, 2=TA results, 3=Boss TA results, 4=MP sub, 5=TA sub)
 --   - Exact BG0 HBlank striped wipe, BG1 vertical scroll, BG2 affine rotation & zoom
---   - Exact 2-half button sprites + TransformSprite spin-flip + main_menu.row0/row1/row3 palette swap
---   - Exact Chao + mini-Chao + category emblem + MP/TA Chao speech bubbles (MMChaoMessage)
+--   - Exact 2-half button sprites + SpriteXform_Apply spin-flip + main_menu.row0/row1/row3 palette swap
+--   - Exact Chao + mini-Chao + category emblem + MP/TA Chao speech bubbles (MainMenuChaoBubble)
 --   - Secret Special Stage Select input code (UP, R, DOWN, L, RIGHT, LEFT) & Options-Left Credits Hint shortcut
 --   - Preserves mod extensibility (`extra_entries`, `entries`, `back_screen`, SFX overrides)
 
@@ -19,7 +19,7 @@ local TM_MM_BG1 = 344
 -- kMainMenuButtonBgTilemaps[4]: BG2 affine backdrop tilemaps per category (0..3)
 local TM_MM_BG2 = { [0] = 345, [1] = 346, [2] = 347, [3] = 348 }
 
--- Language -> button sprite anim ID (kMainMenuStoryButtonAnims..080D65F4)
+-- Language -> button sprite anim ID (kMainMenuStoryButtonAnims..kMainMenuMultiplayerSecondOptionAnims)
 local MM_ANIM_BY_LANG = {
     [0] = 1014, -- JP
     [1] = 1018, -- EN
@@ -32,10 +32,10 @@ local MM_ANIM_BY_LANG = {
 -- kMainMenuChaoPoseAnims[4]: Emblem variants on anim 1015 (index 0..3 -> var 3, 2, 1, 0)
 local ANIMATION_CHAO = 1015
 local EMBLEM_VAR     = { [0] = 3, [1] = 2, [2] = 1, [3] = 0 }
-local CHAO_MAIN_VAR  = 4 -- sAnimsMenuChao[0]
-local CHAO_MINI_VAR  = 5 -- sAnimsMenuChao[1]
+local CHAO_MAIN_VAR  = 4 -- kMainMenuChaoTileLoads[0]
+local CHAO_MINI_VAR  = 5 -- kMainMenuChaoTileLoads[1]
 
--- kMainMenuChaoAccessoryOffsets[4][2]: Mini-Chao offset from main Chao per unkB (0..3)
+-- kMainMenuChaoAccessoryOffsets[4][2]: Mini-Chao offset from main Chao per chao_pose (0..3)
 local CHAO_MINI_OFF = {
     [0] = {  24, -46 },
     [1] = {   7, -49 },
@@ -43,7 +43,7 @@ local CHAO_MINI_OFF = {
     [3] = { -18, -44 },
 }
 
--- Speech bubble sprites (kMainMenuChaoMessageSprites, kMainMenuTimeAttackMessageAnims..080D6828)
+-- Speech bubble sprites (kMainMenuChaoMessageSprites, kMainMenuTimeAttackMessageAnims..kMainMenuMultiplayerMessageAltAnims)
 local ANIMATION_MSG_BOX  = 1016 -- var 0 = MP box quadrant, var 1 = TA box quadrant, var 2 = tail
 local ANIMATION_MSG_TEXT = 1017
 local MSG_MP_VAR_0       = { [0] = 0, [1] = 4, [2] =  8, [3] = 12, [4] = 16, [5] = 20 } -- kMainMenuMultiplayerMessageAnims
@@ -89,7 +89,7 @@ local function get_language()
     return lang
 end
 
-local function get_unlock_flags()
+local function get_feature_unlock_bits()
     if sa3.save and tonumber(sa3.save.unlock_flags) then
         return tonumber(sa3.save.unlock_flags)
     end
@@ -169,7 +169,7 @@ end
 local function load_main_buttons(st)
     local anim = MM_ANIM_BY_LANG[st.lang] or 1018
     if st.is_ta_results then
-        local rec_var = (st.init_arg1 == 3) and 20 or 18
+        local rec_var = (st.entry_mode == 3) and 20 or 18
         st.main_btns[0] = make_btn_pair(anim, 14, 0x00, 0x20)
         st.main_btns[1] = make_btn_pair(anim, 16, 0x40, 0)
         st.main_btns[2] = make_btn_pair(anim, rec_var, 0x80, 0)
@@ -218,128 +218,128 @@ end
 
 -- MainMenu_UpdateBgSpin: BG2 rotation angle & zoom-in
 local function step_bg2_spin(st)
-    if st.unk3 == 0 then
-        st.unk72 = (st.unk72 - 0x400) & 0xFFFF
+    if st.bg_spin_slow == 0 then
+        st.bg_rotation = (st.bg_rotation - 0x400) & 0xFFFF
     else
-        st.unk72 = (st.unk72 - 0x100) & 0xFFFF
+        st.bg_rotation = (st.bg_rotation - 0x100) & 0xFFFF
     end
-    if st.unk74 > 0x180 then
-        st.unk74 = st.unk74 - 0x20
-        if st.unk74 <= 0x180 then
-            st.unk3 = 1
+    if st.bg_scale > 0x180 then
+        st.bg_scale = st.bg_scale - 0x20
+        if st.bg_scale <= 0x180 then
+            st.bg_spin_slow = 1
         end
     else
-        st.unk74 = 0x180
+        st.bg_scale = 0x180
     end
 end
 
 -- MainMenu_ScrollBackground / MainMenu_ApplyBgScroll: BG1 vertical scroll
 local function step_bg1_scroll(st)
-    st.unk50 = 0
-    st.unk54 = st.unk54 + 0x100
+    st.q_bg_scroll_x = 0
+    st.q_bg_scroll_y = st.q_bg_scroll_y + 0x100
 end
 
 local function apply_bg1_scroll(ctx, st)
-    ctx:bg_scroll(1, asr8(st.unk50), asr8(st.unk54))
+    ctx:bg_scroll(1, asr8(st.q_bg_scroll_x), asr8(st.q_bg_scroll_y))
 end
 
 -- MainMenu_UpdateBgAffine: BG2 affine transform
 local function apply_bg2_affine(ctx, st)
-    ctx:bg_set_affine_gba(2, st.unk72 >> 6, st.unk74, st.unk74, 0x40, 0x40, 0x48, 0x50)
+    ctx:bg_set_affine_gba(2, st.bg_rotation >> 6, st.bg_scale, st.bg_scale, 0x40, 0x40, 0x48, 0x50)
 end
 
 -- MainMenu_UpdateScanlineWipe: BG0 alternating 8px HBlank horizontal stripes
 local function step_bg0_stripes(st)
     if type(st.params._set_bg0_stripes) == "function" then
-        st.params._set_bg0_stripes(st.unk12 & 0xFFFF)
+        st.params._set_bg0_stripes(st.scanline_offset & 0xFFFF)
     end
-    if st.unk6 <= 2 then
-        if st.unk12 < 0 then
-            st.unk12 = st.unk12 + 10
+    if st.chao_state <= 2 then
+        if st.scanline_offset < 0 then
+            st.scanline_offset = st.scanline_offset + 10
             return 0
         else
             return 1
         end
     else
-        if st.unk12 <= -260 then
+        if st.scanline_offset <= -260 then
             return 1
         end
-        st.unk12 = st.unk12 - 10
+        st.scanline_offset = st.scanline_offset - 10
         return 0
     end
 end
 
 -- MainMenu_UpdateButtonPulse: Selected button 3D spin-flip scale
 local function step_pulse_scale(st)
-    st.unk4 = (st.unk4 + 2) & 0xFF
-    local s = sin_24_8(st.unk4 * 4)
-    st.unk68 = s + (s >> 1)
-    if st.unk68 == 0 or st.unk68 == 0xFF then
-        local s2 = sin_24_8(((st.unk4 + 3) & 0xFF) * 4)
-        st.unk68 = s2 + (s2 >> 1)
+    st.pulse_phase = (st.pulse_phase + 2) & 0xFF
+    local s = sin_24_8(st.pulse_phase * 4)
+    st.q_pulse_scale_x = s + (s >> 1)
+    if st.q_pulse_scale_x == 0 or st.q_pulse_scale_x == 0xFF then
+        local s2 = sin_24_8(((st.pulse_phase + 3) & 0xFF) * 4)
+        st.q_pulse_scale_x = s2 + (s2 >> 1)
     end
-    st.unk6A = 0x180
+    st.q_pulse_scale_y = 0x180
 end
 
 -- MainMenu_UpdateChaoPosition: Main Chao flight & bob
 local function step_chao1(st)
-    st.unk5 = (st.unk5 + 3) & 0xFF
-    if st.unk58 <= 0x5000 and st.unk6 == 0 then
-        st.unk58 = st.unk58 + 0x400
-        if st.unk58 > 0x4FFF then
-            st.unk6 = 2
+    st.chao_bob_phase = (st.chao_bob_phase + 3) & 0xFF
+    if st.q_chao_x <= 0x5000 and st.chao_state == 0 then
+        st.q_chao_x = st.q_chao_x + 0x400
+        if st.q_chao_x > 0x4FFF then
+            st.chao_state = 2
         end
-    elseif st.unk58 > 0x4FFF and st.unk6 == 1 then
-        st.unk58 = st.unk58 - 0x300
-        if st.unk58 <= 0x5000 then
-            st.unk58 = 0x5000
-            st.unk6 = 2
+    elseif st.q_chao_x > 0x4FFF and st.chao_state == 1 then
+        st.q_chao_x = st.q_chao_x - 0x300
+        if st.q_chao_x <= 0x5000 then
+            st.q_chao_x = 0x5000
+            st.chao_state = 2
         end
-    elseif st.unk6 == 3 then
-        st.unk58 = st.unk58 - 0x400
+    elseif st.chao_state == 3 then
+        st.q_chao_x = st.q_chao_x - 0x400
     end
-    st.unk5C = (cos_24_8(st.unk5 * 4) * 4) + (86 << 8)
+    st.q_chao_y = (cos_24_8(st.chao_bob_phase * 4) * 4) + (86 << 8)
 end
 
 -- MainMenu_UpdateChaoAccessory: Mini-Chao orbit/follow
 local function step_chao2(st)
-    st.unk5 = (st.unk5 + 3) & 0xFF
-    if st.unk6 == 0 then
-        st.unk60 = st.unk58 - 0x300
-        st.unk64 = st.unk5C - (54 << 8)
-    elseif st.unk6 == 1 or st.unk6 == 3 then
-        st.unk60 = st.unk58 + 0x300
-        st.unk64 = st.unk5C - (54 << 8)
-    elseif st.unk6 == 2 then
-        local off = CHAO_MINI_OFF[st.unkB] or CHAO_MINI_OFF[0]
-        st.unk60 = st.unk58 - (off[1] << 8)
-        st.unk64 = st.unk5C + (off[2] << 8)
+    st.chao_bob_phase = (st.chao_bob_phase + 3) & 0xFF
+    if st.chao_state == 0 then
+        st.q_chao_accessory_x = st.q_chao_x - 0x300
+        st.q_chao_accessory_y = st.q_chao_y - (54 << 8)
+    elseif st.chao_state == 1 or st.chao_state == 3 then
+        st.q_chao_accessory_x = st.q_chao_x + 0x300
+        st.q_chao_accessory_y = st.q_chao_y - (54 << 8)
+    elseif st.chao_state == 2 then
+        local off = CHAO_MINI_OFF[st.chao_pose] or CHAO_MINI_OFF[0]
+        st.q_chao_accessory_x = st.q_chao_x - (off[1] << 8)
+        st.q_chao_accessory_y = st.q_chao_y + (off[2] << 8)
     end
-    st.unk64 = st.unk64 + (sin_24_8(st.unk5 * 4) * 2)
+    st.q_chao_accessory_y = st.q_chao_accessory_y + (sin_24_8(st.chao_bob_phase * 4) * 2)
 end
 
 -- MainMenu_DisplayChao: Draw Chao, mini-Chao, and category emblem
 local function draw_chao(st)
     if st.spr_chao == nil then return end
-    local flip = (st.unk6 == 1 or st.unk6 == 3) and 0x400 or 0
-    local cx = asr8(st.unk58)
-    local cy = asr8(st.unk5C)
+    local flip = (st.chao_state == 1 or st.chao_state == 3) and 0x400 or 0
+    local cx = asr8(st.q_chao_x)
+    local cy = asr8(st.q_chao_y)
 
     st.spr_chao:set_frame_flags(flip)
     st.spr_chao:draw(cx, cy, { update = false })
 
     st.spr_mini:set_frame_flags(0)
-    st.spr_mini:draw(asr8(st.unk60), asr8(st.unk64), { update = false })
+    st.spr_mini:draw(asr8(st.q_chao_accessory_x), asr8(st.q_chao_accessory_y), { update = false })
 
-    local evar = EMBLEM_VAR[st.unkB] or 3
+    local evar = EMBLEM_VAR[st.chao_pose] or 3
     st.spr_emblem:set(ANIMATION_CHAO, evar)
     st.spr_emblem:set_frame_flags(flip)
     st.spr_emblem:draw(cx, cy, { update = true })
 end
 
--- MainMenuChaoMessage_Display: Draw MP / TA Chao speech bubble (MMChaoMessage)
+-- MainMenuChaoMessage_Display: Draw MP / TA Chao speech bubble (MainMenuChaoBubble)
 local function draw_chao_message(st)
-    if st.msg_type == nil or st.unkD == 0x0B then
+    if st.msg_type == nil or st.message_state == 0x0B then
         return
     end
     if st.spr_msg_box == nil then return end
@@ -367,9 +367,9 @@ local function draw_chao_message(st)
 
     local tvar
     if st.msg_type == 0 then
-        tvar = (st.unkD == 0) and (MSG_MP_VAR_0[st.lang] or 4) or (MSG_MP_VAR_1[st.lang] or 5)
+        tvar = (st.message_state == 0) and (MSG_MP_VAR_0[st.lang] or 4) or (MSG_MP_VAR_1[st.lang] or 5)
     else
-        tvar = (st.unkD == 0) and (MSG_TA_VAR_0[st.lang] or 6) or (MSG_TA_VAR_1[st.lang] or 7)
+        tvar = (st.message_state == 0) and (MSG_TA_VAR_0[st.lang] or 6) or (MSG_TA_VAR_1[st.lang] or 7)
     end
     st.spr_msg_text:set(ANIMATION_MSG_TEXT, tvar)
     st.spr_msg_text:set_frame_flags(0)
@@ -377,7 +377,7 @@ local function draw_chao_message(st)
 end
 
 local function draw_main_buttons(st)
-    -- Order matches main_menu.c: 1, 3, 0, 2 (MainMenu_DisplayMultiplayerButton, 4BC, 308, 428)
+    -- Order matches main_menu.c: 1, 3, 0, 2 (MainMenu_DisplayMultiplayerButton, MainMenu_DisplayOptionsButton, MainMenu_DisplayStoryButton, MainMenu_DisplayTimeAttackButton)
     local order = { 1, 3, 0, 2 }
     for _, idx in ipairs(order) do
         draw_btn_pair(
@@ -385,16 +385,16 @@ local function draw_main_buttons(st)
             asr8(st.btn_x[idx]),
             asr8(st.btn_y[idx]),
             st.highlit == idx,
-            st.unk68,
-            st.unk6A
+            st.q_pulse_scale_x,
+            st.q_pulse_scale_y
         )
     end
 end
 
 local function draw_sub_buttons(st)
-    -- Order matches main_menu.c: 1, 0 (MainMenu_DisplaySubButtonSecond, 550)
-    draw_btn_pair(st.sub_btns[1], asr8(st.sub_x[1]), asr8(st.sub_y[1]), st.unkC == 1, st.unk68, st.unk6A)
-    draw_btn_pair(st.sub_btns[0], asr8(st.sub_x[0]), asr8(st.sub_y[0]), st.unkC == 0, st.unk68, st.unk6A)
+    -- Order matches main_menu.c: 1, 0 (MainMenu_DisplaySubButtonSecond, MainMenu_DisplaySubButtonFirst)
+    draw_btn_pair(st.sub_btns[1], asr8(st.sub_x[1]), asr8(st.sub_y[1]), st.sub_selection == 1, st.q_pulse_scale_x, st.q_pulse_scale_y)
+    draw_btn_pair(st.sub_btns[0], asr8(st.sub_x[0]), asr8(st.sub_y[0]), st.sub_selection == 0, st.q_pulse_scale_x, st.q_pulse_scale_y)
 end
 
 -- MainMenu_SlideButtonsIn / MainMenu_SlideButtonsOut / MainMenu_SlideSubButtonsIn / MainMenu_SlideSubButtonsOut
@@ -463,27 +463,27 @@ local function check_secret_unlock(st)
     if not can_unlock then
         return false
     end
-    if st.unk14 > 9 then
+    if st.secret_code_progress > 9 then
         return true
     end
     local inp = sa3.input
     if inp == nil then return false end
-    local next_key = SECRET_KEYS[st.unk14 + 2] -- unk14 starts at -1 -> index 1
+    local next_key = SECRET_KEYS[st.secret_code_progress + 2] -- secret_code_progress starts at -1 -> index 1
     if next_key and inp.pressed(next_key) then
-        st.unk14 = st.unk14 + 1
-        if st.unk14 == 5 then
+        st.secret_code_progress = st.secret_code_progress + 1
+        if st.secret_code_progress == 5 then
             play_sfx(SFX_DPAD_SELECT_ID)
-            st.unk14 = 10
+            st.secret_code_progress = 10
             return true
         end
     elseif inp.pressed(SECRET_KEYS[1]) then
-        st.unk14 = 0
+        st.secret_code_progress = 0
     else
         local any_pressed = inp.pressed("a") or inp.pressed("b") or inp.pressed("select") or inp.pressed("start")
             or inp.pressed("right") or inp.pressed("left") or inp.pressed("up") or inp.pressed("down")
             or inp.pressed("r") or inp.pressed("l")
         if any_pressed then
-            st.unk14 = -1
+            st.secret_code_progress = -1
         end
     end
     return false
@@ -493,7 +493,7 @@ local function dispatch_transition(ctx, st)
     local fn = st.params._transition
     local is_ta = st.is_ta_results
     local btn = st.highlit
-    local sub = st.unkC
+    local sub = st.sub_selection
     if type(st.params._clear_hblank) == "function" then
         pcall(st.params._clear_hblank)
     end
@@ -555,53 +555,53 @@ return {
     init = function(ctx, params)
         local p = params or {}
         local lang = get_language()
-        local init_arg1 = tonumber(p.init_arg1)
-        if init_arg1 == nil then
+        local entry_mode = tonumber(p.entry_mode)
+        if entry_mode == nil then
             if p.mode == "time_attack" then
-                init_arg1 = 2
+                entry_mode = 2
             elseif p.mode == "boss_time_attack" then
-                init_arg1 = 3
+                entry_mode = 3
             elseif p.mode == "coop" then
-                init_arg1 = 4
+                entry_mode = 4
             else
-                init_arg1 = 1
+                entry_mode = 1
             end
         end
         local highlit = tonumber(p.highlit_button)
         if highlit == nil then
             highlit = tonumber(p.mode_id) or 0
         end
-        local is_ta_results = (init_arg1 == 2 or init_arg1 == 3)
-        local unk6E = (init_arg1 == 0 or init_arg1 == 4 or init_arg1 == 5) and 0 or 1
+        local is_ta_results = (entry_mode == 2 or entry_mode == 3)
+        local fade_setup_pending = (entry_mode == 0 or entry_mode == 4 or entry_mode == 5) and 0 or 1
 
         local st = {
             lang = lang,
-            init_arg1 = init_arg1,
+            entry_mode = entry_mode,
             is_ta_results = is_ta_results,
             highlit = highlit,
             phase = "init_tick",
-            unk2 = 0,
-            unk3 = 0,
-            unk4 = 0,
-            unk5 = 0,
-            unk6 = 0,
-            unkB = 2,
-            unkC = 0,
-            unkD = 0,
-            unk12 = -240,
-            unk14 = -1,
-            unk50 = 0,
-            unk54 = 0,
-            unk58 = -(40 << 8),
-            unk5C = 0x5600,
-            unk60 = -(40 << 8),
-            unk64 = 0x5600,
-            unk68 = 0x100,
-            unk6A = 0x100,
-            unk6E = unk6E,
-            unk70 = 0,
-            unk72 = 0,
-            unk74 = 0x400,
+            buttons_settled = 0,
+            bg_spin_slow = 0,
+            pulse_phase = 0,
+            chao_bob_phase = 0,
+            chao_state = 0,
+            chao_pose = 2,
+            sub_selection = 0,
+            message_state = 0,
+            scanline_offset = -240,
+            secret_code_progress = -1,
+            q_bg_scroll_x = 0,
+            q_bg_scroll_y = 0,
+            q_chao_x = -(40 << 8),
+            q_chao_y = 0x5600,
+            q_chao_accessory_x = -(40 << 8),
+            q_chao_accessory_y = 0x5600,
+            q_pulse_scale_x = 0x100,
+            q_pulse_scale_y = 0x100,
+            fade_setup_pending = fade_setup_pending,
+            q_fade_level = 0,
+            bg_rotation = 0,
+            bg_scale = 0x400,
             bld_y = 0x10,
             winin = 0,
             winout = 0,
@@ -652,12 +652,12 @@ return {
         local inp = sa3.input
 
         if st.phase == "init_tick" then
-            -- Matches 1-frame Task_3F0_MainMenuInit -> kMainMenuEntryTasks[init_arg1]
-            if st.init_arg1 == 0 then
+            -- Matches 1-frame MainMenu_TaskInit -> kMainMenuEntryTasks[entry_mode]
+            if st.entry_mode == 0 then
                 st.phase = "enter_sub_1p_direct"
-            elseif st.init_arg1 == 4 then
+            elseif st.entry_mode == 4 then
                 st.phase = "enter_sub_mp_direct"
-            elseif st.init_arg1 == 5 then
+            elseif st.entry_mode == 5 then
                 st.phase = "enter_sub_ta_direct"
             else
                 st.phase = "main_fade_in"
@@ -667,15 +667,15 @@ return {
 
         if st.phase == "main_fade_in" then
             -- MainMenu_TaskFadeIn (main_menu.c:567)
-            if st.unk6E ~= 0 then
+            if st.fade_setup_pending ~= 0 then
                 ctx:set_dispcnt(ctx:get_dispcnt() | 0x2000)
                 st.winin = st.winin | 0x3F
                 st.winout = st.winout | 0x1F
                 ctx:set_win(0, 0, 240, 0, 160, st.winin, st.winout)
                 st.bld_y = 0x10
                 ctx:set_blend(0x3FFF, 0, 0x10)
-                st.unk70 = 0x1000
-                st.unk6E = 0
+                st.q_fade_level = 0x1000
+                st.fade_setup_pending = 0
             end
             step_bg0_stripes(st)
             step_chao1(st)
@@ -688,8 +688,8 @@ return {
             draw_chao(st)
             check_secret_unlock(st)
             if st.bld_y ~= 0 then
-                st.bld_y = st.unk70 >> 8
-                st.unk70 = (st.unk70 - 0x100) & 0xFFFF
+                st.bld_y = st.q_fade_level >> 8
+                st.q_fade_level = (st.q_fade_level - 0x100) & 0xFFFF
                 ctx:set_blend(0x3FFF, 0, st.bld_y)
             else
                 ctx:set_blend(0x3FFF, 0, 0)
@@ -710,7 +710,7 @@ return {
             draw_chao(st)
             check_secret_unlock(st)
             if slide_main_in(st) == 4 and step_bg0_stripes(st) ~= 0 then
-                st.unk2 = 1
+                st.buttons_settled = 1
                 st.phase = "main_active"
             end
 
@@ -725,7 +725,7 @@ return {
             draw_chao(st)
             check_secret_unlock(st)
             if slide_main_in(st) == 4 then
-                st.unk2 = 1
+                st.buttons_settled = 1
                 st.phase = "main_active"
             end
 
@@ -740,49 +740,49 @@ return {
             apply_bg2_affine(ctx, st)
             draw_chao(st)
 
-            -- Secret Credits Hint shortcut: Options + LEFT when unlockFlags & 4
+            -- Secret Credits Hint shortcut: Options + LEFT when featureUnlockBits & 4
             if not st.is_ta_results and inp ~= nil
-                and st.unk14 ~= 4 and inp.pressed("left")
-                and (get_unlock_flags() & 4) ~= 0 and st.highlit == 3 then
+                and st.secret_code_progress ~= 4 and inp.pressed("left")
+                and (get_feature_unlock_bits() & 4) ~= 0 and st.highlit == 3 then
                 play_sfx(SFX_DPAD_SELECT_ID)
                 st.highlit = 11
-                st.unk6E = 1
+                st.fade_setup_pending = 1
                 st.phase = "fade_out"
                 return
             end
 
             if not st.is_ta_results then
                 if check_secret_unlock(st) then
-                    draw_btn_pair(st.special_btn, 0x3C, 0x20, st.highlit > 9, st.unk68, st.unk6A)
-                    if st.unk14 == 10 then
-                        st.unk4 = 0
-                        st.unk68 = 1
+                    draw_btn_pair(st.special_btn, 0x3C, 0x20, st.highlit > 9, st.q_pulse_scale_x, st.q_pulse_scale_y)
+                    if st.secret_code_progress == 10 then
+                        st.pulse_phase = 0
+                        st.q_pulse_scale_x = 1
                         st.highlit = 10
-                        st.unk14 = 11
+                        st.secret_code_progress = 11
                     elseif inp ~= nil then
                         if inp.pressed("left") and st.highlit == 0 then
                             play_sfx(SFX_DPAD_SELECT_ID)
                             st.highlit = 10
-                            st.unk4 = 0
-                            st.unk68 = 0x100
-                            st.unk6A = 0x100
+                            st.pulse_phase = 0
+                            st.q_pulse_scale_x = 0x100
+                            st.q_pulse_scale_y = 0x100
                         end
                         if inp.pressed("right") and st.highlit == 10 then
                             play_sfx(SFX_DPAD_SELECT_ID)
                             st.highlit = 0
-                            st.unk4 = 0
-                            st.unk68 = 0x100
-                            st.unk6A = 0x100
+                            st.pulse_phase = 0
+                            st.q_pulse_scale_x = 0x100
+                            st.q_pulse_scale_y = 0x100
                         end
                     end
                 end
                 if inp ~= nil and inp.pressed("b") then
                     play_sfx(SFX_ABORT_ID, cfg.cancel_sfx)
-                    st.unk12 = 0
-                    st.unk6E = 1
+                    st.scanline_offset = 0
+                    st.fade_setup_pending = 1
                     st.highlit = 4
-                    st.unk6 = 3
-                    st.unkB = 2
+                    st.chao_state = 3
+                    st.chao_pose = 2
                     st.phase = "main_slide_out"
                     return
                 end
@@ -790,7 +790,7 @@ return {
 
             if inp ~= nil and inp.pressed("a") then
                 play_sfx(SFX_SELECT_ID, cfg.confirm_sfx)
-                st.unk6E = 1
+                st.fade_setup_pending = 1
                 st.phase = "main_slide_out"
                 return
             end
@@ -800,7 +800,7 @@ return {
             if type(extras) == "table" and #extras > 0 and inp ~= nil and inp.pressed("select") then
                 play_sfx(SFX_SELECT_ID, cfg.confirm_sfx)
                 st.mod_extra_idx = 1
-                st.unk6E = 1
+                st.fade_setup_pending = 1
                 st.phase = "fade_out"
                 return
             end
@@ -812,17 +812,17 @@ return {
                 else
                     st.highlit = (st.highlit >= 3) and 0 or (st.highlit + 1)
                 end
-                st.unk68 = 0x100
-                st.unk6A = 0x100
-                st.unk2 = 0
-                st.unk4 = 0x40
+                st.q_pulse_scale_x = 0x100
+                st.q_pulse_scale_y = 0x100
+                st.buttons_settled = 0
+                st.pulse_phase = 0x40
                 if not st.is_ta_results then
                     load_bg2(ctx, st.highlit)
                 end
             end
 
             step_pulse_scale(st)
-            st.unkB = (st.highlit <= 9) and st.highlit or 0
+            st.chao_pose = (st.highlit <= 9) and st.highlit or 0
 
         elseif st.phase == "main_slide_out" then
             -- MainMenu_TaskSlideOutButtons (main_menu.c:770)
@@ -840,19 +840,19 @@ return {
                 if st.is_ta_results then
                     st.phase = "ta_fade_out"
                 elseif st.highlit == 0 then
-                    st.unk4 = 0
-                    st.unk68 = 0x100
-                    st.unk6A = 0x100
+                    st.pulse_phase = 0
+                    st.q_pulse_scale_x = 0x100
+                    st.q_pulse_scale_y = 0x100
                     st.phase = "enter_sub_1p"
                 elseif st.highlit == 1 then
-                    st.unk4 = 0
-                    st.unk68 = 0x100
-                    st.unk6A = 0x100
+                    st.pulse_phase = 0
+                    st.q_pulse_scale_x = 0x100
+                    st.q_pulse_scale_y = 0x100
                     st.phase = "enter_sub_mp"
                 elseif st.highlit == 2 then
-                    st.unk4 = 0
-                    st.unk68 = 0x100
-                    st.unk6A = 0x100
+                    st.pulse_phase = 0
+                    st.q_pulse_scale_x = 0x100
+                    st.q_pulse_scale_y = 0x100
                     st.phase = "enter_sub_ta"
                 else
                     st.phase = "fade_out"
@@ -863,12 +863,12 @@ return {
             -- MainMenu_TaskEntryStorySubmenu (main_menu.c:1063)
             st.sub_x[0] = 0xAA00
             st.sub_x[1] = 0xAA00
-            st.unk58 = 0x5000
-            st.unk6 = 1
-            st.unk74 = 0x180
-            st.unk3 = 1
-            st.unkC = st.highlit & 0xFF
-            st.unkB = (st.highlit + 1) & 0xFF
+            st.q_chao_x = 0x5000
+            st.chao_state = 1
+            st.bg_scale = 0x180
+            st.bg_spin_slow = 1
+            st.sub_selection = st.highlit & 0xFF
+            st.chao_pose = (st.highlit + 1) & 0xFF
             st.highlit = 0
             st.sub_y[0] = st.btn_y[0] + 0x1A00
             st.sub_y[1] = st.btn_y[2] + 0x600
@@ -880,12 +880,12 @@ return {
             -- MainMenu_TaskEntryMultiplayerSubmenu (main_menu.c:926)
             st.sub_x[0] = 0xAA00
             st.sub_x[1] = 0xAA00
-            st.unk58 = 0x5000
-            st.unk6 = 1
-            st.unk74 = 0x180
-            st.unk3 = 1
-            st.unkC = st.highlit & 0xFF
-            st.unkD = st.highlit & 0xFF
+            st.q_chao_x = 0x5000
+            st.chao_state = 1
+            st.bg_scale = 0x180
+            st.bg_spin_slow = 1
+            st.sub_selection = st.highlit & 0xFF
+            st.message_state = st.highlit & 0xFF
             st.highlit = 1
             st.sub_y[0] = 0x6400
             st.sub_y[1] = 0x8200
@@ -893,7 +893,7 @@ return {
             st.msg_type = 0
             st.msg_x = 0x64
             st.msg_y = 0x26
-            st.unkB = 2
+            st.chao_pose = 2
             load_bg2(ctx, 1)
             st.phase = "sub_fade_in"
 
@@ -901,20 +901,20 @@ return {
             -- MainMenu_TaskEntryTimeAttackSubmenu (main_menu.c:991)
             st.sub_x[0] = 0xAA00
             st.sub_x[1] = 0xAA00
-            st.unk58 = 0x5000
-            st.unk6 = 1
-            st.unk74 = 0x180
-            st.unk3 = 1
-            st.unkC = st.highlit & 0xFF
+            st.q_chao_x = 0x5000
+            st.chao_state = 1
+            st.bg_scale = 0x180
+            st.bg_spin_slow = 1
+            st.sub_selection = st.highlit & 0xFF
             st.highlit = 2
             st.sub_y[0] = 0x6400
             st.sub_y[1] = 0x8200
             load_sub_buttons(st, 2)
-            st.unkD = 0
+            st.message_state = 0
             st.msg_type = 1
             st.msg_x = 0x58
             st.msg_y = 0x22
-            st.unkB = 2
+            st.chao_pose = 2
             load_bg2(ctx, 2)
             st.phase = "sub_fade_in"
 
@@ -930,14 +930,14 @@ return {
             apply_bg2_affine(ctx, st)
             draw_chao(st)
             load_sub_buttons(st, 0)
-            st.unkB = 1
+            st.chao_pose = 1
             st.phase = "sub_slide_in"
 
         elseif st.phase == "enter_sub_mp" then
             -- MainMenu_TaskBuildMultiplayerSubmenu (main_menu.c:1875)
             st.sub_y[0] = 0x6400
             st.sub_y[1] = 0x8200
-            st.unkD = 0
+            st.message_state = 0
             step_bg2_spin(st)
             step_bg1_scroll(st)
             step_chao1(st)
@@ -949,14 +949,14 @@ return {
             st.msg_type = 0
             st.msg_x = 0x64
             st.msg_y = 0x26
-            st.unkB = 2
+            st.chao_pose = 2
             st.phase = "sub_slide_in"
 
         elseif st.phase == "enter_sub_ta" then
             -- MainMenu_TaskBuildTimeAttackSubmenu (main_menu.c:1936)
             st.sub_y[0] = 0x6400
             st.sub_y[1] = 0x8200
-            st.unkD = 0
+            st.message_state = 0
             step_bg2_spin(st)
             step_bg1_scroll(st)
             step_chao1(st)
@@ -968,20 +968,20 @@ return {
             st.msg_type = 1
             st.msg_x = 0x58
             st.msg_y = 0x22
-            st.unkB = 2
+            st.chao_pose = 2
             st.phase = "sub_slide_in"
 
         elseif st.phase == "sub_fade_in" then
             -- MainMenu_TaskSubmenuFadeIn (main_menu.c:1125)
-            if st.unk6E ~= 0 then
+            if st.fade_setup_pending ~= 0 then
                 ctx:set_dispcnt(ctx:get_dispcnt() | 0x2000)
                 st.winin = st.winin | 0x3F
                 st.winout = st.winout | 0x1F
                 ctx:set_win(0, 0, 240, 0, 160, st.winin, st.winout)
                 st.bld_y = 0x10
                 ctx:set_blend(0x3FFF, 0, 0x10)
-                st.unk70 = 0x1000
-                st.unk6E = 0
+                st.q_fade_level = 0x1000
+                st.fade_setup_pending = 0
             end
             step_chao1(st)
             step_chao2(st)
@@ -994,8 +994,8 @@ return {
             draw_chao(st)
             draw_chao_message(st)
             if st.bld_y ~= 0 then
-                st.bld_y = st.unk70 >> 8
-                st.unk70 = (st.unk70 - 0x100) & 0xFFFF
+                st.bld_y = st.q_fade_level >> 8
+                st.q_fade_level = (st.q_fade_level - 0x100) & 0xFFFF
                 ctx:set_blend(0x3FFF, 0, st.bld_y)
                 return
             end
@@ -1032,11 +1032,11 @@ return {
 
             if inp ~= nil and inp.pressed("b") then
                 play_sfx(SFX_ABORT_ID, cfg.cancel_sfx)
-                st.unk12 = 0
-                st.unk6E = 1
-                st.unk6 = 2
-                st.unkC = 0
-                st.unkD = 0x0B
+                st.scanline_offset = 0
+                st.fade_setup_pending = 1
+                st.chao_state = 2
+                st.sub_selection = 0
+                st.message_state = 0x0B
                 st.msg_type = nil
                 st.phase = "sub_slide_out_back"
                 return
@@ -1044,32 +1044,32 @@ return {
 
             if inp ~= nil and (inp.repeated("up") or inp.repeated("down")) then
                 play_sfx(SFX_DPAD_SELECT_ID, cfg.cursor_sfx)
-                st.unkC = (st.unkC == 1) and 0 or 1
+                st.sub_selection = (st.sub_selection == 1) and 0 or 1
                 if st.highlit == 0 then
-                    st.unkB = st.unkC + 1
+                    st.chao_pose = st.sub_selection + 1
                 elseif st.highlit == 1 then
-                    st.unkB = st.unkC + 2
-                    st.unkD = st.unkC
+                    st.chao_pose = st.sub_selection + 2
+                    st.message_state = st.sub_selection
                 elseif st.highlit == 2 then
-                    st.unkB = st.unkC + 2
-                    if (get_unlock_flags() & 2) == 0 then
-                        st.unkD = st.unkC
+                    st.chao_pose = st.sub_selection + 2
+                    if (get_feature_unlock_bits() & 2) == 0 then
+                        st.message_state = st.sub_selection
                     end
                 end
-                st.unk68 = 0x100
-                st.unk6A = 0x100
-                st.unk2 = 0
-                st.unk4 = 0x40
+                st.q_pulse_scale_x = 0x100
+                st.q_pulse_scale_y = 0x100
+                st.buttons_settled = 0
+                st.pulse_phase = 0x40
             end
 
             step_pulse_scale(st)
             if inp ~= nil and inp.pressed("a") then
-                if st.highlit == 2 and (get_unlock_flags() & 2) == 0 and st.unkC == 1 then
+                if st.highlit == 2 and (get_feature_unlock_bits() & 2) == 0 and st.sub_selection == 1 then
                     play_sfx(SFX_MAIN_MENU_LOCKED_BUTTON_ID)
                     return
                 end
                 play_sfx(SFX_SELECT_ID, cfg.confirm_sfx)
-                st.unk6E = 1
+                st.fade_setup_pending = 1
                 st.phase = "sub_slide_out_go"
             end
 
@@ -1085,9 +1085,9 @@ return {
             apply_bg2_affine(ctx, st)
             draw_chao(st)
             if slide_sub_out(st) == 2 then
-                st.unk4 = 0
-                st.unk68 = 0x100
-                st.unk6A = 0x100
+                st.pulse_phase = 0
+                st.q_pulse_scale_x = 0x100
+                st.q_pulse_scale_y = 0x100
                 st.phase = "reinit_main"
             end
 
@@ -1120,14 +1120,14 @@ return {
 
         elseif st.phase == "fade_out" then
             -- MainMenu_TaskFadeOutToMode (main_menu.c:603)
-            if st.unk6E ~= 0 then
+            if st.fade_setup_pending ~= 0 then
                 ctx:set_dispcnt(ctx:get_dispcnt() | 0x2000)
                 st.winin = st.winin | 0x3F
                 st.winout = st.winout | 0x1F
                 ctx:set_win(0, 0, 240, 0, 160, st.winin, st.winout)
                 ctx:set_blend(0x3FFF, 0, st.bld_y)
-                st.unk70 = 0
-                st.unk6E = 0
+                st.q_fade_level = 0
+                st.fade_setup_pending = 0
             end
             if st.highlit == 4 then
                 step_bg0_stripes(st)
@@ -1142,19 +1142,19 @@ return {
             draw_chao(st)
             draw_chao_message(st)
             if st.bld_y <= 0x0F then
-                st.bld_y = st.unk70 >> 8
-                st.unk70 = (st.unk70 + 0x100) & 0xFFFF
+                st.bld_y = st.q_fade_level >> 8
+                st.q_fade_level = (st.q_fade_level + 0x100) & 0xFFFF
                 ctx:set_blend(0x3FFF, 0, st.bld_y)
                 return
             end
             st.bld_y = 0x10
             ctx:set_blend(0x3FFF, 0, 0x10)
-            st.unkD = 0x0B
+            st.message_state = 0x0B
             st.msg_type = nil
             st.phase = "transition_tick"
 
         elseif st.phase == "transition_tick" then
-            -- Task_TransitionToSelectedMode (main_menu.c:637)
+            -- MainMenu_TaskLaunchSelection (main_menu.c:637)
             if st.mod_extra_idx ~= nil then
                 local extras = cfg.extra_entries
                 local item = type(extras) == "table" and extras[st.mod_extra_idx] or nil
@@ -1168,14 +1168,14 @@ return {
 
         elseif st.phase == "ta_fade_out" then
             -- MainMenu_TaskFadeOutResultsMenu (main_menu.c:707)
-            if st.unk6E ~= 0 then
+            if st.fade_setup_pending ~= 0 then
                 ctx:set_dispcnt(ctx:get_dispcnt() | 0x2000)
                 st.winin = st.winin | 0x3F
                 st.winout = st.winout | 0x1F
                 ctx:set_win(0, 0, 240, 0, 160, st.winin, st.winout)
                 ctx:set_blend(0x3FFF, 0, st.bld_y)
-                st.unk70 = 0
-                st.unk6E = 0
+                st.q_fade_level = 0
+                st.fade_setup_pending = 0
             end
             step_bg0_stripes(st)
             step_pulse_scale(st)
@@ -1187,8 +1187,8 @@ return {
             apply_bg1_scroll(ctx, st)
             draw_chao(st)
             if st.bld_y <= 0x0F then
-                st.bld_y = st.unk70 >> 8
-                st.unk70 = (st.unk70 + 0x100) & 0xFFFF
+                st.bld_y = st.q_fade_level >> 8
+                st.q_fade_level = (st.q_fade_level + 0x100) & 0xFFFF
                 ctx:set_blend(0x3FFF, 0, st.bld_y)
                 return
             end

@@ -16,8 +16,8 @@ local BTN_PLATFORM_ANIMS = {
     [6] = "platform_with_switch_w07",
 }
 
--- Exact port of PlatformShared_ComputePhase (platform_shared.c) for sine-path initial phase offset unk3C.
-local function compute_shared_unk3c(kind, world_x, world_y, s0, s1, u2, u3)
+-- Exact port of PlatformShared_ComputePhase (platform_shared.c) for sine-path initial phase offset phaseOffset.
+local function compute_phase_offset(kind, world_x, world_y, s0, s1, u2, u3)
     if u2 == 0 and u3 == 0 then
         return 0
     end
@@ -70,7 +70,7 @@ end
 
 local function update_path_pos(self)
     local timer = OBJ.get_stage_field("timer")
-    self.theta = ((timer + (self.unk3c >> 2)) & 0xFF) << 2
+    self.theta = ((timer + (self.phase_offset >> 2)) & 0xFF) << 2
     local sv = I.sin(self.theta)
     self.q_x = self.q_mid_x + I.asr(sv * self.q_half_w, 14)
     self.q_y = self.q_mid_y + I.asr(sv * self.q_half_h, 14)
@@ -115,25 +115,25 @@ return {
             sk = (props.index == 68 or props.kind == "b" or self.id == "button_platform_b") and 3 or 0
         end
         self.shared_kind = sk
-        self.unk3c = compute_shared_unk3c(sk, self.spawn_ix, self.spawn_iy, self.s0, self.s1, self.u2, self.u3)
+        self.phase_offset = compute_phase_offset(sk, self.spawn_ix, self.spawn_iy, self.s0, self.s1, self.u2, self.u3)
         self.theta = 0
-        self.unk40 = 0
+        self.sink_step = 0
 
         if self.from_map_entity then
-            self.timer_id = OBJ.first_set_bit(I.u8((props.udata and props.udata[5]) or props.u4 or 0), 8)
-            self.channel = self.timer_id
+            self.enable_bit = OBJ.first_set_bit(I.u8((props.udata and props.udata[5]) or props.u4 or 0), 8)
+            self.channel = self.enable_bit
         else
             self.channel = props.channel or 0
-            self.timer_id = self.channel
+            self.enable_bit = self.channel
         end
 
-        local bit_active = ((OBJ.get_stage_field("platform_timer_bits") & (1 << self.timer_id)) ~= 0)
+        local bit_active = ((OBJ.get_stage_field("platform_timer_bits") & (1 << self.enable_bit)) ~= 0)
         self.is_active = bit_active or (props.starts_enabled == true) or (cfg.starts_enabled == true)
         self.enabled = self.is_active
 
         local zone = (sa3.stage and sa3.stage.zone) or 1
         local act = (sa3.stage and sa3.stage.act) or 0
-        -- ACT_BONUS_ENEMIES == 9 on GBA (boss acts are 7 and keep their zone's platform sprite).
+        -- ACT_SLOT_BONUS_ENEMIES == 9 on GBA (boss acts are 7 and keep their zone's platform sprite).
         local idx = (act == 9) and 0 or zone
         local zone_anim = BTN_PLATFORM_ANIMS[idx] or "platform_with_switch_w02"
         local anim_name = props.anim or ((cfg.anim ~= "platform_with_switch_w02") and cfg.anim) or zone_anim
@@ -189,13 +189,13 @@ return {
                 end
             end
 
-            if sl == 1 and self.unk40 < 16 then
-                self.unk40 = self.unk40 + 1
-            elseif sl == -1 and self.unk40 > 0 then
-                self.unk40 = self.unk40 - 1
+            if sl == 1 and self.sink_step < 16 then
+                self.sink_step = self.sink_step + 1
+            elseif sl == -1 and self.sink_step > 0 then
+                self.sink_step = self.sink_step - 1
             end
 
-            self.q_y = self.q_y + I.asr(I.sin(self.unk40 * 16), 5)
+            self.q_y = self.q_y + I.asr(I.sin(self.sink_step * 16), 5)
         end
 
         local wx = I.i(self.q_x)
@@ -214,7 +214,7 @@ return {
             return
         end
 
-        local bit_active = ((OBJ.get_stage_field("platform_timer_bits") & (1 << self.timer_id)) ~= 0)
+        local bit_active = ((OBJ.get_stage_field("platform_timer_bits") & (1 << self.enable_bit)) ~= 0)
         local should_be_active = bit_active or ((not self.from_map_entity) and (self.enabled == true))
 
         if should_be_active then
@@ -227,7 +227,7 @@ return {
                 wy = I.i(self.q_y)
                 self.x = wx
                 self.y = wy
-            elseif bit_active and OBJ.get_stage_field("platform_timer", self.timer_id) < 120 then
+            elseif bit_active and OBJ.get_stage_field("platform_timer", self.enable_bit) < 120 then
                 if spr.variant ~= 2 then
                     spr.variant = 2
                 end

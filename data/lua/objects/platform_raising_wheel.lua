@@ -58,31 +58,31 @@ local function update_wheel(self)
         if spr:collide_player(p, 1, 0, wx, wy) then
             local a = p.anim_state
             if a == 10 or a == 247 then
-                if p:pressed("jump") or self.unk45 == 0 then
-                    self.unk42 = self.unk40
-                    self.unk45 = 1
-                    OBJ.set_stage_field("unk6e", 0, self.channel)
+                if p:pressed("jump") or self.is_charged == 0 then
+                    self.spin_power = self.max_spin_power
+                    self.is_charged = 1
+                    OBJ.set_stage_field("wheel_drain_speeds", 0, self.channel)
                 end
             else
-                self.unk45 = 0
+                self.is_charged = 0
             end
         else
             spr.speed = 0.0
         end
     end
 
-    local cur4e = OBJ.get_stage_field("unk4e", self.channel)
-    OBJ.set_stage_field("unk4e", I.s16(cur4e + I.asr(self.unk42, 4)), self.channel)
+    local raise_level = OBJ.get_stage_field("wheel_raise_levels", self.channel)
+    OBJ.set_stage_field("wheel_raise_levels", I.s16(raise_level + I.asr(self.spin_power, 4)), self.channel)
 
-    if self.unk42 ~= 0 then
-        self.unk42 = self.unk42 - 2
+    if self.spin_power ~= 0 then
+        self.spin_power = self.spin_power - 2
         OBJ.play_se_loop("se.crumble") -- SFX_UNUSED_588
     end
-    if self.unk42 < 0 then
-        self.unk42 = 0
+    if self.spin_power < 0 then
+        self.spin_power = 0
     end
 
-    local spd_raw = I.asr(self.unk42, 2)
+    local spd_raw = I.asr(self.spin_power, 2)
     if spd_raw > 32 then
         spd_raw = 32
     end
@@ -114,7 +114,7 @@ local function update_platform(self)
 
     local prev_x = self.q_x
     local prev_y = self.q_y
-    local progress = OBJ.get_stage_field("unk5e", self.channel)
+    local progress = OBJ.get_stage_field("wheel_platform_levels", self.channel)
 
     self.q_x = q_origin_x + I.asr(q_left * progress, 10)
     self.q_y = q_origin_y + I.asr(q_top * progress, 10)
@@ -188,7 +188,7 @@ return {
         if is_platform then
             self.s0 = I.s8(props.s0 or 0)
             self.s1 = I.s8(props.s1 or 0)
-            -- Matches GBA quirk: qWorldX32/Y32 start as pixel values before first tick.
+            -- Matches GBA quirk: qPosX/qPosY start as pixel values before first tick.
             self.q_x = ix
             self.q_y = iy
             self.spr = self:add_sprite({
@@ -200,9 +200,9 @@ return {
                 update_on_spawn = true,
             })
         else
-            self.unk40 = I.s16(I.s8(props.s0 or 0) * 8)
-            self.unk42 = 0
-            self.unk45 = 0
+            self.max_spin_power = I.s16(I.s8(props.s0 or 0) * 8)
+            self.spin_power = 0
+            self.is_charged = 0
             self.spr = self:add_sprite({
                 anim = props.anim or "platform_raising_wheel",
                 variant = props.variant or 1,

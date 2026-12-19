@@ -190,7 +190,7 @@ function Sa3Save:save() end
 ---@return boolean ok
 function Sa3Save:write() end
 
---- Return `true` if the active save (or its C `LOADED_SAVE` mirror) has unsaved modifications.
+--- Return `true` if the active save (or its C `ACTIVE_SAVE_PTR` mirror) has unsaved modifications.
 ---@return boolean
 function Sa3Save:is_dirty() end
 

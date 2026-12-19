@@ -1355,15 +1355,15 @@ void SinglePakTransfer_TaskMultiBoot(void)
 void SinglePakTransfer_TaskStartSegment(void)
 {
     IwramDataRef dataOffset = gRunningTask->data;
-    u8 *unkDE;
+    u8 *payloadIndex;
 
     LinkSio_Shutdown();
     REG_IME = 0;
     gIrqVectorTable[INTR_INDEX_SIO] = Sio32Load_HandleSerialIrq;
     REG_IME = 1;
 
-    unkDE = &((SinglePakTransferScreen *)TASK_REF_TO_ADDR(dataOffset))->payloadIndex;
-    (void)unkDE;
+    payloadIndex = &((SinglePakTransferScreen *)TASK_REF_TO_ADDR(dataOffset))->payloadIndex;
+    (void)payloadIndex;
     /* GBA single-pak link-cable MultiBoot slave ARM binaries are not shipped on native port. */
 
     gRunningTask->entryFn = SinglePakTransfer_TaskSendSegment;
@@ -1626,19 +1626,19 @@ void SinglePakTransfer_InitProgressScreen(SinglePakTransferScreen *data)
 void SinglePakTransfer_AnimateSprites(void)
 {
     IwramDataRef dataOffset = gRunningTask->data;
-    u16 *unkF0 = &((SinglePakTransferScreen *)TASK_REF_TO_ADDR(dataOffset))->bobPhase;
+    u16 *bobPhase = &((SinglePakTransferScreen *)TASK_REF_TO_ADDR(dataOffset))->bobPhase;
     SpriteInstance *s;
     u16 idx;
     s32 mask = TRIG_INDEX_MASK;
-    *unkF0 = (*unkF0 + 1) & mask;
+    *bobPhase = (*bobPhase + 1) & mask;
 
-    idx = (*unkF0 * 8) & mask;
+    idx = (*bobPhase * 8) & mask;
     s = &((SinglePakTransferScreen *)TASK_REF_TO_ADDR(dataOffset))->captionSprite;
     s->y = (((kTrigSineSamples[idx] >> 10) + 8) >> 1) + 0x67;
     SpriteAnim_Step(s);
     SpriteDraw_Emit(s);
 
-    idx = ((*unkF0 * 8) + 0x20) & mask;
+    idx = ((*bobPhase * 8) + 0x20) & mask;
     s = &((SinglePakTransferScreen *)TASK_REF_TO_ADDR(dataOffset))->digitGlyphSprite;
     s->y = (((kTrigSineSamples[idx] >> 10) + 8) >> 1) + 0x5D;
     SpriteAnim_Step(s);

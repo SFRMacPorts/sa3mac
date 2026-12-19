@@ -1,7 +1,7 @@
 -- Panda Cart (Interactable 115, Toy Kingdom).
 -- 1:1 port of src/game/sa3/interactables/panda_cart.c.
 
-local START_SPEED_Q = 3 * 256 -- IA_PANDA_CART_START_SPEED = 3.0
+local START_SPEED_Q = 3 * 256 -- IA_PANDA_CART_LAUNCH_SPEED = 3.0
 local PANDA_SPARK_COUNT = 8
 local SFX_PANDA_CART = 0x257
 local SFX_MINECART_DESTROYED = 0x258
@@ -56,13 +56,13 @@ local function update_terrain(self)
     local I = sa3.int
     local col = sa3.collision
     local objs = sa3.objects
-    local sp08 = self.angle
-    local ang = (sp08 * 4) & 1023
+    local surface_angle = self.angle
+    local ang = (surface_angle * 4) & 1023
     local r7 = I.asr(-(I.sin(ang) * 24), 6)
     local r2 = I.asr(I.cos(ang) * 24, 6)
 
-    sp08 = I.u8(sp08 + 0x20)
-    local quad = sp08 >> 6
+    surface_angle = I.u8(surface_angle + 0x20)
+    local quad = surface_angle >> 6
     local res, new_ang = 0, 0
 
     if quad == 0 then
@@ -172,10 +172,10 @@ return {
         self.q_vy = 0
         self.rider = nil
         self.move_left = ((p.u4 or 0) & 0x1) ~= 0
-        self.angle = 0 -- unk55
-        self.ride_state = 0 -- unk56
-        self.air_counter = 0 -- unk57
-        self.star_timer = 0 -- base.unk8 in break phase
+        self.angle = 0 -- PandaCartEntity.rotation
+        self.ride_state = 0 -- PandaCartEntity.phase
+        self.air_counter = 0 -- PandaCartEntity.subPhase
+        self.star_timer = 0 -- base.counter in break phase
         self.task_phase = 0 -- 0=init, 1=riding, 2=broken_stars
 
         self.star_x = {}
@@ -246,7 +246,7 @@ return {
         end
 
         if self.task_phase == 0 then
-            -- Task_PandaCartInit
+            -- PandaCart_TaskAwaitRider
             local wx = I.i(self.qx)
             local wy = I.i(self.qy)
             local p0, p1 = sp_players()
@@ -338,12 +338,12 @@ return {
 
         local p = self.rider
         if p then
-            local unk4 = objs.get_stage_field("unk4")
+            local stage_state = objs.get_stage_field("stage_state")
             local is_coop = (sa3.mp and sa3.mp.mode() == "coop")
             if objs.player_is_state(p, "mp_warp_item_wait") or objs.player_is_state(p, "mp_teleport_wait") then
                 objs.player_stop_song(p, SFX_PANDA_CART)
                 self.rider = nil
-            elseif (unk4 == 5 or unk4 == 6) and is_coop then
+            elseif (stage_state == 5 or stage_state == 6) and is_coop then
                 objs.player_stop_song(p, SFX_PANDA_CART)
                 self.rider = nil
             elseif spr:is_player_standing(p) then

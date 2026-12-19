@@ -29,7 +29,7 @@ return {
     score = 100,
     speed = 1.0,                  -- patrol px/frame
     detect_range = 100,           -- x/y detection box half-size in px
-    aim_frames = 34,              -- frames before firing (++unk8 > 33)
+    aim_frames = 34,              -- frames before firing (++aimTimer > 33)
     projectile_anim = "buzzer_proj",
     projectile_speed = 2.0,       -- px/frame
 

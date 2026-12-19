@@ -51,7 +51,7 @@ typedef struct {
     /* 0x0B */ u8 id;
 } EntitySpawnRef;
 
-// EntitySpawnRefCounter merges unk8 and unk9 into 1 value, as used in
+// EntitySpawnRefCounter merges meXAlt and idAlt into 1 value, as used in
 // src/game/interactables/dash_ring.c
 // src/game/interactables/warp.c
 typedef struct {
@@ -183,7 +183,7 @@ typedef struct {
     }
 
 #define BADNIK_FLIP_FACING(_s)                                                                                                              \
-    if (_s->unk10 & FRAME_BIT_MASK_X_FLIP) {                                                                                             \
+    if (_s->frameFlags & FRAME_BIT_MASK_X_FLIP) {                                                                                             \
         FRAME_BIT_LOWER(_s, X_FLIP);                                                                                                     \
     } else {                                                                                                                               \
         FRAME_BIT_RAISE(_s, X_FLIP);                                                                                                       \

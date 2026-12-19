@@ -93,7 +93,7 @@ def compose(rom: bytes, frame: dict, oam: list, tiles: Tuple[int, int, bool]) ->
         if p8 != tiles8:
             raise PoseError("a piece of another bit depth than the tiles its animation loads")
         px0, py0 = o["x"], o["y"]
-        # the engine clears a piece's affine bit and keeps its mirror bits (DisplaySprite)
+        # the engine clears a piece's affine bit and keeps its mirror bits (SpriteDraw_Emit)
         mirror_x = bool(o.get("matrix", 0) & 8)
         mirror_y = bool(o.get("matrix", 0) & 16)
         if flip_x:

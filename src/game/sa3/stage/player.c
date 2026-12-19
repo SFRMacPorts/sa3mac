@@ -306,7 +306,7 @@ void Player_SetupSlot(s16 playerId)
 {
     PlayerActor *player;
     PlayerActor *partner;
-    PlayerTaskData *unkC4;
+    PlayerTaskData *taskData;
     TaskNode *t;
     TaskNode *unusedTaskA;
     TaskNode *unusedTaskB;
@@ -319,19 +319,19 @@ void Player_SetupSlot(s16 playerId)
     partner = &gPlayers[player->identityBits.partnerIndex];
 
     player->coreTasks[0] = Tasks_Spawn(PlayerControl_TaskUpdate, sizeof(PlayerTaskData), playerId + 0x3000, 0U, PlayerControl_OnDestroy);
-    unkC4 = TASK_PAYLOAD(player->coreTasks[0]);
-    unkC4->playerId = playerId;
-    unkC4->reserved0 = 0;
+    taskData = TASK_PAYLOAD(player->coreTasks[0]);
+    taskData->playerId = playerId;
+    taskData->reserved0 = 0;
 
     player->coreTasks[1] = Tasks_Spawn(PlayerAnim_TaskDisplay, sizeof(PlayerTaskData), playerId + 0x3010, 0U, NULL);
-    unkC4 = TASK_PAYLOAD(player->coreTasks[1]);
-    unkC4->playerId = playerId;
-    unkC4->reserved0 = 0;
+    taskData = TASK_PAYLOAD(player->coreTasks[1]);
+    taskData->playerId = playerId;
+    taskData->reserved0 = 0;
 
     player->coreTasks[2] = Tasks_Spawn(PlayerControl_TaskStorePrevMoveState, sizeof(PlayerTaskData), playerId + 0x3020, 0U, NULL);
-    unkC4 = TASK_PAYLOAD(player->coreTasks[2]);
-    unkC4->playerId = playerId;
-    unkC4->reserved0 = 0;
+    taskData = TASK_PAYLOAD(player->coreTasks[2]);
+    taskData->playerId = playerId;
+    taskData->reserved0 = 0;
 
     Player_ResetForSpawn(player);
     player->teamAbilities = ModChar_GetPairAbilityFlags(ModChar_GetPlayerChar(player), ModChar_GetPlayerChar(partner));
@@ -1003,12 +1003,12 @@ void Player_DestroyTasks(s16 playerId)
 
 void PlayerControl_OnDestroy(TaskNode *t)
 {
-    PlayerTaskData *unkC4 = TASK_PAYLOAD(t);
-    if (unkC4 != NULL && unkC4->playerId >= 0 && unkC4->playerId < MULTI_ROSTER_SIZE) {
-        free(sPlayerLimbs[unkC4->playerId]);
-        sPlayerLimbs[unkC4->playerId] = NULL;
-        gPlayers[unkC4->playerId].limbsDraw = NULL;
-        gPlayers[unkC4->playerId].limbCount = 0;
+    PlayerTaskData *taskData = TASK_PAYLOAD(t);
+    if (taskData != NULL && taskData->playerId >= 0 && taskData->playerId < MULTI_ROSTER_SIZE) {
+        free(sPlayerLimbs[taskData->playerId]);
+        sPlayerLimbs[taskData->playerId] = NULL;
+        gPlayers[taskData->playerId].limbsDraw = NULL;
+        gPlayers[taskData->playerId].limbCount = 0;
     }
 }
 
@@ -6251,6 +6251,20 @@ void PlayerEggman_StateParalysed(PlayerActor *p)
     PlayerEggman_UpdateSprite(p);
 }
 
+/* The GBA's 160-px screen only moves between y 0 and 80 of the 240-px extra stage, so its screen clamp keeps the
+ * fight between world y 8 and 240. A taller view centres the whole level and shows more above and below it;
+ * keep Super Sonic and Eggman inside the same band, where the boss's attacks reach. */
+static void PlayerExtraBoss_ClampToLevelHeight(PlayerActor *p)
+{
+    u16 maxX, maxY;
+    StageCamera_ResolveMaxCoords(gStageData.mapId, &maxX, &maxY);
+    if (I(p->qWorldY) < 8) {
+        p->qWorldY = Q(8);
+    } else if (maxY > 0 && I(p->qWorldY) > (s32)maxY) {
+        p->qWorldY = Q((s32)maxY);
+    }
+}
+
 void PlayerExtraBoss_ClampToScreen(PlayerActor *p)
 {
     s16 screenX;
@@ -6294,11 +6308,10 @@ void PlayerExtraBoss_ClampToScreen(PlayerActor *p)
         screenY = ((s32)p->qWorldY >> 8) - gCameraState.y;
         if ((s32)screenY <= 7) {
             p->qWorldY = Q(gCameraState.y + 8);
-            return;
-        }
-        if ((s32)screenY > (s32)DISPLAY_HEIGHT) {
+        } else if ((s32)screenY > (s32)DISPLAY_HEIGHT) {
             p->qWorldY = Q(gCameraState.y + DISPLAY_HEIGHT);
         }
+        PlayerExtraBoss_ClampToLevelHeight(p);
     }
 }
 
@@ -6322,6 +6335,7 @@ void PlayerExtraBoss_ClampToScreenAxis(PlayerActor *p, u8 axis)
             } else if (screenPos > DISPLAY_HEIGHT) {
                 p->qWorldY = Q(gCameraState.y + DISPLAY_HEIGHT);
             }
+            PlayerExtraBoss_ClampToLevelHeight(p);
         }
     }
 }
@@ -9147,7 +9161,7 @@ PlayerPhysEvent PlayerPhys_LandCeiling(PlayerActor *p)
     s32 ceilingDist;
     u32 curMoveState;
     u32 *pSp4 = &otherSensorDist;
-    u8 state0_other;
+    u8 stateMode;
     PlayerPhysEvent ev = PLAYER_PHYS_EV_NONE;
 
     if (!(p->moveState & MOVE_FLAG_GRAVITY_FLIPPED)) {
@@ -9179,8 +9193,8 @@ PlayerPhysEvent PlayerPhys_LandCeiling(PlayerActor *p)
             p->qSpeedGround = -p->qSpeedGround;
         }
 
-        state0_other = p->identityBits.stateMode;
-        switch (state0_other) {
+        stateMode = p->identityBits.stateMode;
+        switch (stateMode) {
             case 0:
                 break;
             case 1:
@@ -9857,7 +9871,7 @@ void PlayerAnim_UpdateBodyAnim(PlayerActor *p, PlayerDrawBlock *spriteInfoBody)
     s = &spriteInfoBody->s;
     if (p->identityBits.animState != PAS_RESET) {
         /* the animation state shows a slot of the player's own character (Step 3C3);
-         * during the stage intro (Player_EnterSpawnWait / PlayerState_SpawnWait / unk4 in {1,2,8}), keep the character's base pose until gameplay starts */
+         * during the stage intro (Player_EnterSpawnWait / PlayerState_SpawnWait / stageState in {1,2,8}), keep the character's base pose until gameplay starts */
         int animSlot = ModChar_StateSlot(p->identityBits.animState);
         /* Defer partner idle/run overrides by 1 frame until shared.ground / shared.run execute their
          * on_update into shared.stand_idle / shared.run_update (matching GBA's deferred callback). */
@@ -11195,6 +11209,7 @@ s16 Player_EnforceStageBounds(PlayerActor *p)
     s32 qWorldY;
     s32 camUnk10, camUnk14;
     s32 prevX, prevY;
+    s32 leftBound;
     struct CameraState *cam = &gCameraState;
 
     qWorldX = p->qWorldX;
@@ -11227,7 +11242,8 @@ s16 Player_EnforceStageBounds(PlayerActor *p)
     prevX = qWorldX;
     prevY = qWorldY;
 
-    qWorldX = CLAMP_TO_S32(qWorldX, Q(cam->limitLeft + 12), Q(cam->maxX) - Q(11) - 1);
+    leftBound = (gCameraPlayerMinX > cam->limitLeft) ? gCameraPlayerMinX : cam->limitLeft;
+    qWorldX = CLAMP_TO_S32(qWorldX, Q(leftBound + 12), Q(cam->maxX) - Q(11) - 1);
     qWorldY = CLAMP_TO_S32(qWorldY, Q(camUnk10), Q(camUnk14) - 1);
 
     if (qWorldX != prevX) {
@@ -11461,7 +11477,7 @@ bool32 Player_TryGroundAttack(PlayerActor *p)
     if (ACTIVE_PLAY_MODE == PLAY_MODE_MP_ONE_CART) {
         return 0;
     }
-    /* original: (s32)((p->unk26 + 0x40) << 0x18) <= 0, i.e. no ground attack on walls/ceilings */
+    /* original: (s32)((p->rotation + 0x40) << 0x18) <= 0, i.e. no ground attack on walls/ceilings */
     if ((s8)(p->rotation + 0x40) <= 0) {
         return 0;
     }
@@ -12159,7 +12175,7 @@ void PlayerFx_SpawnWarpRingBurst(PlayerActor *p)
         strc->particleOffsets[particle][0] = 0;
         strc->particleOffsets[particle][1] = 0;
         if (theta > 0x3FF) {
-            /* sub_8004418 gives -1 for a zero speed (always, for the two warp-ring states that call this): the GBA then
+            /* Sprite_CalcVectorAngle gives -1 for a zero speed (always, for the two warp-ring states that call this): the GBA then
              * reads ROM past kTrigSineSamples, COS 2818 at 0x082D4AB2 and SIN 0 at 0x082D48B2. The port uses those values
              * without the read, so the piece moves as on the GBA. */
 #define WARP_SPARKLE_NO_DIRECTION_COS 2818

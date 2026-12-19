@@ -2606,7 +2606,7 @@ bool32 CExtractorSprites_ExtractAll(const u8 *rom, size_t romSize, const char *v
     u32 t8Ptr = ReadLe32(rom + SPRITE_TABLES_OFF + 20);
 
     if (palPtr != EXPECTED_PALETTES || t4Ptr != EXPECTED_TILES_4BPP || t8Ptr != EXPECTED_TILES_8BPP) {
-        fprintf(stderr, "[EXTRACTOR] SpriteTables header mismatch (pal=0x%X, t4=0x%X, t8=0x%X)\n", (unsigned)palPtr, (unsigned)t4Ptr,
+        fprintf(stderr, "[EXTRACTOR] SpriteAssetSet header mismatch (pal=0x%X, t4=0x%X, t8=0x%X)\n", (unsigned)palPtr, (unsigned)t4Ptr,
                 (unsigned)t8Ptr);
         return FALSE;
     }

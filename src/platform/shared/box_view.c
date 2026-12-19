@@ -305,7 +305,7 @@ int BoxView_Collect(BoxViewItem *out, int max)
             hh = t;
         }
         n = BoxView_Add(out, n, max, BOX_VIEW_RECT, BOX_VIEW_COLOR_COLLISION, x - hw, y - hh, x + hw - 1, y + hh - 1);
-        /* the boxes as the game tests them (Player_CheckBodyHitboxOverlap, Player_CheckAttackHitboxOverlap): around the position shifted by the camera's unk6A */
+        /* the boxes as the game tests them (Player_CheckBodyHitboxOverlap, Player_CheckAttackHitboxOverlap): around the position shifted by the camera's wrapDeltaX */
         for (int b = (int)ARRAY_COUNT(body->hitboxSlots) - 1; b >= 0; b--) {
             const HitboxSlot *hb = &body->hitboxSlots[b];
             if (HITBOX_SLOT_IN_USE(*hb)) {

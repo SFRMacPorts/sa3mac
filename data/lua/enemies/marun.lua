@@ -60,7 +60,7 @@ return {
     priority = 1,
     hp = 1,
     score = 100,
-    roll_frames = 360, -- TIME(0, 6)
+    roll_frames = 360, -- DURATION_FRAMES(0, 6)
 
     on_spawn = function(self, data)
         self.auto_collide = false

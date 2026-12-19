@@ -19,10 +19,10 @@ void MusManager_ApplyItemTempo(void);
 MusManagerRequests ALIGNED(8) gMusManagerRequests = { 0 };
 
 // sa3.audio.music (mod_audio.h): a mod can make another cue the stage's song, and can keep the
-// manager from starting the stage's song (unk0, the hold the game itself uses at act clear and
+// manager from starting the stage's song (suspended, the hold the game itself uses at act clear and
 // game over). Both are forgotten as soon as the game sets the song or the hold itself.
 static bool8 sModSong; // gMusManagerRequests.song was set by a mod; sStageSong is the game's
-static bool8 sModHold; // unk0 was set by a mod
+static bool8 sModHold; // suspended was set by a mod
 static u16 sStageSong;
 
 bool32 MusManager_IsActive(void)

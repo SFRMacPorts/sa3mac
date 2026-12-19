@@ -67,8 +67,8 @@ return {
         local orient
         if props.from_map_entity then
             local u1 = I.u8(props.u1 or 0)
-            self.unk35 = (u1 == 0) and 1 or u1
-            orient = self.unk35 - 1
+            self.orientation = (u1 == 0) and 1 or u1
+            orient = self.orientation - 1
             local ch = OBJ.first_set_bit(I.u8(props.u4 or 0), 8)
             if ch > 7 then ch = 7 end
             self.channel = ch
@@ -76,7 +76,7 @@ return {
         else
             orient = props.orient or 0
             if orient < 0 or orient > 3 then orient = 0 end
-            self.unk35 = orient + 1
+            self.orientation = orient + 1
             self.channel = props.channel or 0
             self.duration = props.duration or 240
         end
@@ -136,7 +136,7 @@ return {
         local p = sa3.players.get(sa3.stage.player_index)
 
         if p ~= nil and COL.is_player_interactive(p) then
-            local r6 = 0x10000 << (self.unk35 - 1)
+            local r6 = 0x10000 << (self.orientation - 1)
             if (p.move_state & MOVE_FLAG_GRAVITY_FLIPPED) ~= 0 then
                 if r6 == 0x10000 then
                     r6 = 0x20000
@@ -192,7 +192,7 @@ return {
         spr.x = wx
         spr.y = wy
         local ended = spr:update()
-        local is_wall = ((self.unk35 - 1) & 2) ~= 0
+        local is_wall = ((self.orientation - 1) & 2) ~= 0
         local bits_field = self.is_red and "spring_timer_bits" or "platform_timer_bits"
         local timer_field = self.is_red and "spring_timer" or "platform_timer"
         local bit_on = (OBJ.get_stage_field(bits_field) & (1 << self.channel)) ~= 0

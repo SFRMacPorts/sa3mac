@@ -33,7 +33,7 @@ local ENTRY_MODS        = 9
 
 local VISIBLE_SLOTS = 8
 
--- Authentic GBA animation tables (kOptionsMenuItemAnims..080D722C, 0-based lang 0..5).
+-- Authentic GBA animation tables (kOptionsMenuItemAnims..kTimeUpSettingOutlineTiles, 0-based lang 0..5).
 local OPT_ROW_ANIM_BY_LANG   = { [0] = 1030, [1] = 1085, [2] = 1086, [3] = 1087, [4] = 1089, [5] = 1088 }
 local OPT_ROW_VARIANT        = { [0] = 0, [1] = 1, [2] = 2, [3] = 3, [4] = 4, [5] = 6, [6] = 5, [7] = 7 }
 local OPT_DIFF_ANIM_BY_LANG  = { [0] = 1025, [1] = 1070, [2] = 1071, [3] = 1072, [4] = 1074, [5] = 1073 }
@@ -55,7 +55,7 @@ local ANIMATION_NAME_GLYPH_LO  = 1028 -- kNameEntryCharTile
 local ANIMATION_NAME_GLYPH_HI  = 1029 -- kNameEntryAltCharTile
 local ANIMATION_LANG_LABELS    = 1026 -- kLanguageSelectButtonAnims (vars 0..5), badge kOptionsMenuLanguageValueAnims (vars 7..12)
 local ANIMATION_PD_OUTLINE     = 1031 -- kOptionsMenuCursorAnim (var 5)
-local ANIMATION_CHOICE_OUTLINE = 1025 -- kDifficultySelectOutlineTiles / 080D71F4 / 080D722C (var 3)
+local ANIMATION_CHOICE_OUTLINE = 1025 -- kDifficultySelectOutlineTiles / kDeleteSaveOutlineTile / kTimeUpSettingOutlineTiles (var 3)
 
 local ROW_ALPHA_BY_DIST = { 0x000F, 0x020C, 0x040A, 0x0608, 0x0806, 0x0A04, 0x0C02 }
 local HEADER_SPRING_VEL = { [0] = 0x0C00, [1] = -0x0400, [2] = 0x0400 }
@@ -351,7 +351,7 @@ local function step_sub_slide_out(st)
 end
 
 local function draw_main_sprites(ctx, st, show_badges, show_name_chars, exiting_oam)
-    local lang = st.lang0
+    local lang = st.lang_id
     local row_anim = OPT_ROW_ANIM_BY_LANG[lang] or 1085
     local st_unlocked = has_sound_test()
 
@@ -498,7 +498,7 @@ local function draw_sub_panel(ctx, st)
     end
     local sx = st.bg1_scroll_x
     local sy = -qi(st.bg1_pos_y)
-    local lang = st.lang0
+    local lang = st.lang_id
     local ctrl_anim = OPT_CTRL_ANIM_BY_LANG[lang] or 1095
     local kind = st.sub_kind
 
@@ -590,7 +590,7 @@ local function activate_sub_panel(ctx, st)
     st.del_confirm_step = 0
 
     if item == ENTRY_PLAYER_DATA then
-        -- Matches options_menu.c:1306: Options_LoadSelectedMenu resets unk14[0] = 0.
+        -- Matches options_menu.c:1306: OptionsMenu_LaunchSubScreen resets itemValues[0] = 0.
         st.vals[ENTRY_PLAYER_DATA] = 0
         st.sub_kind = "player_data"
     elseif item == ENTRY_DIFFICULTY then
@@ -601,9 +601,9 @@ local function activate_sub_panel(ctx, st)
         local has_custom = sa3.ui and sa3.ui.options_save_action and sa3.ui.options_save_action("has_custom_languages")
         if has_custom then
             st.sub_kind = "language_lua"
-            sa3.screens.open("language_select", { mode = "options_sub", mode_id = st.lang0 }, 0x100)
+            sa3.screens.open("language_select", { mode = "options_sub", mode_id = st.lang_id }, 0x100)
         else
-            st.vals[ENTRY_LANGUAGE] = st.lang0
+            st.vals[ENTRY_LANGUAGE] = st.lang_id
             st.sub_kind = "language"
         end
     elseif item == ENTRY_BUTTONS then
@@ -705,14 +705,14 @@ local function update_sub_panel_input(ctx, st)
             if key_pressed("a") then
                 play_sfx(0x6A)
                 local v = st.vals[ENTRY_LANGUAGE]
-                if st.lang0 ~= v then
+                if st.lang_id ~= v then
                     if sa3.save and sa3.save.set_language then
                         sa3.save.set_language(v)
                     end
                     if sa3.ui and sa3.ui.options_save_action then
                         sa3.ui.options_save_action("sync_lang_from_slot", v)
                     end
-                    st.lang0 = v
+                    st.lang_id = v
                     st.saved_val = v
                 end
                 st.bounce_phase = 0
@@ -731,9 +731,9 @@ local function update_sub_panel_input(ctx, st)
 
     elseif kind == "language_lua" then
         if not sa3.screens.is_open("language_select") then
-            st.lang0 = get_language()
-            st.vals[ENTRY_LANGUAGE] = st.lang0
-            st.saved_val = st.lang0
+            st.lang_id = get_language()
+            st.vals[ENTRY_LANGUAGE] = st.lang_id
+            st.saved_val = st.lang_id
             st.bounce_phase = 0
             st.phase = "sub_return"
             return true
@@ -827,12 +827,12 @@ end
 
 return {
     init = function(ctx, params)
-        local init_arg0 = 0
+        local entry_mode = 0
         if type(params) == "table" and tonumber(params.mode_id) then
-            init_arg0 = math.floor(tonumber(params.mode_id))
+            entry_mode = math.floor(tonumber(params.mode_id))
         end
 
-        local lang0 = get_language()
+        local lang_id = get_language()
         local diff = (sa3.save and tonumber(sa3.save.difficulty)) or 0
         local time_dis = (sa3.save and sa3.save.time_limit_disabled) and 1 or 0
 
@@ -841,15 +841,15 @@ return {
             [ENTRY_PLAYER_DATA] = 0,
             [ENTRY_DIFFICULTY]  = diff,
             [ENTRY_TIME_LIMIT]  = time_dis,
-            [ENTRY_LANGUAGE]    = lang0,
+            [ENTRY_LANGUAGE]    = lang_id,
             [ENTRY_BUTTONS]     = 0,
             [ENTRY_SOUND_TEST]  = 0,
             [ENTRY_DELETE_SAVE] = 1,
         }
 
         local st = {
-            init_arg0 = init_arg0,
-            lang0 = lang0,
+            entry_mode = entry_mode,
+            lang_id = lang_id,
             selected = 0,
             vals = vals,
             saved_val = 0,
@@ -880,7 +880,7 @@ return {
             phase = "init_bg2",
         }
 
-        if init_arg0 == 0 then
+        if entry_mode == 0 then
             for item = 0, 9 do
                 rows[item] = { x = 0xAC00, y = 0x1D00 }
             end
@@ -889,7 +889,7 @@ return {
             st.bg1_pos_x = 0xDF00
             st.bg1_scroll_x = -0xDF
         else
-            st.vals[ENTRY_PLAYER_DATA] = math.max(0, math.min(2, init_arg0 - 8))
+            st.vals[ENTRY_PLAYER_DATA] = math.max(0, math.min(2, entry_mode - 8))
             st.saved_val = st.vals[ENTRY_PLAYER_DATA]
             st.bounce_phase = 2
             st.hdr_x = 0
@@ -928,7 +928,7 @@ return {
         local st = ctx.state
         if st == nil then return end
 
-        -- Frame 1: load BG2 (TM_358) matching Task_OptionsInit
+        -- Frame 1: load BG2 (TM_358) matching OptionsMenu_TaskBoot
         if st.phase == "init_bg2" then
             ctx:set_bgcnt(2, BGCNT_BG2_AFF)
             ctx:bg_load_tilemap(2, TM_OPT_BG2, 0xC000, 0xE000, 6, 16, 16)
@@ -939,7 +939,7 @@ return {
 
         -- Frame 2: finalize sprite init & open Player Data immediately when returning from sub-screen
         if st.phase == "init_sprites" then
-            if st.init_arg0 ~= 0 then
+            if st.entry_mode ~= 0 then
                 activate_sub_panel(ctx, st)
             end
             st.phase = "fade_in"
@@ -957,7 +957,7 @@ return {
             end
             ctx:set_blend(0x3EFF, 0, st.bld_y)
             update_hblank_alpha(ctx, st)
-            if st.init_arg0 == 0 then
+            if st.entry_mode == 0 then
                 step_rows_entry(st)
             end
             update_bg0_scroll(ctx, st)
@@ -976,7 +976,7 @@ return {
                 ctx:set_blend(0x3EFF, 0, st.bld_y)
             else
                 ctx:set_blend(0x3FFF, 0, 0)
-                st.phase = (st.init_arg0 == 0) and "entry_slide" or "sub_slide"
+                st.phase = (st.entry_mode == 0) and "entry_slide" or "sub_slide"
             end
             return
         end

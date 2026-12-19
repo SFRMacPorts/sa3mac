@@ -50,10 +50,10 @@ local function reset_entry(p)
         p:stop_sound("se_281", "se.water_run")
     end
     p.move_state = band(p.move_state, MS_ENTRY_KEEP)
-    p.flag0 = false
-    p.flags_61 = 0
-    p.b99 = 0
-    p.b9a = 0
+    p.reserved_2b_bit5 = false
+    p.air_action_phase = 0
+    p.reserved_99 = 0
+    p.reserved_9a = 0
     p.cam_offset_y_q = 0
 end
 
@@ -88,7 +88,7 @@ local function clamp_bounds_and_pit(p)
         return true
     end
 
-    local min_x, min_y, max_x, max_y = sa3.camera.bounds()
+    local min_x, min_y, max_x, max_y = sa3.camera.player_bounds()
 
     if p:below_stage() then
         p.move_state = bor(p.move_state, MS_DEAD)
@@ -225,7 +225,7 @@ end
 local function air_anim_step(p)
     local step = p.anim_step
     if p:anim_is("spin_jump_a") or p:anim_is("spin_jump_b") then
-        if step == 0 and p.anim_done and (p:anim2_is("spin_jump_a") or p:anim2_is("spin_jump_b")) then
+        if step == 0 and p.anim_done and (p:anim_index_is("spin_jump_a") or p:anim_index_is("spin_jump_b")) then
             p.anim_step = 1
             p.move_state = bor(p.move_state, MS_SPIN)
             p:move_shape("curled", "centre")
@@ -234,7 +234,7 @@ local function air_anim_step(p)
         if p.speed_y_q <= 0 or step ~= 1 then
             return
         end
-        if p:anim2_is("spin_jump_a") or p:anim2_is("spin_jump_b") then
+        if p:anim_index_is("spin_jump_a") or p:anim_index_is("spin_jump_b") then
             local dist
             if band(p.move_state, MS_GRAV_SWITCHED) ~= 0 then
                 dist = sa3.terrain.probe_far(I(p.y_q) - p.half_height, I(p.x_q), p.layer, -8)
@@ -253,11 +253,11 @@ local function air_anim_step(p)
         else
             dist = sa3.terrain.probe_far(I(p.y_q) + p.half_height, I(p.x_q), p.layer, 8)
         end
-        if p:anim2_is("jump_tag_action") and step == 0 then
+        if p:anim_index_is("jump_tag_action") and step == 0 then
             p.anim_step = 1
             return
         end
-        if step == 1 and p:anim2_is("jump_tag_action") and p.anim_done then
+        if step == 1 and p:anim_index_is("jump_tag_action") and p.anim_done then
             p.anim_step = 2
             return
         end
@@ -343,11 +343,11 @@ local function check_tag_charge_or_trick(p)
         end
     else
         if band(p.ability_bits, 0x800000) ~= 0
-            and p.flag_2c04
+            and p.launched_into_air
             and p.tag_delay ~= 0
             and p.tag_delay < TAG_ACTION_INPUT_WINDOW
         then
-            p.flag_2c04 = false
+            p.launched_into_air = false
             p.tag_delay = 0
             try_air_trick(p)
         else
@@ -497,7 +497,7 @@ local move_somersault = {
         else
             p.ground_speed_q = s16(spd)
         end
-        p.b5a = 0
+        p.dust_spawn_counter = 0
         p:set_state("sonic.skid_attack_update")
         p:run_state()
     end,
@@ -524,7 +524,7 @@ local move_skid_attack_strong = {
         else
             p.ground_speed_q = s16(spd)
         end
-        p.b5a = 0xFF
+        p.dust_spawn_counter = 0xFF
         p:set_state("sonic.skid_attack_update")
         p:run_state()
     end,
@@ -559,9 +559,9 @@ local move_skid_attack_update = {
 
         if p.anim_done or p.ground_speed_q == 0 then
             p.anim_step = 1
-            p.flag1 = true
+            p.force_anim_restart = true
             p:set_state("sonic.skid_attack_slide")
-            if s8(p.b5a) == -1 then
+            if s8(p.dust_spawn_counter) == -1 then
                 p:sound("skid_attack_strong")
                 p.idle_frames = strong_slide_frames
             else
@@ -610,7 +610,7 @@ local move_skid_attack_slide = {
         p.idle_frames = s16(prev - 1)
         if prev == 0 then
             p.anim_step = 2
-            p.flag1 = true
+            p.force_anim_restart = true
             p.ground_speed_q = 0
             p:set_state("sonic.skid_attack_recover")
         end
@@ -626,9 +626,9 @@ local move_skid_attack_slide = {
                 p:stop_sound("skid_attack_strong")
                 p:stop_sound("ground_slide")
             end
-            if s8(p.b5a) ~= -1 and band(p.ability_bits, 0x18) == 0 then
-                local b = band(p.b5a + 1, 0xF)
-                p.b5a = b
+            if s8(p.dust_spawn_counter) ~= -1 and band(p.ability_bits, 0x18) == 0 then
+                local b = band(p.dust_spawn_counter + 1, 0xF)
+                p.dust_spawn_counter = b
                 if band(b, 0x7) == 7 then
                     p:effect("run_dust")
                 end
@@ -699,7 +699,7 @@ local move_air_attack_update = {
     end,
 }
 
--- 10. sonic.trick_up (Player_Sonic_TrickUp)
+-- 10. sonic.trick_up (PlayerSonic_EnterUpwardDash)
 local move_trick_up = {
     slots = { "upper_dash" },
     sound_events = { "upper_dash" },
@@ -747,7 +747,7 @@ local move_trick_up_update = {
     end,
 }
 
--- 12. sonic.bound_attack (Player_Sonic_BoundAttack)
+-- 12. sonic.bound_attack (PlayerSonic_EnterBoundAttack)
 local move_bound_attack = {
     slots = { "trick_down" },
     sound_events = { "bound_bounce" },

@@ -1,5 +1,5 @@
 -- Interactable 015 (aerial landing-behavior / trick-state trigger volume).
--- 1:1 port of src/game/sa3/interactables/015.c.
+-- 1:1 port of src/game/sa3/interactables/no_wall_zone.c.
 
 local function sp_players()
     local p0 = sa3.player()
@@ -21,8 +21,8 @@ return {
         self.u2 = p.u2 or 0
         self.u3 = p.u3 or 0
         local u4 = p.u4 or 0
-        self.unk_c = (u4 & 0x10) >> 4
-        self.unk_d = u4 & 0x03
+        self.char_state_high_bit = (u4 & 0x10) >> 4
+        self.char_state_other = u4 & 0x03
     end,
 
     on_update = function(self)
@@ -50,8 +50,8 @@ return {
                     local py = I.i(p.y_q)
                     if wx <= px and right >= px and wy <= py and bottom >= py then
                         p.move_state = p.move_state | 0x00080000 -- MOVE_FLAG_NO_WALL_COLLISION
-                        p.sub_high_bit = self.unk_c & 0x1
-                        p.state0_other = self.unk_d & 0x3
+                        p.state_extra_bit = self.char_state_high_bit & 0x1
+                        p.state_mode = self.char_state_other & 0x3
                     end
                 end
             end

@@ -21,13 +21,13 @@ return {
         local p = props or {}
         self.wx = math.floor(self.x)
         self.wy = math.floor(self.y)
-        self.dir = (p.u4 or 0) & 0x1 -- unkBC: 1 = CW (+6), 0 = CCW (-6)
-        self.angle = 0 -- unkBE
-        self.grab_idx = { -1, -1 } -- unkC0[0..1] (0-based segment index, -1 = none)
-        self.cooldown = { 0, 0 } -- unkC2[0..1]
-        self.balls = {}
+        self.dir = (p.u4 or 0) & 0x1 -- rotatesForward: 1 = CW (+6), 0 = CCW (-6)
+        self.angle = 0 -- FerrisWheelEntity.angle
+        self.grab_idx = { -1, -1 } -- hangingCarIndex[0..1] (0-based segment index, -1 = none)
+        self.cooldown = { 0, 0 } -- regrabCooldown[0..1]
+        self.cars = {}
         for i = 1, FERRIS_WHEEL_CAR_COUNT do
-            self.balls[i] = { x0 = 0, y0 = 0, x1 = 0, y1 = 0, ang = 0 }
+            self.cars[i] = { x0 = 0, y0 = 0, x1 = 0, y1 = 0, ang = 0 }
         end
 
         self.spr_spoke = self:add_sprite({
@@ -65,15 +65,15 @@ return {
 
         local r6 = self.angle
         for i = 1, FERRIS_WHEEL_CAR_COUNT do
-            local ball = self.balls[i]
+            local car = self.cars[i]
             local sin_x = I.asr(I.sin(r6), 8)
             local sin_y = I.asr(I.cos(r6), 8)
-            ball.x0 = I.asr(sin_x * 17, 4)
-            ball.y0 = I.asr(sin_y * 17, 4)
-            ball.x1 = I.asr(sin_x * 5, 2)
-            ball.y1 = I.asr(sin_y * 5, 2)
+            car.x0 = I.asr(sin_x * 17, 4)
+            car.y0 = I.asr(sin_y * 17, 4)
+            car.x1 = I.asr(sin_x * 5, 2)
+            car.y1 = I.asr(sin_y * 5, 2)
             r6 = (r6 + 0x80) & 1023
-            ball.ang = r6
+            car.ang = r6
         end
 
         local wx = self.wx
@@ -110,12 +110,12 @@ return {
                             p:set_state("airborne_spin_ball")
                             jumped_off = true
                         else
-                            local ball = self.balls[self.grab_idx[i] + 1]
-                            local r0 = (-(903 + ball.ang)) & 1023
+                            local car = self.cars[self.grab_idx[i] + 1]
+                            local r0 = (-(903 + car.ang)) & 1023
                             p:set_anim("hanging_2")
                             p.angle = I.u8(r0 >> 2)
-                            p.x_q = (wx + ball.x1) * 256
-                            p.y_q = (wy + ball.y1) * 256
+                            p.x_q = (wx + car.x1) * 256
+                            p.y_q = (wy + car.y1) * 256
                             p.speed_x_q = 0
                             p.speed_y_q = 0
                             p.ground_speed_q = 0
@@ -124,9 +124,9 @@ return {
 
                     if not jumped_off then
                         for j = 1, FERRIS_WHEEL_CAR_COUNT do
-                            local ball = self.balls[j]
-                            local bwx = wx + ball.x1
-                            local bwy = wy + ball.y1
+                            local car = self.cars[j]
+                            local bwx = wx + car.x1
+                            local bwy = wy + car.y1
                             if not objs.player_is_state(p, "ferris_wheel_hang") and cd == 0 then
                                 if s2:collide_player(p, 0, 0, bwx, bwy) then
                                     objs.player_enter_action(p, "ferris_grab")
@@ -143,12 +143,12 @@ return {
         local any_visible = false
         local s1 = self.spr_spoke
         for i = 1, FERRIS_WHEEL_CAR_COUNT do
-            local ball = self.balls[i]
-            local sx = (wx + ball.x1) - cam.x
-            local sy = (wy + ball.y1) - cam.y
+            local car = self.cars[i]
+            local sx = (wx + car.x1) - cam.x
+            local sy = (wy + car.y1) - cam.y
             if col.is_screen_pt_active_128(sx, sy) then
-                s2:display(wx + ball.x1, wy + ball.y1)
-                s1:display(wx + ball.x0, wy + ball.y0)
+                s2:display(wx + car.x1, wy + car.y1)
+                s1:display(wx + car.x0, wy + car.y0)
                 any_visible = true
             end
         end

@@ -1,8 +1,8 @@
 -- Bijective projection between canonical Lua save tables and the legacy C
--- `SaveGame` struct mirror (`LOADED_SAVE`) used by unconverted C gameplay code.
+-- `SaveProfile` struct mirror (`ACTIVE_SAVE_PTR`) used by unconverted C gameplay code.
 --
 -- Supports 3-way snapshot-diff merging (`apply_c_delta`) so direct C writes
--- to `LOADED_SAVE` merge ONLY the fields C mutated without ever clobbering
+-- to `ACTIVE_SAVE_PTR` merge ONLY the fields C mutated without ever clobbering
 -- custom mod keys, custom characters, custom worlds, or untouched Lua fields.
 
 local schema = require("save.schema")
@@ -67,12 +67,12 @@ function M.to_c_table(data)
                     local c1 = schema.CHAR_TO_VANILLA_INDEX[rec.leader]
                     local c2 = schema.CHAR_TO_VANILLA_INDEX[rec.partner]
                     at[r] = {
-                        time = math.floor(tonumber(rec.time) or schema.MAX_COURSE_TIME) & 0xFFFF,
+                        time = math.floor(tonumber(rec.time) or schema.COURSE_TIME_LIMIT) & 0xFFFF,
                         character1 = (c1 ~= nil) and c1 or 0xFF,
                         character2 = (c2 ~= nil) and c2 or 0xFF,
                     }
                 else
-                    at[r] = { time = schema.MAX_COURSE_TIME, character1 = 0xFF, character2 = 0xFF }
+                    at[r] = { time = schema.COURSE_TIME_LIMIT, character1 = 0xFF, character2 = 0xFF }
                 end
             end
             zt[a + 1] = at
@@ -128,8 +128,8 @@ function M.to_c_table(data)
     }
 end
 
---- Builds a fresh canonical Lua save table from a raw C `SaveGame` mirror snapshot
---- (used for isolated/temporary `SaveGame *` targets like `ClearSave(&saveTest)`).
+--- Builds a fresh canonical Lua save table from a raw C `SaveProfile` mirror snapshot
+--- (used for isolated/temporary `SaveProfile *` targets like `SaveGame_FillNewGameDefaults(&saveTest)`).
 function M.from_c_table(raw, campaign_id, slot)
     local migrate = require("save.migrate")
     local data = migrate.from_gba(raw, campaign_id or "vanilla", slot or 0)
@@ -138,7 +138,7 @@ function M.from_c_table(raw, campaign_id, slot)
 end
 
 --- Merges a sparse delta table (containing ONLY fields that changed between
---- `sLastProjectedMirror` and `LOADED_SAVE` in C) into canonical Lua `data`.
+--- `sLastProjectedMirror` and `ACTIVE_SAVE_PTR` in C) into canonical Lua `data`.
 --- Never touches custom mod keys, custom characters, or untouched fields.
 --- Returns true if any field changed.
 function M.apply_c_delta(data, delta)
@@ -309,14 +309,14 @@ function M.apply_c_delta(data, delta)
                     local list = data.time_records[sid]
                     for k = 1, r1 do
                         if list[k] == nil then
-                            list[k] = { time = schema.MAX_COURSE_TIME, leader = "", partner = "" }
+                            list[k] = { time = schema.COURSE_TIME_LIMIT, leader = "", partner = "" }
                         end
                     end
                     local c1 = tonumber(rec.character1)
                     local c2 = tonumber(rec.character2)
                     -- Preserve custom string character IDs when C byte is 0xFF and time matches!
                     local prev = list[r1]
-                    local new_t = math.floor(tonumber(rec.time) or schema.MAX_COURSE_TIME)
+                    local new_t = math.floor(tonumber(rec.time) or schema.COURSE_TIME_LIMIT)
                     local l = (c1 ~= nil and schema.VANILLA_CHARS[c1]) or ((c1 == 0xFF and prev.time == new_t) and prev.leader or "")
                     local p = (c2 ~= nil and schema.VANILLA_CHARS[c2]) or ((c2 == 0xFF and prev.time == new_t) and prev.partner or "")
                     list[r1] = { time = new_t, leader = l, partner = p }

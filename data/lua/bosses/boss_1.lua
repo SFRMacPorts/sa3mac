@@ -28,7 +28,7 @@ local EXPANSION_DEFAULT_REACH_Q = q(128)
 local JOINT_COUNT = 7
 local INVULN_FRAMES = 122 -- 0x7A in boss_1.c
 
--- Exact sprCockpit->hitboxes[0..4] & boss->unk14[0..4] (vanilla/sprites/boss_1_cockpit.lua + boss_1.c:190-194)
+-- Exact sprPilotPod->hitboxSlots[0..4] & boss->hitboxCenters[0..4] (vanilla/sprites/boss_1_cockpit.lua + boss_1.c:190-194)
 local COCKPIT_HB0 = { -20, -20, 19, 20 } -- bottom = 20 during Boss1_CollidePlayerWithCockpit player check, 0 for Cheese
 local HAMMER_BOXES = {
     { -49, -9, -31, 8 },  -- hitbox 1
@@ -37,10 +37,10 @@ local HAMMER_BOXES = {
     { 28, 8, 48, 26 },    -- hitbox 4
 }
 local HAMMER_CENTERS = {
-    { -40, 0 },  -- unk14[1]: -49 - ((-49 - -31) >> 1), -9 - ((-9 - 8) >> 1)
-    { -41, 19 }, -- unk14[2]: -50 - ((-50 - -32) >> 1), 11 - ((11 - 27) >> 1)
-    { 35, -1 },  -- unk14[3]:  25 - ((25 - 44) >> 1), -10 - ((-10 - 7) >> 1)
-    { 38, 17 },  -- unk14[4]:  28 - ((28 - 48) >> 1),  8 - ((8 - 26) >> 1)
+    { -40, 0 },  -- hitboxCenters[1]: -49 - ((-49 - -31) >> 1), -9 - ((-9 - 8) >> 1)
+    { -41, 19 }, -- hitboxCenters[2]: -50 - ((-50 - -32) >> 1), 11 - ((11 - 27) >> 1)
+    { 35, -1 },  -- hitboxCenters[3]:  25 - ((25 - 44) >> 1), -10 - ((-10 - 7) >> 1)
+    { 38, 17 },  -- hitboxCenters[4]:  28 - ((28 - 48) >> 1),  8 - ((8 - 26) >> 1)
 }
 
 -- Build 256-entry palette lists for the 8-bit hammer_head sprite (row 8 = indices 128..143)
@@ -142,7 +142,7 @@ local function get_players_list()
     return {}
 end
 
--- Exact Player_ReboundFromEnemyHit(Player *p) in boss act (Zone 1 != Zone 3 -> qSpeedAirY = -Q(3))
+-- Exact Player_ReboundFromEnemyHit(PlayerActor *p) in boss act (Zone 1 != Zone 3 -> qSpeedAirY = -Q(3))
 local function bounce_player_gba(p)
     if not p then
         return
@@ -157,7 +157,7 @@ local function bounce_player_gba(p)
     end
 end
 
--- Exact UpdateGroundPlate + Boss1_CollidePlayerWithGroundPlate(p) (boss_1.c:280-317, 470-502)
+-- Exact Boss1_UpdateGroundPlate + Boss1_CollidePlayerWithGroundPlate(p) (boss_1.c:280-317, 470-502)
 -- Called AFTER self:check_player_hits() so Pass 2 has already snapped the player onto top_y
 -- and cleared MOVE_FLAG_IN_AIR.
 local function is_player_on_ground_plate(self, p)
@@ -207,11 +207,11 @@ local function update_ground_plate(self, players)
         end
     end
 
-    -- Check standing/colliding on ground plate (boss->unkF for P1, res for P2)
+    -- Check standing/colliding on ground plate (boss->playerOnGroundPlate for P1, res for P2)
     local on_p1 = is_player_on_ground_plate(self, p1)
     local on_p2 = is_player_on_ground_plate(self, p2)
 
-    if self.q_exp <= q(64) and self.unk12 ~= 0 then
+    if self.q_arm_reach <= q(64) and self.plate_crush_active ~= 0 then
         if on_p1 and p1 then
             self:hurt_player(p1)
         end
@@ -227,12 +227,12 @@ local function update_arm_and_head_parts(self)
     local cockpit = self:get_part("cockpit")
     local hammer = self:get_part("hammer_head")
 
-    local angle1024 = asr(self.unk34, 8)
+    local angle1024 = asr(self.q_arm_angle, 8)
     if not self.defeat_free_head then
         local cos_v = gcos(angle1024)
         local sin_v = gsin(angle1024)
-        local dx_q = asr(self.q_exp * cos_v, 14)
-        local dy_q = asr(self.q_exp * sin_v, 14)
+        local dx_q = asr(self.q_arm_reach * cos_v, 14)
+        local dy_q = asr(self.q_arm_reach * sin_v, 14)
         self.q_head_x = self.q_origin_x + dx_q
         self.q_head_y = self.q_origin_y + dy_q
     end
@@ -259,14 +259,14 @@ local function update_arm_and_head_parts(self)
 
     -- 7 articulated joints along the GBA curved spline from base to head (Boss1_RenderArm)
     if not self.joints_detached then
-        local sp0 = div(self.unk34 - ANGLE_UP_Q, 8)
-        local var_r4 = div(self.unk34 + ANGLE_UP_Q, 2)
-        local seg_len_q = div(self.q_exp, 8)
+        local step_angle = div(self.q_arm_angle - ANGLE_UP_Q, 8)
+        local accum_angle = div(self.q_arm_angle + ANGLE_UP_Q, 2)
+        local seg_len_q = div(self.q_arm_reach, 8)
         local x_q = self.q_origin_x
         local y_q = self.q_origin_y
         for i = 1, JOINT_COUNT do
-            var_r4 = band(var_r4 + sp0, ANGLE_MASK_Q)
-            local jr = asr(var_r4, 8)
+            accum_angle = band(accum_angle + step_angle, ANGLE_MASK_Q)
+            local jr = asr(accum_angle, 8)
             x_q = x_q + asr(gcos(jr) * seg_len_q, 14)
             y_q = y_q + asr(gsin(jr) * seg_len_q, 14)
             local jp = self:get_part("joint_" .. i)
@@ -294,14 +294,14 @@ end
 local function detach_joints(self)
     self.joints_detached = true
     self.joint_debris = {}
-    local sp0 = div(self.unk34 - ANGLE_UP_Q, 8)
-    local var_r4 = div(self.unk34 + ANGLE_UP_Q, 2)
-    local seg_len_q = div(self.q_exp, 8)
+    local step_angle = div(self.q_arm_angle - ANGLE_UP_Q, 8)
+    local accum_angle = div(self.q_arm_angle + ANGLE_UP_Q, 2)
+    local seg_len_q = div(self.q_arm_reach, 8)
     local x_q = self.q_origin_x
     local y_q = self.q_origin_y
     for i = 0, JOINT_COUNT - 1 do
-        var_r4 = band(var_r4 + sp0, ANGLE_MASK_Q)
-        local jr = asr(var_r4, 8)
+        accum_angle = band(accum_angle + step_angle, ANGLE_MASK_Q)
+        local jr = asr(accum_angle, 8)
         x_q = x_q + asr(gcos(jr) * seg_len_q, 14)
         y_q = y_q + asr(gsin(jr) * seg_len_q, 14)
         local vx_q = q(asr(i, 1)) + q(1)
@@ -312,7 +312,7 @@ local function detach_joints(self)
     end
 end
 
--- Exact Boss1_CollidePlayerWithCockpit(Player *inPlayer) (boss_1.c:319-443)
+-- Exact Boss1_CollidePlayerWithCockpit(PlayerActor *inPlayer) (boss_1.c:319-443)
 local function check_combat_collision(self, players)
     local head_x = to_i(self.q_head_x)
     local head_y = to_i(self.q_head_y)
@@ -322,13 +322,13 @@ local function check_combat_collision(self, players)
     local hit = false
     local hit_player = nil
 
-    -- Check Cheese against sprCockpit->hitboxes[0] ({ -20, -20, 19, 0 })
+    -- Check Cheese against sprCockpit->hitboxSlots[0] ({ -20, -20, 19, 0 })
     local _, via_cheese = self:check_attack_overlap(head_x - 20, head_y - 20, head_x + 19, head_y)
     if via_cheese then
         hit = true
     end
 
-    local arm_a = asr(self.unk34, 8)
+    local arm_a = asr(self.q_arm_angle, 8)
     local rot_a = band(arm_a + 0x100, 0x3FF)
     local sin_r = gsin(rot_a)
     local cos_r = gcos(rot_a)
@@ -340,46 +340,46 @@ local function check_combat_collision(self, players)
             local py = to_i(p.y_q)
             local hw = (p.collision and p.collision.width) or p.half_width or 8
             local p_hit = false
-            local sp10 = false
+            local took_damage = false
 
             -- Player body rect {-spriteOffsetX, -9, +spriteOffsetX, +9} vs cockpit {-20, -20, 19, 20}
             if boxes_overlap(px - hw, py - 9, px + hw, py + 9,
                              head_x + COCKPIT_HB0[1], head_y + COCKPIT_HB0[2],
                              head_x + COCKPIT_HB0[3], head_y + COCKPIT_HB0[4]) then
-                local unk_x = px - head_x
-                local unk_y = py - head_y
-                local ang_to_p = atan2_1024(unk_y, unk_x)
-                local var_r5 = arm_a
-                local var_r7 = false
-                local lo = var_r5 - 0x100
+                local delta_x = px - head_x
+                local delta_y = py - head_y
+                local ang_to_p = atan2_1024(delta_y, delta_x)
+                local arm_angle = arm_a
+                local in_front_arc = false
+                local lo = arm_angle - 0x100
                 if lo < 0 then
-                    if var_r5 <= ang_to_p then
-                        var_r5 = band(lo, 0x3FF)
-                        if var_r5 < ang_to_p then
-                            var_r7 = true
+                    if arm_angle <= ang_to_p then
+                        arm_angle = band(lo, 0x3FF)
+                        if arm_angle < ang_to_p then
+                            in_front_arc = true
                         end
                     else
-                        var_r7 = true
+                        in_front_arc = true
                     end
                 else
-                    if lo < ang_to_p and var_r5 > ang_to_p then
-                        var_r7 = true
+                    if lo < ang_to_p and arm_angle > ang_to_p then
+                        in_front_arc = true
                     end
                 end
-                local hi = var_r5 + 0x100
+                local hi = arm_angle + 0x100
                 if hi > 0x3FF then
-                    if var_r5 >= ang_to_p then
+                    if arm_angle >= ang_to_p then
                         if band(hi, 0x3FF) > ang_to_p then
-                            var_r7 = true
+                            in_front_arc = true
                         end
                     else
-                        var_r7 = true
+                        in_front_arc = true
                     end
-                elseif hi > ang_to_p and var_r5 < ang_to_p then
-                    var_r7 = true
+                elseif hi > ang_to_p and arm_angle < ang_to_p then
+                    in_front_arc = true
                 end
 
-                if var_r7 then
+                if in_front_arc then
                     if not p.dead then
                         local ax1 = p:box("attack")
                         if ax1 ~= nil then
@@ -391,17 +391,17 @@ local function check_combat_collision(self, players)
                             hit_player = hit_player or p
                         else
                             self:hurt_player(p)
-                            sp10 = true
+                            took_damage = true
                         end
                     end
                 else
                     self:hurt_player(p)
-                    sp10 = true
+                    took_damage = true
                 end
             end
 
-            -- Player attack hitbox (hitboxes[1]) vs cockpit {-20, -20, 19, 20}
-            if (not sp10) and (not p_hit) and (not p.dead) then
+            -- Player attack hitbox (bodyDraw->s.hitboxSlots[1]) vs cockpit {-20, -20, 19, 20}
+            if (not took_damage) and (not p_hit) and (not p.dead) then
                 local ax1, ay1, ax2, ay2 = p:box("attack")
                 if ax1 ~= nil and boxes_overlap(ax1, ay1, ax2, ay2,
                                                 head_x + COCKPIT_HB0[1], head_y + COCKPIT_HB0[2],
@@ -520,7 +520,7 @@ local function tick_defeat(self)
                 self.defeat_vy_q = bounce_vels[self.defeat_bounces]
             else
                 self.defeat_stage = "explode"
-                self.defeat_delay = 180 -- DELAY_STATE_O = 180 in boss_1.c
+                self.defeat_delay = 180 -- HTANK_WAIT_DEFEAT_FALL = 180 in boss_1.c
                 self.debris_idx = 0
             end
         end
@@ -552,7 +552,7 @@ local function tick_defeat(self)
         end
         if self.defeat_delay <= 0 then
             self.defeat_stage = "blink"
-            self.defeat_delay = 20 -- DELAY_STATE_P = 20 in boss_1.c
+            self.defeat_delay = 20 -- HTANK_WAIT_DEFEAT_PAUSE = 20 in boss_1.c
         end
     elseif self.defeat_stage == "blink" then
         self.defeat_delay = self.defeat_delay - 1
@@ -573,7 +573,7 @@ local function tick_defeat(self)
             self:hide_all_parts()
             self:play_sound("se.boss_explosion")
             self.defeat_stage = "post_blink_1"
-            self.defeat_delay = 10 -- DELAY_STATE_Q_1 = 10 in boss_1.c
+            self.defeat_delay = 10 -- HTANK_WAIT_DEFEAT_FLASH = 10 in boss_1.c
         end
     elseif self.defeat_stage == "post_blink_1" then
         self.defeat_delay = self.defeat_delay - 1
@@ -584,7 +584,7 @@ local function tick_defeat(self)
                 escape.spawn_effect_particle(self, 6, hx, hy, 0x200, i * 128, 30, 0)
             end
             self.defeat_stage = "post_blink_2"
-            self.defeat_delay = 10 -- DELAY_STATE_X = 10 in boss_1.c
+            self.defeat_delay = 10 -- HTANK_WAIT_DEFEAT_END = 10 in boss_1.c
         end
     elseif self.defeat_stage == "post_blink_2" then
         self.defeat_delay = self.defeat_delay - 1
@@ -634,14 +634,14 @@ local def = {
             self.hp = 6
         end
 
-        self.unk34 = ANGLE_UP_Q
-        self.unk38 = 0
-        self.q_exp = EXPANSION_MIN_Q
+        self.q_arm_angle = ANGLE_UP_Q
+        self.q_arm_angular_speed = 0
+        self.q_arm_reach = EXPANSION_MIN_Q
         self.q_target_exp = 0
         self.q_exp_vel = 0
-        self.unkE = 0 -- 0 = swing left, 1 = swing right
-        self.unk30 = 0
-        self.unk12 = 0
+        self.swing_direction = 0 -- 0 = swing left, 1 = swing right
+        self.swing_phase = 0
+        self.plate_crush_active = 0
         self.plate_variant = 0
         self.hurt_timer = 0
         self.flash_qdelay = 0
@@ -655,7 +655,7 @@ local def = {
         self.q_head_y = self.q_origin_y - EXPANSION_MIN_Q
 
         self.state = "wait_trigger"
-        self.delay = 0
+        self.wait_frames = 0
 
         self:lock_arena(self.min_x, self.max_x)
 
@@ -720,7 +720,7 @@ local def = {
 
         local players = get_players_list()
         local p1 = players[1]
-        -- Resolve solid ground_plate collision via C Pass 2 BEFORE UpdateGroundPlate checks top contact
+        -- Resolve solid ground_plate collision via C Pass 2 BEFORE Boss1_UpdateGroundPlate checks top contact
         self:check_player_hits()
         local on_plate = update_ground_plate(self, players)
 
@@ -740,7 +740,7 @@ local def = {
         local st = self.state
         local in_combat = true
 
-        -- === WAIT FOR TRIGGER PAN + PLAYERS IN [1553..1935] (UNK2C_STATE_D) ===
+        -- === WAIT FOR TRIGGER PAN + PLAYERS IN [1553..1935] (HTANK_STEP_AWAIT_PLAYERS_IN_ARENA) ===
         if st == "wait_trigger" then
             in_combat = false
             if not self.did_partner_respawn then
@@ -759,94 +759,94 @@ local def = {
                 end
                 if all_in then
                     self:set_music("mus.vs.boss")
-                    self.delay = 60
+                    self.wait_frames = 60
                     self.state = "intro_delay"
                 end
             end
 
-        -- === INTRO SEQUENCE (STATES E..J) ===
+        -- === INTRO SEQUENCE (HTANK_STEP_MUSIC_BEAT .. HTANK_STEP_ENTER_FIGHT) ===
         elseif st == "intro_delay" then
             in_combat = false
-            self.delay = self.delay - 1
-            if self.delay <= 0 then
+            self.wait_frames = self.wait_frames - 1
+            if self.wait_frames <= 0 then
                 local cockpit = self:get_part("cockpit")
                 if cockpit then cockpit:set_anim("boss_1_cockpit", 1) end
-                self.delay = 60
+                self.wait_frames = 60
                 self.state = "intro_taunt"
             end
         elseif st == "intro_taunt" then
             in_combat = false
-            self.delay = self.delay - 1
-            if self.delay <= 0 then
+            self.wait_frames = self.wait_frames - 1
+            if self.wait_frames <= 0 then
                 local cockpit = self:get_part("cockpit")
                 if cockpit then cockpit:set_anim("boss_1_cockpit", 0) end
-                self.delay = 60
+                self.wait_frames = 60
                 self.state = "intro_pause"
             end
         elseif st == "intro_pause" then
             in_combat = false
-            self.delay = self.delay - 1
-            if self.delay <= 0 then
+            self.wait_frames = self.wait_frames - 1
+            if self.wait_frames <= 0 then
                 self.state = "intro_extend"
             end
         elseif st == "intro_extend" then
             in_combat = false
-            self.q_exp = self.q_exp + q(2)
-            if self.q_exp >= EXPANSION_IDLE_Q then
-                self.q_exp = EXPANSION_IDLE_Q
-                self.delay = 60
+            self.q_arm_reach = self.q_arm_reach + q(2)
+            if self.q_arm_reach >= EXPANSION_IDLE_Q then
+                self.q_arm_reach = EXPANSION_IDLE_Q
+                self.wait_frames = 60
                 self.state = "intro_ready"
             end
         elseif st == "intro_ready" then
             in_combat = false
-            self.delay = self.delay - 1
-            if self.delay <= 0 then
-                self.unkE = 0
-                self.unk30 = 0
-                self.delay = 1 -- DELAY_STATE_K_1
+            self.wait_frames = self.wait_frames - 1
+            if self.wait_frames <= 0 then
+                self.swing_direction = 0
+                self.swing_phase = 0
+                self.wait_frames = 1 -- HTANK_WAIT_FIRST_ATTACK
                 self.state = "decide"
             end
 
-        -- === COMBAT DECISION (STATE K) ===
+        -- === COMBAT DECISION (HTANK_STEP_PICK_ATTACK) ===
         elseif st == "decide" then
-            self.delay = self.delay - 1
-            if self.delay <= 0 then
-                self.unk12 = 0
+            self.wait_frames = self.wait_frames - 1
+            if self.wait_frames <= 0 then
+                self.plate_crush_active = 0
                 if on_plate then
-                    -- Player 1 is on ground plate -> Vertical Slam (STATE U)
-                    self.unk12 = 1
-                    self.unk30 = 0
+                    -- Player 1 is on ground plate -> Vertical Slam (HTANK_STEP_PLATE_CRUSH_DROP)
+                    self.plate_crush_active = 1
+                    self.swing_phase = 0
                     self.q_exp_vel = q(4)
                     self.state = "vertical_slam"
                 else
-                    -- Arc Hammer Swing (STATE L)
-                    self.unk30 = 0
-                    self.unk38 = 0
+                    -- Arc Hammer Swing (HTANK_STEP_SWING_ARM)
+                    self.swing_phase = 0
+                    self.q_arm_angular_speed = 0
                     self.state = "swing_windup"
                 end
             end
 
-        -- === ARC HAMMER SWING (STATES L -> O -> P -> Q -> R -> T -> S) ===
+        -- === ARC HAMMER SWING (SWING_ARM -> HAMMER_DROP -> SLAM_IMPACT -> SLAM_RECOVER_WAIT -> ARM_RAISE_BACK -> ARM_RETRACT -> FLIP_SIDE) ===
         elseif st == "swing_windup" then
-            self.unk38 = div(gsin(self.unk30), 0x40)
-            if self.unkE == 0 then
-                self.unk34 = band(self.unk34 + self.unk38, ANGLE_MASK_Q)
+            self.q_arm_angular_speed = div(gsin(self.swing_phase), 0x40)
+            if self.swing_direction == 0 then
+                self.q_arm_angle = band(self.q_arm_angle + self.q_arm_angular_speed, ANGLE_MASK_Q)
             else
-                self.unk34 = band(self.unk34 - self.unk38, ANGLE_MASK_Q)
+                self.q_arm_angle = band(self.q_arm_angle - self.q_arm_angular_speed, ANGLE_MASK_Q)
             end
-            self.unk30 = self.unk30 + 4
-            if self.unk30 > 0x1FF then
-                self.unk30 = 0
-                self.unk38 = 0
+            self.swing_phase = self.swing_phase + 4
+            if self.swing_phase > 0x1FF then
+                self.swing_phase = 0
+                self.q_arm_angular_speed = 0
                 self.q_exp_vel = 0
                 self.state = "swing_slam"
             end
-            if self.unk30 == 0x100 then
+            if self.swing_phase == 0x100 then
                 local aim_on_side = false
                 if p1 then
-                    if self.unkE == 0 and self.q_origin_x > p1.x_q then
+                    if self.swing_direction == 0 and self.q_origin_x > p1.x_q then
                         aim_on_side = true
-                    elseif self.unkE ~= 0 and self.q_origin_x < p1.x_q then
+                    elseif self.swing_direction ~= 0 and self.q_origin_x < p1.x_q then
                         aim_on_side = true
                     end
                 end
@@ -859,35 +859,35 @@ local def = {
             end
 
         elseif st == "swing_slam" then
-            if self.q_exp ~= self.q_target_exp then
+            if self.q_arm_reach ~= self.q_target_exp then
                 self.q_exp_vel = self.q_exp_vel + 0x40 -- Q(0.25)
-                self.q_exp = self.q_exp + self.q_exp_vel
-                if self.q_exp >= self.q_target_exp then
-                    self.q_exp = self.q_target_exp
+                self.q_arm_reach = self.q_arm_reach + self.q_exp_vel
+                if self.q_arm_reach >= self.q_target_exp then
+                    self.q_arm_reach = self.q_target_exp
                 end
             end
 
-            if self.unkE == 0 then
-                self.unk38 = self.unk38 - 0x80
-                if self.unk38 <= -0x1000 then
-                    self.unk38 = -0x1000
+            if self.swing_direction == 0 then
+                self.q_arm_angular_speed = self.q_arm_angular_speed - 0x80
+                if self.q_arm_angular_speed <= -0x1000 then
+                    self.q_arm_angular_speed = -0x1000
                 end
             else
-                self.unk38 = self.unk38 + 0x80
-                if self.unk38 >= 0x1000 then
-                    self.unk38 = 0x1000
+                self.q_arm_angular_speed = self.q_arm_angular_speed + 0x80
+                if self.q_arm_angular_speed >= 0x1000 then
+                    self.q_arm_angular_speed = 0x1000
                 end
             end
-            self.unk34 = band(self.unk34 + self.unk38, ANGLE_MASK_Q)
+            self.q_arm_angle = band(self.q_arm_angle + self.q_arm_angular_speed, ANGLE_MASK_Q)
 
             -- Compute head pos & exact C hammer tip ground impact (boss_1.c:236-264)
-            local a1024 = asr(self.unk34, 8)
-            self.q_head_x = self.q_origin_x + asr(self.q_exp * gcos(a1024), 14)
-            self.q_head_y = self.q_origin_y + asr(self.q_exp * gsin(a1024), 14)
+            local a1024 = asr(self.q_arm_angle, 8)
+            self.q_head_x = self.q_origin_x + asr(self.q_arm_reach * gcos(a1024), 14)
+            self.q_head_y = self.q_origin_y + asr(self.q_arm_reach * gsin(a1024), 14)
             local rot_a = band(a1024 + 0x100, 0x3FF)
-            local var_r2 = (self.unkE == 0) and 2 or 4
-            local cx = HAMMER_CENTERS[var_r2][1]
-            local cy = HAMMER_CENTERS[var_r2][2]
+            local tip_hitbox = (self.swing_direction == 0) and 2 or 4
+            local cx = HAMMER_CENTERS[tip_hitbox][1]
+            local cy = HAMMER_CENTERS[tip_hitbox][2]
             local b = asr(gsin(rot_a) * cx + gcos(rot_a) * cy, 6)
             local y_hit = self.q_head_y + b - shl(cy, 8)
             if y_hit >= (self.q_origin_y - q(14)) then -- 0xAA00 at origin_y=184
@@ -895,73 +895,73 @@ local def = {
             end
 
         elseif st == "swing_impact" then
-            -- UNK2C_STATE_P (1 frame)
-            self.delay = 120 -- DELAY_STATE_Q_0
+            -- HTANK_STEP_SLAM_IMPACT (1 frame)
+            self.wait_frames = 120 -- HTANK_WAIT_SLAM_RECOVER
             self:screen_shake(0x800, 0x20, 0, -1, 0x91)
             self:play_sound("se.boss_1.hammer")
             self.state = "swing_rest"
 
         elseif st == "swing_rest" then
-            self.delay = self.delay - 1
-            if self.delay <= 0 then
-                self.unk38 = 0
+            self.wait_frames = self.wait_frames - 1
+            if self.wait_frames <= 0 then
+                self.q_arm_angular_speed = 0
                 self.q_exp_vel = 0
                 self.state = "swing_lift"
             end
 
         elseif st == "swing_lift" then
-            if self.unkE == 0 then
-                self.unk38 = math.min(0x400, self.unk38 + 8)
-                self.unk34 = band(self.unk34 + self.unk38, ANGLE_MASK_Q)
-                if self.unk34 >= ANGLE_UP_Q then
-                    self.unk34 = ANGLE_UP_Q
+            if self.swing_direction == 0 then
+                self.q_arm_angular_speed = math.min(0x400, self.q_arm_angular_speed + 8)
+                self.q_arm_angle = band(self.q_arm_angle + self.q_arm_angular_speed, ANGLE_MASK_Q)
+                if self.q_arm_angle >= ANGLE_UP_Q then
+                    self.q_arm_angle = ANGLE_UP_Q
                     self.state = "swing_retract"
                 end
             else
-                self.unk38 = math.max(-0x400, self.unk38 - 8)
-                self.unk34 = band(self.unk34 + self.unk38, ANGLE_MASK_Q)
-                if self.unk34 <= ANGLE_UP_Q then
-                    self.unk34 = ANGLE_UP_Q
+                self.q_arm_angular_speed = math.max(-0x400, self.q_arm_angular_speed - 8)
+                self.q_arm_angle = band(self.q_arm_angle + self.q_arm_angular_speed, ANGLE_MASK_Q)
+                if self.q_arm_angle <= ANGLE_UP_Q then
+                    self.q_arm_angle = ANGLE_UP_Q
                     self.state = "swing_retract"
                 end
             end
 
         elseif st == "swing_retract" then
-            self.q_exp = self.q_exp - q(2)
-            if self.q_exp <= EXPANSION_IDLE_Q then
-                self.q_exp = EXPANSION_IDLE_Q
-                self.unkE = bxor(self.unkE, 1)
-                self.unk30 = 0
-                self.delay = 60
+            self.q_arm_reach = self.q_arm_reach - q(2)
+            if self.q_arm_reach <= EXPANSION_IDLE_Q then
+                self.q_arm_reach = EXPANSION_IDLE_Q
+                self.swing_direction = bxor(self.swing_direction, 1)
+                self.swing_phase = 0
+                self.wait_frames = 60
                 self.state = "decide"
             end
 
-        -- === VERTICAL SLAM (STATES U -> V -> W) ===
+        -- === VERTICAL SLAM (HTANK_STEP_PLATE_CRUSH_DROP -> PLATE_CRUSH_HOLD -> PLATE_CRUSH_RAISE) ===
         elseif st == "vertical_slam" then
             self.q_exp_vel = self.q_exp_vel - 32 -- Q(0.125)
-            self.q_exp = self.q_exp + self.q_exp_vel
-            if self.q_exp <= EXPANSION_MIN_Q then
-                self.q_exp = EXPANSION_MIN_Q
+            self.q_arm_reach = self.q_arm_reach + self.q_exp_vel
+            if self.q_arm_reach <= EXPANSION_MIN_Q then
+                self.q_arm_reach = EXPANSION_MIN_Q
                 self.q_exp_vel = 0
-                self.delay = 120
+                self.wait_frames = 120
                 self:screen_shake(0x800, 0x20, 0, -1, 0x91)
                 self:play_sound("se.boss_1.hammer")
                 self.state = "vertical_rest"
             end
 
         elseif st == "vertical_rest" then
-            self.delay = self.delay - 1
-            if self.delay <= 0 then
+            self.wait_frames = self.wait_frames - 1
+            if self.wait_frames <= 0 then
                 self.state = "vertical_rise"
             end
 
         elseif st == "vertical_rise" then
-            self.q_exp = self.q_exp + q(2)
-            if self.q_exp >= EXPANSION_IDLE_Q then
-                self.q_exp = EXPANSION_IDLE_Q
-                self.unk12 = 0
-                self.unk30 = 0
-                self.delay = 60
+            self.q_arm_reach = self.q_arm_reach + q(2)
+            if self.q_arm_reach >= EXPANSION_IDLE_Q then
+                self.q_arm_reach = EXPANSION_IDLE_Q
+                self.plate_crush_active = 0
+                self.swing_phase = 0
+                self.wait_frames = 60
                 self.state = "decide"
             end
         end
@@ -991,7 +991,7 @@ local def = {
     on_defeat = function(self)
         self.defeat_stage = "wait"
         self.defeat_timer = 0
-        self.unk12 = 0
+        self.plate_crush_active = 0
         local players = get_players_list()
         for i = 1, #players do
             if players[i] then

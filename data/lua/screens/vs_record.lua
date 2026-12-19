@@ -13,7 +13,7 @@ local BGCNT_BG2 = 0x1E0D -- SCREENBASE(30) | CHARBASE(3) | PRIORITY(1) | 16COLOR
 local TM_VS_BG0 = 351
 local TM_VS_BG2 = 356
 
--- Authentic GBA VS Record sprites (vs_record_screen.c: kVsRecordHeadlineTiles..080D8C74)
+-- Authentic GBA VS Record sprites (vs_record_screen.c: kVsRecordHeadlineTiles..kVsRecordWindowEdges)
 local VS_HDR_BY_LANG     = { [0] = 1039, [1] = 1111, [2] = 1112, [3] = 1113, [4] = 1115, [5] = 1114 }
 local ANIMATION_DIGITS   = 1122 -- kVsRecordDigitTile (variant 16 + digit)
 local ANIMATION_GLYPH_LO = 1028 -- kVsRecordNameCharTile
@@ -280,7 +280,7 @@ return {
         ctx:bg_scroll(2, 0, 0)
         ctx:bg_load_tilemap(2, TM_VS_BG2, 0xC000, 0xF000, 2, 30, 20)
 
-        -- Render table column header onto BG1 (VsRecord_InitSprites: sprEC0)
+        -- Render table column header onto BG1 (VsRecord_InitSprites: columnHeaderSprite)
         ctx:draw_bg_sprite(VS_HDR_BY_LANG[lang] or 1111, 1, 0, 8, 1, 0x4000, 0x8000)
 
         if sa3.ui and sa3.ui.set_bg_palette0 then

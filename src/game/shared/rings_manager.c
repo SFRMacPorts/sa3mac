@@ -293,7 +293,6 @@ void Rings_TaskStageScan(void)
                         }
                     }
 
-                    // if(p->unk13C & 0x20)
                     regionY = POS_TO_REGION(gCameraState.y);
                     if (p->shieldFlags & 0x20) {
                         for (; WORLD_FROM_REGION_TILE(0, regionY) < gCameraState.y + DISPLAY_HEIGHT && regionY < v_regionCount; regionY++) {

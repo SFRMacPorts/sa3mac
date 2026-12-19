@@ -477,11 +477,11 @@ bool32 ModLuaMoves_StageGet(lua_State *L, const char *k)
 {
     if (strcmp(k, "mode") == 0) {
         lua_pushstring(L, GameModeName(ACTIVE_PLAY_MODE));
-    } else if (strcmp(k, "unk2") == 0) {
+    } else if (strcmp(k, "disable_time_limit") == 0) {
         lua_pushinteger(L, (lua_Integer)gStageData.disableTimeLimit);
-    } else if (strcmp(k, "unk4") == 0) {
+    } else if (strcmp(k, "stage_state") == 0) {
         lua_pushinteger(L, (lua_Integer)gStageData.stageState);
-    } else if (strcmp(k, "unk85") == 0) {
+    } else if (strcmp(k, "hud_hidden") == 0) {
         lua_pushinteger(L, (lua_Integer)gStageData.hudHidden);
     } else if (strcmp(k, "companion") == 0) {
         if (gStageData.cheeseTask != NULL) {
@@ -523,10 +523,27 @@ static int Camera_Bounds(lua_State *L)
     return 4;
 }
 
+/* The bounds the players are held in: the scroll bounds, with the left edge at player_min_x when that is set and
+ * further right (Player_EnforceStageBounds). */
+static int Camera_PlayerBounds(lua_State *L)
+{
+    s32 left = gCameraState.limitLeft;
+    if (gCameraPlayerMinX > left) {
+        left = gCameraPlayerMinX;
+    }
+    lua_pushinteger(L, (lua_Integer)left);
+    lua_pushinteger(L, (lua_Integer)gCameraState.limitTop);
+    lua_pushinteger(L, (lua_Integer)gCameraState.maxX);
+    lua_pushinteger(L, (lua_Integer)gCameraState.limitBottom);
+    return 4;
+}
+
 bool32 ModLuaMoves_CameraGet(lua_State *L, const char *k)
 {
     if (strcmp(k, "bounds") == 0) {
         lua_pushcfunction(L, Camera_Bounds);
+    } else if (strcmp(k, "player_bounds") == 0) {
+        lua_pushcfunction(L, Camera_PlayerBounds);
     } else if (strcmp(k, "look_x_q") == 0) {
         lua_pushinteger(L, (lua_Integer)gCameraState.targetBiasY);
     } else {

@@ -21,8 +21,8 @@ local function position_player_on_bridge(self, p)
         x = 0
     end
     local sin_idx = I.s16(I.div((x * 2) * 256, r2))
-    local v = I.asr(I.sin(sin_idx & 1023) * self.unk22, 6)
-    local y = self.q_y + I.i(v * self.unk6c)
+    local v = I.asr(I.sin(sin_idx & 1023) * self.sag_amplitude, 6)
+    local y = self.q_y + I.i(v * self.q_sag_weight)
     p.y_q = y - p.half_height * 256
 end
 
@@ -44,28 +44,28 @@ return {
         self.bottom = self.top + u3 * 8
         self.left = ix + s0 * 8
         self.right = self.left + u2 * 8
-        self.unk6c = 0x20
-        self.unk70 = 0x20
+        self.q_sag_weight = 0x20
+        self.q_draw_sag_weight = 0x20
 
         local width = u2 * 8
         local num_seg = width // SEGMENT_WIDTH
-        self.num_segments = num_seg
+        self.plank_count = num_seg
 
         self.offset_mid = u2 * 4
         self.q_mid_x = I.div((self.left + self.right) * 256, 2)
-        self.unk22 = u3 * 8
+        self.sag_amplitude = u3 * 8
         if num_seg > 1 then
-            self.unk24 = 512 // (num_seg - 1)
+            self.segment_angle_step = 512 // (num_seg - 1)
         else
-            self.unk24 = 512
+            self.segment_angle_step = 512
         end
 
         -- SunsetBridge_ComputeSagProfile: precompute per-segment sine weights
         self.weights = {}
         local r1 = 0
         for i = 1, num_seg do
-            self.weights[i] = I.asr(I.sin(I.s16(r1) & 1023) * self.unk22, 14)
-            r1 = (r1 + self.unk24) & 0xFFFF
+            self.weights[i] = I.asr(I.sin(I.s16(r1) & 1023) * self.sag_amplitude, 14)
+            r1 = (r1 + self.segment_angle_step) & 0xFFFF
         end
 
         self.spr = self:add_sprite({
@@ -82,7 +82,7 @@ return {
         local spr = self.spr
         local wx = I.i(self.q_x)
         local wy = I.i(self.q_y)
-        local num_seg = self.num_segments
+        local num_seg = self.plank_count
         local rider = nil
 
         local p0 = sa3.players.get(sa3.stage.player_index)
@@ -94,7 +94,7 @@ return {
                 local hit = false
                 local seg_x = self.left + (SEGMENT_WIDTH // 2)
                 for j = 1, num_seg do
-                    local seg_y = (self.weights[j] * self.unk70) * 256
+                    local seg_y = (self.weights[j] * self.q_draw_sag_weight) * 256
                     if spr:collide_player(p, 0, 0, seg_x, wy + I.asr(seg_y, 16)) and p.speed_y_q >= 0 then
                         attach_player(spr, p)
                         position_player_on_bridge(self, p)
@@ -131,18 +131,18 @@ return {
             r4 = 0
         end
 
-        self.unk70 = self.unk6c
-        if r4 < self.unk70 then
+        self.q_draw_sag_weight = self.q_sag_weight
+        if r4 < self.q_draw_sag_weight then
             if rider ~= nil then
-                self.unk6c = r4
+                self.q_sag_weight = r4
             else
-                self.unk6c = self.unk70 - 4
+                self.q_sag_weight = self.q_draw_sag_weight - 4
             end
-        elseif r4 > self.unk70 then
-            self.unk6c = self.unk70 + 4
+        elseif r4 > self.q_draw_sag_weight then
+            self.q_sag_weight = self.q_draw_sag_weight + 4
         end
 
-        r4 = self.unk70
+        r4 = self.q_draw_sag_weight
         if r4 < 32 then r4 = 32 elseif r4 > 256 then r4 = 256 end
 
         local base_y = wy + 19

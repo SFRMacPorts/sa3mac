@@ -91,9 +91,9 @@ return {
                             p:set_boost(false)
                             sa3.objects.player_play_song(p, "se.big_warp_ring")
 
-                            local next_map = sa3.stage.level_id(sa3.stage.zone, self.act) + 3 -- + ACT_1
+                            local next_map = sa3.stage.level_id(sa3.stage.zone, self.act) + 3 -- + ACT_SLOT_STAGE_1
                             sa3.objects.set_stage_field("next_map_index", next_map)
-                            sa3.objects.set_stage_field("unkc", 0)
+                            sa3.objects.set_stage_field("next_warp_id", 0)
 
                             p:set_state("warp_ring_enter")
                             local partner = p.partner
@@ -105,7 +105,7 @@ return {
                                 sa3.objects.mp_notify_stage_warp(I.band(next_map, 0xFF), 0, 0)
                             end
 
-                            sa3.objects.set_stage_field("unk4", 8)
+                            sa3.objects.set_stage_field("stage_state", 8)
                         elseif self.hub_id and sa3.hubs and sa3.hubs.enter_portal then
                             if (not sa3.hubs.is_portal_unlocked) or sa3.hubs.is_portal_unlocked(self.hub_id, self.portal_id) then
                                 self.custom_triggered = true

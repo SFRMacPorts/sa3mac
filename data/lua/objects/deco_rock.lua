@@ -101,7 +101,7 @@ return {
             return
         end
 
-        -- Task_DecoRockInit: DecoRock_CollidePlayers + DecoRock_DisplayShaking
+        -- DecoRock_TaskIntact: DecoRock_CollidePlayers + DecoRock_DisplayShaking
         local spr = self.s
         local p0 = sa3.players.get(sa3.stage.player_index)
         local p1 = p0 and p0.partner

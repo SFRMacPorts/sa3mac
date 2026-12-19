@@ -544,8 +544,11 @@ static bool32 StageCamera_SetupStageBgLayer(int level, u32 bgSlot, bool32 isBg1)
     return FALSE;
 }
 
+s32 gCameraPlayerMinX = CAMERA_PLAYER_MIN_X_NONE;
+
 void Camera_Setup(s32 level, u8 UNUSED entryIndex)
 {
+    gCameraPlayerMinX = CAMERA_PLAYER_MIN_X_NONE;
     s16 layer;
     StageBgState *strcC;
 

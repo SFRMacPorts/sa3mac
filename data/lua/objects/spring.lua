@@ -29,13 +29,13 @@ local BOOST_ANIMS = {
 
 local function resolve_anim(cfg)
     local mode = sa3.stage and sa3.stage.game_mode or 0
-    if mode ~= 7 then -- not GAME_MODE_MP_SINGLE_PACK
+    if mode ~= 7 then -- not PLAY_MODE_MP_ONE_CART
         local act = sa3.stage and sa3.stage.act or 0
         local zone = sa3.stage and sa3.stage.zone or 0
-        if act >= 3 and act <= 8 then -- ACT_1 .. ACT_BONUS_CAPSULE
-            if zone == 5 then -- ZONE_6
+        if act >= 3 and act <= 8 then -- ACT_SLOT_STAGE_1 .. ACT_SLOT_BONUS_CAPSULE
+            if zone == 5 then -- ZONE_INDEX_5
                 return cfg.anim_zone6 or "spring_6"
-            elseif zone == 3 then -- ZONE_4
+            elseif zone == 3 then -- ZONE_INDEX_3
                 return cfg.anim_zone4 or "spring_4"
             end
         end
@@ -65,7 +65,7 @@ return {
         end
 
         self.direction = dir
-        self.unk39 = sa3.objects.first_set_bit((props and props.u4) or 0, 8)
+        self.launch_speed_index = sa3.objects.first_set_bit((props and props.u4) or 0, 8)
         self.touched_bits = 0
 
         local variant
@@ -156,7 +156,7 @@ return {
                             p:set_state("spring_launch_down")
                         end
 
-                        p.unk_a4 = ((dir & 0xF) << 4) | (self.unk39 & 0xF)
+                        p.gimmick_arg = ((dir & 0xF) << 4) | (self.launch_speed_index & 0xF)
                     else
                         self.touched_bits = self.touched_bits & ~(1 << i)
                     end

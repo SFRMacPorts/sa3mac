@@ -5,7 +5,7 @@
 
 /* NOTE: Module imported from SA2 */
 
-// Might be equivalent to UNK_8085D14?
+// Might be equivalent to MathGeomVecQuatMatrix?
 struct MathGeomMatrix {
     s16 reserved00;
     s16 qBasis[9];

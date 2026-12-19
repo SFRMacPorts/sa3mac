@@ -23,7 +23,7 @@ return {
         self.wx = math.floor(self.x)
         self.wy = math.floor(self.y)
         self.state = WALLSTATE_IDLE
-        self.half_gap = (p.u2 or 8) * 4 -- uData[2] * (TILE_WIDTH / 2)
+        self.half_gap = (p.u2 or 8) * 4 -- rawParams[2] * (TILE_WIDTH / 2)
         self.prev_timer = sa3.objects.get_stage_field("timer")
 
         self.sprs = {

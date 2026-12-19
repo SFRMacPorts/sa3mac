@@ -95,7 +95,7 @@ struct LinkPacketPlayerState {
     u8 reserved0C;
     u8 reserved0D;
 
-    // TODO: all values from unkE onwards appear to be 'RoomEvent' types?
+    // TODO: all values from reserved0E onwards appear to be 'RoomEvent' types?
     // This seems to apply to all 'MultiSioData_X_X' types?
     u8 reserved0E;
     u8 ringCount;
@@ -199,7 +199,6 @@ typedef struct {
     /* 0x18 */ u16 mapColumns, mapRows;
     /* 0x1C */ TerrainDimension widthPx, heightPx;
 
-    // unk20/unk22 are not in SA1
 } TerrainCollisionData;
 
 struct SpriteFrameDimsBase {

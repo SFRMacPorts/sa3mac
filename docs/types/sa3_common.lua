@@ -165,12 +165,12 @@ function Sa3Int.i(q) end
 ---@return integer
 function Sa3Int.qmul(a, b) end
 
---- GBA sine lookup (`gSineTable[idx & 1023]`, Q2.14 range `-16384..16384`).
+--- GBA sine lookup (`kTrigSineSamples[idx & 1023]`, Q2.14 range `-16384..16384`).
 ---@param idx integer Angle in 0..1023 units.
 ---@return integer
 function Sa3Int.sin(idx) end
 
---- GBA cosine lookup (`gSineTable[(idx & 1023) + 256]`, Q2.14 range `-16384..16384`).
+--- GBA cosine lookup (`kTrigSineSamples[(idx & 1023) + 256]`, Q2.14 range `-16384..16384`).
 ---@param idx integer Angle in 0..1023 units.
 ---@return integer
 function Sa3Int.cos(idx) end
@@ -197,7 +197,7 @@ function Sa3Int.atan2(x, y) end
 ---@return integer
 function Sa3Int.atan2_1024(y, x) end
 
---- Advance and return the engine's 32-bit pseudo-random number (`PseudoRandom32()`).
+--- Advance and return the engine's 32-bit pseudo-random number (`LCG_NEXT_U32()`).
 ---@return integer
 function Sa3Int.rand32() end
 
@@ -233,7 +233,7 @@ function Sa3Terrain.probe_far(a, b, layer, dir) end
 ---@class Sa3Stage
 ---@field level integer Current level ID (read-only).
 ---@field zone integer Current zone index (read-only).
----@field act integer Current act index (read-only).
+---@field act integer Current act slot. Writable: changes what the running stage counts as (in slots 1, 2, 8 and 9 hits cost no rings and cannot kill), not the loaded level.
 ---@field rings integer Current ring count.
 ---@field lives integer Current life count.
 ---@field timer integer Stage timer in frames.
@@ -256,7 +256,7 @@ function Sa3Terrain.probe_far(a, b, layer, dir) end
 ---@field jump_button integer Configured jump button mask (read-only).
 ---@field attack_button integer Configured attack button mask (read-only).
 ---@field trick_button integer Configured trick/tag button mask (read-only).
----@field state integer Engine stage state (`gStageData.unk4`: `3` = playing, `6` = cleared, `7` = game over, `9` = scripted boss intro/cutscene).
+---@field state integer Engine stage state (`gStageData.stageState`: `3` = playing, `6` = cleared, `7` = game over, `9` = scripted boss intro/cutscene).
 ---@field water_y? integer Current dynamic water surface Y in pixels (write `nil` to clear).
 ---@field water_target_y? integer Target water surface Y in pixels.
 ---@field water_active boolean Whether a stage water task is active (read-only).
@@ -302,6 +302,14 @@ function Sa3Stage:water_ranges() end
 ---@field scroll_scale_y? number Vertical parallax scroll multiplier (default `1.0`).
 ---@field scroll_x? integer|false Signed 32-bit horizontal scroll override, or `false` to clear.
 ---@field scroll_y? integer|false Signed 32-bit vertical scroll override, or `false` to clear.
+---@field crop? Sa3BgLayerCrop|false Draw only the layer's pixels inside this rectangle, or `false` to clear.
+
+--- A rectangle in a background layer's own pixels (after wrapping), used by `Sa3BgLayerOpts.crop`.
+---@class Sa3BgLayerCrop
+---@field x? integer Left edge (`0..65535`, default `0`).
+---@field y? integer Top edge (`0..65535`, default `0`).
+---@field width integer Width in pixels (`0..65535`).
+---@field height integer Height in pixels (`0..65535`).
 
 --- Check whether world position `(x, y)` is inside water.
 ---@param x number
@@ -340,6 +348,7 @@ function Sa3Stage.get_bg_layer_opts(bg_id) end
 ---@field x number Camera X position in pixels.
 ---@field y number Camera Y position in pixels.
 ---@field min_x number Left camera bound in pixels.
+---@field player_min_x integer|nil Left bound for the players only (they stop 12 px right of it), used when further right than `min_x`; nil when unset, reset on stage load.
 ---@field max_x number Right camera bound in pixels.
 ---@field min_y number Top camera bound in pixels.
 ---@field max_y number Bottom camera bound in pixels.
@@ -358,20 +367,20 @@ function Sa3Stage.get_bg_layer_opts(bg_id) end
 ---@field center_x number Camera viewport center X in world pixels (read-only).
 ---@field center_y number Camera viewport center Y in world pixels (read-only).
 ---@field active? string Active camera behavior ID (read-only).
----@field target_x integer Low-level target X (`gCamera.unk10`).
----@field target_y integer Low-level target Y (`gCamera.unk14`).
----@field speed_x_q integer Low-level horizontal camera speed in Q24.8 (`gCamera.qUnk8`).
----@field speed_y integer Low-level vertical camera speed (`gCamera.unkC`).
----@field deadzone_x integer Horizontal follow deadzone (`gCamera.unk44`).
----@field deadzone_y integer Vertical follow deadzone (`gCamera.unk48`).
----@field follow_delay integer Horizontal follow delay (`gCamera.unk40`).
+---@field target_x integer Low-level target X (`gCameraState.targetX`).
+---@field target_y integer Low-level target Y (`gCameraState.targetY`).
+---@field speed_x_q integer Low-level horizontal camera speed in Q24.8 (`gCameraState.qMaxScrollSpeedX`).
+---@field speed_y integer Low-level vertical camera speed (`gCameraState.maxScrollSpeedY`).
+---@field deadzone_x integer Horizontal follow deadzone (`gCameraState.deadZoneX`).
+---@field deadzone_y integer Vertical follow deadzone (`gCameraState.deadZoneY`).
+---@field follow_delay integer Horizontal follow delay (`gCameraState.followPauseFrames`).
 ---@field look_offset_y integer Vertical look-up/down offset.
----@field vertical_offset integer Vertical camera offset (`gCamera.unk64`).
----@field shake2_x integer Secondary horizontal shake offset (`gCamera.unk62`, read-only).
----@field shake2_y integer Secondary vertical shake offset (`gCamera.unk64`, read-only).
----@field wrap_offset integer Horizontal loop wrap offset (`gCamera.unk6A`).
----@field cam_x_vel_avg integer Averaged horizontal camera velocity (`gCamera.unk56`).
----@field lock_flags integer Low-level camera lock bitmask (`gCamera.unk50`).
+---@field vertical_offset integer Vertical camera offset (`gCameraState.easedSpriteOffsetY`).
+---@field shake2_x integer Secondary horizontal shake offset (`gCameraState.postClampOffsetX`, read-only).
+---@field shake2_y integer Secondary vertical shake offset (`gCameraState.postClampOffsetY`, read-only).
+---@field wrap_offset integer Horizontal loop wrap offset (`gCameraState.wrapDeltaX`).
+---@field cam_x_vel_avg integer Averaged horizontal camera velocity (`gCameraState.qLookAheadSpeedX`).
+---@field lock_flags integer Low-level camera lock bitmask (`gCameraState.targetLockFlags`).
 ---@field view_center_x integer Live viewport half-width (`DISPLAY_CENTER_X`, read-only).
 ---@field view_center_y integer Live viewport half-height (`DISPLAY_CENTER_Y`, read-only).
 ---@field max_level_x integer Resolved stage width clamp in pixels (read-only).
@@ -436,6 +445,14 @@ function Sa3Camera:clear_target() end
 
 --- Immediately snap the camera to its target position.
 function Sa3Camera:snap() end
+
+--- Scroll bounds in world pixels.
+---@return integer min_x, integer min_y, integer max_x, integer max_y
+function Sa3Camera.bounds() end
+
+--- The bounds the players are held in: `bounds()` with `player_min_x` as the left edge when set and further right.
+---@return integer min_x, integer min_y, integer max_x, integer max_y
+function Sa3Camera.player_bounds() end
 
 -- ============================================================================
 -- Save Data (`sa3.save` / `sa3.save_store`) — see `docs/types/sa3_save.lua`

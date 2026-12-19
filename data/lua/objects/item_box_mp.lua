@@ -9,11 +9,11 @@ local function q8_high(res)
     return sa3.int.s16(res & 0xFF00)
 end
 
-local function draw_mp_box(self, wx, wy, draw_box, unk52, item_kind)
+local function draw_mp_box(self, wx, wy, draw_box, idle_ticks, item_kind)
     local sy_off = sa3.int.i(self.icon_y_q)
     local scale_y = 1.0
     if draw_box then
-        local t = unk52 or 0x100
+        local t = idle_ticks or 0x100
         if t < 32 then
             scale_y = (t * 8) / 256.0
         elseif t < 416 then
@@ -24,22 +24,22 @@ local function draw_mp_box(self, wx, wy, draw_box, unk52, item_kind)
     end
 
     if scale_y > 0.0 and scale_y < 2.0 then
-        self.spr_item.scale_y = scale_y
-        self.spr_item.variant = 15 + ((item_kind or self.item_kind) & 1)
-        self.spr_item:update()
-        self.spr_item:display(wx, wy + sy_off)
+        self.content_sprite.scale_y = scale_y
+        self.content_sprite.variant = 15 + ((item_kind or self.item_kind) & 1)
+        self.content_sprite:update()
+        self.content_sprite:display(wx, wy + sy_off)
 
         if draw_box then
-            self.spr_box.scale_y = scale_y
-            self.spr_box:update()
-            self.spr_box:display(wx, wy + sy_off)
+            self.box_sprite.scale_y = scale_y
+            self.box_sprite:update()
+            self.box_sprite:display(wx, wy + sy_off)
         end
     end
 end
 
 local function trigger_break(self, wx, wy, bp)
     local cfg = self.config or {}
-    local spr = self.spr_box
+    local spr = self.box_sprite
 
     if bp and bp.in_air then
         bp.speed_y_q = -3 * 256
@@ -73,8 +73,8 @@ local function trigger_break(self, wx, wy, bp)
         local effect_type = self.reward_bits & 0xF0
         if effect_type == 0x10 then
             sa3.objects.mp_notify_itembox_effect(1, p_idx, 0x10)
-            bp.unk66 = 900
-            bp.unk69 = 0x10
+            bp.timer_invisibility = 900
+            bp.reserved_69 = 0x10
         elseif effect_type == 0x20 then
             local opp_idx = sa3.objects.get_stage_field("mp_opponent_index")
             local target_flags
@@ -110,7 +110,7 @@ return {
         self.phase = 0 -- 0=intact, 1=rising, 2=holding, 3=respawn_wait
         self.cloud = nil
 
-        self.spr_box = self:add_sprite({
+        self.box_sprite = self:add_sprite({
             anim = cfg.anim or "item_box",
             variant = 0,
             mosaic = true,
@@ -120,7 +120,7 @@ return {
             auto_update = false,
             update_on_spawn = true,
         })
-        self.spr_item = self:add_sprite({
+        self.content_sprite = self:add_sprite({
             anim = cfg.icon_anim or "item_box_type",
             variant = 15,
             mosaic = true,
@@ -155,24 +155,24 @@ return {
                 return
             end
 
-            local unk52 = sa3.objects.get_stage_field("mp_itembox_timer")
-            if unk52 > 480 then
+            local idle_ticks = sa3.objects.get_stage_field("mp_itembox_timer")
+            if idle_ticks > 480 then
                 return
             end
 
             local item_kind = sa3.objects.get_stage_field("mp_itembox_kind") & 1
             local p = sa3.players.get(sa3.stage.player_index)
-            local spr = self.spr_box
+            local spr = self.box_sprite
 
-            if sa3.objects.get_stage_field("unk8f") == 1 then
+            if sa3.objects.get_stage_field("item_box_claimed") == 1 then
                 trigger_break(self, wx, wy, nil)
-                draw_mp_box(self, wx, wy, false, unk52, self.item_kind)
+                draw_mp_box(self, wx, wy, false, idle_ticks, self.item_kind)
                 return
-            elseif unk52 > 32 and unk52 < 416 then
+            elseif idle_ticks > 32 and idle_ticks < 416 then
                 if p then
                     if spr:collide_player(p, 0, 1, wx, wy) then
                         trigger_break(self, wx, wy, p)
-                        draw_mp_box(self, wx, wy, false, unk52, self.item_kind)
+                        draw_mp_box(self, wx, wy, false, idle_ticks, self.item_kind)
                         return
                     else
                         local res = spr:collide_solid(p, 0, wx, wy)
@@ -192,7 +192,7 @@ return {
                 spr:detach_player(p)
             end
 
-            draw_mp_box(self, wx, wy, true, unk52, item_kind)
+            draw_mp_box(self, wx, wy, true, idle_ticks, item_kind)
         elseif self.phase == 1 then
             local t = self.timer
             self.timer = t + 1
