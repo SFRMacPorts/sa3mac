@@ -2409,6 +2409,9 @@ at runtime with `sa3.screens.open(id [, params [, priority]])`, `sa3.screens.clo
     BG-layer sprite rendering via `BgAnim_StepSprite`), and
     `ctx:draw_gba_sprite(anim, variant, x, y [, opts])` (`opts`: `key`, `oam_flags`, `frame_flags`,
     `flip_h`, `flip_v`, `priority`, `colors`, `look`, `anim_speed`, `static_frame`).
+  - *Typed text:* `ctx:notif_begin(slot, text_id, x, y)`, `ctx:notif_step([slot]) -> done`,
+    `ctx:notif_draw([slot [, scroll_x, scroll_y]])`, `ctx:notif_clear([slot])` — the game's sprite-font
+    typewriter (slots `0`/`1`) for a notification string, as the True Ending's speech banner uses it.
 - **Engine settings & Options/Record helpers on `sa3.ui`:**
   - `sa3.ui.open_engine_settings() -> bool` — opens the native PC engine settings overlay (or pause
     config overlay when paused).

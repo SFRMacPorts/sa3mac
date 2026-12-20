@@ -1495,6 +1495,12 @@ local function update_normal_mode(ctx, st, ox, oy)
     end
 end
 
+-- Sonic's line in the True Ending banner (NewGameOpening_StartText(notif, 0x2B, 100, 40)): "Here we Go!!".
+local NOTICE_TEXT_ID    = 0x2B
+local NOTICE_TEXT_X     = 100
+local NOTICE_TEXT_Y     = 40
+local NOTICE_TEXT_DELAY = 120 -- frames after the banner starts sliding in (0x258 - 0x1E0)
+
 local function update_true_mode(ctx, st, ox, oy)
     ctx:set_dispcnt(DISPCNT_MODE_0 | DISPCNT_OBJ_1D | DISPCNT_BG0_ON | DISPCNT_BG1_ON | DISPCNT_OBJ_ON | DISPCNT_WIN0_ON)
     ctx:set_win(0, ox, ox + 240, oy, oy + 160, 0x3F3F, 0x0000)
@@ -1546,6 +1552,15 @@ local function update_true_mode(ctx, st, ox, oy)
                 tf.x = math.min(0, tf.x + 7)
             end
             tf.timer = tf.timer + 1
+            -- CreditsPreCutscene_TaskShowNotice: 120 frames after the banner, Sonic's line is typed into it.
+            if tf.timer == NOTICE_TEXT_DELAY and ctx.notif_begin then
+                ctx:notif_begin(0, NOTICE_TEXT_ID, ox + NOTICE_TEXT_X, oy + NOTICE_TEXT_Y)
+                st.notice_typing = true
+                st.notice_shown = true
+            end
+            if st.notice_typing and ctx:notif_step(0) then
+                st.notice_typing = false
+            end
             if tf.timer >= 300 then
                 st.cast_departed = true
                 st.seq_timer = 0
@@ -1562,8 +1577,14 @@ local function update_true_mode(ctx, st, ox, oy)
         -- Tornado, P1, P2 & unselected cast depart left
         if st.tornado_flyby then
             st.tornado_flyby.x = st.tornado_flyby.x - 5
+            -- CreditsPreCutscene_ScrollPanelLeft: the line leaves with its banner.
+            st.notice_scroll_x = -5
             if st.tornado_flyby.x <= -210 then
                 st.tornado_flyby = nil
+                if st.notice_shown then
+                    ctx:notif_clear(0)
+                    st.notice_shown = false
+                end
             end
         end
         if st.cast[1] and st.cast[1].x > -40 then
@@ -1635,6 +1656,9 @@ local function update_true_mode(ctx, st, ox, oy)
 
     update_sparkles(st)
     draw_actors_and_pillars(ctx, st, ox, oy)
+    if st.notice_shown then
+        ctx:notif_draw(0, st.notice_scroll_x or 0, 0)
+    end
     -- Sonic dust swirl `1331` while P1 stands in True mode beat 1..2 (CreditsPreCutscene_TaskShowNotice)
     if not st.cast_departed and st.cast[1] then
         ctx:draw_gba_sprite(1331, 0, ox + math.floor(st.cast[1].x), oy + math.floor(st.cast[1].y) + 8, {

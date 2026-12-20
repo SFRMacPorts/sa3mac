@@ -13,6 +13,7 @@
 #include "game/game.h"
 #include "game/main_menu.h"
 #include "game/save.h"
+#include "game/notification_text.h"
 #include "game/sa3/character_select.h"
 #include "game/sa3/stage/stage.h"
 #include "game/shared/entities_manager.h"
@@ -761,6 +762,87 @@ static int Ctx_ClearHBlankCopy(lua_State *L)
     gCoreFlags &= ~SYS_FLAG_HBLANK_BUFFER_COPY;
     gHBlankDmaDest = NULL;
     gHBlankDmaBytes = 0;
+    return 0;
+}
+
+/* ---- typed text (ctx:notif_*): the game's own sprite-font typewriter, as the ending's speech banner uses it ---- */
+
+#define SCREEN_NOTIF_SLOTS 2
+
+extern const u16 *(*kNotifStringsByLang[LANG_COUNT])[256];
+
+static NotifTextState *sScreenNotifs[SCREEN_NOTIF_SLOTS];
+
+static NotifTextState *ScreenNotifSlot(lua_State *L, int idx)
+{
+    int slot = (int)luaL_optinteger(L, idx, 0);
+    if (slot < 0 || slot >= SCREEN_NOTIF_SLOTS) {
+        luaL_error(L, "screen text slot must be 0 or %d", SCREEN_NOTIF_SLOTS - 1);
+        return NULL;
+    }
+    if (sScreenNotifs[slot] == NULL) {
+        sScreenNotifs[slot] = calloc(1, sizeof(NotifTextState));
+        if (sScreenNotifs[slot] == NULL) {
+            luaL_error(L, "out of memory for screen text");
+        }
+    }
+    return sScreenNotifs[slot];
+}
+
+/* ctx:notif_begin(slot, text_id, x, y): starts typing a notification string at a screen position. */
+static int Ctx_NotifBegin(lua_State *L)
+{
+    (void)CheckScreenCtx(L, 1);
+    NotifTextState *n = ScreenNotifSlot(L, 2);
+    lua_Integer textId = luaL_checkinteger(L, 3);
+    u16 x = (u16)luaL_checkinteger(L, 4);
+    u16 y = (u16)luaL_checkinteger(L, 5);
+    u8 lang = ACTIVE_SAVE_PTR->language;
+    luaL_argcheck(L, textId >= 0 && textId < 256, 3, "text id must be 0..255");
+    if (lang >= LANG_COUNT) {
+        lang = LANG_COUNT - 1;
+    }
+    memset(n, 0, sizeof(*n));
+    n->charDelay = 8;
+    n->cursorX = x;
+    n->cursorY = y;
+    n->lineStartX = (u8)x;
+    n->reserved10 = (u8)y;
+    n->homeX = x;
+    n->ignoreInput = 1; /* types on by itself, as the cutscene text does */
+    n->messageChars = (u16 *)(*kNotifStringsByLang[lang])[textId];
+    return 0;
+}
+
+/* ctx:notif_step([slot]) -> done: types on by one frame. */
+static int Ctx_NotifStep(lua_State *L)
+{
+    (void)CheckScreenCtx(L, 1);
+    NotifTextState *n = ScreenNotifSlot(L, 2);
+    lua_pushboolean(L, (n->messageChars == NULL || NotificationText_Update(n)) ? 1 : 0);
+    return 1;
+}
+
+/* ctx:notif_draw([slot [, scroll_x, scroll_y]]): draws what is typed so far, first moving it by the scroll. */
+static int Ctx_NotifDraw(lua_State *L)
+{
+    (void)CheckScreenCtx(L, 1);
+    NotifTextState *n = ScreenNotifSlot(L, 2);
+    n->scrollSpeedX = (s8)luaL_optinteger(L, 3, 0);
+    n->scrollSpeedY = (s8)luaL_optinteger(L, 4, 0);
+    if (n->messageChars != NULL) {
+        NotificationText_Draw(n);
+    }
+    return 0;
+}
+
+/* ctx:notif_clear([slot]): removes the typed text. */
+static int Ctx_NotifClear(lua_State *L)
+{
+    (void)CheckScreenCtx(L, 1);
+    NotifTextState *n = ScreenNotifSlot(L, 2);
+    n->glyphCount = 0;
+    n->messageChars = NULL;
     return 0;
 }
 
@@ -1525,6 +1607,10 @@ void ModLuaScreens_Reset(void)
     GrowList_Clear(&sScreens);
     NameIndex_Clear(&sScreenIndex);
     ModLuaScreens3f_Reset();
+    for (int i = 0; i < SCREEN_NOTIF_SLOTS; i++) {
+        free(sScreenNotifs[i]);
+        sScreenNotifs[i] = NULL;
+    }
 }
 
 /* ============================== Lua Bindings ============================== */
@@ -1583,6 +1669,10 @@ void ModLuaScreens_Install(lua_State *L)
             { "draw_bg_sprite", Ctx_DrawBgSprite },
             { "draw_gba_sprite", Ctx_DrawGbaSprite },
             { "confirm_team", Ctx_ConfirmTeam },
+            { "notif_begin", Ctx_NotifBegin },
+            { "notif_step", Ctx_NotifStep },
+            { "notif_draw", Ctx_NotifDraw },
+            { "notif_clear", Ctx_NotifClear },
             { "__index", Ctx_Index },
             { "__newindex", Ctx_NewIndex },
             { NULL, NULL },

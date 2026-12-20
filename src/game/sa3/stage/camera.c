@@ -1096,6 +1096,12 @@ void Camera_FollowLinkedPlayer()
     if (!(cam->targetLockFlags & 1) && effMaxLvlX > 0 && effMaxLvlX < (s32)(0xA50 + DISPLAY_WIDTH)) {
         effMaxLvlX = 0xA50 + (s32)DISPLAY_WIDTH;
     }
+    /* While the stage scrolls by itself the camera runs the whole loop, 0 up to 0xA50, whatever the view's width:
+     * held to the GBA map's right edge (0xA50 + 240), a wider view stops short of the wrap point each lap. */
+    s32 camMaxX = cam->maxX;
+    if (!(cam->targetLockFlags & 1) && camMaxX < (s32)(0xA50 + DISPLAY_WIDTH)) {
+        camMaxX = 0xA50 + (s32)DISPLAY_WIDTH;
+    }
 
     cam->dx = newX;
     cam->dy = newY;
@@ -1104,7 +1110,7 @@ void Camera_FollowLinkedPlayer()
 
     {
         s32 loCamX1, hiCamX1, loCamY1, hiCamY1;
-        Camera_ResolveViewClamp(cam->limitLeft, cam->maxX, (s32)DISPLAY_WIDTH, effMaxLvlX, TRUE, TRUE, &loCamX1, &hiCamX1);
+        Camera_ResolveViewClamp(cam->limitLeft, camMaxX, (s32)DISPLAY_WIDTH, effMaxLvlX, TRUE, TRUE, &loCamX1, &hiCamX1);
         Camera_ResolveViewClamp(cam->limitTop, cam->limitBottom, (s32)DISPLAY_HEIGHT, unusedMaxY, FALSE, TRUE, &loCamY1, &hiCamY1);
         if (gStageData.zone == ZONE_INDEX_EXTRA && (s32)DISPLAY_HEIGHT > 240) {
             loCamY1 = (240 - (s32)DISPLAY_HEIGHT) / 2;
@@ -1166,7 +1172,7 @@ void Camera_FollowLinkedPlayer()
         }
         {
             s32 loCamX, hiCamX;
-            Camera_ResolveViewClamp(cam->limitLeft, cam->maxX, (s32)DISPLAY_WIDTH, effMaxLvlX, TRUE, FALSE, &loCamX, &hiCamX);
+            Camera_ResolveViewClamp(cam->limitLeft, camMaxX, (s32)DISPLAY_WIDTH, effMaxLvlX, TRUE, FALSE, &loCamX, &hiCamX);
             newX = CLAMP(newX, loCamX, hiCamX);
         }
 
@@ -1213,7 +1219,7 @@ void Camera_FollowLinkedPlayer()
 
     {
         s32 loCamX, hiCamX, loCamY, hiCamY;
-        Camera_ResolveViewClamp(cam->limitLeft, cam->maxX, (s32)DISPLAY_WIDTH, effMaxLvlX, TRUE, FALSE, &loCamX, &hiCamX);
+        Camera_ResolveViewClamp(cam->limitLeft, camMaxX, (s32)DISPLAY_WIDTH, effMaxLvlX, TRUE, FALSE, &loCamX, &hiCamX);
         Camera_ResolveViewClamp(cam->limitTop, cam->limitBottom, (s32)DISPLAY_HEIGHT, unusedMaxY, FALSE, FALSE, &loCamY, &hiCamY);
         if (gStageData.zone == ZONE_INDEX_EXTRA && (s32)DISPLAY_HEIGHT > 240) {
             loCamY = (240 - (s32)DISPLAY_HEIGHT) / 2;

@@ -260,6 +260,8 @@ static int sTasLevel = -1;
 static int sTasLeader = CHARACTER_SONIC;
 static int sTasPartner = CHARACTER_TAILS;
 static u32 sTasSeed = 0x5A3C3;
+static AspectRatioMode sTasAspect = ASPECT_3_2; /* --tas-aspect: the view the replayed stage runs in */
+static bool sTasTrace = false; /* --tas-trace: one log line a frame (player and camera) */
 static bool sTasStageLaunched = false;
 static bool TasReplay_Load(const char *path);
 
@@ -1023,6 +1025,10 @@ int main(int argc, char **argv)
             sTasSeed = (u32)strtoul(argv[++i], NULL, 0);
         } else if (strcmp(argv[i], "--tas-log") == 0 && i + 1 < argc) {
             sTasLogPath = argv[++i];
+        } else if (strcmp(argv[i], "--tas-aspect") == 0 && i + 1 < argc) {
+            sTasAspect = VideoConfig_ParseAspectRatioId(argv[++i]);
+        } else if (strcmp(argv[i], "--tas-trace") == 0) {
+            sTasTrace = true;
         }
     }
     if (sTasReplayPath == NULL) {
@@ -19005,7 +19011,7 @@ static void TasReplay_Step(u16 *outKeys)
 {
     if (sTasLevel >= 0 && !sTasStageLaunched && sHeadlessFrameCount >= 5) {
         Check_StopGame();
-        PrepareTestStageWithPair((u16)sTasLevel, ASPECT_3_2, 1.0f, (u16)sTasLeader, (u16)sTasPartner);
+        PrepareTestStageWithPair((u16)sTasLevel, sTasAspect, 1.0f, (u16)sTasLeader, (u16)sTasPartner);
         ModChar_SetPlayerChar(PLAYER_SLOT_A, (u16)sTasLeader);
         ModChar_SetPlayerChar(PLAYER_SLOT_B, (u16)sTasPartner);
         gRngState = sTasSeed;
@@ -19029,6 +19035,13 @@ static void TasReplay_Step(u16 *outKeys)
         exit(0);
     }
     *outKeys = sTasKeys[sTasPos++];
+    if (sTasTrace) {
+        const PlayerActor *p = &gPlayers[gStageData.playerIndex];
+        fprintf(sTasLogFile != NULL ? sTasLogFile : stdout, "[TRACE] f=%u keys=0x%03x px=%d py=%d cam=%d,%d wrap=%d view=%dx%d state=%d\n",
+                sTasPos, (unsigned)*outKeys, (int)I(p->qWorldX) - gCameraState.x, (int)I(p->qWorldY) - gCameraState.y,
+                (int)gCameraState.x, (int)gCameraState.y, (int)gCameraState.wrapDeltaX, (int)DISPLAY_WIDTH, (int)DISPLAY_HEIGHT,
+                (int)gStageData.stageState);
+    }
     if ((sTasPos % 600u) == 0u) {
         TasReplay_LogCheckpoint("tick", sTasPos);
     }

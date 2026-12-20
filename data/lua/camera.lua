@@ -189,6 +189,14 @@ local function update_multiplayer(cam, player, cfg)
     if (locks & 1) == 0 and eff_max_lvl_x > 0 and eff_max_lvl_x < (wrap_len + view_w) then
         eff_max_lvl_x = wrap_len + view_w
     end
+    -- While the stage scrolls by itself the camera runs the whole loop, 0 up to wrap_len, whatever the view's
+    -- width. The GBA's map is wrap_len + 240 px wide, which is all a 240-px view needs; held to that map's right
+    -- edge, a wider view stops short of the wrap point each lap, and the jump back to 0 then throws everything
+    -- that flies along with the scroll across the screen.
+    local cam_max_x = cam.max_x
+    if (locks & 1) == 0 and cam_max_x < wrap_len + view_w then
+        cam_max_x = wrap_len + view_w
+    end
     local new_x = cam.x
     local new_y = cam.y
     cam.dx = new_x
@@ -196,7 +204,7 @@ local function update_multiplayer(cam, player, cfg)
     cam.shift_x = target.shift_x or 0
     cam.shift_y = target.shift_y or 0
 
-    local lo_cam_x1, hi_cam_x1 = resolve_view_clamp(cam.min_x, cam.max_x, view_w, eff_max_lvl_x, true, true)
+    local lo_cam_x1, hi_cam_x1 = resolve_view_clamp(cam.min_x, cam_max_x, view_w, eff_max_lvl_x, true, true)
     local lo_cam_y1, hi_cam_y1 = resolve_view_clamp(cam.min_y, cam.max_y, view_h, max_lvl_y, false, true)
     if is_extra and view_h > 240 then
         lo_cam_y1 = (240 - view_h) // 2
@@ -258,7 +266,7 @@ local function update_multiplayer(cam, player, cfg)
             new_x = new_x + step
         end
 
-        local lo_cam_x, hi_cam_x = resolve_view_clamp(cam.min_x, cam.max_x, view_w, eff_max_lvl_x, true, false)
+        local lo_cam_x, hi_cam_x = resolve_view_clamp(cam.min_x, cam_max_x, view_w, eff_max_lvl_x, true, false)
         new_x = clamp(new_x, lo_cam_x, hi_cam_x)
 
         local max_spd_x_q = cfg.max_speed_x_q or 4096
@@ -297,7 +305,7 @@ local function update_multiplayer(cam, player, cfg)
         new_y = clamp(new_y, lo_cam_y, hi_cam_y)
     end
 
-    local lo_cam_x, hi_cam_x = resolve_view_clamp(cam.min_x, cam.max_x, view_w, eff_max_lvl_x, true, false)
+    local lo_cam_x, hi_cam_x = resolve_view_clamp(cam.min_x, cam_max_x, view_w, eff_max_lvl_x, true, false)
     local lo_cam_y, hi_cam_y = resolve_view_clamp(cam.min_y, cam.max_y, view_h, max_lvl_y, false, false)
     if is_extra and view_h > 240 then
         lo_cam_y = (240 - view_h) // 2

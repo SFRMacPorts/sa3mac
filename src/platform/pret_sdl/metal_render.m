@@ -2092,7 +2092,8 @@ static void GpuPicBand(const GpuBgLayer *L, int viewW, int ya, int yb, s32 sx, s
         } else {
             int xx = (int)GpuPosMod(s, wrapW);
             if (xx < picW) {
-                run = MIN(picW - xx, (int)(sB - s));
+                /* a picture wider than its wrap width repeats its first wrapW pixels: the run stops at the wrap */
+                run = MIN(MIN(picW, wrapW) - xx, (int)(sB - s));
                 u = xx;
             } else {
                 run = MIN(wrapW - xx, (int)(sB - s));

@@ -100,6 +100,10 @@
 ---@field set_hblank_copy fun(self: Sa3ScreenContext, target: "bldalpha"|"win0h"|"bg2hofs"|"bg1hofs"|"bg0hofs", values: integer[]) Arm per-scanline HBlank DMA copy to a hardware register (`"win0h"` unpacks 16-bit `(left<<8)|right` values into `winreg_t` `WIN_RANGE`).
 ---@field clear_hblank_copy fun(self: Sa3ScreenContext) Disarm per-scanline HBlank DMA copy.
 ---@field draw_bg_sprite fun(self: Sa3ScreenContext, anim: string|integer, variant?: integer, x: integer, y: integer, bg?: integer, vram_off?: integer, frame_flags?: integer): boolean Render a sprite into BG tilemap VRAM (`BgAnim_StepSprite`).
+---@field notif_begin fun(self: Sa3ScreenContext, slot: 0|1, text_id: integer, x: integer, y: integer) Start typing a notification string (`tables/notifications/<lang>.lua`, 0-based id) at a screen position.
+---@field notif_step fun(self: Sa3ScreenContext, slot?: 0|1): boolean Type on by one frame; `true` once the string has ended.
+---@field notif_draw fun(self: Sa3ScreenContext, slot?: 0|1, scroll_x?: integer, scroll_y?: integer) Draw what is typed so far, first moving it by the scroll (pixels this frame).
+---@field notif_clear fun(self: Sa3ScreenContext, slot?: 0|1) Remove the typed text.
 ---@field confirm_team fun(self: Sa3ScreenContext, leader_id: string, partner_id: string, transition?: "none"|"mp"|"factory"|"coop_map"|"opening"|"time_records"|"main_menu"|"map")
 
 ---@class Sa3ScreenDef
